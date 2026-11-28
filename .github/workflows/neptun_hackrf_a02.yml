@@ -33,6 +33,30 @@ jobs:
         run: |
           docker build -t neptun-mayhem-a02 -f dockerfile-nogit .
           docker run --rm -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-mayhem-a02 -DBOARD=PRALINE -j2
+      - name: Decode reported M0 HardFault addresses against linked ELF
+        working-directory: mayhem
+        run: |
+          docker run --rm -v "$PWD":/havoc --entrypoint /bin/bash neptun-mayhem-a02 -lc '
+            set -e
+            ELF=/havoc/build/firmware/application/application.elf
+            echo "=== ELF sections ==="
+            arm-none-eabi-objdump -h "$ELF" | grep -E "Idx|\\.text|\\.external_app|\\.rodata|\\.data|\\.bss" | head -35
+            echo "=== Symbolization (M0 Guru Meditation registers) ==="
+            arm-none-eabi-addr2line -f -C -e "$ELF" 0x000A2B2C 0x000A2B28 0x1008305C 0x10084C8C
+            echo "=== Disassembly around LR ==="
+            arm-none-eabi-objdump -d -C --start-address=0x10083020 --stop-address=0x10083080 "$ELF" | tail -75
+            echo "=== Neptun symbols ==="
+            arm-none-eabi-nm -n -C "$ELF" | grep -E "NeptunMultibandView|spec_an::Sweep|neptun_mb::Scheduler|EventDispatcher::" | tail -90 || true
+          '
+      - name: Save application ELF and map as diagnostic artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_MB_A02_HARDFAULT_SYMBOLS
+          path: |
+            mayhem/build/firmware/application/application.elf
+            mayhem/build/firmware/application/application.map
+          if-no-files-found: error
+          retention-days: 30
       - name: Inspect PPMA existence, checksum, and metadata
         run: |
           python3 neptun_hackrf_a02/ci/verify_ppma.py mayhem/build/firmware/application/neptun_mb.ppma
