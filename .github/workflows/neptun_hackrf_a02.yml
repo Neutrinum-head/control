@@ -1,8 +1,8 @@
-name: NEPTUN HackRF A02-F1 - MEMSAFE PPMA build
+name: NEPTUN HackRF A02-F2 - LINKSAFE PPMA build
 on:
   push:
     branches:
-      - experiment/neptun-hackrf-a02f1-memsafe
+      - experiment/neptun-hackrf-a02f2-linksafe
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,6 +37,9 @@ jobs:
         run: |
           docker build -t neptun-mayhem-a02 -f dockerfile-nogit .
           docker run --rm -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-mayhem-a02 -DBOARD=PRALINE -j2
+      - name: Guard against unrelocated application pointers in main ROM
+        run: |
+          python3 neptun_hackrf_a02/ci/check_external_abs_refs.py mayhem/build/firmware/application/application.elf readelf
       - name: Decode reported M0 HardFault addresses against linked ELF
         working-directory: mayhem
         run: |
@@ -55,7 +58,7 @@ jobs:
       - name: Save application ELF and map as diagnostic artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_MB_A02F1_MEMSAFE_SYMBOLS
+          name: NEPTUN_MB_A02F2_LINKSAFE_SYMBOLS
           path: |
             mayhem/build/firmware/application/application.elf
             mayhem/build/firmware/application/application.map
@@ -68,7 +71,7 @@ jobs:
       - name: Upload ONLY the external application, not firmware
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_MB_A02F1_HPRO_n_261104
+          name: NEPTUN_MB_A02F2_HPRO_n_261104
           path: |
             mayhem/build/firmware/application/neptun_mb.ppma
             neptun_mb.ppma.sha256
