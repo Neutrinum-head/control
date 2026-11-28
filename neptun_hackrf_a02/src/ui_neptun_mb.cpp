@@ -43,13 +43,11 @@ constexpr std::uint8_t kLna = 24;
 constexpr std::uint8_t kVga = 34;
 
 
+// Pointer-free compact table: no main-ROM pointer to unrelocated PPMA strings.
+constexpr char kStatusNames[4][4] = {"---", "OK", "OLD", "OFF"};
 const char* status_text(::neptun_mb::Validity state) {
-    switch (state) {
-        case ::neptun_mb::Validity::Valid: return "OK";
-        case ::neptun_mb::Validity::Stale: return "OLD";
-        case ::neptun_mb::Validity::Disabled: return "OFF";
-        default: return "---";
-    }
+    const auto i = static_cast<unsigned>(state);
+    return kStatusNames[(i < 4) ? i : 0];
 }
 
 Color status_color(::neptun_mb::Validity state) {
