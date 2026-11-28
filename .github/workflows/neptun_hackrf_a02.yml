@@ -1,8 +1,8 @@
-name: NEPTUN HackRF A02 - isolated PPMA build
+name: NEPTUN HackRF A02-F1 - MEMSAFE PPMA build
 on:
   push:
     branches:
-      - experiment/neptun-hackrf-a02-build
+      - experiment/neptun-hackrf-a02f1-memsafe
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +28,10 @@ jobs:
           cp -R neptun/neptun_hackrf_a02 .
           python3 neptun_hackrf_a02/ci/inject_into_mayhem.py
           git -C mayhem status --short
+      - name: HOST regression test (no new dependencies)
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror neptun_hackrf_a02/tests/test_neptun_mb_core.cpp -o /tmp/neptun_a02f1_test
+          /tmp/neptun_a02f1_test
       - name: Build with pinned upstream Dockerfile, HackRF Pro board
         working-directory: mayhem
         run: |
@@ -51,7 +55,7 @@ jobs:
       - name: Save application ELF and map as diagnostic artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_MB_A02_HARDFAULT_SYMBOLS
+          name: NEPTUN_MB_A02F1_MEMSAFE_SYMBOLS
           path: |
             mayhem/build/firmware/application/application.elf
             mayhem/build/firmware/application/application.map
@@ -64,7 +68,7 @@ jobs:
       - name: Upload ONLY the external application, not firmware
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_MB_A02_HPRO_n_261104
+          name: NEPTUN_MB_A02F1_HPRO_n_261104
           path: |
             mayhem/build/firmware/application/neptun_mb.ppma
             neptun_mb.ppma.sha256
