@@ -12,6 +12,9 @@ int main() {
     std::array<std::int16_t,kSweepPoints> data{};
     for (std::size_t i=0;i<data.size();++i) data[i] = static_cast<std::int16_t>(-8000 + i);
     CHECK(kBandCount==5);
+    CHECK(kBandDefs[0].label[0] == 'B');
+    CHECK(sizeof(kBandDefs[0].label) == 8);
+    CHECK(kBandDefs[4].label[0] == 'B');
     CHECK(kBandDefs[0].start_hz==832000000ULL);
     CHECK(kBandDefs[0].stop_hz==862000000ULL);
     CHECK(kBandDefs[1].start_hz==880000000ULL);
