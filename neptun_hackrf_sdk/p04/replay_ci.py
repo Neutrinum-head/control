@@ -28,7 +28,7 @@ def main():
     ref = checked(FIX/'p01', 'application.elf', '240e6a878373fa6b747864a62db08d1ea1e4ea0b89260faa9af25987ea4eeeab')
     good = checked(FIX/'p03a', 'application.elf', 'ef1c66fc820ae49307c56f21720a76e3b2fb24120aa2d1ad78feb2a3c7ac9f60')
     bad = checked(FIX/'f2-symbols', 'application.elf', 'a75d088cb922089559f13b93ecfbf0f39cd7f5ddf487a914a8d5e9cd4682ddc1')
-    bad_app = checked(FIX/'f2-app', 'neptun_mb_f2.ppma', 'f9255e51a2899392e1f9e1bf0c63c425f1180f9b9e9a94b4f7f8c0f288d6de87')
+    bad_app = checked(FIX/'f2-app', 'neptun_mb.ppma', 'f9255e51a2899392e1f9e1bf0c63c425f1180f9b9e9a94b4f7f8c0f288d6de87')
     p = FIX/'probe.ppma'
     p.write_bytes(base64.b64decode(PROBE_B64, validate=True))
     if hashlib.sha256(p.read_bytes()).hexdigest() != '055bca19222143548302de7234fac17b248078fe77772865a6753a00cf20439e':
