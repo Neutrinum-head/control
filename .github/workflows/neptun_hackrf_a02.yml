@@ -1,0 +1,48 @@
+name: NEPTUN HackRF A02 - isolated PPMA build
+on:
+  push:
+    branches:
+      - experiment/neptun-hackrf-a02-build
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile-ppma:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout isolated NEPTUN test sources
+        uses: actions/checkout@v4
+        with:
+          path: neptun
+      - name: Checkout pinned official Mayhem including submodules
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          submodules: recursive
+          path: mayhem
+          persist-credentials: false
+      - name: Read-only source validation and safe patch
+        run: |
+          cp -R neptun/neptun_hackrf_a02 .
+          python3 neptun_hackrf_a02/ci/inject_into_mayhem.py
+          git -C mayhem status --short
+      - name: Build with pinned upstream Dockerfile, HackRF Pro board
+        working-directory: mayhem
+        run: |
+          docker build -t neptun-mayhem-a02 -f dockerfile-nogit .
+          docker run --rm -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-mayhem-a02 -DBOARD=PRALINE -j2
+      - name: Inspect PPMA existence, checksum, and metadata
+        run: |
+          python3 neptun_hackrf_a02/ci/verify_ppma.py mayhem/build/firmware/application/neptun_mb.ppma
+          sha256sum mayhem/build/firmware/application/neptun_mb.ppma > mayhem/build/firmware/application/neptun_mb.ppma.sha256
+      - name: Upload ONLY the external application, not firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_MB_A02_HPRO_n_261104
+          path: |
+            mayhem/build/firmware/application/neptun_mb.ppma
+            mayhem/build/firmware/application/neptun_mb.ppma.sha256
+          if-no-files-found: error
+          retention-days: 30
