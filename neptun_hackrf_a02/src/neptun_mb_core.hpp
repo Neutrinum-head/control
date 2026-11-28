@@ -127,7 +127,7 @@ class Scheduler {
                 for (std::size_t j = first + 1; j < last; ++j)
                     peak = std::max(peak, staging_[j]);
                 const std::int32_t delta_db =
-                    std::clamp((std::int32_t(peak) - low) / 100, 0, std::int32_t(kMaxRelativeDb));
+                    std::clamp<std::int32_t>((std::int32_t(peak) - low) / 100, std::int32_t{0}, std::int32_t(kMaxRelativeDb));
                 s.level_above_floor_db[x] = static_cast<std::uint8_t>(delta_db);
             }
             s.completed_at_ms = now_ms;
