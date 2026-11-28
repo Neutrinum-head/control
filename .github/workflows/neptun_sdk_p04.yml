@@ -1,0 +1,68 @@
+name: NEPTUN SDK P04 - M0 validator replay
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-p04]
+    paths:
+      - '.github/workflows/neptun_sdk_p04.yml'
+      - 'neptun_hackrf_sdk/p04/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout pinned validator source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check existing tools and source hashes
+        working-directory: neptun_hackrf_sdk/p04
+        run: |
+          set -eu
+          python3 --version
+          readelf --version
+          sha256sum -c <<'EOF'
+          dbd66280179564f1f2d62dc76ebd7626f7459a6f0e05f7bd5e3e94145806bf4a  audit_veneer.py
+          4ad45b043d6418820c32132c38d156901a71b6fcd246960b63d9d8d6783c7b79  compare_main_elf.py
+          c8422d9c24dfae73e278ba00d09f5543f0d9c822faf78671eeacf57a005aff3f  validate_m0.py
+          EOF
+      - name: Obtain P01 verified baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: fixtures/p01
+      - name: Obtain hardware-tested P03A ELF
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P03A_EVIDENCE
+          run-id: 46188376503
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: fixtures/p03a
+      - name: Obtain rejected F2 ELF
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_MB_A02F2_LINKSAFE_SYMBOLS
+          run-id: 46168047415
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: fixtures/f2-symbols
+      - name: Obtain rejected F2 PPMA
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_MB_A02F2_HPRO_n_261104
+          run-id: 46168047415
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: fixtures/f2-app
+      - name: Run five strict positive and negative tests
+        run: python3 neptun_hackrf_sdk/p04/replay_ci.py
+      - name: Preserve test reports (no installable binaries)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_P04_M0_REPLAY_REPORT
+          path: p04-evidence/
+          if-no-files-found: warn
