@@ -1,5 +1,5 @@
 /*
- * NEPTUN MULTIBAND A02: independent five-row receiver UI.
+ * NEPTUN MULTIBAND A02-F1: independent five-row receiver UI.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #ifndef __UI_NEPTUN_MB_H__
