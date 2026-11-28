@@ -1,0 +1,112 @@
+name: NEPTUN SDK P01 - clean Mayhem baseline
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-p01-baseline]
+    paths: ['.github/workflows/neptun_sdk_p01_baseline.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  clean-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact official Mayhem commit (unmodified)
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Source provenance and clean-tree guard
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 834076356ef40c1cd5160a920ce6d912e83db427
+          test -z "$(git status --porcelain --untracked-files=no)"
+          mkdir -p ../p01-evidence
+          git rev-parse HEAD > ../p01-evidence/source-commit.txt
+          git submodule status --recursive > ../p01-evidence/submodules.txt
+          if grep -E '^[-+U]' ../p01-evidence/submodules.txt; then exit 1; fi
+          sha256sum dockerfile-nogit firmware/tools/docker-entrypoint.sh > ../p01-evidence/build-inputs.sha256
+      - name: Build with original upstream Dockerfile and PRALINE settings
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          image=neptun-mayhem-p01:8340763
+          docker build -t "$image" -f dockerfile-nogit .
+          docker image inspect "$image" --format '{{.Id}}' > ../p01-evidence/docker-image-id.txt
+          docker run --rm --entrypoint /opt/build/armbin/bin/arm-none-eabi-gcc "$image" --version > ../p01-evidence/arm-gcc-version.txt
+          docker run --rm -e VERSION_STRING=n_261104 -v "$PWD":/havoc "$image" -DBOARD=PRALINE -j2 2>&1 | tee ../p01-evidence/build.log
+          test -z "$(git status --porcelain --untracked-files=no)"
+      - name: Archive baseline ELF, MAP, symbols and binary fingerprints
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          test -s build/firmware/application/application.elf
+          test -s build/firmware/application/application.map
+          test -s build/firmware/portapack-mayhem-firmware.bin
+          readelf -SW build/firmware/application/application.elf > ../p01-evidence/sections.txt
+          readelf -sW build/firmware/application/application.elf > ../p01-evidence/symbols.txt
+          sha256sum build/firmware/portapack-mayhem-firmware.bin build/firmware/application/*.ppma > ../p01-evidence/build.sha256
+          cp build/CMakeCache.txt ../p01-evidence/CMakeCache.txt
+      - name: Compare clean PPMA against five physical SD references and official release firmware
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, urllib.request, zipfile, sys
+          p=pathlib.Path("mayhem/build/firmware")
+          out=pathlib.Path("p01-evidence")
+          refs={
+            "font_viewer.ppma":"75e3969fa4bb2824d3cb4efcb87361c1fda865b3bd6c7f6388e9e029f6dbfc53",
+            "mcu_temperature.ppma":"ee111ce9cc8b39cea79d3502659514cfb7e2b76a7143c15d592115420eadee42",
+            "stopwatch.ppma":"d57775c86f0d353ba0c2bfbcdaf0b9ce65eebc7e041340cb3dffa7687429ae08",
+            "calculator.ppma":"1fa8566b698d6cfb40f5d39e71ee2f4e5974879b2cd13a9a90cb8c4278acde19",
+            "spec_an.ppma":"53cb3b55c7867141ab3d33f18b87024848777113bb6b4c30ea414d93f8a913e0"
+          }
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          report={"source":"834076356ef40c1cd5160a920ce6d912e83db427","version":"n_261104","board":"PRALINE","ppma":{},"official_firmware":{"status":"NOT VERIFIED"}}
+          for name, expected in refs.items():
+              f=p/"application"/name
+              actual=sha(f.read_bytes()) if f.is_file() else None
+              report["ppma"][name]={"expected_sha256":expected,"actual_sha256":actual,"match":actual==expected}
+          try:
+              req=urllib.request.Request("https://api.github.com/repos/portapack-mayhem/mayhem-firmware/releases/tags/nightly-tag-2026-11-04",headers={"User-Agent":"NEPTUN-P01"})
+              with urllib.request.urlopen(req,timeout=60) as response: release=json.load(response)
+              assets=[a for a in release["assets"] if a["name"].startswith("FIRMWARE_mayhem_nightly_") and a["name"].endswith(".zip")]
+              if len(assets)!=1: raise ValueError("Expected exactly one firmware archive")
+              asset=assets[0]
+              url=asset["browser_download_url"]
+              if not url.startswith("https://github.com/portapack-mayhem/mayhem-firmware/releases/download/"): raise ValueError("Unexpected release URL")
+              z=out/"official-firmware.zip"
+              with urllib.request.urlopen(url,timeout=120) as response: z.write_bytes(response.read())
+              with zipfile.ZipFile(z) as archive:
+                  names=[n for n in archive.namelist() if pathlib.PurePosixPath(n).name=="firmware_hpro.bin"]
+                  if len(names)!=1: raise ValueError("Expected exactly one HackRF Pro firmware image")
+                  official=archive.read(names[0])
+              built=(p/"portapack-mayhem-firmware.bin").read_bytes()
+              report["official_firmware"]={"asset":asset["name"],"url":url,"archive_sha256":sha(z.read_bytes()),"expected_sha256":sha(official),"actual_sha256":sha(built),"expected_bytes":len(official),"actual_bytes":len(built),"status":"PASS" if official==built else "MISMATCH"}
+          except Exception as e:
+              report["official_firmware"]={"status":"BLOCKED","reason":str(e)}
+          report["baseline_pass"]=all(x["match"] for x in report["ppma"].values()) and report["official_firmware"]["status"]=="PASS"
+          (out/"P01-comparison.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report,indent=2))
+          sys.exit(0 if report["baseline_pass"] else 1)
+          PY
+      - name: Preserve baseline diagnostic evidence, including on mismatch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          if-no-files-found: warn
+          path: |
+            p01-evidence/
+            mayhem/build/firmware/application/application.elf
+            mayhem/build/firmware/application/application.map
+            mayhem/build/firmware/application/font_viewer.ppma
+            mayhem/build/firmware/application/mcu_temperature.ppma
+            mayhem/build/firmware/application/stopwatch.ppma
+            mayhem/build/firmware/application/calculator.ppma
+            mayhem/build/firmware/application/spec_an.ppma
+            mayhem/build/firmware/portapack-mayhem-firmware.bin
