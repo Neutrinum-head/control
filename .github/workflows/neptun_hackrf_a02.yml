@@ -36,13 +36,13 @@ jobs:
       - name: Inspect PPMA existence, checksum, and metadata
         run: |
           python3 neptun_hackrf_a02/ci/verify_ppma.py mayhem/build/firmware/application/neptun_mb.ppma
-          sha256sum mayhem/build/firmware/application/neptun_mb.ppma > mayhem/build/firmware/application/neptun_mb.ppma.sha256
+          sha256sum mayhem/build/firmware/application/neptun_mb.ppma > neptun_mb.ppma.sha256
       - name: Upload ONLY the external application, not firmware
         uses: actions/upload-artifact@v4
         with:
           name: NEPTUN_MB_A02_HPRO_n_261104
           path: |
             mayhem/build/firmware/application/neptun_mb.ppma
-            mayhem/build/firmware/application/neptun_mb.ppma.sha256
+            neptun_mb.ppma.sha256
           if-no-files-found: error
           retention-days: 30
