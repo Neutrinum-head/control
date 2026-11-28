@@ -1,0 +1,178 @@
+name: NEPTUN SDK P03A - isolated neutral PPMA
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-p03a]
+    paths: ['.github/workflows/neptun_sdk_p03a.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  isolate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Obtain verified P01 evidence (no rebuild)
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Checkout pinned upstream
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Verify baseline and add only a neutral UI probe
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, json, re, subprocess
+          root=Path('mayhem')
+          ref=Path('reference/mayhem/build/firmware')
+          def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          def require(ok,msg):
+              if not ok: raise RuntimeError(msg)
+          require(sha(ref/'application/application.elf')=='240e6a878373fa6b747864a62db08d1ea1e4ea0b89260faa9af25987ea4eeeab','Reference ELF hash mismatch')
+          require(sha(ref/'portapack-mayhem-firmware.bin')=='e681dfcd21ae4b9fc48f9c16fa47a08e8371b8a1042e0c9a4ad4513d13dc5c9f','Reference firmware hash mismatch')
+          require(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()=='834076356ef40c1cd5160a920ce6d912e83db427','Wrong revision')
+          require(not subprocess.check_output(['git','-C',str(root),'status','--porcelain'],text=True).strip(),'Source not clean')
+          ext=root/'firmware/application/external'
+          d=ext/'neptun_sdk_probe'
+          d.mkdir()
+          (d/'tier.txt').write_text('0\n')
+          (d/'main.cpp').write_text(r'''// SPDX-License-Identifier: GPL-2.0-or-later
+          // NEPTUN SDK P03A: no radio, storage, threads or persistent changes.
+          #include "ui.hpp"
+          #include "ui_widget.hpp"
+          #include "ui_navigation.hpp"
+          #include "external_app.hpp"
+          namespace ui::external_app::neptun_sdk_probe {
+          class ProbeView final : public View {
+          public:
+              explicit ProbeView(NavigationView&);
+              std::string title() const override { return "SDK P03A"; }
+          private:
+              Text label{{8, 40, 224, 16}, "NEPTUN P03A"};
+          };
+          ProbeView::ProbeView(NavigationView&) {
+              add_children({&label});
+          }
+          void initialize_app(NavigationView& nav) { nav.push<ProbeView>(); }
+          }
+          extern "C" {
+          __attribute__((section(".external_app.app_neptun_sdk_probe.application_information"), used))
+          application_information_t _application_information_neptun_sdk_probe = {
+              (uint8_t*)0, ui::external_app::neptun_sdk_probe::initialize_app,
+              CURRENT_HEADER_VERSION, VERSION_MD5, "NEPTUN SDK P03A",
+              {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
+               0x10,0x08,0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0},
+              ui::Color::cyan().v, app_location_t::UTILITIES, -1,
+              {0,0,0,0}, 0
+          };
+          }
+          ''')
+          p=ext/'external.cmake'
+          s=p.read_text()
+          for key,entry in [('EXTCPPSRC','external/neptun_sdk_probe/main.cpp'),('EXTAPPLIST','neptun_sdk_probe')]:
+              pattern=r'(set\('+key+r'\s*\n)'
+              s,n=re.subn(pattern,lambda m:m.group(1)+'\t'+entry+'\n',s)
+              require(n==1,'Expected unique CMake list '+key)
+          p.write_text(s)
+          subprocess.run(['python3',str(root/'tools/update_external_tier_ld.py')],check=True)
+          subprocess.run(['python3',str(root/'tools/update_external_tier_ld.py'),'--check'],check=True)
+          changes=subprocess.check_output(['git','-C',str(root),'status','--porcelain'],text=True)
+          allowed={'firmware/application/external/external.cmake','firmware/application/external/external_tier0.ld','firmware/application/external/external_tier1.ld','firmware/application/external/external_tier2.ld','firmware/application/external/neptun_sdk_probe/'}
+          require(all(line[3:] in allowed for line in changes.splitlines()),'Unexpected source change: '+changes)
+          Path('evidence/source_changes.txt').write_text(changes)
+          Path('evidence/main.cpp').write_bytes((d/'main.cpp').read_bytes())
+          PY
+      - name: Compile with original GCC flags (no IPA patch)
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker build -t neptun-mayhem-p03a -f dockerfile-nogit .
+          docker run --rm -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-mayhem-p03a -DBOARD=PRALINE -j2 2>&1 | tee ../evidence/build.log
+      - name: Fail-closed baseline, symbol and PPMA gate
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, struct, json, re, subprocess, collections, datetime, sys
+          ref=Path('reference/mayhem/build/firmware')
+          cand=Path('mayhem/build/firmware')
+          out=Path('evidence')
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          def checksum(b): return sum(x[0] for x in struct.iter_unpack('<I',b)) & 0xffffffff
+          def run(*args): return subprocess.check_output(args,text=True,env={'PATH':'/usr/bin:/bin','LC_ALL':'C'})
+          a=(ref/'portapack-mayhem-firmware.bin').read_bytes()
+          b=(cand/'portapack-mayhem-firmware.bin').read_bytes()
+          # Offsets established by P01 against official release; verify ASCII and checksum.
+          fields=[(0xbdb83,11),(0xbdbaa,8)]
+          def valid_stamp(x):
+              try:
+                  datetime.datetime.strptime(x[fields[0][0]:fields[0][0]+11].decode('ascii'),'%b %d %Y')
+                  datetime.datetime.strptime(x[fields[1][0]:fields[1][0]+8].decode('ascii'),'%H:%M:%S')
+                  return all(x[o+n]==0 for o,n in fields)
+              except (ValueError,UnicodeError): return False
+          valid=len(a)==len(b)==4194304 and valid_stamp(a) and valid_stamp(b) and checksum(a)==checksum(b)==0
+          allowed=set(range(len(a)-4,len(a)))
+          for o,n in fields: allowed.update(range(o,o+n))
+          delta=[i for i,(x,y) in enumerate(zip(a,b)) if x!=y]
+          report={'firmware':{'reference_sha256':sha(a),'candidate_sha256':sha(b),'valid_fields_and_checksums':valid,'different_bytes':len(delta),'unexpected_offsets':[hex(i) for i in delta if i not in allowed][:100],'pass':valid and all(i in allowed for i in delta)},'ppma':{}}
+          section=re.compile(r'^\s*\[\s*(\d+)\]\s+(\S+)\s+(\S+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+\S+\s+([A-Z]+)\s+\d+\s+\d+\s+\d+\s*$')
+          sym=re.compile(r'^\s*\d+:\s+([0-9a-fA-F]+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+?)\s*$')
+          def layout(path):
+              secs={}
+              for l in run('readelf','-SW',str(path)).splitlines():
+                  m=section.match(l)
+                  if not m: continue
+                  i,name,t,addr,off,size,flags=m.groups()
+                  if 'A' in flags and not name.startswith('.external_app'):
+                      secs[i]=(name,t,int(addr,16),int(size,16),flags)
+              if not {'.text','.data','.bss'} <= {s[0] for s in secs.values()}: raise RuntimeError('Missing main sections')
+              symbols=collections.defaultdict(set)
+              for l in run('readelf','-sW',str(path)).splitlines():
+                  m=sym.match(l)
+                  if not m: continue
+                  v,z,t,bind,vis,idx,name=m.groups()
+                  if idx in secs and t in ('FUNC','OBJECT','NOTYPE') and not name.startswith('$'):
+                      symbols[name].add((int(v,16),int(z),t,bind,vis,secs[idx][0]))
+              if not {'memcpy','memset','memmove'} <= symbols.keys(): raise RuntimeError('Missing symbols')
+              return sorted(secs.values()),symbols
+          ar,asym=layout(ref/'application/application.elf')
+          br,bsym=layout(cand/'application/application.elf')
+          changed=sorted(k for k in asym.keys()|bsym.keys() if asym.get(k)!=bsym.get(k))
+          report['main_layout']={'pass':ar==br and not changed,'sections_equal':ar==br,'changed_symbols':changed,'reference_symbols':len(asym),'candidate_symbols':len(bsym)}
+          for f in sorted((ref/'application').glob('*.ppma')):
+              p=cand/'application'/f.name
+              report['ppma'][f.name]={'reference_sha256':sha(f.read_bytes()),'candidate_sha256':sha(p.read_bytes()) if p.exists() else None,'pass':p.exists() and f.read_bytes()==p.read_bytes()}
+          p=cand/'application/neptun_sdk_probe.ppma'
+          x=p.read_bytes()
+          base,entry,header,version=struct.unpack_from('<4I',x)
+          ok=len(x)%4==0 and 84<len(x)<=32772 and base==0x10080000 and entry&1==1 and base<=entry&~1<base+len(x)-4 and header==3 and version==0x1021a7a0 and x[76:84]==bytes(8) and x[16:32].rstrip(b'\0')==b'NEPTUN SDK P03A' and checksum(x)==0
+          report['candidate']={'pass':ok,'size':len(x),'sha256':sha(x),'base':hex(base),'entry':hex(entry),'header':header,'version':hex(version),'no_m4':x[76:84]==bytes(8)}
+          report['static_pass']=report['firmware']['pass'] and report['main_layout']['pass'] and len(report['ppma'])==5 and all(t['pass'] for t in report['ppma'].values()) and ok
+          (out/'P03A-report.json').write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report,indent=2))
+          if not report['static_pass']: sys.exit(1)
+          # Release only the neutral app after every gate passes.
+          (out/'neptun_sdk_probe.ppma').write_bytes(x)
+          (out/'SHA256SUMS.txt').write_text(sha(x)+'  neptun_sdk_probe.ppma\n')
+          PY
+      - name: Preserve diagnostic evidence (no deployable firmware)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_P03A_EVIDENCE
+          path: |
+            evidence/
+            mayhem/build/firmware/application/application.elf
+            mayhem/build/firmware/application/application.map
+          if-no-files-found: warn
