@@ -20,7 +20,7 @@ application_information_t _application_information_neptun_mb = {
     /* .externalAppEntry = */ ui::external_app::neptun_mb::initialize_app,
     /* .header_version = */ CURRENT_HEADER_VERSION,
     /* .app_version = */ VERSION_MD5,
-    /* .app_name = */ "NEPTUN MB A02",
+    /* .app_name = */ "NEPTUN MB A02F1",
     /* .bitmap_data = */ {
         0xF8, 0x01, 0xFC, 0x03, 0x0E, 0x07, 0x07, 0x0E,
         0xF3, 0x0C, 0x9F, 0x0F, 0x9F, 0x0F, 0xF3, 0x0C,
