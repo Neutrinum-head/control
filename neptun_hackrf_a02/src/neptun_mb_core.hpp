@@ -22,7 +22,7 @@ constexpr std::uint32_t kStaleAfterMs = 5000;
 constexpr std::int16_t kNoData = std::numeric_limits<std::int16_t>::min();
 
 struct BandDef {
-    const char* label;
+    char label[8]; // Inline text avoids absolute cross-section pointers in PPMA.
     std::uint64_t start_hz;
     std::uint64_t stop_hz;
 };
