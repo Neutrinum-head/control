@@ -1,5 +1,5 @@
 /*
- * NEPTUN HackRF A02 MULTIBAND: portable scheduler and validated snapshots.
+ * NEPTUN HackRF A02-F1 MULTIBAND: portable scheduler and validated snapshots.
  * SPDX-License-Identifier: GPL-2.0-or-later
  * Based on the Mayhem Spectrum sweep interface, not on its implementation.
  * Target: Mayhem nightly-tag-2026-11-04 (n_261104), HackRF Pro / PRALINE.
@@ -16,6 +16,8 @@ namespace neptun_mb {
 
 constexpr std::size_t kBandCount = 5;
 constexpr std::size_t kSweepPoints = 320;
+constexpr std::size_t kCachedPoints = 160; // Snapshot only: two sweep bins merged into one.
+constexpr std::uint8_t kMaxRelativeDb = 40;
 constexpr std::uint32_t kStaleAfterMs = 5000;
 constexpr std::int16_t kNoData = std::numeric_limits<std::int16_t>::min();
 
@@ -36,7 +38,8 @@ constexpr std::array<BandDef, kBandCount> kBandDefs{{
 enum class Validity : std::uint8_t { Unknown, Valid, Stale, Disabled };
 
 struct BandSnapshot {
-    std::array<std::int16_t, kSweepPoints> power_cdbfs{};
+    std::array<std::uint8_t, kCachedPoints> level_above_floor_db{};
+    std::int16_t noise_floor_cdbfs{0};
     std::uint32_t completed_at_ms{0};
     std::uint32_t scan_count{0};
     std::uint32_t dropped_count{0};
@@ -51,7 +54,7 @@ class Scheduler {
     void reset() {
         for (auto& band : snapshots_) {
             band = BandSnapshot{};
-            band.power_cdbfs.fill(kNoData);
+            band.level_above_floor_db.fill(0);
         }
         enabled_.fill(true);
         current_ = 0;
@@ -102,7 +105,31 @@ class Scheduler {
         ++s.scan_count;
         s.last_scan_ok = ok;
         if (ok) {
-            s.power_cdbfs = staging_;
+            // Approximate the 25th percentile with a 16-step binary search.
+            // No 640-byte temporary buffer or std::nth_element in M0 stack.
+            std::int32_t low = INT16_MIN;
+            std::int32_t high = INT16_MAX;
+            while (low < high) {
+                const std::int32_t mid = low + (high - low) / 2;
+                std::uint16_t count = 0;
+                for (auto value : staging_)
+                    if (value <= mid) ++count;
+                if (count >= kSweepPoints / 4) high = mid;
+                else low = mid + 1;
+            }
+            s.noise_floor_cdbfs = static_cast<std::int16_t>(low);
+            // Keep all 320 RF samples for completeness, but cache only
+            // 160 display peaks per band. This saves roughly 2.4 KiB RAM.
+            for (std::size_t x = 0; x < kCachedPoints; ++x) {
+                const std::size_t first = x * kSweepPoints / kCachedPoints;
+                const std::size_t last = (x + 1) * kSweepPoints / kCachedPoints;
+                std::int16_t peak = staging_[first];
+                for (std::size_t j = first + 1; j < last; ++j)
+                    peak = std::max(peak, staging_[j]);
+                const std::int32_t delta_db =
+                    std::clamp((std::int32_t(peak) - low) / 100, 0, std::int32_t(kMaxRelativeDb));
+                s.level_above_floor_db[x] = static_cast<std::uint8_t>(delta_db);
+            }
             s.completed_at_ms = now_ms;
             s.has_complete = true;
         } else {
@@ -149,4 +176,5 @@ class Scheduler {
     bool scanning_{false};
 };
 
+static_assert(sizeof(Scheduler) < 2400, "Memory budget exceeded");
 }  // namespace neptun_mb
