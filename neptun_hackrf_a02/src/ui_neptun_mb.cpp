@@ -1,5 +1,5 @@
 /*
- * NEPTUN MULTIBAND A02 display and radio glue for Mayhem n_261104.
+ * NEPTUN MULTIBAND A02-F1 display and radio glue for Mayhem n_261104.
  * Pure RX. One receiver, five separate cached frequency windows.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -42,12 +42,6 @@ constexpr int kClipDb = 40; // Fixed vertical scale: 0..40 dB above 25th percent
 constexpr std::uint8_t kLna = 24;
 constexpr std::uint8_t kVga = 34;
 
-std::int16_t percentile_floor(const std::array<std::int16_t, ::neptun_mb::kSweepPoints>& samples) {
-    auto scratch = samples;
-    auto q = scratch.begin() + scratch.size() / 4;
-    std::nth_element(scratch.begin(), q, scratch.end());
-    return *q;
-}
 
 const char* status_text(::neptun_mb::Validity state) {
     switch (state) {
@@ -197,7 +191,7 @@ void NeptunMultibandView::draw_full() {
 void NeptunMultibandView::draw_header() {
     Painter p;
     display.fill_rectangle({0, 0, 320, kHeaderH}, c_black);
-    p.draw_string({3, 2}, font::fixed_8x16, c_active, c_black, "NEPTUN MB A02");
+    p.draw_string({3, 2}, font::fixed_8x16, c_active, c_black, "NEPTUN MB A02F1");
     p.draw_string({186, 4}, font::fixed_5x8, c_valid, c_black, "FDD UPLINK / RX");
 }
 
@@ -226,17 +220,16 @@ void NeptunMultibandView::draw_band(std::size_t i, std::uint32_t now_ms) {
     p.draw_string({3, y + 27}, font::fixed_5x8, status_color(state), c_black, age_line);
 
     const bool has_data = snap.has_complete && state != ::neptun_mb::Validity::Disabled;
-    const std::int16_t floor_cdb = has_data ? percentile_floor(snap.power_cdbfs) : 0;
     for (int px = 0; px < kPlotW; ++px) {
         for (int py = 0; py < kPlotH; ++py)
             column_buf_[py] = (py % 8 == 0 || px % 40 == 0) ? c_border : c_black;
         if (has_data) {
-            const std::size_t x0 = static_cast<std::size_t>(px) * kPoints / kPlotW;
-            const std::size_t x1 = std::max<std::size_t>(x0 + 1, static_cast<std::size_t>(px + 1) * kPoints / kPlotW);
-            std::int16_t peak = snap.power_cdbfs[x0];
-            for (std::size_t sx = x0 + 1; sx < x1 && sx < kPoints; ++sx)
-                peak = std::max(peak, snap.power_cdbfs[sx]);
-            const int delta = std::clamp<int>((peak - static_cast<int>(floor_cdb)) / 100, 0, kClipDb);
+            const std::size_t x0 = static_cast<std::size_t>(px) * ::neptun_mb::kCachedPoints / kPlotW;
+            const std::size_t x1 = std::max<std::size_t>(x0 + 1, static_cast<std::size_t>(px + 1) * ::neptun_mb::kCachedPoints / kPlotW);
+            std::uint8_t peak = snap.level_above_floor_db[x0];
+            for (std::size_t sx = x0 + 1; sx < x1 && sx < ::neptun_mb::kCachedPoints; ++sx)
+                peak = std::max(peak, snap.level_above_floor_db[sx]);
+            const int delta = std::clamp<int>(peak, 0, kClipDb);
             const int h = delta * (kPlotH - 1) / kClipDb;
             for (int py = kPlotH - 1 - h; py < kPlotH; ++py)
                 column_buf_[py] = (state == ::neptun_mb::Validity::Valid) ? c_trace : c_dim;
