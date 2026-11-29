@@ -50,7 +50,15 @@ jobs:
         working-directory: mayhem
         run: |
           set -euo pipefail
-          docker build -t neptun-mayhem-p06a -f dockerfile-nogit .
+          # Diagnose runner connectivity separately; retain original Dockerfile.
+          for endpoint in http://archive.ubuntu.com/ubuntu/dists/noble/InRelease http://security.ubuntu.com/ubuntu/dists/noble-security/InRelease; do
+            if curl --fail --silent --show-error --location --connect-timeout 8 --max-time 15 --output /dev/null "$endpoint"; then
+              echo "HOST HTTP PASS: $endpoint"
+            else
+              echo "HOST HTTP BLOCKED: $endpoint"
+            fi
+          done | tee ../evidence/network-preflight.log
+          docker build --network=host -t neptun-mayhem-p06a -f dockerfile-nogit . 2>&1 | tee ../evidence/docker-build.log
           docker run --rm -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-mayhem-p06a -DBOARD=PRALINE -j2 2>&1 | tee ../evidence/build.log
       - name: Full firmware and reference M4 QA
         run: python3 neptun_hackrf_sdk/p05/firmware_qa.py P06A_firmware_qa.json
