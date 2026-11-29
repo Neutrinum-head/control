@@ -1,0 +1,135 @@
+name: NEPTUN SDK INFRA01 - verified toolchain reuse
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    paths:
+      - '.github/workflows/neptun_sdk_infra01.yml'
+      - 'neptun_hackrf_sdk/infra01/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: neptun-sdk-infra01
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check P04 and P05 source identity
+        run: |
+          set -euo pipefail
+          (cd neptun_hackrf_sdk/p04 && sha256sum -c <<'EOF'
+          dbd66280179564f1f2d62dc76ebd7626f7459a6f0e05f7bd5e3e94145806bf4a  audit_veneer.py
+          4ad45b043d6418820c32132c38d156901a71b6fcd246960b63d9d8d6783c7b79  compare_main_elf.py
+          c8422d9c24dfae73e278ba00d09f5543f0d9c822faf78671eeacf57a005aff3f  validate_m0.py
+          EOF
+          )
+          mkdir -p evidence
+          test "$(git hash-object neptun_hackrf_sdk/p05/main.cpp)" = "5fd758f8e73bbbc5ed0ff9e8816849cadc1c585f"
+      - name: Obtain verified P01
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Checkout exact upstream
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Generate transport-only recipe; preserve upstream source
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/infra01/derive_dockerfile.py mayhem/dockerfile-nogit evidence/Dockerfile.https | tee evidence/recipe.log
+          sha256sum mayhem/firmware/tools/docker-entrypoint.sh >> evidence/recipe.log
+          docker version > evidence/docker-version.txt
+      - name: Restore exact qualified image before any dependency download
+        id: image_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-${{ hashFiles('evidence/Dockerfile.https', 'mayhem/firmware/tools/docker-entrypoint.sh') }}
+      - name: Load cached image or prepare one candidate
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          image=neptun-toolchain:infra01
+          if [ "$CACHE_HIT" = true ]; then
+            (cd .neptun-toolchain && sha256sum -c image.tar.gz.sha256)
+            gzip -dc .neptun-toolchain/image.tar.gz | docker load
+            test "$(docker image inspect --format '{{.Id}}' "$image")" = "$(cat .neptun-toolchain/image-id.txt)"
+            echo CACHE_HIT > evidence/toolchain-origin.txt
+          else
+            echo CACHE_MISS > evidence/toolchain-origin.txt
+            for endpoint in https://archive.ubuntu.com/ubuntu/dists/noble/InRelease https://security.ubuntu.com/ubuntu/dists/noble-security/InRelease; do
+              if ! curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --connect-timeout 8 --max-time 20 --output /dev/null "$endpoint"; then
+                echo "INFRA BLOCKED: $endpoint" | tee -a evidence/network.log
+                exit 1
+              fi
+              echo "HTTPS PASS: $endpoint" | tee -a evidence/network.log
+            done
+            DOCKER_BUILDKIT=1 docker build --secret id=apt_ca,src=/etc/ssl/certs/ca-certificates.crt -t "$image" -f evidence/Dockerfile.https mayhem 2>&1 | tee evidence/docker-build.log
+          fi
+          docker image inspect --format '{{.Id}}' "$image" > evidence/image-id.txt
+          docker run --rm --network none --entrypoint /bin/sh "$image" -ec '
+            test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1
+            arm-none-eabi-gcc --version
+            cmake --version
+            python3 --version
+            ccache --version
+            cat /opt/build/arm-download.sha256
+            sha256sum /opt/build/gcc-arm-none-eabi
+            sha256sum /opt/build/armbin/bin/arm-none-eabi-gcc
+            dpkg-query -W
+          ' > evidence/toolchain-versions.txt
+      - name: Prepare unchanged P05 control app
+        run: python3 neptun_hackrf_sdk/p05/prepare.py
+      - name: Reproduce P05 with container network disabled
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -j2 2>&1 | tee ../evidence/build.log
+      - name: Original firmware and reference M4 gates
+        run: python3 neptun_hackrf_sdk/p05/firmware_qa.py INFRA01_firmware_qa.json
+      - name: Original P04 gate
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p04/validate_m0.py reference/mayhem/build/firmware/application/application.elf mayhem/build/firmware/application/application.elf neptun_ui_lab mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/INFRA01_M0_QA.json
+      - name: Require exact hardware-qualified P05 PPMA
+        run: |
+          set -euo pipefail
+          echo "b6f76a3efea38f904d0d707d7251ef7c54c0fc50f9b83dac0b633d969727ddc6  mayhem/build/firmware/application/neptun_ui_lab.ppma" | sha256sum -c | tee evidence/ppma-match.log
+      - name: Export only a qualified image on cache miss
+        if: steps.image_cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p .neptun-toolchain
+          docker save neptun-toolchain:infra01 | gzip -1 > .neptun-toolchain/image.tar.gz
+          test "$(stat -c %s .neptun-toolchain/image.tar.gz)" -le 3221225472
+          cp evidence/image-id.txt .neptun-toolchain/image-id.txt
+          (cd .neptun-toolchain && sha256sum image.tar.gz > image.tar.gz.sha256)
+          cp .neptun-toolchain/image.tar.gz.sha256 evidence/
+      - name: Save qualified image cache
+        if: steps.image_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .neptun-toolchain
+          key: ${{ steps.image_cache.outputs.cache-primary-key }}
+      - name: Preserve reports even on failure; no firmware publication
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_INFRA01_QUALIFICATION_EVIDENCE
+          path: evidence/
+          if-no-files-found: warn
