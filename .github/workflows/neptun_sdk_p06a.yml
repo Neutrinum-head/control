@@ -1,0 +1,87 @@
+name: NEPTUN SDK P06A - Input Lab
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-p06a]
+    paths:
+      - '.github/workflows/neptun_sdk_p06a.yml'
+      - 'neptun_hackrf_sdk/p06a/**'
+      - 'neptun_hackrf_sdk/p05/prepare.py'
+      - 'neptun_hackrf_sdk/p05/firmware_qa.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ui-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout SDK sources
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check exact P04 validator hashes
+        working-directory: neptun_hackrf_sdk/p04
+        run: |
+          sha256sum -c <<'EOF'
+          dbd66280179564f1f2d62dc76ebd7626f7459a6f0e05f7bd5e3e94145806bf4a  audit_veneer.py
+          4ad45b043d6418820c32132c38d156901a71b6fcd246960b63d9d8d6783c7b79  compare_main_elf.py
+          c8422d9c24dfae73e278ba00d09f5543f0d9c822faf78671eeacf57a005aff3f  validate_m0.py
+          EOF
+      - name: Obtain verified P01 evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Checkout pinned upstream
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Isolate and register UI Lab only
+        run: python3 neptun_hackrf_sdk/p05/prepare.py neptun_hackrf_sdk/p06a/main.cpp
+      - name: Build using unchanged upstream GCC settings
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker build -t neptun-mayhem-p06a -f dockerfile-nogit .
+          docker run --rm -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-mayhem-p06a -DBOARD=PRALINE -j2 2>&1 | tee ../evidence/build.log
+      - name: Full firmware and reference M4 QA
+        run: python3 neptun_hackrf_sdk/p05/firmware_qa.py P06A_firmware_qa.json
+      - name: Mandatory unchanged P04 M0 gate
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p04/validate_m0.py \
+            reference/mayhem/build/firmware/application/application.elf \
+            mayhem/build/firmware/application/application.elf \
+            neptun_ui_lab mayhem/build/firmware/application/neptun_ui_lab.ppma \
+            | tee evidence/P06A_M0_QA.json
+      - name: Package candidate only after all gates pass
+        run: |
+          set -euo pipefail
+          python3 -c 'from pathlib import Path; b=Path("mayhem/build/firmware/application/neptun_ui_lab.ppma").read_bytes(); raise SystemExit(0 if b[16:32].rstrip(bytes(1))==b"NEPTUN IN P06A" else "Wrong P06A application name")'
+          mkdir release
+          cp mayhem/build/firmware/application/neptun_ui_lab.ppma release/neptun_input_lab_p06a.ppma
+          (cd release && sha256sum neptun_input_lab_p06a.ppma > SHA256SUMS.txt)
+      - name: Publish only approved static candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_INPUT_LAB_P06A_STATIC_PASS
+          path: release/
+          if-no-files-found: error
+      - name: Preserve evidence even on gate rejection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_INPUT_LAB_P06A_EVIDENCE
+          path: |
+            evidence/
+            mayhem/build/firmware/application/application.elf
+            mayhem/build/firmware/application/application.map
+          if-no-files-found: warn

@@ -33,7 +33,7 @@ def main():
         tag_b,mb=split((C/'application'/f'{n}.ppma').read_bytes())
         report['reference_m4'][n]={'pass':tag_a==tag_b and ma==mb,'tag':tag_a.hex(),'size':len(ma),'sha256':sha(ma)}
     report['pass']=match and all(v['pass'] for v in report['reference_m4'].values())
-    (O/'P05_firmware_qa.json').write_text(json.dumps(report,indent=2)+'\n')
+    (O/(sys.argv[1] if len(sys.argv)==2 else 'P05_firmware_qa.json')).write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
     return 0 if report['pass'] else 1
 if __name__=='__main__':sys.exit(main())

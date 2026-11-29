@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Register only the neutral UI Lab in the pinned upstream checkout."""
 from pathlib import Path
-import hashlib, re, subprocess
+import hashlib, re, subprocess, sys
 root=Path('mayhem')
 ref=Path('reference/mayhem/build/firmware')
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -15,7 +15,7 @@ require(not git('status','--porcelain').strip(),'Source not clean')
 ext=root/'firmware/application/external'
 d=ext/'neptun_ui_lab'
 d.mkdir()
-source=Path(__file__).with_name('main.cpp').read_bytes()
+source=(Path(sys.argv[1]) if len(sys.argv)==2 else Path(__file__).with_name('main.cpp')).read_bytes()
 (d/'main.cpp').write_bytes(source)
 (d/'tier.txt').write_text('0\n')
 p=ext/'external.cmake'; s=p.read_text()
