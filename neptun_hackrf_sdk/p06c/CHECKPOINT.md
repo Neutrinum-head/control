@@ -1,0 +1,9 @@
+# P06C-CI-01 — EVENT LAB
+29.11.2026. Parent b6037757c6287cc60b38263261dabd2f909d2026. P05 HW14/14; P06A-F3 HW22/22; P06B-F1 HW19/19. Mayhem n_261104, PRALINE, GCC 9.2.1; exact INFRA01 cache and unchanged P04/IPA helper.
+Sources at 834076356ef40c1cd5160a920ce6d912e83db427:
+- firmware/application/event_m0.cpp: MessageHandlerMap single slot per ID, MsgDblReg on duplicate; FrameSync dispatch before painting; RTC dispatch in event loop.
+- firmware/application/external/stopwatch/ui_stopwatch.hpp/.cpp: RAII frame handler and chTimeNow.
+- firmware/application/external/mcu_temperature/mcu_temperature.hpp: RTC token and destructor.
+- firmware/application/signal.hpp: token-based subscription; no removal during emit.
+- firmware/application/chconf.h: CH_FREQUENCY 1000; systime_t uint32_t.
+P06C starts stopped. START resumes accumulated active time; STOP freezes; RESET stops and zeros. Counts received FrameSync messages and RTC ticks separately, min/max interarrival ms and periodic UI snapshot requests at most 4/s. Counts saturate, wrap-safe unsigned tick delta; no measurement spanning an entire counter wrap. No extra threads, hardware timers, synthetic messages or RF. RTC unsubscribe before widgets; frame registration last member; destructor unregisters. Avoid opening nested app/modals with duplicate FrameSync handler. No claims about real FPS, hardware timing precision, leak-free lifetime or IRQ counts. Five static_assert checks; compilation/QA/hardware NOT TESTED at commit. Next: read CI, publish only STATIC PASS, hardware tests start/stop/reset, compare 60s reference and RTC, repeated exit while running, then stopwatch and P06B regression. Future P06C extensions: timer and message queue isolation; API preflight separate.
