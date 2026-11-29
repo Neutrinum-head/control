@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// NEPTUN SDK P06-A: focused UI input event diagnostics; no RF or storage.
+// NEPTUN SDK P06-A F1: no direct Widget::set_highlighted dependency.
+// Focus and event counters provide feedback; no RF or storage.
 #include "ui.hpp"
 #include "ui_widget.hpp"
 #include "ui_navigation.hpp"
@@ -55,7 +56,7 @@ class InputLabView final : public View {
 public:
     explicit InputLabView(NavigationView& nav);
     void focus() override;
-    std::string title() const override { return "INPUT P06A"; }
+    std::string title() const override { return "INPUT P06A-F1"; }
     bool key(KeyEvent key);
     bool encoder(EncoderEvent delta);
     void touch_start();
@@ -81,7 +82,7 @@ private:
     Button reset{{8, 226, 108, 30}, "RESET"};
     Button exit{{124, 226, 108, 30}, "EXIT"};
     Text last{{8, 262, 224, 16}, "LAST: NONE"};
-    Text build{{8, 280, 224, 16}, "P06A / PAD FOCUS"};
+    Text build{{8, 280, 224, 16}, "P06A-F1 / PAD FOCUS"};
 };
 
 CapturePad::CapturePad(InputLabView& owner)
@@ -94,7 +95,6 @@ bool CapturePad::on_touch(TouchEvent event) {
         // Pinned dispatcher may deliver Start twice; count only one per pair.
         if (touch_.start()) {
             focus();
-            set_highlighted(true);
             set_dirty();
             owner_.touch_start();
         }
@@ -102,7 +102,6 @@ bool CapturePad::on_touch(TouchEvent event) {
     }
     if (event.type == TouchEvent::Type::End) {
         if (touch_.end()) {
-            set_highlighted(false);
             set_dirty();
             owner_.touch_end();
         }
@@ -112,7 +111,6 @@ bool CapturePad::on_touch(TouchEvent event) {
 }
 void CapturePad::clear_touch() {
     touch_.active = false;
-    set_highlighted(false);
     set_dirty();
 }
 
