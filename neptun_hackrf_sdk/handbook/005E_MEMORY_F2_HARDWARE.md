@@ -1,0 +1,12 @@
+# NEPTUN SDK HANDBOOK 005E — P06DF2-HW-01
+30.11.2026. Status: HARDWARE PASS by operator protocol (46/46); photographic quantitative audit pending.
+## Provenance
+Mayhem n_261104 PRALINE, upstream 834076356ef40c1cd5160a920ce6d912e83db427. Candidate ba36139547dcdb23ddc53704aec2a0efd748a8d9; CI 46427589273 success. PPMA 5924 bytes, SHA256 9d60855d85fe378c598adc809f24fb6fbee68ca64763e4466bab7517cdef846d (CI report, not rehashed on device). Artifact 15383027081. P04: normalized main sections PASS, 7834 main symbols, 5 regression apps / 1155 BL, 122 local and 225 baseline relocations, 26 veneers. Firmware normalized PASS, 11 raw differing bytes. Reference M4 5/5 (payload comparisons only).
+## Operator report
+46/46 PASS. Launch and BASE; 2K/4K/8K allocated and freed, OWN returns 0, DELTA returns +000000, ERRORS 0; sampled MIN FREE >=16384 at 8K. 100 and 1000 completed cooperative cycles with zero reported residual delta/errors; STOP before target and no outstanding blocks; EXIT with 8K, reopen, repeat three more times; Stopwatch and MCU Temperature functional. Photos 1–9 reported taken but not supplied in current message. Exact absolute BAL FREE before/after relaunch, CORE/HEAP, fragments, exact MIN FREE, STOP count and timing not independently verified. BASE resets reference, therefore zero DELTA after new BASE alone does not establish no cross-launch leak.
+## Bounds
+1100 completed automatic cycles x3 allocations = 3300 successful allocation/free pairs inferred from code and operator count; nominal 1,971,200 bytes of cumulative requested payload, not simultaneous memory. Additional stopped cycles not quantified. 8 KiB observed single-block capacity in tested context, not universal guarantee. Sampled reserve is not continuous/atomic. P06D 40/40 + F2 46/46 = 86/86 protocol checks. No global leak-free claim.
+## Prevention
+F1 21 normalized .text differences; F2 0 after two button label changes and version update, unchanged algorithms and strict gates. Strong support for string pooling hypothesis, not instruction-level proof. Review generic short literals before future builds; retain strict P04, do not globally change compiler flags.
+## Next
+Obtain photos 1–9 and compare absolute balance across launches. P06-E M4 memory research begins with read-only review of pinned linker scripts, baseband ELF/map and shared-memory producer/consumer semantics. No RF activation, firmware flashing or new toolchain. Current M0 baseline remains P06D-F2, quantitative audit pending.
