@@ -1,0 +1,92 @@
+name: NEPTUN SDK P06E4C1 - combined reference qualification
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    paths:
+      - '.github/workflows/neptun_sdk_p06e4c1_combined.yml'
+      - 'neptun_hackrf_sdk/p06e4c1/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: neptun-sdk-infra01
+  cancel-in-progress: false
+jobs:
+  ui-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout SDK sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Early Git history and protected-source guard
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            test "$(git rev-parse --is-shallow-repository)" = false
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            git cat-file -e 'b97664eea6dbded5831ebd759e70f50a95be84b3^{commit}'
+            git merge-base --is-ancestor 'b97664eea6dbded5831ebd759e70f50a95be84b3' HEAD
+            git diff --exit-code 'b97664eea6dbded5831ebd759e70f50a95be84b3' -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06a_f3
+            echo GIT_HISTORY_AND_PROTECTED_SOURCES_PASS
+          } 2>&1 | tee evidence/E4B_git_preflight.log
+      - name: Check exact P04 validator hashes
+        working-directory: neptun_hackrf_sdk/p04
+        run: |
+          sha256sum -c <<'EOF'
+          dbd66280179564f1f2d62dc76ebd7626f7459a6f0e05f7bd5e3e94145806bf4a  audit_veneer.py
+          4ad45b043d6418820c32132c38d156901a71b6fcd246960b63d9d8d6783c7b79  compare_main_elf.py
+          c8422d9c24dfae73e278ba00d09f5543f0d9c822faf78671eeacf57a005aff3f  validate_m0.py
+          EOF
+      - name: Obtain P06E2 evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E_M4_BASELINE_EVIDENCE
+          run-id: 46434563382
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: baseline
+      - name: Obtain P01 reference
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Obtain qualified E4B-F2 ABI evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4BF2_ABI_EVIDENCE
+          run-id: 46450940370
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: abi
+      - name: Preflight exact input files and tools
+        run: |
+          set -euo pipefail
+          {
+            command -v python3
+            command -v readelf
+            test -s reference/mayhem/build/firmware/application/application.elf
+            test -s reference/mayhem/build/firmware/application/spec_an.ppma
+            test "$(git hash-object neptun_hackrf_sdk/p06e4a/validate_m4_baseline.py)" = 7fc5ae0046243e6672b8a2e19e619d6d67460c2d
+            test "$(git hash-object neptun_hackrf_sdk/p06e4b/abi_probe.py)" = 57a3910c651be800adf47788664ab4deabccf746
+            python3 -m py_compile neptun_hackrf_sdk/p06e4c1/validate_combined.py
+            echo COMBINED_INPUTS_PASS
+          } 2>&1 | tee evidence/E4C1_preflight.log
+      - name: Qualify combined reference and real-binary negative fixtures
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p06e4c1/validate_combined.py reference baseline abi evidence/E4C1_report.json | tee evidence/E4C1.log
+      - name: Verify protected source unchanged
+        run: |
+          git diff --exit-code 5b099c187309f5880509babbffad6b90504efc0c -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06a_f3 neptun_hackrf_sdk/p06d_f2
+      - name: Preserve evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_P06E4C1_COMBINED_EVIDENCE
+          path: evidence/
+          if-no-files-found: warn
