@@ -1,4 +1,4 @@
-name: NEPTUN SDK P06E4B - IPC ABI baseline
+name: NEPTUN SDK P06E4B-F1 - IPC ABI baseline
 on:
   push:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -46,6 +46,13 @@ jobs:
           test "$(git hash-object neptun_hackrf_sdk/p06d_f1/main.cpp)" = 7f9a501693a5eab9eb2c2ba2897b2734fc804c37
           test "$(git hash-object neptun_hackrf_sdk/p06d_f2/main.cpp)" = d15ccb3971f6fd7c94f99bbe8d9b63722cc66384
           mkdir -p evidence
+      - name: Obtain verified P01 evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
       - name: Checkout pinned upstream
         uses: actions/checkout@v4
         with:
@@ -55,6 +62,33 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           path: mayhem
+      - name: Preflight preparation dependencies and hashes
+        run: |
+          set -euo pipefail
+          {
+            test "$(git -C mayhem rev-parse HEAD)" = 834076356ef40c1cd5160a920ce6d912e83db427
+            test -z "$(git -C mayhem status --porcelain)"
+            git -C mayhem submodule status --recursive
+            if git -C mayhem submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
+            test -s mayhem/tools/update_external_tier_ld.py
+            test -s mayhem/firmware/application/external/external.cmake
+            test -s mayhem/firmware/application/event_m0.cpp
+            test -s mayhem/firmware/baseband/event_m4.cpp
+            test -s mayhem/firmware/common/portapack_shared_memory.hpp
+            test -s mayhem/firmware/common/message.hpp
+            test -s mayhem/firmware/common/fifo.hpp
+            test -s mayhem/firmware/common/memory_map.hpp
+            test -d evidence
+            sha256sum -c <<'EOF'
+          240e6a878373fa6b747864a62db08d1ea1e4ea0b89260faa9af25987ea4eeeab  reference/mayhem/build/firmware/application/application.elf
+          e681dfcd21ae4b9fc48f9c16fa47a08e8371b8a1042e0c9a4ad4513d13dc5c9f  reference/mayhem/build/firmware/portapack-mayhem-firmware.bin
+          EOF
+            test "$(git hash-object neptun_hackrf_sdk/p06e4b/abi_probe.py)" = 57a3910c651be800adf47788664ab4deabccf746
+            test "$(git hash-object neptun_hackrf_sdk/p06e4a/validate_m4_baseline.py)" = 7fc5ae0046243e6672b8a2e19e619d6d67460c2d
+            test "$(git hash-object neptun_hackrf_sdk/p06e4a/test_validator.py)" = 98e0e21ccb6ebfbbf0352b06b9fa7b30f48a0d4e
+            python3 -m py_compile neptun_hackrf_sdk/p05/prepare.py neptun_hackrf_sdk/p06a_f3/ipa_scope.py neptun_hackrf_sdk/p06e4b/abi_probe.py
+            echo PREPARATION_INPUTS_PASS
+          } 2>&1 | tee evidence/E4B_preflight.log
       - name: Isolate and register UI Lab only
         run: python3 neptun_hackrf_sdk/p05/prepare.py neptun_hackrf_sdk/p06d_f2/main.cpp
       - name: Apply source-local IPA options
@@ -87,6 +121,13 @@ jobs:
           set -euo pipefail
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/E4B_configure.log
           test -s build/compile_commands.json
+      - name: Check configured probe prerequisites and IPA scope
+        run: |
+          set -euo pipefail
+          test -s mayhem/build/firmware/flashsize.h
+          test -s mayhem/build/compile_commands.json
+          python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py verify
+          docker run --rm --network none --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'command -v python3; command -v arm-none-eabi-g++; command -v arm-none-eabi-objcopy; test "$(arm-none-eabi-g++ -dumpversion)" = 9.2.1' | tee evidence/E4B_probe_tools.log
       - name: Compile isolated M0 and M4 ABI probes
         run: |
           set -euo pipefail
@@ -94,11 +135,11 @@ jobs:
       - name: Verify P04 and F2 source still unchanged
         run: |
           test "$(git hash-object neptun_hackrf_sdk/p06d_f2/main.cpp)" = d15ccb3971f6fd7c94f99bbe8d9b63722cc66384
-          git diff --exit-code -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a
+          git diff --exit-code b97664eea6dbded5831ebd759e70f50a95be84b3 -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06a_f3
       - name: Preserve ABI evidence only
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_P06E4B_ABI_EVIDENCE
+          name: NEPTUN_P06E4BF1_ABI_EVIDENCE
           path: evidence/
           if-no-files-found: warn

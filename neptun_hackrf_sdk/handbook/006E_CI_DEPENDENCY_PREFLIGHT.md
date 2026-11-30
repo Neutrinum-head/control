@@ -1,0 +1,13 @@
+# 006E — P06E4B-F1 dependency preflight
+2026-11-30. Run 46445909410 PREPARATION FAIL, before toolchain/ABI compilation. Cause: removal of P01 artifact download while reusing p05/prepare.py, which unconditionally reads and verifies reference application.elf and firmware.bin. Original workflow and failed revision b97664eea6dbded5831ebd759e70f50a95be84b3 preserved by git history.
+## Dependency audit and correction
+- P01 artifact 15279832960 from run 46186100682, confirmed nonexpired via API. Restored exact existing download step from successful E2, actions:read, no new dependency/toolchain download. Both actual file hashes checked before prepare.py; artifact metadata alone is not file validation.
+- Pinned upstream checkout and recursive submodule status, clean tree, source/header presence, external.cmake and tier generator verified before prepare.
+- prepare.py, ipa_scope.py and abi_probe.py syntax checked; original script hashes retained. E4A script/test hashes checked; P04 original SHA checks retained.
+- prepare.py creates external source and tier files; ipa_scope.py depends on external registration and evidence directory. Both unchanged.
+- Configure in exact cached Docker image offline; CMake generates flashsize.h and compile_commands.json. Require both before probing; verify IPA scope from actual database. Check compiler, objcopy and Python availability inside same image.
+- Probe uses one command per event_m0/event_m4 TU; actual include/macro and command dependencies must still be confirmed by successful compilation. CMake configure-only is not a full build; generated/transitive header issues can still surface. No automatic fallback full build, package install or toolchain replacement.
+- Final git diff against failed revision for protected scripts and sources; evidence retained on failure. Original ABI probe and negative fixtures unchanged, no weakening of P04/E4A.
+## Prevention rule for all future CI edits
+Before removing or reordering a step, enumerate its outputs and all consumers, including indirect script inputs. Explicit preflight must verify required paths, provenance/hash, tool availability and generated files before use. Reuse qualified workflow blocks where possible. Separate preparation failure from compiler/ABI/test failure; archive evidence even when early stage fails. Do not claim unseen transitive inputs are validated until execution passes. This rule supplements 005C and must be included in ASCS skill.
+F1 CI pending, no runtime or installable release. Sources: GitHub cross-run artifact download docs and CMake CMAKE_EXPORT_COMPILE_COMMANDS documentation; pinned upstream CMakeLists, firmware/CMakeLists and compiler config; original prepare.py/ipa_scope.py/abi_probe.py.
