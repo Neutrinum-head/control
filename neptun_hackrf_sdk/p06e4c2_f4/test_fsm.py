@@ -109,7 +109,7 @@ int main(){
 '''
 with tempfile.TemporaryDirectory(prefix="neptun-fsm-") as d:
     p=pathlib.Path(d)/"test.cpp"
-    p.write_text(fsm+harness)
+    p.write_text("#include <cstdint>\n"+fsm+harness)
     exe=pathlib.Path(d)/"test"
     subprocess.run(["g++","-std=c++17","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
