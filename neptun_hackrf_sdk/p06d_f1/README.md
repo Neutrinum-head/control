@@ -1,0 +1,7 @@
+# P06D-F1 advanced memory lab
+
+Base: P06D-HW-02, 40/40 operator checks, 10 photos, 20 manual cycles. Stable corrected free balance 28904 bytes across four SAMPLE photographs. Minimum observed stable TOTAL FREE 28704 bytes. P06D and all P04 checks preserved.
+
+P06D-F1: BASE after startup with no owned blocks. BAL FREE = C+H+8F; DELTA BAL is current corrected free minus baseline (negative during live allocation, not intrinsically leak). MIN FREE is minimum sampled C+H since BASE, not continuous high-water telemetry. 2K/4K/8K hold one block until FREE or EXIT. 100/1000 repeat 256/512/1024 byte allocations, free middle then remaining; one complete cycle per visible frame, no buffer retained across automatic callbacks. STOP interrupts between callbacks. Hide stops auto test. Error sticky, new allocation blocked after error until exit. Guard before and after each allocation, 16 KiB sampled reserve; not atomic or a guarantee. No direct core allocation, no RF, no SD writes, no extra threads. Copy disabled. All gates from P06D unchanged; only added source hash check. Candidate is not hardware tested.
+
+Hardware plan: BASE after steady state, each 2K/4K/8K allocation then FREE, check OWN and balance returns, 100 then 1000 cycles, STOP test, exit with held buffer, reopen and compare settled BASE/BAL FREE. Record errors, min and delta; do not infer global absence of leaks. 12 KiB intentionally excluded. No firmware flashing.

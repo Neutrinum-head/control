@@ -1,0 +1,131 @@
+name: NEPTUN SDK P06DF1 - qualified cached toolchain
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    paths:
+      - '.github/workflows/neptun_sdk_p06d_f1_cached.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: neptun-sdk-infra01
+  cancel-in-progress: false
+jobs:
+  ui-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout SDK sources
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check exact P04 validator hashes
+        working-directory: neptun_hackrf_sdk/p04
+        run: |
+          sha256sum -c <<'EOF'
+          dbd66280179564f1f2d62dc76ebd7626f7459a6f0e05f7bd5e3e94145806bf4a  audit_veneer.py
+          4ad45b043d6418820c32132c38d156901a71b6fcd246960b63d9d8d6783c7b79  compare_main_elf.py
+          c8422d9c24dfae73e278ba00d09f5543f0d9c822faf78671eeacf57a005aff3f  validate_m0.py
+          EOF
+      - name: Verify preserved input lab and graphics source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/p06a/main.cpp)" = d9cf03b463833b4e1c35f662685303b4f8d6982d
+          test "$(git hash-object neptun_hackrf_sdk/p05/prepare.py)" = 28092a0d47e42a67c67b9f902e03e237295bc52d
+          test "$(git hash-object neptun_hackrf_sdk/p06a_f2/main.cpp)" = bb4a8f08ef01df388fc247a51b240a7323654e9e
+          test "$(git hash-object neptun_hackrf_sdk/p06a_f3/main.cpp)" = cd14b153f6da3fcb67367bbf1ef2031818187189
+          test "$(git hash-object neptun_hackrf_sdk/p06a_f3/ipa_scope.py)" = ee82443d483d5fc2ff8baf1f9a3f4b9c6d2b7734
+          test "$(git hash-object neptun_hackrf_sdk/p06b/main.cpp)" = 9f535f67ea9fc070d821279b5fdfbe3e6d900955
+          test "$(git hash-object neptun_hackrf_sdk/p06b_f1/main.cpp)" = c2b6b3ed1bdcbd9ed866e11563d9a8d876707c98
+          test "$(git hash-object neptun_hackrf_sdk/p06c/main.cpp)" = 5cea199e843686b39f0cddea541b554df54276fc
+          test "$(git hash-object neptun_hackrf_sdk/p06c_f1/main.cpp)" = 8ce1290ede6ba0a340e03d67f66b3220a01aeba3
+          test "$(git hash-object neptun_hackrf_sdk/p06c_f2/main.cpp)" = 3ee3800f64da2c1c5bc969746e5a594e059c55f6
+          test "$(git hash-object neptun_hackrf_sdk/p06d/main.cpp)" = 03ac639787be620faee4befa93770dc62c9f9cf3
+          test -s neptun_hackrf_sdk/p06d_f1/main.cpp
+          mkdir -p evidence
+      - name: Obtain verified P01 evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Checkout pinned upstream
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Isolate and register UI Lab only
+        run: python3 neptun_hackrf_sdk/p05/prepare.py neptun_hackrf_sdk/p06d_f1/main.cpp
+      - name: Apply source-local IPA options
+        run: python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py prepare
+      - name: Restore exact qualified image (no fallback download)
+        id: image_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify and load qualified image
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [ "$CACHE_HIT" != true ]; then
+            echo "INFRA BLOCKED: exact qualified toolchain cache unavailable" | tee evidence/toolchain-origin.txt
+            exit 1
+          fi
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c | tee evidence/image-check.log
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          image=neptun-toolchain:infra01
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker image inspect --format '{{.Id}}' "$image" > evidence/image-id.txt
+          docker run --rm --network none --entrypoint /bin/sh "$image" -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1; arm-none-eabi-gcc --version' > evidence/toolchain-versions.txt
+          echo CACHE_HIT > evidence/toolchain-origin.txt
+      - name: Build P06DF1 with qualified image and no container network
+        id: arm_build
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/build.log
+      - name: Verify actual compiler flag scope
+        run: python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py verify
+      - name: Full firmware and reference M4 QA
+        if: ${{ !cancelled() && steps.arm_build.conclusion == 'success' }}
+        run: python3 neptun_hackrf_sdk/p05/firmware_qa.py P06DF1_firmware_qa.json
+      - name: Mandatory unchanged P04 M0 gate
+        if: ${{ !cancelled() && steps.arm_build.conclusion == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p04/validate_m0.py \
+            reference/mayhem/build/firmware/application/application.elf \
+            mayhem/build/firmware/application/application.elf \
+            neptun_ui_lab mayhem/build/firmware/application/neptun_ui_lab.ppma \
+            | tee evidence/P06DF1_M0_QA.json
+      - name: Package candidate only after all gates pass
+        run: |
+          set -euo pipefail
+          python3 -c 'from pathlib import Path; b=Path("mayhem/build/firmware/application/neptun_ui_lab.ppma").read_bytes(); raise SystemExit(0 if b[16:32].rstrip(bytes(1))==b"NEPTUN P06D-F1" else "Wrong P06DF1 application name")'
+          mkdir release
+          cp mayhem/build/firmware/application/neptun_ui_lab.ppma release/neptun_memory_lab_p06d_f1.ppma
+          (cd release && sha256sum neptun_memory_lab_p06d_f1.ppma > SHA256SUMS.txt)
+      - name: Publish only approved static candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_MEMORY_LAB_P06DF1_STATIC_PASS
+          path: release/
+          if-no-files-found: error
+      - name: Preserve evidence even on gate rejection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_MEMORY_LAB_P06DF1_EVIDENCE
+          path: |
+            evidence/
+            mayhem/build/firmware/application/application.elf
+            mayhem/build/firmware/application/application.map
+          if-no-files-found: warn
