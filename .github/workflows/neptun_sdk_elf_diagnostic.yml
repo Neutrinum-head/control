@@ -1,0 +1,58 @@
+name: NEPTUN SDK - ELF rejection diagnostics
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    paths:
+      - '.github/workflows/neptun_sdk_elf_diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify unchanged P04
+        working-directory: neptun_hackrf_sdk/p04
+        run: |
+          sha256sum -c <<'EOF'
+          dbd66280179564f1f2d62dc76ebd7626f7459a6f0e05f7bd5e3e94145806bf4a  audit_veneer.py
+          4ad45b043d6418820c32132c38d156901a71b6fcd246960b63d9d8d6783c7b79  compare_main_elf.py
+          c8422d9c24dfae73e278ba00d09f5543f0d9c822faf78671eeacf57a005aff3f  validate_m0.py
+          EOF
+      - name: Obtain P01 reference
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: p01
+      - name: Obtain P06D accepted evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_MEMORY_LAB_P06D_EVIDENCE
+          run-id: 46317598407
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: p06d
+      - name: Obtain P06DF1 rejected evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_MEMORY_LAB_P06DF1_EVIDENCE
+          run-id: 46422495300
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: p06df1
+      - name: Localize normalized text differences
+        run: |
+          command -v readelf
+          python3 neptun_hackrf_sdk/diagnostics/elf_text_delta.py p01 p06d p06df1 evidence/ELF_TEXT_DELTA.json
+      - name: Preserve diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_ELF_TEXT_DELTA_P06DF1
+          path: evidence/
+          if-no-files-found: warn

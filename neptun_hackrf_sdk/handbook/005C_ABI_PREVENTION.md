@@ -1,0 +1,10 @@
+# NEPTUN SDK — PREVENTION-01 / 30.11.2026
+P06DF1-CI-02: BUILD PASS, IPA scope PASS, reference M4 5/5 PASS, firmware and P04 reject (unexplained .text byte difference). P06D remains hardware-qualified 40/40. No candidate publication.
+## Mandatory next-development rules
+1. Before editing: check baseline commit, qualified toolchain, exact P04 hashes, SDK handbook, previous rejected variants. List new APIs, template instantiations, ownership/lifetime and callbacks; check pinned headers and reference symbols. Reference symbol availability is not sufficient ABI proof.
+2. Divide new functionality into independently measurable deltas. Preserve accepted source. First test balance/UI, then larger allocation, then cooperative event test; do not combine unqualified changes. Reuse accepted idioms. Changes in template instantiations, virtual methods, inline helpers and compiler options are ABI-risk items, not automatic rejection.
+3. Compile candidate object and link M0 early if validated build dependencies permit. Reuse exact qualified toolchain and existing build objects only after verifying provenance, flags, dependency hashes; never silently create a replacement toolchain. Early check is diagnostic, not release certification. Benchmark this optimization separately before adopting.
+4. On any rejection, generate normalized ELF diff with addresses, byte ranges and symbol ownership, compare accepted and rejected ELF. If required, inspect ARM disassembly using qualified toolchain. No speculative blanket compiler flag changes. One hypothesis per experiment. Keep evidence for failed variants.
+5. Final unchanged P04 plus full firmware/M4 QA, exact compiler flags, publish only on all-pass. Hardware tests remain separate. No bypasses, no firmware flashing.
+## Current diagnostic
+Read-only workflow uses existing P01/P06D/P06DF1 artifacts, pinned run IDs, reference ELF hash, exact P04 scripts. Reports normalized .text byte differences and overlapping symbols; unowned bytes remain visible. Does not claim instruction-level root cause. Does not compile firmware or publish PPMA. Current status: diagnostic pending.
