@@ -1,4 +1,4 @@
-name: NEPTUN SDK P06E4B-F1 - IPC ABI baseline
+name: NEPTUN SDK P06E4B-F2 - IPC ABI baseline
 on:
   push:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -20,7 +20,20 @@ jobs:
       - name: Checkout SDK sources
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Early Git history and protected-source guard
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            test "$(git rev-parse --is-shallow-repository)" = false
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            git cat-file -e 'b97664eea6dbded5831ebd759e70f50a95be84b3^{commit}'
+            git merge-base --is-ancestor 'b97664eea6dbded5831ebd759e70f50a95be84b3' HEAD
+            git diff --exit-code 'b97664eea6dbded5831ebd759e70f50a95be84b3' -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06a_f3
+            echo GIT_HISTORY_AND_PROTECTED_SOURCES_PASS
+          } 2>&1 | tee evidence/E4B_git_preflight.log
       - name: Check exact P04 validator hashes
         working-directory: neptun_hackrf_sdk/p04
         run: |
@@ -140,6 +153,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_P06E4BF1_ABI_EVIDENCE
+          name: NEPTUN_P06E4BF2_ABI_EVIDENCE
           path: evidence/
           if-no-files-found: warn
