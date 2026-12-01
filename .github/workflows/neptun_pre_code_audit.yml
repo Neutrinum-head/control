@@ -1,0 +1,22 @@
+name: NEPTUN SDK PRE-CODE AUDIT self-test
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - experiment/neptun-hackrf-sdk-infra01
+    paths:
+      - '.github/workflows/neptun_pre_code_audit.yml'
+      - 'neptun_hackrf_sdk/pre_code_audit/**'
+permissions:
+  contents: read
+jobs:
+  host-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test source audit and known F1/F2 regression
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s neptun_hackrf_sdk/pre_code_audit -v

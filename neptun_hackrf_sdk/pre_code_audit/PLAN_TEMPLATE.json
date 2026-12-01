@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "REPLACE with component and purpose",
+  "baseline": "REPLACE with exact 40-character qualified commit",
+  "sdk_toolchain": "REPLACE with pinned SDK, compiler/cache provenance",
+  "api_evidence": "REPLACE with inspected declarations and reference imports",
+  "memory_lifecycle": "REPLACE with ownership, allocation and lifetime assessment",
+  "placement_review": "REPLACE with relevant handbook lessons and planned mitigations",
+  "test_plan": "REPLACE with host, early ARM/ELF, final and hardware gates",
+  "rollback": "REPLACE with immutable qualified rollback version",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/REPLACE/main.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
