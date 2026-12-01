@@ -1,0 +1,8 @@
+# 010I — A03-F3 RECT/HANN display evidence
+2026-12-01. Visual comparison PASS for offline file display only. Baseline A03-F3, previous HW-01 10/10 (010G), numerical reference 010H.
+## Operator photographs
+- IMG_20261201_230607_262.webp, 171944 bytes, locally verified SHA256 be2d5a6f4350510dc8205bcf0ddcdcf8e1bac7951227cf6a54f2fa43f58495ae: grouped FILE DATA / OFFLINE, RECT HALF BIN and HANN HALF BIN, SNAPSHOT OK. Visible lower sidelobes in Hann representation. Group mode intentionally still uses vertical bars.
+- IMG_20261201_230636_706.webp, 142192 bytes, locally verified SHA256 0215aa967de00c71f0d4e90e5f7172fd672bea55f805554679a2847ad8d122da: RECT DETAIL, connected step trace, amplitude grid 0 to -80 dBFS, endpoints 1000 and 1500 Hz, SNAPSHOT OK.
+Photographs are supplied in conversation; this repository report records their hashes, not the image bytes. Hann DETAIL was not separately photographed; no need to repeat the already qualified display test. Frequency endpoints are synthetic metadata, not RF measurements. Numerical levels and ENBW come from host reference 010H, not independent measurements from photographs. No claim of target Hann processing or calibrated dBm. Source: https://www.ni.com/en/shop/data-acquisition/measurement-fundamentals/analog-fundamentals/understanding-ffts-and-windowing.html .
+## Decision
+Close this visual comparison. A03-F3 remains qualified offline baseline. Target Hann, channel editor, individual/group controls, and controlled laboratory physical input remain open. A04-F1 is not implemented or qualified; lifecycle risk 010C remains. No new firmware, code, workflow, dependency or CI run. Preserve existing artifacts and architecture 010B–010E.
