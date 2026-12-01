@@ -14,5 +14,10 @@
       "reference": "neptun_hackrf_sdk/a03_f2/main.cpp"
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "4eaf84bf126d76dca8f81bfaeb8dae320ffa10d265418c962d572d54f1a59295": "Existing destructor override dispatches only to the locally owned live or synthetic shutdown path; no new vtable entry. Stock RX is disabled before synchronous shutdown, and unowned cores are never shut down.",
+    "81f5896baaa581e967a65b1e9869822215409a4fdcf2788117bb0d4911a2a3b9": "Existing title override; shorter version text only. No new virtual entry or generic template.",
+    "0c03e28449df51ee7cff14b3e7a694c11dfe5694c0cc9fd4ace98f8ed5b939a7": "Existing owned Button callback idiom; opens a single fixed bench preview and checks cold core, frequency and bias; no receiver start until separate arm and confirmation.",
+    "b59bcd3245a2d7a91ce137ee7f13bd122e0fd2e9e74cc1d35ee4aaa4ccd22618": "Existing exit callback preserves synthetic error lock and adds a lock when owned live M4 cannot be shut down synchronously. Destructor handles owned teardown."
+  }
 }
