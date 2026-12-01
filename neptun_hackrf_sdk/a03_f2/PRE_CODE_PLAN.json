@@ -14,5 +14,7 @@
       "reference": "neptun_hackrf_sdk/a03_f1/main.cpp"
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "a0afcbd704c2b4d1dbd47a3218f74957d24f34297155d3abe093aeb6ff28617b": "Existing title override, only version text changes, no vtable or signature change. Existing callback/heap API reused; allocation and free sites reduced to one."
+  }
 }
