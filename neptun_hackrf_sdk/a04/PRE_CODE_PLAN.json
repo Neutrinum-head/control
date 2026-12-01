@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "A04 first live RX bench view integrated into A03-F2 root; fixed conducted laboratory center, stock P SPE wideband FFT, no sweeps/tracking/recording/transmission; connected raw trace",
+  "baseline": "89217e52b7b1dbb1b848dc6c65edee273e6914b5",
+  "sdk_toolchain": "Reuse exact Mayhem PRALINE 834076356ef40c1cd5160a920ce6d912e83db427, A03-F2 CI 46691629884 and qualified ARM image. No new toolchain, dependencies, global flags, linker changes. Keep previous offline and synthetic versions and gates.",
+  "api_evidence": "Pinned baseband_api.hpp aefb1854fbdba155e7525b2811b421b94b64bbc2; baseband_api.cpp cc08e0392246e9f430e2ff229a4afec140b51a20 stock is_image_running/run_image/shutdown/set_spectrum/streaming start/stop. receiver_model.hpp 89a2fe2c936bde6031467a2fd6bb1551383430fd and cpp e94a2f6c6321ee1fe958ef2432be10efff3b8385 verify setters, enable/disable, SpectrumAnalysis zero tuning offset, antenna bias global. portapack.hpp 315bebc51afb1ebf2c67dd802d6fd77ba39ddde8. proc_wideband_spectrum.cpp 769d3689361d2c0da560953c745f66b18b840742, SpectrumCollector 31d5780b9a22590440443918001c091223700bbd and ui_spectrum.hpp/cpp 5a732fc32c57354a4bc1ff511ada154c3e901e82/d1492675e85227e1f4a8eb3621830412078af6a8: native ChannelSpectrumConfig FIFO and stock raw bins. message.hpp d24c46bf8153ad8316e29a6b3e9fe6faeced3d34, fifo.hpp f8efc0178fa79d405349528954df27e7a563f808. Stock native image PSPE; no new RF driver. Exact imports and data ABI still require ARM gates.",
+  "memory_lifecycle": "One root and existing plot, one ChannelSpectrum member and borrowed native FIFO valid only while owned stock M4 running/ready. Bounded drain, no recording/SD writes. Explicit cold start, separate arm and start, reject busy or bias enabled or wrong bench center. RX-only, gains minimum, restore saved accessible rate/mode/gain settings after disable, no persistent tuning write. Cold reboot required after stop; on invalid core avoid blocking streaming/stop calls, disable owned RX and require cold restart. Do not reset unowned M4. Native synchronous run/shutdown stock panic/block risk retained, hardware test required.",
+  "placement_review": "Retain A03-F2 fixed filename source verbatim. Reuse qualified Point/Rect and draw_vline/hline, no nested view/new templates except existing stock FIFO out and MessageHandlerRegistration pattern. Prior 005C/005D/006L/006T/008C/009A/009B rules retained. Candidate imports/sections can reject; no waivers. New stock image use is bench only, no automatic profile-to-frequency mapping.",
+  "test_plan": "Retain A03/F1/F2 host/audit guards, early ARM import+section checks, layout, ABI, full build and combined gates. Verify native FFT shift ordering, connected trace geometry, source lifecycle guards and no RX start in file/synthetic paths. Hardware separate: shielded conducted generator, attenuation, no bias, fixed operator-selected 100 MHz center, observed noise floor and tone movement/amplitude, STOP/EXIT and cold reboot. This is not calibration or automated multi-band RF.",
+  "rollback": "A03-F2 source commit 89217e52b7b1dbb1b848dc6c65edee273e6914b5, artifact 15513145340, CI SUCCESS; operator reported all ten HW checks pass via screenshot 2026-12-01. Preserve all files; only one NME2 app on SD. No firmware flashing.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04/main.cpp",
+      "reference": "neptun_hackrf_sdk/a03_f2/main.cpp"
+    }
+  ],
+  "reviews": {}
+}
