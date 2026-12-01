@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "A03-F2: one fixed-size filename and one read-only File load path for JSON and offline snapshots",
+  "baseline": "4ce1536ba03aeea61cda2421e8d9406e3fae1982",
+  "sdk_toolchain": "Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 and exact A03-F1 CI toolchain and flags; no new dependencies or global options.",
+  "api_evidence": "Pinned file.hpp blob 45c2cfc68831889c977ff867804dc0f7d099664c. Actual F1 ZIP SHA256 d092ccf3668f488999ffb0788ecdfa42292a1649551246e3f4da42af91b7f957 and object SHA256 5fce932b0bdba3a0bdd1fb9df4fb33ae534e53fe57b8d927772f906a5bf95ffa verified. open_failed+0x20 R_ARM_THM_CALL to _M_construct; generic unknown-length path yields 92-byte function and 24-byte basic_string::_M_create literal. F2 hypothesis: reuse hardware-qualified P08A-F2 literal-array path idiom directly, with no pointer wrapper and same 42-character length for both file types.",
+  "memory_lifecycle": "Reuse a single local File, bounded transient heap and read/free paths. For offline mode validate active profile and exact snapshot size before allocation, preserve active on failures, copy valid snapshot before freeing. No radio or storage write. JSON profile remains unchanged; offline extension changed from unreleased .nsp to .nsp1 to preserve exact length.",
+  "placement_review": "Review 005C, 006L, 008C, 009A: do not introduce another unknown-length path helper. Keep direct known array construction and qualified default read-only open; explicit character replacements in fixed positions; no new global flags, linker or gate changes. Check actual ARM relocations, not just the source scan.",
+  "test_plan": "PRE-CODE scan; source guard one path expression, same fixed length, NUL, correct slot; preserve A03 and F1 host tests, native ARM import/placement/full gates, only release on STATIC PASS. Actual source risk findings reviewed individually. No hardware claim until new PPMA tested.",
+  "rollback": "Preserve P08A-F2 HW 10/10, A03 and F1 evidence and code. No flash or RF activation.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a03_f2/main.cpp",
+      "reference": "neptun_hackrf_sdk/a03_f1/main.cpp"
+    }
+  ],
+  "reviews": {}
+}
