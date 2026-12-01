@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "component": "A03-F3 offline single-channel display quality: connected trace and numbered dBFS grid in FILE DETAIL only. No change to RF acquisition, M4, DSP, profile format, or live control.",
+  "baseline": "54f7598022db0eb82ce8acedbaed8831e156d80e",
+  "sdk_toolchain": "Use A03-F2 exact PRALINE 834076356ef40c1cd5160a920ce6d912e83db427 and existing qualified CI image; no new toolchain, SDK, dependencies or global flags.",
+  "api_evidence": "A03-F2 main.cpp 45b0bd62ddfa857d1a0c64a9f02f3f1ea9a7d219; ui_painter.hpp 926d389b0f27c0f1204c69333452c852b89eab22 declares draw_hline, draw_vline, draw_string and draw_rectangle. A04 import audit did not reject draw_hline; exact A03-F3 import/placement still mandatory. 010F documents current quantized bars and scale.",
+  "memory_lifecycle": "No new heap, thread, M4 image, ownership or file writes. Render stored snapshot values only, maintain old FILE/SYN status, fixed stack locals. No new receiver calls.",
+  "placement_review": "Reuse direct Point/Rect, existing root, literal draw_string and existing qualified filename block. No new switch/pointer tables or new virtual entries. Explicit review of changed title override only; check actual compiler section placement, no waivers.",
+  "test_plan": "Keep every A03-F2 host/pre-code/import/placement/ABI/firmware/combined gate. Add source check for only permitted offline plot and version changes, exhaustive bounds of trace and grid, preserve input parser and wire source. CI plan and scan before target preparation; local full git checkout unavailable, plan is committed before source and actual plan command runs in CI. Hardware visual verification separately.",
+  "rollback": "A03-F2 commit 89217e52b7b1dbb1b848dc6c65edee273e6914b5, CI 46691629884, HW 10/10; keep existing artifacts and one NME2 app in /APPS.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a03_f3/main.cpp",
+      "reference": "neptun_hackrf_sdk/a03_f2/main.cpp"
+    }
+  ],
+  "reviews": {
+    "cbbc512e2fc7a8f0a6cc85212cdf955060acd358c92aa5d5cc11a6842d66c1a5": "Existing virtual title override retains exact signature and implementation structure; only string literal version suffix changes, no new vtable entry."
+  }
+}
