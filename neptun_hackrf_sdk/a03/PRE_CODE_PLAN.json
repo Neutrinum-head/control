@@ -34,5 +34,13 @@
       "reference": null
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "4ff69fa2b584c7401d4af5a5afd0ea4d3792c8cb3afbb07bbc781d22e21d27d6": "Existing F2 title override; only literal version label changes; no new vtable entry.",
+    "b472d8e6aee28b925d2193c67d9a879ff78a4aab17d2ea4a945efaefd3aba80a": "Existing focus override adds an owned member button in offline mode; no change in signature or virtual method count.",
+    "d9833e4150593470b617a43462331b3390dcb25171d373e0804c1923fce26847": "Same qualified F2 chHeapAlloc API, exact validated file length at most 1164 bytes, null handled, allocation lifetime only synchronous load.",
+    "f5c728d8a580338d04968bf2030210b4514049281a2004c3b02051d4a3dcbd8b": "Same F2 chHeapFree API; exactly one unconditional free after successful allocation, before any failure return and after copying validated bins.",
+    "970c2e11177900af02f2f7ca551b84c1c24c70a8311a7c732c3629a87598a86e": "F2 member Button on_select idiom, callback bound to owning root, only synchronous read-only file loading, no M4 ownership change.",
+    "594d01af8ea443aa4af827107c1636ddd6fe7e0b900a782b19274a99d62addfe": "F2 owned Button callback pattern; toggles local plot state only, available solely in offline preview, no RF or file access.",
+    "816451aebf956811b78980dd0f722d0f38ef2bb079d1337de66a4cceb035eff8": "F2 owned Button callback pattern; increments bounded existing channel index only when offline detail is active."
+  }
 }
