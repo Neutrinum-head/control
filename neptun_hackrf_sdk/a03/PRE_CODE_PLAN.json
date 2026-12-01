@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "A03: read-only offline laboratory I/Q spectrum analysis and profile-matched file snapshots, with explicit offline labels and detail frequency axis; retain qualified synthetic mode",
+  "baseline": "878e47ad97ca498cbbfeac77b7d405ba3d8a355a",
+  "sdk_toolchain": "Mayhem 834076356ef40c1cd5160a920ce6d912e83db427; reuse exact qualified P08A-F2 workflow/toolchain image, no new dependencies or fallback downloads; F2 CI 46677387793, HW 10/10.",
+  "api_evidence": "Reuse F2 File::open/read/size and chHeapAlloc/chHeapFree, Painter draw_string/draw_rectangle/draw_vline, Point/Rect, Button and one root View. No new receiver, RF, DMA or shared-memory APIs; P07A FFT/IPC and F2 parser unchanged. Host Python stdlib processes user-supplied C8 recordings with explicit metadata.",
+  "memory_lifecycle": "Bound snapshot to 8 records of 144 bytes plus 8-byte header and checksum (1164 bytes); transient heap only in explicit read before display. Verify all bytes and metadata before changing active plot. Offline view never starts M4. Keep one View, existing caches, cold-boot synthetic lifecycle, no microSD writes or flashing.",
+  "placement_review": "Reviewed 005C, 005D, 006L, 006T, 008A-C, mandatory coding rules. Direct Point/Rect coordinates, no padded string arrays, no new nested View, no generic switch tables, bounded named helpers. Review newly added callbacks and allocation paths against existing F2. Pin every source and preserve exact placement/ABI validators.",
+  "test_plan": "Run PRE-CODE plan+scan before target prep; host tests for FFT known tones, averaging, range metadata and corruption/truncation; exact ARM compile-only/import/placement, full immutable firmware/ABI/static gates, later hardware file/axis/display tests. No live RF or claim of actual lab measurements until user supplies records.",
+  "rollback": "Unchanged P08A-F2 commit e8f75cd6ac4d6fa4dda26c1555d6998ff1d94fa0, existing NME2 PPMA and HW-01 evidence; keep only one NME2 application in /APPS.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a03/main.cpp",
+      "reference": "neptun_hackrf_sdk/p08a_f2/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a03/profile_reader.hpp",
+      "reference": "neptun_hackrf_sdk/p08a_f2/profile_reader.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a03/snapshot.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a03/test_snapshot.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a03/iq_to_snapshot.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a03/test_iq_to_snapshot.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
