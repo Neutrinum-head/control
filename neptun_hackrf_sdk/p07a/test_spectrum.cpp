@@ -29,7 +29,8 @@ int main(){
         neptun_spectrum::publish(mem,f);
         assert(neptun_spectrum::read(mem,got));++checks;
         assert(got.seq==seq&&got.tick==f.tick&&got.fft_ticks==1&&std::memcmp(f.bars,got.bars,128)==0);++checks;
-        for(unsigned k=0;k<256;++k)assert(mem[k]==0xA5);++checks;
+        for(unsigned k=0;k<256;++k) { assert(mem[k]==0xA5); }
+        ++checks;
     }
     // Flip every packet byte; each single-byte mutation must be rejected.
     for(unsigned k=0;k<neptun_spectrum::packet_size;++k){mem[256+k]^=1;assert(!neptun_spectrum::read(mem,got));mem[256+k]^=1;++checks;}

@@ -131,12 +131,12 @@ jobs:
           test "$(git hash-object neptun_hackrf_sdk/p07a/spectrum_frame.hpp)" = a4c00ce485f597f9ba09c15828801dfcc8875e45
           test "$(git hash-object neptun_hackrf_sdk/p07a/spectrum_wire.hpp)" = db6aa194d1ea645e533f101a3077c07fadf31ac0
           test "$(git hash-object neptun_hackrf_sdk/p07a/test_fsm.py)" = 5055d29ee7e90187dcbffe1c0b64ee0a99cef814
-          test "$(git hash-object neptun_hackrf_sdk/p07a/test_spectrum.cpp)" = c4324c7bcf6ade12a400477f9bc9d87008bb26a3
+          test "$(git hash-object neptun_hackrf_sdk/p07a/test_spectrum.cpp)" = cf9d4c6377cde16a86093e1eb6b4a33682a65fc7
           python3 -m py_compile neptun_hackrf_sdk/p07a/*.py
           python3 neptun_hackrf_sdk/p07a/test_fsm.py | tee evidence/P07A_fsm_host.log
           g++ -std=c++17 -Wall -Wextra -Werror -O2 neptun_hackrf_sdk/p07a/test_spectrum.cpp -o /tmp/neptun_p07a_spectrum
           /tmp/neptun_p07a_spectrum | tee evidence/P07A_spectrum_host.log
-          grep -F 'P07A HOST PASS:' evidence/P07A_spectrum_host.log
+          grep -Fx 'P07A HOST PASS: 2121 checks; reference DFT, not native ARM FFT' evidence/P07A_spectrum_host.log
       - name: Obtain verified P01 evidence
         uses: actions/download-artifact@v4
         with:
