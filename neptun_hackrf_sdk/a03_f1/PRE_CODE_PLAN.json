@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "A03-F1: consolidate read-only filesystem path construction at one target-local call site; offline snapshot only",
+  "baseline": "47b0cc185160e906e33f75133b6b1ebbb740766f",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, exact F2/A03 qualified toolchain and workflow gates unchanged.",
+  "api_evidence": "Pinned file.hpp blob 45c2cfc68831889c977ff867804dc0f7d099664c: path(const char16_t* const s):_s{s}; File::open(const path&,bool read_only=true,bool create=false). A03 object actual relocations load+0x36 and load_snapshot+0x4c both call u16string constructor; constructor+0x20 calls _M_construct. Verified archive and object SHA. Reuse same API at single target-local noipa function.",
+  "memory_lifecycle": "No new allocation logic, buffers, file ownership, path lifetime or device behavior. File& borrowed only synchronously; temporary path destroyed after open returns. Explicit read-only, no create. Preserve parser and offline source guards, no live RF.",
+  "placement_review": "005C, 006L, 008C and coding rules: repeated inline/template calls can produce global sections. Use existing qualified noipa idiom to stop helper cloning, retain one path construction call site. Compiler outcome remains unproven until exact ARM object audit.",
+  "test_plan": "Source scan and guard exactly one path constructor; retain all A03 host tests and exact import/placement/ABI/full build gates. No waivers, no new dependencies. New hardware test only after STATIC PASS.",
+  "rollback": "Keep A03 failed evidence and P08A-F2 hardware-qualified PPMA intact. No flash or SD modification.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a03_f1/main.cpp",
+      "reference": "neptun_hackrf_sdk/a03/main.cpp"
+    }
+  ],
+  "reviews": {}
+}
