@@ -8,6 +8,7 @@
 #include "idle_cpu.hpp"
 #include "native_fft.hpp"
 #include "spectrum_wire.hpp"
+#include "rx_result.hpp"
 #include "rx_lifecycle.hpp"
 #include "rx_m4_adapter.hpp"
 #include <memory>
@@ -54,14 +55,22 @@ public:
                !physical_attempted && active && shared_memory.request_m4_performance_counter==0){
                 physical_attempted=true;
                 active=false; // Never publish a synthetic frame in a physical session.
-                if(!physical_lifecycle.start(1))return;
+                if(!physical_lifecycle.start(1)){
+                    neptun_rx_result::publish(shared_memory.bb_data.data,neptun_rx_result::Status::Fault);
+                    return;
+                }
                 const auto result=neptun_rx::capture();
                 if(result==neptun_rx::CaptureStatus::OwnershipFault){
                     physical_lifecycle.fault(1);
+                    neptun_rx_result::publish(shared_memory.bb_data.data,neptun_rx_result::Status::Fault);
                     return;
                 }
                 if(result==neptun_rx::CaptureStatus::Complete){
-                    physical_lifecycle.ready(1);
+                    if(!physical_lifecycle.ready(1)){
+                        physical_lifecycle.fault(1);
+                        neptun_rx_result::publish(shared_memory.bb_data.data,neptun_rx_result::Status::Fault);
+                        return;
+                    }
                     const auto before=chTimeNow();
                     neptun_dsp::spectrum(work,power,[](std::size_t n){
                         const auto v=neptun_rx::samples[neptun_rx::capture_samples-neptun_dsp::bins+n];
@@ -72,10 +81,20 @@ public:
                     frame.seq=1;frame.tick=chTimeNow();
                     neptun_spectrum::publish(shared_memory.bb_data.data,frame);
                 }
-                physical_lifecycle.stop(1);
-                // capture() only returns a non-fault result after disarming and
-                // retiring its callbacks. No worker or subsequent publisher exists.
-                physical_lifecycle.confirm(1,{true,true,true,true});
+                // capture() returns a non-fault result only after disarming and
+                // retiring callbacks. No worker or subsequent publisher exists.
+                if(!physical_lifecycle.stop(1)||
+                   !physical_lifecycle.confirm(1,{true,true,true,true})||
+                   !physical_lifecycle.release_allowed()){
+                    physical_lifecycle.fault(1);
+                    neptun_rx_result::publish(shared_memory.bb_data.data,neptun_rx_result::Status::Fault);
+                    return;
+                }
+                const auto status=result==neptun_rx::CaptureStatus::Complete?neptun_rx_result::Status::Complete:
+                    (result==neptun_rx::CaptureStatus::NoData?neptun_rx_result::Status::NoData:
+                    neptun_rx_result::Status::DmaError);
+                // The committed result follows the frame and quiescence evidence.
+                neptun_rx_result::publish(shared_memory.bb_data.data,status);
             }
             return;
         }

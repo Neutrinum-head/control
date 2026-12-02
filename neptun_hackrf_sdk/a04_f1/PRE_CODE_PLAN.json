@@ -38,5 +38,7 @@
       "reference": null
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "79a1cfa9d1a5ba7a27609f1efa0c3deb4989bbbd6952daa5c4142f5c7843bfcc": "Existing A03-F3 virtual title slot only; change version text, no new virtual entry. Exact ARM import/placement and full linked gates retained."
+  }
 }
