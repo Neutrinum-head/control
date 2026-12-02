@@ -1,0 +1,41 @@
+name: NEPTUN A04-F1 lifecycle host only
+on:
+  push:
+    branches:
+      - experiment/neptun-hackrf-sdk-infra01
+    paths:
+      - 'neptun_hackrf_sdk/a04_f1/HOST_PRE_CODE_PLAN.json'
+      - 'neptun_hackrf_sdk/a04_f1/rx_lifecycle.hpp'
+      - 'neptun_hackrf_sdk/a04_f1/test_lifecycle.cpp'
+      - '.github/workflows/neptun_a04_f1_lifecycle_host.yml'
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Existing plan and scan (host subset)
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = 75215620d65e03d1a4e8df50b1d52fd801c96ca0
+          git diff --exit-code fded1efdeba9619384d4990706845e9c5dc2d44d -- neptun_hackrf_sdk/a03_f3 neptun_hackrf_sdk/p07a neptun_hackrf_sdk/pre_code_audit neptun_hackrf_sdk/a04_f1/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f1/HOST_PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f1/HOST_PRE_CODE_PLAN.json
+      - name: Exact locally tested source and host tests
+        working-directory: neptun_hackrf_sdk/a04_f1
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'EOF'
+          286a674fc559868dfa1bcc6c9f832aba7138e093e6e9dd3378f9dcab04de2463  rx_lifecycle.hpp
+          331798167d79f54337ba190fd4fda2e8c8b0ed7fb3dd9e769e4127354d71910b  test_lifecycle.cpp
+          EOF
+          g++ --version
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 test_lifecycle.cpp -o /tmp/neptun_lifecycle_host
+          /tmp/neptun_lifecycle_host
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all test_lifecycle.cpp -o /tmp/neptun_lifecycle_ubsan
+          /tmp/neptun_lifecycle_ubsan
