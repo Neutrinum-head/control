@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "A04-F3: live repeated finite-block spectrum of own conducted laboratory generator; repeatable START/STOP/EXIT, no normal power cycle. Fixed 99 MHz measurement center for 100 MHz bench tone, no sweep, recording, demodulation, identification, tracking or TX.",
+  "baseline": "40799dcfb3a49c70a030d35c4ff85699e184fe3e",
+  "sdk_toolchain": "Preserve exact pinned PRALINE 834076356ef40c1cd5160a920ce6d912e83db427, qualified cached compiler and P01 ELF. A04-F2 static PASS 46966329688 artifact 15652172772; HW report 2026-12-02: first RX frame and snapshot status displayed, generator tone not seen, no dynamic update or restart; not RF qualification.",
+  "api_evidence": "Use same previously qualified stock M0 APIs, M4 SGPIO and GPDMA conventions, no new low-level calls. In pinned baseband_api.cpp shutdown() ACK and 20ms wait do not explicitly clear baseband_ready. M4 event_m4.cpp sets ready at run start, exits dispatcher after shutdown. Own M4 final cleanup: destroy dispatcher, clear only NEPTUN 256..511 wire after verified quiescence, DMB, clear ready at end of main; M0 checks wire empty, ready false, message null and no panic after normal stock shutdown. No writes to ready from M0, no unowned reset or clearing stale data. Keep existing stock shutdown and internal BBRunning guard; M4 exit completion hardware still to test. Pinned radio.cpp RX direction enables FPGA DC block; exact center CW may be attenuated, not proven; 0dB gains in F2 also possible. Move fixed center to 99MHz with moderate LNA/VGA 16dB each, RF amp off, generator 100MHz through suitable attenuation, nominal axes 89..109MHz. No FPGA changes or claims of calibration.",
+  "memory_lifecycle": "One M4 image per app open, M0 keeps owned image idle during STOP. Repeated synchronous finite block request at 250ms cadence while started; no permanent worker or continuous stream. M4 SGPIO init once per image, configure each burst, GPDMA finite LLI, disarm and prove inactive, retire handlers before FFT/result. Previous capture must reach Quiescent, monotonically increasing session, sticky fault on ownership failure. Same lifecycle type with Restart::Qualified as candidate policy only; hardware qualification pending. New wire v2 16 bytes 416..431 within old reserved 256..511, distinct status and sequence/complement, single writer, commit last, current expected sequence checked M0; no stale frame. RF remains enabled while running; STOP immediately disables owned RX and restores prior settings; START may resume within same M4; EXIT/destructor stops owned RF then stock shutdown only if quiescent. Normal shutdown cleanup by own M4, check postconditions, never clear foreign IPC or ready. No restart on uncertain ownership, fail closed. No critical storage change. M0 synchronous event can briefly block UI during bounded capture; no claim hard real-time timeout of stock synchronous API.",
+  "placement_review": "Derive A04-F2 M0 and A04-F1 M4 into new folder, retain all existing M0/ELF/ABI/stack/full firmware gates, no global changes or shared driver modifications. Existing result wire tests retained as historical; new v2 direct host tests for sequence mismatch, corruption and repeated transactions. Keep original p07a spectrum schema and lifecycle. Preserve old workflows and artifacts.",
+  "test_plan": "Actual plan/scan, direct new wire host tests, original full static gates. HW acceptance with controlled conducted own CW generator 100MHz: moving/visible spectrum, increasing frame counter, tone appears near +1MHz, STOP freezes and disables RF, START resumes without reboot, EXIT returns to menu, reopen NEPTUN and repeat 3 times without power cycle. If tone absent inspect actual tuning/gain/AFE/SGPIO; no RF PASS until generator response seen. Timing nominal 4 Hz, not measured. Hardware NOT TESTED.",
+  "rollback": "A03-F3 qualified offline rollback; A04-F2 static candidate preserved with HW limitations. No flashing.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f3/main.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f2/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f3/proc_neptun_memory.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f1/proc_neptun_memory.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f3/rx_m4_adapter.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f1/rx_m4_adapter.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f3/rx_result.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f1/rx_result.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f3/test_rx_result.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f1/test_rx_result.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f3/prepare.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
