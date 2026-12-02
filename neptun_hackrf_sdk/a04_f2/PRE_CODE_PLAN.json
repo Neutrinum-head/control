@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "A04-F2: autonomous fixed-center conducted lab RX and explicit precondition diagnosis, minimal M0 correction of A04-F1 HW-01 entry block.",
+  "baseline": "54cc367d4286ba1a7c28eb1194e11f40560f3841",
+  "sdk_toolchain": "Preserve exact A04-F1 full static PASS run 46960917437, artifact 15648869372, pinned Mayhem PRALINE 834076356ef40c1cd5160a920ce6d912e83db427, same verified cache/compiler and reference ELF; no new dependencies.",
+  "api_evidence": "Pinned receiver_model.cpp e94a2f6c6321ee1fe958ef2432be10efff3b8385: ReceiverModel::set_target_frequency(rf::Frequency) updates persistent_memory target and calls update_tuning_frequency, which only tunes when enabled; target_frequency() reads shared setting. Pinned firmware/common/portapack_persistent_memory.cpp 52a63da11a84e4b19a0f6b565b61595a246e35c1 setter clips to rf::tuning_range and updates data->target_frequency. Use public API only, save old normal tuning setting, set known fixed bench center with RX disabled before enable, restore after disable. New exact import must pass reference ELF audit; no assumption that declaration is exported. Do not call private addresses, no direct persistence writes, no other app. Display specific blocker for ready/message/performance/panic/nonempty spectrum/bias. Never bypass M4/IPC/antenna bias guards. No retuning of active unowned RF.",
+  "memory_lifecycle": "Keep qualified A04-F1 M4, FFT, IPC result, one-shot measurement, cold-only, same ownership/teardown; only M0 changed. HW-01 photos: app launched; LIVE RX remained at PROFILE VIEW with COLD / 100MHz / BIAS OFF. Exact failed subcondition unknown. Remove old target-frequency equality as precondition. Use fixed 100 MHz own conducted lab source, no range sweep; normal tune setting temporarily saved/restored via same ReceiverModel setter while RX disabled. Bias remains off precondition. Cold-boot precondition unchanged. On fault keep existing fail-closed behavior. No critical storage or firmware change.",
+  "placement_review": "New version directory, derive existing root and qualified styles; no new widgets, allocations, templates, new virtual slots or M4 files. Change existing title to visible short A04-F2, explicit bounded if chain for precondition failure string. Existing M0 source-local flags and exact full build gates mandatory; new M0 API must pass import/section audit. Preserve previous A04-F1 code and workflow.",
+  "test_plan": "Plan/scan and exact retained A04-F1 full gates. Actual HW retest: cold boot with ordinary saved frequency not 100 MHz, bias off, controlled conducted lab signal with proper attenuation, LIVE RX enters without another application; on second START NEPTUN tunes itself, snapshot status; RF OFF and restore previous normal frequency, EXIT. New per-condition messages if blocked. No hardware pass claimed before retest.",
+  "rollback": "A03-F3 HW 10/10 rollback; preserve A04-F1 source and static release as historical candidate, entry block observed, physical acquisition NOT TESTED.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f2/main.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f1/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f2/prepare.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
