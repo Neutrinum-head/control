@@ -18,5 +18,7 @@
       "reference": null
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "2fa2da7eef28b2d0c9d6da7a707fbb8582e1fcf2cc7c08b98ee67341aa6bd6b2": "Only existing title virtual slot text changed to short visible A04-F2; no new virtual entry; retained exact import/section/ELF gates."
+  }
 }
