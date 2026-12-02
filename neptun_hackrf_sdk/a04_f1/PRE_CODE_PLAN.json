@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "A04-F1 preliminary pre-code plan: autonomous single-channel measurement of own conducted laboratory tone, one NEPTUN M4 image; no sweep, tracking, decoding, recording, transmission or profile-controlled RF. Candidate paths are proposed, no executable sources yet.",
+  "baseline": "c9f1762d68ab4ebffb53c3824fd07b12965041ae",
+  "sdk_toolchain": "Reuse exact PRALINE n_261104 834076356ef40c1cd5160a920ce6d912e83db427, P01 reference ELF and qualified cached ARM workflow from A03-F3/P07A. Before implementation verify actual cache/compiler provenance, preparation pin and artifact availability. No new toolchain, SDK, dependencies or changes to global flags, linker or stock firmware.",
+  "api_evidence": "010A/B/C/D/J: ReceiverModel enable/disable and baseband run_image/shutdown recorded as present in P01 reference ELF; presence not an ABI proof. Exclude is_image_running and set_spectrum. UM10503 rev 1.7 section 20.8.1.4 page 515, Table 347 pp 509-510: channel disable completes current AHB transfer and discards FIFO residue; halt/active alternative; clear pending interrupts before programming (20.8.1.7). https://www.keil.com/dd/docs/datashts/nxp/lpc43xx/um10503.pdf#page=515. Rev 2.5 catalog verified but gated; screenshot failed; do not claim rev 2.5 verified. Exact RTOS cancellation primitive, ownership, hardware errata and source preparation linkage still OPEN; resolve before executable code.",
+  "memory_lifecycle": "Retain qualified offline M0 and synthetic M4 components; design target-local ownership only, no global driver replacement. Separate stop request, worker stopped, peripheral inactive, pending callback retirement and M4 exit. Do not release or reuse storage before verified completion; on timeout retain ownership, reject restart and report fault, no forced reset of unowned M4. Existing DMA 16384 B plus worker area 4096 B; FFT workspace 3072 B from 010C; actual layout/heap/stack not established. Candidate control contract and exact resource ceiling need source and MAP review. No new RF operation before static gates and operator consent.",
+  "placement_review": "Use A03-F3 single root and P07A FFT/wire patterns, no generic path wrapper, no nested views, no unreviewed templates, allocations, private addresses, ABI aliases or broad exemptions. Preserve 005C/D, 006L/T, 008C, 009A/B and PRE-CODE v1.0 rules. Proposed file map below; finalize exact target-local dependency/preparation files before implementation and include all changed/new files in scan. No source findings pre-approved.",
+  "test_plan": "First validate hardware documentation/errata and exact RTOS API; run plan checker against actual git ancestry, then host-only lifecycle model tests (normal stop, no data, repeated request, stale event, timeout/error ownership). Review source diff and scan with exact finding IDs; unchanged ARM compile-only, import, section placement, ABI, P04 and final release gates. Physical test only after static qualification: own conducted tone with proper attenuation and bias off, verify frequency/relative level, START/STOP/EXIT and no resource leak; no forced hardware hang. No calibration claims. All test statuses NOT RUN.",
+  "rollback": "A03-F3 87f8cd3110e90dbbbbf490a7d4b8732988ea8e13 CI 46738325915 artifact 15537052167 operator HW 10/10; A03-F2 earlier rollback. Preserve release artifacts, single NME2 app, no flashing or critical storage changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f1/main.cpp",
+      "reference": "neptun_hackrf_sdk/a03_f3/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f1/proc_neptun_memory.cpp",
+      "reference": "neptun_hackrf_sdk/p07a/proc_neptun_memory.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f1/test_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/p07a/test_fsm.py"
+    }
+  ],
+  "reviews": {}
+}
