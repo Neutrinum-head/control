@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "event_m4.hpp"
+#include "baseband_processor.hpp"
+#include "portapack_shared_memory.hpp"
+#include "performance_counter.hpp"
+#include "debug.hpp"
+#include "ch.h"
+#include "idle_cpu.hpp"
+#include "native_fft.hpp"
+#include "spectrum_wire.hpp"
+#include "rx_lifecycle.hpp"
+#include "rx_m4_adapter.hpp"
+#include <memory>
+namespace {
+static_assert(!CH_NO_IDLE_THREAD&&CH_DBG_THREADS_PROFILING,"idle profiling");
+static_assert(sizeof(systime_t)==4&&sizeof(SharedMemory)==6728&&sizeof(shared_memory.bb_data.data)==512,"pinned ABI");
+static_assert(8+sizeof(struct extctx)<=neptun_spectrum::offset,"panic overlap");
+neptun_idle::CpuMeter cpu_meter{};
+volatile bool active=false;
+uint32_t last_request=0,last_stats=0,seq=0;
+neptun_dsp::Block work{};
+neptun_dsp::Power power{};
+neptun_spectrum::Frame frame{};
+neptun_rx::Lifecycle physical_lifecycle{};
+bool physical_attempted=false;
+}
+extern "C" void __real_update_performance_counters();
+extern "C" void __wrap_update_performance_counters(){
+    if(!active){if(shared_memory.request_m4_performance_counter==0)__real_update_performance_counters();return;}
+    if(!shared_memory.baseband_ready||shared_memory.request_m4_performance_counter!=1)return;
+    const auto now=chTimeNow();
+    if(now-last_request>=MS2ST(250)){
+        last_request=now;
+        EventDispatcher::events_flag_isr(EVT_MASK_SPECTRUM);
+    }
+    if(now-last_stats<MS2ST(1000))return;
+    uint32_t idle=0,cpu=0;
+    const auto* expected=reinterpret_cast<const Thread*>(_idle_thread_wa);
+    if(!neptun_idle::sample(expected,chThdSelf(),rlist.r_queue.p_prev,IDLEPRIO,THD_STATE_CURRENT,THD_STATE_READY,idle))return;
+    last_stats=now;
+    if(!cpu_meter.sample(now,idle,cpu))return;
+    shared_memory.m4_performance_counter=cpu;
+    shared_memory.m4_stack_usage=static_cast<uint32_t>(get_free_stack_space());
+    shared_memory.m4_heap_usage=chCoreStatus();
+}
+class NeptunSpectrumProcessor final:public BasebandProcessor {
+public:
+    void execute(const buffer_c8_t&) override {}
+    void on_message(const Message* const msg) override {
+        // All capture and FFT work is serialized by EventDispatcher (not ISR).
+        if(msg->id==Message::ID::SpectrumStreamingConfig){
+            const auto* request=static_cast<const SpectrumStreamingConfigMessage*>(msg);
+            if(request->mode==SpectrumStreamingConfigMessage::Mode::Running &&
+               !physical_attempted && active && shared_memory.request_m4_performance_counter==0){
+                physical_attempted=true;
+                active=false; // Never publish a synthetic frame in a physical session.
+                if(!physical_lifecycle.start(1))return;
+                const auto result=neptun_rx::capture();
+                if(result==neptun_rx::CaptureStatus::OwnershipFault){
+                    physical_lifecycle.fault(1);
+                    return;
+                }
+                if(result==neptun_rx::CaptureStatus::Complete){
+                    physical_lifecycle.ready(1);
+                    const auto before=chTimeNow();
+                    neptun_dsp::spectrum(work,power,[](std::size_t n){
+                        const auto v=neptun_rx::samples[neptun_rx::capture_samples-neptun_dsp::bins+n];
+                        return neptun_dsp::Complex{v.real()/128.0f,v.imag()/128.0f};
+                    },neptun_dsp::native_transform);
+                    frame.fft_ticks=chTimeNow()-before;
+                    neptun_dsp::reduce(power,frame.bars);
+                    frame.seq=1;frame.tick=chTimeNow();
+                    neptun_spectrum::publish(shared_memory.bb_data.data,frame);
+                }
+                physical_lifecycle.stop(1);
+                // capture() only returns a non-fault result after disarming and
+                // retiring its callbacks. No worker or subsequent publisher exists.
+                physical_lifecycle.confirm(1,{true,true,true,true});
+            }
+            return;
+        }
+        if(physical_attempted)return;
+        if(msg->id!=Message::ID::UpdateSpectrum||!active||shared_memory.request_m4_performance_counter!=1)return;
+        if(++seq==0)++seq;
+        const auto before=chTimeNow();
+        neptun_dsp::synthetic_spectrum(work,power,(seq&1u)==0);
+        frame.fft_ticks=chTimeNow()-before;
+        neptun_dsp::reduce(power,frame.bars);
+        frame.seq=seq;frame.tick=chTimeNow();
+        if(shared_memory.request_m4_performance_counter==1)neptun_spectrum::publish(shared_memory.bb_data.data,frame);
+    }
+};
+int main(){
+    active=neptun_spectrum::empty(shared_memory.bb_data.data);
+    neptun_spectrum::barrier();
+    EventDispatcher dispatcher{std::make_unique<NeptunSpectrumProcessor>()};
+    dispatcher.run();
+    active=false;neptun_spectrum::barrier();
+    return 0;
+}
