@@ -1,0 +1,23 @@
+name: NEPTUN A04-F1 plan structure only
+on:
+  push:
+    branches:
+      - experiment/neptun-hackrf-sdk-infra01
+    paths:
+      - '.github/workflows/neptun_a04_f1_plan_check.yml'
+      - 'neptun_hackrf_sdk/a04_f1/PRE_CODE_PLAN.json'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Existing plan validator only
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f1/PRE_CODE_PLAN.json
