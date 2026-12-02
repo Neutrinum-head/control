@@ -1,4 +1,5 @@
 name: NEPTUN A04-F1 physical M4 compile only
+# Explicit contents-API push to trigger this candidate; no changes to build gates.
 on:
   push:
     branches: [experiment/neptun-hackrf-sdk-infra01]
