@@ -27,7 +27,7 @@ inline bool valid(const Plan& p){
        !p.tiles||p.tiles>max_tiles)return false;
     const int64_t span=p.high-p.low,total=int64_t(p.tiles)*p.width;
     if(total<span||total-p.width>=span)return false;
-    const int64_t expected=p.low-(total-span)/2+p.width/2;
+    const int64_t expected=p.low+(span-(total-p.width))/2;
     return p.first_center==expected&&expected>=p.low&&
            expected+int64_t(p.tiles-1)*p.width<p.high;
 }
@@ -42,7 +42,7 @@ inline bool make_plan(const Request& r,const Channel& cfg,Plan& out){
     if(!count||count>max_tiles)return false;
     const int64_t span=r.high-r.low,total=int64_t(count)*width;
     out.low=r.low;out.high=r.high;out.width=width;out.tiles=unsigned(count);
-    out.first_center=r.low-(total-span)/2+width/2;out.cfg=cfg;
+    out.first_center=r.low+(span-(total-width))/2;out.cfg=cfg;
     return valid(out);
 }
 struct Tile {int64_t low{},high{},center{};};
