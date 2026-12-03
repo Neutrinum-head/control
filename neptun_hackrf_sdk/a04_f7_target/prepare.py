@@ -12,7 +12,7 @@ assert (m0/"measurement.hpp").read_bytes()==(root/"a04_f6_f1/measurement.hpp").r
 assert (bb/"rx_m4_adapter.hpp").read_bytes()==(root/"a04_f6_f2/rx_m4_adapter.hpp").read_bytes()
 for name in ("proc_neptun_memory.cpp","config_wire.hpp","windowed_spectrum.hpp"):
     assert (bb/name).read_bytes()==(root/"a04_f6"/name).read_bytes(),name
-for name in ("main.cpp","channel_config.hpp","measurement.hpp","measurement_export.hpp","config_wire.hpp"):
+for name in ("main.cpp","channel_config.hpp","measurement.hpp","measurement_export.hpp","config_wire.hpp","calibration.hpp"):
     shutil.copyfile(sdk/name,m0/name)
 for name in ("proc_neptun_memory.cpp","config_wire.hpp","target_dsp.hpp"):
     shutil.copyfile(sdk/name,bb/name)

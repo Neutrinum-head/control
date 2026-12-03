@@ -11,6 +11,8 @@
 #include "ch.h"
 #include "file.hpp"
 #include "portapack.hpp"
+#include "radio.hpp"
+#include "portapack_persistent_memory.hpp"
 #include <stdint.h>
 #include <stddef.h>
 static_assert(CH_DBG_ENABLED,"fail-stop must not compile out");
@@ -22,6 +24,7 @@ namespace ui::external_app::neptun_ui_lab {
 #include "channel_config.hpp"
 #include "config_wire.hpp"
 #include "measurement.hpp"
+#include "calibration.hpp"
 #include "measurement_export.hpp"
 // FSM_BEGIN
 enum class LabState { Cold, Armed, Cancelled, Blocked, Wait, Live, Error, Stopped };
@@ -300,6 +303,10 @@ private:
     neptun_config::Channel channel_{},captured_config_{},draft_{};
     neptun_spectrum::Frame captured_{};
     uint8_t captured_bins_[2048]{};
+    neptun_cal::Reference reference_{},draft_ref_{};
+    neptun_cal::Diagnostic captured_diag_{};
+    neptun_cal::Calibration calibration_{};
+    uint32_t applied_rate_{0};
     bool captured_valid_{false},setup_{false};
     unsigned edit_field_{0},file_no_{0};
     void setup_open();
@@ -444,7 +451,7 @@ M4LabView::M4LabView(NavigationView& nav){
     setup_button.on_select=[this](Button&){setup_open();};
     setup_step.on_select=[this](Button&){cycle_step();};
     setup_cancel.on_select=[this](Button&){cancel_setup();};
-    setup_next.on_select=[this](Button&){edit_field_=(edit_field_+1u)%11u;setup_refresh();};
+    setup_next.on_select=[this](Button&){edit_field_=(edit_field_+1u)%15u;setup_refresh();};
     setup_minus.on_select=[this](Button&){change_setting(-1);};
     setup_plus.on_select=[this](Button&){change_setting(1);};
     setup_done.on_select=[this](Button&){setup_close();};
@@ -524,6 +531,8 @@ const char* M4LabView::live_block_reason() const {
     if(shared_memory.request_m4_performance_counter!=0)return "BLOCK: M4 MODE";
     if(!owned_&&!channel_empty())return "BLOCK: IPC NOT EMPTY";
     if(portapack::get_antenna_bias())return "BLOCK: BIAS ON";
+    if(portapack::persistent_memory::config_converter())return "BLOCK: CONVERTER ON";
+    if(portapack::persistent_memory::config_freq_rx_correction()!=0)return "BLOCK: RX CORRECTION";
     return nullptr;
 }
 void M4LabView::enter_preview(){
@@ -560,6 +569,11 @@ void M4LabView::measure_live(){
     rx.set_sampling_rate(live_fs);rx.set_baseband_bandwidth(12000000u);
     rx.set_rf_amp(channel_.amp!=0);rx.set_lna(channel_.lna);rx.set_vga(channel_.vga);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;
+    // Programming status, not an independent LO measurement.
+    if(!radio::set_tuning_frequency(center,false)||rx.target_frequency()!=center||rx.sampling_rate()!=live_fs){
+        disable_live_radio();status.set("RX TUNE API ERROR");note.set("RF OFF / START");return;
+    }
+    applied_rate_=rx.sampling_rate();
     chThdSleepMilliseconds(20);
     live_running_=true;state_=LabState::Live;
     status.set("RX RUNNING");note.set("STOP / EXIT");
@@ -624,9 +638,21 @@ void M4LabView::capture_live(){
             if(neptun_config::bin_included(channel_,i)&&captured_bins_[i]>level){peak=i;level=captured_bins_[i];}
         plot.set_full_peak(level?neptun_config::bin_khz(channel_,peak):0,level);
         captured_config_=channel_;captured_valid_=true;
+        captured_diag_.ref=reference_;captured_diag_.seq=captured_.seq;
+        captured_diag_.rate=applied_rate_;captured_diag_.tune_ok=true;
+        captured_diag_.peak_hz=level?neptun_config::bin_hz(channel_,peak):0;
+        captured_diag_.dbfs=int16_t(int(level)-80);captured_diag_.peak_valid=level!=0;
         if(seq_!=UINT32_MAX)++seq_;
         plot.update(captured_,chTimeNow());show_frame(captured_.fft_ticks);
-        status.set("RX RUNNING");note.set("STOP / EXIT");return;
+        status.set("RX RUNNING");
+        int dbm10=0;
+        if(calibration_.estimate10(channel_,captured_diag_,dbm10)){
+            char line[]="CAL -000.0 dBm";
+            neptun_cal::format_dbm10(dbm10,line);note.set(std::string_view{line});
+        }else if(reference_.enabled){
+            note.set(neptun_cal::near_reference(channel_,captured_diag_)?"REF MATCH / UNCAL":"REF FREQ/LEVEL ERROR");
+        }else note.set("STOP / EXIT");
+        return;
     }
     if(gaps_!=UINT32_MAX)++gaps_;
     disable_live_radio();plot.clear();frame_line.set("NO VALID FRAME");
@@ -643,7 +669,7 @@ void M4LabView::stop_live(){
 
 void M4LabView::setup_open(){
     if(!live_mode_||state_==LabState::Error)return;
-    stop_live();draft_=channel_;setup_=true;edit_field_=0;
+    stop_live();draft_=channel_;draft_ref_=reference_;setup_=true;edit_field_=0;
     setup_row.set_style(Theme::getInstance()->fg_cyan);
     setup_value.set_style(Theme::getInstance()->fg_yellow);
     setup_range.set_style(Theme::getInstance()->fg_cyan);
@@ -656,7 +682,7 @@ void M4LabView::setup_refresh(){
     setup_range.set(std::string_view{range});
     char step[]="STEP 0000.000 MHz";
     neptun_measure::format_mhz(step+5,draft_.step_khz);
-    if(edit_field_==0||edit_field_==1||edit_field_==8||edit_field_==9)
+    if(edit_field_==0||edit_field_==1||edit_field_==8||edit_field_==9||edit_field_==12)
         setup_info.set(std::string_view{step});
     else {
         char enbw[]="RBW 000000 Hz";
@@ -665,18 +691,30 @@ void M4LabView::setup_refresh(){
         setup_info.set(std::string_view{enbw});
     }
     unsigned value=0;
-    if(edit_field_==0){setup_row.set("1/11 START MHz");value=draft_.start_khz;}
-    else if(edit_field_==1){setup_row.set("2/11 STOP MHz");value=draft_.stop_khz;}
-    else if(edit_field_==2){setup_row.set("3/11 LNA dB");value=draft_.lna;}
-    else if(edit_field_==3){setup_row.set("4/11 VGA dB");value=draft_.vga;}
-    else if(edit_field_==4){setup_row.set("5/11 RF AMP");setup_value.set(draft_.amp?"ON":"OFF");return;}
-    else if(edit_field_==5){setup_row.set("6/11 WINDOW");setup_value.set(draft_.hann==0?"RECT":draft_.hann==1?"HANN":"FLAT TOP");return;}
-    else if(edit_field_==6){setup_row.set("7/11 AVG BLOCKS");value=draft_.average;}
-    else if(edit_field_==7){setup_row.set("8/11 SCALE DEPTH dB");value=draft_.depth;}
-    else if(edit_field_==8){setup_row.set("9/11 SHIFT START MHz");value=draft_.start_khz;}
-    else if(edit_field_==9){setup_row.set("10/11 FREQ STEP MHz");value=draft_.step_khz;}
-    else {setup_row.set("11/11 FFT SIZE");value=neptun_config::fft_size(draft_);}
-    if(edit_field_==0||edit_field_==1||edit_field_==8||edit_field_==9){
+    if(edit_field_==0){setup_row.set("1/15 START MHz");value=draft_.start_khz;}
+    else if(edit_field_==1){setup_row.set("2/15 STOP MHz");value=draft_.stop_khz;}
+    else if(edit_field_==2){setup_row.set("3/15 LNA dB");value=draft_.lna;}
+    else if(edit_field_==3){setup_row.set("4/15 VGA dB");value=draft_.vga;}
+    else if(edit_field_==4){setup_row.set("5/15 RF AMP");setup_value.set(draft_.amp?"ON":"OFF");return;}
+    else if(edit_field_==5){setup_row.set("6/15 WINDOW");setup_value.set(draft_.hann==0?"RECT":draft_.hann==1?"HANN":"FLAT TOP");return;}
+    else if(edit_field_==6){setup_row.set("7/15 AVG BLOCKS");value=draft_.average;}
+    else if(edit_field_==7){setup_row.set("8/15 SCALE DEPTH dB");value=draft_.depth;}
+    else if(edit_field_==8){setup_row.set("9/15 SHIFT START MHz");value=draft_.start_khz;}
+    else if(edit_field_==9){setup_row.set("10/15 FREQ STEP MHz");value=draft_.step_khz;}
+    else if(edit_field_==10){setup_row.set("11/15 FFT SIZE");value=neptun_config::fft_size(draft_);}
+    else if(edit_field_==11){setup_row.set("12/15 REF MODE");setup_value.set(draft_ref_.enabled?"ON / KNOWN CW":"OFF");return;}
+    else if(edit_field_==12){setup_row.set("13/15 REF FREQ MHz");value=draft_ref_.khz;}
+    else if(edit_field_==13){
+        setup_row.set("14/15 REF INPUT dBm");
+        char line[]="REF -000.0 dBm";
+        neptun_cal::format_dbm10(int(draft_ref_.input_dbm)*10,line);
+        setup_value.set(std::string_view{line});return;
+    }else{
+        setup_row.set("15/15 CAL +ADD -CLR");
+        setup_value.set(calibration_.count==2?"2/2 LOCAL CAL":calibration_.count==1?"1/2 POINTS":"0/2 POINTS");
+        return;
+    }
+    if(edit_field_==0||edit_field_==1||edit_field_==8||edit_field_==9||edit_field_==12){
         char digits[]="0000.000 MHz";
         neptun_measure::format_mhz(digits,value);
         setup_value.set(std::string_view{digits});return;
@@ -690,7 +728,18 @@ void M4LabView::cycle_step(){
 }
 void M4LabView::change_setting(int d){
     if(!setup_||live_running_)return;
-    neptun_config::edit_draft(draft_,edit_field_,d);
+    if(edit_field_==11)draft_ref_.enabled=!draft_ref_.enabled;
+    else if(edit_field_==12)draft_ref_.khz=neptun_config::adjust(draft_ref_.khz,d,draft_.step_khz,0,neptun_config::max_khz);
+    else if(edit_field_==13){
+        const int v=int(draft_ref_.input_dbm)+(d>0?1:-1);
+        if(v>=-120&&v<=-20)draft_ref_.input_dbm=int16_t(v);
+    }else if(edit_field_==14){
+        if(d<0){calibration_.clear();setup_result.set("CAL CLEARED");}
+        else if(captured_valid_&&neptun_config::same_settings(channel_,draft_)&&neptun_cal::same(reference_,draft_ref_)&&
+                calibration_.add(captured_config_,captured_diag_))setup_result.set("CAL POINT ACCEPTED");
+        else setup_result.set("CAL POINT REJECTED");
+        setup_refresh();return;
+    }else neptun_config::edit_draft(draft_,edit_field_,d);
     if(draft_.stop_khz<=draft_.start_khz)setup_result.set("SET STOP > START");
     else if(draft_.stop_khz-draft_.start_khz<neptun_config::min_span)setup_result.set("SPAN MIN 2 MHz");
     else if(draft_.stop_khz-draft_.start_khz>neptun_config::max_span)setup_result.set("SPAN MAX 20 MHz");
@@ -706,8 +755,9 @@ void M4LabView::setup_close(){
         else setup_result.set("INVALID SETTINGS");
         return;
     }
-    const bool changed=!neptun_config::same_settings(channel_,draft_);
-    channel_=draft_;
+    if(draft_ref_.enabled&&!neptun_cal::valid(draft_ref_,draft_)){setup_result.set("REF OUTSIDE RANGE");return;}
+    const bool changed=!neptun_config::same_settings(channel_,draft_)||!neptun_cal::same(reference_,draft_ref_);
+    channel_=draft_;reference_=draft_ref_;
     if(changed){captured_valid_=false;plot.set_channel(channel_);}
     setup_=false;show_hz(preview_header,neptun_config::center(channel_),"CF ");
     if(!captured_valid_)frame_line.set("NO CURRENT FRAME");
@@ -715,11 +765,11 @@ void M4LabView::setup_close(){
 }
 void M4LabView::cancel_setup(){
     if(!setup_)return;
-    draft_=channel_;setup_=false;
+    draft_=channel_;draft_ref_=reference_;setup_=false;
     visibility(false);start_button.focus();
 }
 __attribute__((noipa)) void M4LabView::save_measurement(){
-    if(setup_&&!neptun_config::same_settings(channel_,draft_)){
+    if(setup_&&(!neptun_config::same_settings(channel_,draft_)||!neptun_cal::same(reference_,draft_ref_))){
         setup_result.set("APPLY / START FIRST");return;
     }
     if(!setup_||live_running_||!captured_valid_||(owned_&&!live_quiet_)){
@@ -745,7 +795,7 @@ __attribute__((noipa)) void M4LabView::save_measurement(){
     auto sink=[&file](const char* data,unsigned size){
         UINT written=0;return f_write(&file,data,size,&written)==FR_OK&&written==size;
     };
-    const bool complete=neptun_export::encode(sink,captured_config_,captured_,captured_bins_);
+    const bool complete=neptun_export::encode(sink,captured_config_,captured_,captured_bins_,&captured_diag_,&calibration_);
     const auto synced=f_sync(&file);const auto closed=f_close(&file);
     if(!complete||synced!=FR_OK||closed!=FR_OK){setup_result.set("CSV INCOMPLETE");return;}
     char label[]="SAVED F7_0000.csv";

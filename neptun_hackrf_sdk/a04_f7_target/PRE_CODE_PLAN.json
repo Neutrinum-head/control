@@ -56,6 +56,6 @@
   ],
   "reviews": {
     "98574dd5f597b43d986c150daa880c5e5f77a537a892b621f7123a0cb25e65f3": "Existing virtual title slot changes only version to internal DEV label; actual ELF gates retained.",
-    "e2880b9e20b1546cbe647f88dcb6bc536996209d6f417066fa565f260e9e89df": "Existing synchronous setup callback changes field count from ten to eleven; same root lifetime, no new callback API or task."
+    "872c01c3bc83bab4442246f80a257475e1083bfec170d829270e95decd5f668b": "Existing synchronous setup callback advances to fifteen fields; same root lifetime; no new allocation, API or worker."
   }
 }

@@ -387,6 +387,10 @@ jobs:
           /tmp/f7_target | tee evidence/F7_target.log
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 -Ineptun_hackrf_sdk/a04_f7 neptun_hackrf_sdk/a04_f7_target/test_target.cpp -o /tmp/f7_target_ubsan
           /tmp/f7_target_ubsan | tee evidence/F7_target_ubsan.log
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a04_f7_target/test_calibration.cpp -o /tmp/f7_cal
+            /tmp/f7_cal | tee -a evidence/F7_cal.log
+          done
       - name: Obtain verified P01 evidence
         uses: actions/download-artifact@v4
         with:
@@ -635,7 +639,7 @@ jobs:
           git diff --exit-code 1b42538df4b42ae455caa677e67bb98197504789 -- neptun_hackrf_sdk/a04_f6 .github/workflows/neptun_a04_f6_integrated.yml
           git diff --exit-code 2342ed364b287a708d4a7073767258d6e3b9d484 -- neptun_hackrf_sdk/a04_f6_f1 .github/workflows/neptun_a04_f6_f1_integrated.yml
           git diff --exit-code 269adf37f67163ae49cab7179d8daaf2efcab08d -- neptun_hackrf_sdk/a04_f6_f2 .github/workflows/neptun_a04_f6_f2_integrated.yml
-          for n in main.cpp channel_config.hpp measurement_export.hpp measurement.hpp config_wire.hpp; do
+          for n in main.cpp channel_config.hpp measurement_export.hpp measurement.hpp config_wire.hpp calibration.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
           for n in proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp; do
