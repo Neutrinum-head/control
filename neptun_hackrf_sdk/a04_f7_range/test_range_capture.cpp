@@ -24,7 +24,8 @@ static void run_grid(const Request& r,unsigned shift){
     for(unsigned i=0;i<p.tiles;++i){
         Tile t{};Selection s{};assert(tile(p,i,t)&&select(p,t,s));
         assert(t.center>=r.low&&t.center<r.high);
-        if(!i)assert(t.low==r.low);if(i+1==p.tiles)assert(t.high==r.high);
+        if(!i){assert(t.low==r.low);}
+        if(i+1==p.tiles){assert(t.high==r.high);}
         for(unsigned k=0;k<input.size();++k)input[k]=uint8_t((k+3u*i)%80u);
         for(unsigned k=s.first;k<s.end;++k){
             const int64_t hz=bin_millihz(p,t,k);
