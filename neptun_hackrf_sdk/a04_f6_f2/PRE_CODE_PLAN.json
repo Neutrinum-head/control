@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "F6-F2 independent staged frequency endpoints and color-coded setup, remove experimental pre-capture 1ms delay. Own conducted bench only; no sweep or tracking.",
+  "baseline": "2342ed364b287a708d4a7073767258d6e3b9d484",
+  "sdk_toolchain": "F6F1 exact source 2342ed364b287a708d4a7073767258d6e3b9d484, CI 47069541963 SUCCESS artifact 15700488108. Operator reports unusable range entry. F6F1 not accepted. Pinned PRALINE SDK 834076356ef40c1cd5160a920ce6d912e83db427 and qualified toolchain/reference unchanged.",
+  "api_evidence": "Actual F6F1 Channel::edit constrains START to STOP and vice versa. Introduce staged draft, independently bounded endpoints 0..7100000 kHz, validate only APPLY; retain one nominal capture span 2..20MHz and show invalid span explicitly. Direct on-page STEP button cycles 1kHz..1GHz for numeric entry (no hidden detour); separate CANCEL, show both bounds and active step. Use pinned firmware/common/ui_widget.hpp Widget::set_style and firmware/application/theme.hpp Theme::getInstance fg_cyan/fg_yellow; actual import gate mandatory. No new nested view. Upstream 6915d919fe5d2981ccc6c6c4368548b6d8f35186 SGPIO10 fix has no explicit 1ms settling delay. Remove only extra preconfigure sleep as operator requested; retain IRQ and DMA timeout polling, all gate readbacks and F4 mux fix. Regress mirror behavior on own conducted source. No arbitrary frequency or amplitude compensation.",
+  "memory_lifecycle": "Editable draft copied from applied Channel on SETUP, RF paused. Reject invalid APPLY and prevent stale CSV if draft changed; CANCEL discards edits; save unchanged frozen captured config only. Channel scalar initializer preserved. No new task, M4 work buffers or wire. Existing F6 CSV safe exclusive creation, new R2 prefix. No forced resets.",
+  "placement_review": "F6F2 target-local M0 and adapter. Existing F6F1 math/DSP/wire preserved. Exact callback/virtual findings reviewed; all old host/import/section/ABI/full gates retained. No common SDK modification.",
+  "test_plan": "Host test independent START/STOP entry from 89..109 to 433..443 MHz and near 0/7.1GHz, invalid draft rejection, step changes, cancel behavior, range validation. Operator test only three concrete tasks: independent entry on screen, apply exact bounds and CSV, same known conducted tone correct side/level and repeated START/STOP/EXIT without added delay. Frequency/level accuracy remain open until exact generator setting and calibration established.",
+  "rollback": "F6F1 artifact 15700488108 static only; F6/F5 prior releases immutable. No flash or critical data changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f2/main.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f6_f1/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f2/channel_config.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f6_f1/channel_config.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f2/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f6_f1/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f2/rx_m4_adapter.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f4/rx_m4_adapter.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f2/test_config.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f6_f1/test_config.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f2/prepare.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
