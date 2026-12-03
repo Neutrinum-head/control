@@ -70,6 +70,7 @@
     "98574dd5f597b43d986c150daa880c5e5f77a537a892b621f7123a0cb25e65f3": "Existing virtual title slot changes only version to internal DEV label; actual ELF gates retained.",
     "872c01c3bc83bab4442246f80a257475e1083bfec170d829270e95decd5f668b": "Existing synchronous setup callback advances to fifteen fields; same root lifetime; no new allocation, API or worker.",
     "08e40c52d798e8b389ca9e51b0ddbf1f2af5e584a986ec0a1fc23f33ebf1568c": "Existing qualified chHeapAlloc API; exact checked range bin capacity capped at 16384 bytes, allocation failure blocks start before enabling RF, owned by root view.",
-    "d0a9b62a4389017625583e03b54042cf01c399845a0cf55cd623b6dc8ba0c1d9": "Existing chHeapFree API; single owned pointer freed only after snapshot invalidation, nulled immediately, called on configuration change, restart and root destruction."
+    "d0a9b62a4389017625583e03b54042cf01c399845a0cf55cd623b6dc8ba0c1d9": "Existing chHeapFree API; single owned pointer freed only after snapshot invalidation, nulled immediately, called on configuration change, restart and root destruction.",
+    "292f0f98bda749f7a27dca38cb56feeafe510c546a9b0a4cba0ae0b641b38c8e": "Existing root virtual destructor and shutdown ordering retained; release only root-owned range heap after shutdown, no new vtable slot or cross-thread ownership."
   }
 }
