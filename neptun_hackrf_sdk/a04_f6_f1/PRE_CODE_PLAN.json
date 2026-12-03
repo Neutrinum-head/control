@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "component": "A04-F6-F1 — full selectable tuning interval and explicit frequency arithmetic for own conducted CW bench, no sweep or third-party tracking.",
+  "baseline": "1b42538df4b42ae455caa677e67bb98197504789",
+  "sdk_toolchain": "Preserve F6 exact commit 1b42538df4b42ae455caa677e67bb98197504789 CI 47064969497 static PASS artifact 15699569146. F6 operator HW 9/13 PASS, four NOT TESTED, frequency/level fidelity unresolved. Existing pinned PRALINE SDK and toolchain unchanged.",
+  "api_evidence": "Pinned rf_path.hpp bands permit 0..7250 MHz; manufacturer specifies tuning 0..7100 MHz, operating 100kHz..6GHz https://hackrf.readthedocs.io/en/latest/hackrf_pro.html. Pinned radio.cpp applies persistent converter and RX correction before tuning planner; no proof of active correction in operator device. Do not add guessed 500kHz or 20dB calibration. Keep existing ReceiverModel setter/restore and read-only diagnostic if supported; model getter is not LO proof. UI endpoints stored in uint32 kHz (0..7100000), Hz conversion to signed/unsigned 64-bit; existing fixed 20MS/s FFT256; one nominal interval min 2MHz max 20MHz. Add adjustable step and whole-interval shift, independent edge edits constrained to current span, no sweep. Use signed relative offsets for cropped bins and 32-bit pixel scaling within 20MHz, avoid 32-bit RF Hz overflow and 64-bit division import. Exclude non-requested/out-of-range bins; CSV nominal frequency signed if full raw bar lies below zero; no claim calibrated edges. Peak formatting supports 4 MHz digits. Explicit unit labels. F4 adapter including 1ms delay unchanged, DSP and gain APIs unchanged.",
+  "memory_lifecycle": "Preserve volatile scalar constructor fix, no new M4 buffer/task or IPC changes. Config edit while paused, clear stale frame on settings change. Retain F6 exclusive CSV creation and freeze/save behavior; use new filename prefix; preserve all old files. Frequency metadata 64-bit decimal, no fake tuning readback. Do not modify persistent settings or firmware beyond existing save/restore contract.",
+  "placement_review": "New folder F6-F1 target-local M0, config/measurement/export headers, tests, prepare. Existing F6 proc, window, config wire and F4 adapter byte-identical. Retain exact source/host/import/section/ABI/combined gates; verify new code no anonymous rodata. Review only exact title override if applicable. No new SDK dependencies.",
+  "test_plan": "Test full allowed kHz range, endpoint 0/7100000, crossing 4294967295Hz, negative raw nominal bins near DC, 64-bit export, interval translation/clamp, span limits, step selection, marker format, pixel bounds, existing host tests. Full CI. HW own CW generator verify reported and real frequency at two centers with same gain/window, known generator level and ATT, check native Mayhem converter/RX correction without changes. Repeat START/STOP/EXIT and save new CSV. No absolute correction until controlled data. Do not claim full 7.1GHz simultaneous coverage.",
+  "rollback": "F6 artifact 15699569146 unchanged. F5 artifact 15695580271 remains prior baseline. No FPGA/bootloader/flash.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f1/main.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f1/channel_config.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f6/channel_config.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f1/measurement.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f6/measurement.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f1/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f1/test_config.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f6/test_config.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f1/test_export.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f6/test_export.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6_f1/prepare.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
