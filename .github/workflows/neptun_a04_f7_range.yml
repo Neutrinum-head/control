@@ -1,0 +1,28 @@
+name: NEPTUN A04-F7 RANGE internal contract
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    paths:
+      - 'neptun_hackrf_sdk/a04_f7_range/**'
+      - '.github/workflows/neptun_a04_f7_range.yml'
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Mandatory PRE-CODE plan
+        run: python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f7_range/PRE_CODE_PLAN.json
+      - name: Exact source review and host qualification
+        if: ${{ hashFiles('neptun_hackrf_sdk/a04_f7_range/range_capture.hpp') != '' }}
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f7_range/PRE_CODE_PLAN.json --report /tmp/F7_RANGE_source.json
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags -Ineptun_hackrf_sdk/a04_f7 -Ineptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_range/test_range_capture.cpp -o /tmp/f7_range
+            /tmp/f7_range
+          done

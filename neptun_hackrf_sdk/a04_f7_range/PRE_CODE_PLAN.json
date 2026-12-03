@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "A04-F7 internal RANGE capture contract: aligned wide-interval tiles, transactional full-bin stitching and display reduction; no separate application or PPMA.",
+  "baseline": "47f5c2570abf87a39a0c0962906db1bee5163d44",
+  "sdk_toolchain": "Mayhem PRALINE n_261104, pinned upstream 834076356ef40c1cd5160a920ce6d912e83db427. Existing F7 host math CI 47077046432 and target CI 47081063261 PASS. Current head 05f9a6e9fdc6f52665bbf02b9c2e87601c5b1097 CI 47084408697 failed stock firmware QA; no firmware release. Existing host g++/UBSan only, no new dependencies.",
+  "api_evidence": "Reuse a04_f7/measurement_core.hpp Range and segment_count, and a04_f7_target/channel_config.hpp fft_size/bin_offset for target nominal bin coordinates. No new device/SDK APIs in this component. Model rate is 20 MS/s, not a measured usable passband. Caller supplies explicitly qualified usable interval per tile; nominal width alone is not evidence. Align centers to integer multiples of Fs/16, preserve a single FFT grid, clip half-open tiles at requested boundaries. Reject duplicate, missing, wrong-center, incomplete, stale and unqualified tile data. No claim of physical RF qualification.",
+  "memory_lifecycle": "No heap allocation, no new tasks, no shared-memory ABI changes. Caller owns full-bin byte buffer; provisional internal cap 16 tiles, 2048 FFT bins each (upper bound 32768 bytes plus metadata). Limit is a conservative candidate constraint, not final user specification or proven M0 budget. All results invalid until every ordered tile has passed checks. Abort invalidates partial sweep. Display reduction separate from full accepted bins; retained per-tile center/tick/sequence/bin metadata. No SD writes and no calibration across different frequencies.",
+  "placement_review": "Pure host-qualified candidate first; no target-local integration or firmware edits until stock QA regression resolved and exact M0 memory/import/section/ABI/full gates pass. Existing source rules R01-R08 apply. No changes to previous validated releases, compiler flags, low-level driver, stock validators or critical storage.",
+  "test_plan": "Actual source host normal and UBSan: aligned grid at FFT256/512/1024/2048, exact half-open clip at both ends, no duplicated or missing grid bins, max cap and edge tuning, invalid coverage or tuning status, wrong/duplicate/out-of-order sequence, abort and capacity, incomplete sweep never visible; compare peak and display reduction against full accepted bins. Later target integration: pre-code update and exact ARM/ELF gates; conducted bench passband, boundary and wide interval validation. Not a hardware result.",
+  "rollback": "F5 and F6F2 protected; previous internal F7 commit 47f5c2570abf87a39a0c0962906db1bee5163d44 preserved. No device changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_range/range_capture.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_range/test_range_capture.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
