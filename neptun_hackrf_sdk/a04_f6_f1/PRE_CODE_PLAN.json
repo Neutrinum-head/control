@@ -38,5 +38,8 @@
       "reference": null
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "c754284ae227def263d251592d4d3c41729d96728351be206fd5d5015f8fb06d": "Existing title virtual slot changes version only; retain ARM gates.",
+    "89a29ad53ca6504917b2e8baf38d5888aa7b53353d3f15ac2532c230203863b3": "Existing synchronous setup callback increments index modulo 10 instead of 8; lifetime and API unchanged."
+  }
 }
