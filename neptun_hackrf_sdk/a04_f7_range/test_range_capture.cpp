@@ -48,6 +48,23 @@ static void run_grid(const Request& r,unsigned shift){
     for(unsigned i=0;i<p.tiles;++i){const auto* rec=snap.record(i);assert(rec&&rec->offset==off);off+=rec->count;}
     assert(off==required&&!snap.record(p.tiles));
     for(unsigned i=0;i<display_points;++i){assert(snap.display()[i]==reduced[i]);assert(snap.display_present()[i]==mask[i]);}
+    assert(snap.restart()&&!snap.ready()&&!snap.bins()&&!snap.display()&&!snap.record(0));
+    assert(!snap.restart());
+    for(unsigned i=0;i<p.tiles;++i){
+        for(auto& v:input)v=uint8_t(20+i);
+        auto e=evidence(p,i,seq);assert(snap.accept(e,input.data(),input.size()));
+        seq=e.last_seq+1u;
+        if(i+1<p.tiles)assert(!snap.ready()&&!snap.bins()&&!snap.record(0));
+    }
+    assert(snap.ready()&&snap.bins()==output.data()&&snap.bin_count()==required);
+    assert(snap.peak_level()==20+p.tiles-1);
+    for(unsigned i=0;i<p.tiles;++i){
+        const auto* rec=snap.record(i);assert(rec);
+        for(unsigned j=0;j<rec->count;++j)assert(output[rec->offset+j]==20+i);
+    }
+    assert(snap.restart());
+    assert(!snap.accept(evidence(p,0,19),input.data(),input.size()));
+    assert(snap.state()==State::Failed&&!snap.ready());
     snap.abort();assert(!snap.ready()&&!snap.bins()&&!snap.plan()&&!snap.bin_count());
 }
 int main(){

@@ -120,10 +120,12 @@ public:
         const size_t n=required_bins(p);
         if(!n||!output||capacity<n)return false;
         p_=p;output_=output;capacity_=capacity;required_=n;
-        require_qualified_=require_qualified;qualified_=true;
-        for(unsigned i=0;i<display_points;++i){display_[i]=0;present_[i]=0;}
-        peak_level_=0;peak_millihz_=0;next_=0;used_=0;last_seq_=0;pixel_=0;
-        state_=State::Collecting;return true;
+        require_qualified_=require_qualified;last_seq_=0;
+        reset_sweep();return true;
+    }
+    bool restart(){
+        if(!ready()||last_seq_==UINT32_MAX)return false;
+        reset_sweep();return true;
     }
     bool accept(const Evidence& e,const uint8_t* values,size_t count){
         if(state_!=State::Collecting)return false;
@@ -137,7 +139,7 @@ public:
            !neptun_measure_core::covers({t.low,t.high,t.center},e.qualified_low,e.qualified_high)||
            !values||count!=fft_size(p_)||!e.first_seq||e.last_seq<e.first_seq||
            e.last_seq-e.first_seq!=fft_size(p_)/128u-1u||
-           (next_&&(last_seq_==UINT32_MAX||e.first_seq!=last_seq_+1u)))return reject();
+           (last_seq_&&(last_seq_==UINT32_MAX||e.first_seq!=last_seq_+1u)))return reject();
         const size_t take=s.end-s.first;
         if(used_>required_||take>required_-used_||used_>capacity_||take>capacity_-used_)return reject();
         for(size_t k=0;k<count;++k)if(values[k]>80u)return reject();
@@ -184,6 +186,12 @@ public:
     int64_t peak_hz() const{return ready()&&peak_level_?peak_hz_:0;}
     int64_t peak_millihz() const{return ready()&&peak_level_?peak_millihz_:0;}
 private:
+    void reset_sweep(){
+        qualified_=true;
+        for(unsigned i=0;i<display_points;++i){display_[i]=0;present_[i]=0;}
+        peak_level_=0;peak_millihz_=0;peak_hz_=0;next_=0;used_=0;pixel_=0;
+        state_=State::Collecting;
+    }
     bool reject(){abort();return false;}
     Plan p_{};
     Record records_[max_tiles]{};
