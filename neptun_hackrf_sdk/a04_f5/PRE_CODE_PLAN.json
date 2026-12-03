@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "A04-F5: numerical peak marker and trace statistics on existing fixed-center conducted laboratory spectrum. M0-only; no new RF acquisition behavior.",
+  "baseline": "0d59762dc37d3779d8a3689dc82b204e284c147f",
+  "sdk_toolchain": "F4 exact commit 0d59762dc37d3779d8a3689dc82b204e284c147f, CI 47054173647 SUCCESS, artifact 15694882874. User reports 'все норм продовжуємо' on 2026-12-03; detailed F4 hardware checklist and quantitative image rejection not supplied. Keep F3 HW-01 13/13 as explicit protocol and preserve F4 release. Pinned Mayhem and cached GCC/P01 ELF unchanged.",
+  "api_evidence": "Existing P07A spectrum_frame.hpp quantizes max of two FFT bins to uint8 0..80, representing -80..0 dBFS; existing spectrum_wire validates each value. Use same 128 bars only, no new imports, no M4 or IPC changes. Peak approximate nominal frequency is center of paired FFT bins (89MHz + index*156250Hz + 39062.5Hz), rounded to 0.1MHz; no sub-bin accuracy claim. Report left/right half maxima, signed R-L delta (not image-rejection measurement) and lower median of displayed max-pair bars (not calibrated noise floor). Floor/ceiling clipped, mark limits. No inference of ADC clipping from FFT levels; defer actual ADC saturation count and dBm calibration until separate DSP telemetry. Reference: https://helpfiles.keysight.com/csg/C_Series_FieldFox_WebHelp/Chapter_7_SA_%28Spectrum_Analyzer%29_Mode_%28Option_233%E2%80%93Mixed_Analyzers%29.htm and https://www.tek.com/en/documents/primer/understanding-fft-overlap-processing-fundamentals .",
+  "memory_lifecycle": "Pure bounded integer M0 helper on the existing validated 128-bar slot during paint; no allocation, new task, buffer ownership or RF setting change. 81-bin uint8 histogram (max count 128), no persistent state. Lower median, first maximum on tie; suppress marker if all bars at floor. Retain STOP frozen display, errors clear validity. Do not change M4 adapter, 1ms guard, FFT, IPC, lifecycle, profiles or shared SDK.",
+  "placement_review": "New F5 folder with M0 copy, helper header, host test and exact prepare. Existing plot direct Point/Rect idioms and fixed char arrays (no new padded strings), version-only existing virtual title review. Same target-local import/placement/ABI/stock/full gates; immutable F4 and M4 inputs checked. No new SDK or toolchain.",
+  "test_plan": "Plan and scan; test exact marker math, all floor, ceiling, ties, signed left/right delta, median, all 128 frequency bins, corruption bounds, formatting on host with UBSan. Full retained ARM gates. HW compare own conducted CW at 100 and 93.9 MHz, generator levels -20/-30 dBm with 30 dB ATT; compare relative 10dB change and marker side, STOP/START/EXIT. No dBm calibration, no claimed ADC clipping detection.",
+  "rollback": "Use immutable F4 release 15694882874. No flash or critical storage changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f5/main.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f4/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f5/measurement.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f5/test_measurement.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f5/prepare.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
