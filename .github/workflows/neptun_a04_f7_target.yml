@@ -389,7 +389,7 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 -Ineptun_hackrf_sdk/a04_f7 neptun_hackrf_sdk/a04_f7_target/test_target.cpp -o /tmp/f7_target_ubsan
           /tmp/f7_target_ubsan | tee evidence/F7_target_ubsan.log
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f7 -Ineptun_hackrf_sdk/a04_f7_range neptun_hackrf_sdk/a04_f7_target/test_calibration.cpp -o /tmp/f7_cal
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f7 -Ineptun_hackrf_sdk/a04_f7_range -Ineptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_target/test_calibration.cpp -o /tmp/f7_cal
             /tmp/f7_cal | tee -a evidence/F7_cal.log
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags -Ineptun_hackrf_sdk/a04_f7 -Ineptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_range/test_range_capture.cpp -o /tmp/f7_range
             /tmp/f7_range | tee -a evidence/F7_range.log
