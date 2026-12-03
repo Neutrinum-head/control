@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <cassert>
+#include <iostream>
+#include "channel_config.hpp"
+#include "../neptun_core/frequency_range.hpp"
+#include "spectrum_controls.hpp"
+int main(){
+    using neptun_a05::NumberResult;
+    neptun_config::Channel c;uint32_t ref=99000;neptun_a05::Markers m{};
+    const auto edit=[&](unsigned f,int64_t v){return neptun_a05::apply_number(c,ref,m,f,v);};
+    assert(edit(8,1234569000)==NumberResult::Ok);
+    assert(c.start_khz==1224569&&c.stop_khz==1244569);
+    assert(edit(15,50000000)==NumberResult::Ok&&c.stop_khz-c.start_khz==50000);
+    const auto prior=c;
+    assert(edit(8,1234569100)==NumberResult::Grid);
+    assert(edit(15,1000)==NumberResult::Grid);
+    assert(neptun_config::same_settings(c,prior));
+    assert(edit(0,20000000)==NumberResult::Ok&&edit(1,500000000)==NumberResult::Ok);
+    assert(neptun_config::valid_request(c));
+    assert(edit(0,7100000000LL)==NumberResult::Ok&&!neptun_config::valid_request(c));
+    assert(edit(8,100000000)==NumberResult::Invalid);
+    assert(edit(0,20000000)==NumberResult::Ok);
+    assert(edit(1,7100000000LL)==NumberResult::Ok&&neptun_config::valid_request(c));
+    assert(edit(1,7100000001LL)==NumberResult::Invalid);
+    assert(edit(12,100000100)==NumberResult::Grid&&ref==99000);
+    assert(edit(12,100001000)==NumberResult::Ok&&ref==100001);
+    assert(edit(17,1234569100)==NumberResult::Ok&&m.a_hz==1234569100);
+    assert(edit(18,-1)==NumberResult::Invalid&&m.b_hz==100000000);
+    std::cout<<"A05_CONTROLS_HOST_PASS exact adapter/markers/draft\n";
+}
