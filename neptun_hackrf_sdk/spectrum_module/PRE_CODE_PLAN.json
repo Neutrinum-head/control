@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "Reusable spectrum module: ordered peak-preserving trace reduction with coherent marker and age, layout geometry, streaming range grid reference implementation for integrated successor; no separate hardware release",
+  "baseline": "afaabe8553a388929ecf68e81b7c7f8336d93522",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, existing GCC 9.2.1 qualified target toolchain. Host-only test uses already installed CI g++ C++17; no dependency install. F7-F2 CI 47127654563 SUCCESS, linked reserve 40 bytes. Target integration separately requires exact ARM import/placement/stock/ABI gates.",
+  "api_evidence": "Read AGENTS, coding rules, START_HERE, 010B, 011D/E, F7-F2 range_capture.hpp, measurement_core.hpp and channel_config.hpp. Existing range partition and exact bin math reused conceptually; new component specifically separates unbounded-by-buffer on-demand aligned grid from legacy Snapshot which has max_tiles and full-bin buffer. Preserve nominal half-open uniform grid; represent exact frequency in units of 1/2048 Hz (all current FFT bin spacings exact), caller-supplied usable tile width aligned to FFT bins, no physical coverage claim. Native UI 8x16 geometry and Button API known from 011E; no new SDK calls here.",
+  "memory_lifecycle": "Caller-owned column storage sized to actual available plot columns; no heap, SD, RF, IPC, threads or additional full-span buffer. Each committed column stores winning bin coordinate, level, validity and sweep generation. One pending column until all ordered contributing bins received; publish once column complete to avoid erasing prior peak while crossing tile boundary. Begin/reset on changed channel; freeze discards pending, preserves published trace and its age. Separate marker scans visible column data. No recording semantics change in this component.",
+  "placement_review": "Pure C++ scalar operations; no new virtuals/callbacks, no SDK imports. 64-bit arithmetic in reference math requires exact ARM audit and may require incremental target-local arithmetic before integration. No removal/weakening of old gates or legacy tables in this commit. Geometry uses supplied actual panel size and font metrics; no fixed channel count. Preserve current production source and build.",
+  "test_plan": "Plan/scan then C++17 -Wall -Wextra -Werror and UBSan host tests: full 0..7.1GHz domain, spans >4.29GHz, >16 tiles, no nominal gaps, exact grid, small ranges, peak preservation, coherent mixed-age marker, missing/invalid data, lower replacement, cross-tile same column and freeze, geometry 1 and 3 panels with native font. No RF qualification from host results. Integrated candidate later uses existing exact ARM gates and controlled physical tests in 011D/E.",
+  "rollback": "Keep F7-F2 source 332133a3b0f429415c2b0941bb1b63974f70439e and artifact 15733917607 immutable; new source isolated and not used by PPMA until integration. No changes to firmware/FPGA or dependencies.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/spectrum_module/test_spectrum_module.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

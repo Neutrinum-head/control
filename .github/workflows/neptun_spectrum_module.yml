@@ -1,0 +1,30 @@
+name: NEPTUN spectrum module host qualification
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    paths: ['neptun_hackrf_sdk/spectrum_module/**', '.github/workflows/neptun_spectrum_module.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE plan
+        run: python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/spectrum_module/PRE_CODE_PLAN.json
+      - name: Source review and host regression (when implemented)
+        run: |
+          set -euo pipefail
+          if [ ! -f neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp ] && [ ! -f neptun_hackrf_sdk/spectrum_module/test_spectrum_module.cpp ]; then
+            echo PLAN_ONLY_NOT_IMPLEMENTED
+            exit 0
+          fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/spectrum_module/PRE_CODE_PLAN.json
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 neptun_hackrf_sdk/spectrum_module/test_spectrum_module.cpp -o /tmp/neptun_spectrum_module
+          /tmp/neptun_spectrum_module
+          g++ -std=c++17 -Wall -Wextra -Werror -O1 -fsanitize=undefined -fno-sanitize-recover=all neptun_hackrf_sdk/spectrum_module/test_spectrum_module.cpp -o /tmp/neptun_spectrum_module_ubsan
+          /tmp/neptun_spectrum_module_ubsan
+          echo HOST_ONLY_NO_PPMA
