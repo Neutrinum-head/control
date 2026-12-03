@@ -28,7 +28,18 @@
     {
       "candidate": "neptun_hackrf_sdk/a05_spectrum/stream_export.hpp",
       "reference": "neptun_hackrf_sdk/a04_f7_f3/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_stream.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f7_f3/test_stream.cpp"
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "243d27719e6750b0b2c8dc9b1469036fde25872c7a8ce5b8b12ee20ad20d2fa9": "Pinned Mayhem native keypad; parent remains stack-owned, RF stopped and draft-only. Exact import/placement and stock qualification mandatory.",
+    "b4fdb033e1c7d8f3567f524fab30e264b2a1bb73ce8b15a4e52b5897b765e219": "Existing virtual signature and slot unchanged; title literal only.",
+    "3210ad58d8ed4f177a9c55492bd38bea0df57b2153babbc64ea5fee00521189a": "Existing virtual slot unchanged; restore SET focus after keypad pop, no hidden START focus.",
+    "c1ca32e31514dfa275d17eb27d44b4099113d5a6eec7b3ac4464e34c1097ad43": "Existing native button callback, same nav lifetime as existing callbacks; guarded draft keypad or step adjustment.",
+    "23c67f242a4de4b75e5b735d7d9a4309ca70692dbb353267bc73fd232a0ee6a8": "Existing native NEXT callback cycles added fields; no acquisition, allocation or external calls added by callback itself.",
+    "b42dc71cb84c6cc80fc76e37c903def785c20e4e910fc242336d35950b735d01": "Native callback before pop; parent retained by stack; field by value, setup/RF guards; validation before draft mutation."
+  }
 }

@@ -2,9 +2,10 @@
 #pragma once
 namespace neptun_a05 {
 struct Markers {
-    int64_t a_hz{99000000},b_hz{100000000};
-    int8_t level{-40};
-    uint8_t mode{0};
+    int64_t a_hz,b_hz;
+    int8_t level;
+    uint8_t mode;
+    __attribute__((always_inline)) Markers(){volatile Markers* self=this;self->a_hz=99000000;self->b_hz=100000000;self->level=-40;self->mode=0;}
 };
 enum class NumberResult { Ok, Grid, Invalid };
 // Explicit adapter: accepted F7-F3 Channel/Reference/CSV are kHz-based.
