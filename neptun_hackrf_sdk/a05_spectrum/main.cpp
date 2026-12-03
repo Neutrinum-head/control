@@ -4,7 +4,6 @@
 #include "ui_painter.hpp"
 #include "theme.hpp"
 #include "ui_navigation.hpp"
-#include "ui_receiver.hpp"
 #include "external_app.hpp"
 #include "event_m0.hpp"
 #include "baseband_api.hpp"
@@ -36,6 +35,7 @@ namespace ui::external_app::neptun_ui_lab {
 #include "neptun_core/trace_tools.hpp"
 #include "neptun_core/frequency_range.hpp"
 #include "spectrum_controls.hpp"
+#include "keypad_entry.hpp"
 #include "stream_export.hpp"
 // Actual live receiver states; historical P06 lab remains in its original source.
 enum class LabState { Cold, Live, Error, Stopped };
@@ -74,6 +74,53 @@ public:
         return trace_.configure(g,columns_,live_width)&&trace_.begin_pass();
     }
     void live_changed(){set_dirty();}
+    void keypad_begin(){
+        entry_.reset();key_index_=0;keypad_=true;set_focusable(true);set_dirty();
+    }
+    void keypad_end(){keypad_=false;set_focusable(false);set_dirty();}
+    bool keypad_active() const{return keypad_;}
+    unsigned keypad_action() const{return entry_.action;}
+    int64_t keypad_hz() const{return entry_.hz();}
+    bool on_touch(const TouchEvent e) override {
+        if(!keypad_)return false;
+        if(e.type==TouchEvent::Type::Start){
+            const auto r=screen_rect();
+            const int dx=e.point.x()-r.left(),dy=e.point.y()-r.top()-48;
+            if(dx>=0&&dx<231&&dy>=0&&dy<190){key_index_=unsigned(dy/38*3+dx/77);entry_.key(key_index_);set_dirty();}
+        }
+        return true;
+    }
+    bool on_key(const KeyEvent e) override {
+        if(!keypad_)return false;
+        if(e==KeyEvent::Select)entry_.key(key_index_);
+        else if(e==KeyEvent::Back)entry_.key(14);
+        else if(e==KeyEvent::Left)key_index_=(key_index_+14)%15;
+        else if(e==KeyEvent::Right)key_index_=(key_index_+1)%15;
+        else if(e==KeyEvent::Up)key_index_=(key_index_+12)%15;
+        else if(e==KeyEvent::Down)key_index_=(key_index_+3)%15;
+        else return false;
+        set_dirty();return true;
+    }
+    bool on_encoder(const EncoderEvent e) override {
+        if(!keypad_)return false;
+        key_index_=unsigned((int(key_index_)+e%15+15)%15);set_dirty();return true;
+    }
+    void paint_keypad(Painter& p,const Rect& r){
+        const int x=r.left(),y=r.top();
+        p.fill_rectangle(r,Color::black());
+        const Style yellow{style().font,Color::black(),Color::yellow()};
+        const Style grey{style().font,Color::black(),Color::grey()};
+        p.draw_string(Point{x+4,y},yellow,"NEW VALUE MHz");
+        p.draw_string(Point{x+4,y+16},yellow,entry_.length?std::string_view{entry_.chars,entry_.length}:std::string_view{"_"});
+        p.draw_string(Point{x+4,y+32},grey,entry_.error?"INVALID / CLR OR <":"TOUCH / SELECT");
+        for(unsigned i=0;i<15;++i){
+            const int bx=x+int(i%3)*77,by=y+48+int(i/3)*38;
+            p.draw_rectangle(Rect{bx,by,76,37},i==key_index_?Color::yellow():Color::grey());
+            char digit=char('1'+i);if(i==9)digit='.';else if(i==10)digit='0';else if(i==11)digit='<';
+            if(i<12)p.draw_string(Point{bx+34,by+10},yellow,std::string_view{&digit,1});
+            else p.draw_string(Point{bx+8,by+10},yellow,i==12?"CLR":i==13?"OK":"CANCEL");
+        }
+    }
     void set_markers(const neptun_a05::Markers& v){markers_=v;set_dirty();}
     void configure_live(const neptun_profile::Profile& profile){
         configure(profile,0);count_=1;page_=0;selected_=0;detail_=true;live_data_=true;set_parent_rect({4,0,232,244});set_dirty();
@@ -175,6 +222,7 @@ public:
     }
     void paint(Painter& p) override {
         const auto r=screen_rect();const int ox=r.left(),oy=r.top();
+        if(keypad_){paint_keypad(p,r);return;}
         if(live_data_){paint_live(p,r);return;}
         if(r.width()<232||r.height()<166)return;
         p.fill_rectangle(r,Color::black());
@@ -247,6 +295,8 @@ private:
     neptun_config::Channel channel_{};
     neptun_module::Trace trace_{};
     neptun_a05::Markers markers_{};
+    neptun_a05::KeypadEntry entry_{};
+    unsigned key_index_{0};bool keypad_{false};
     neptun_module::Column columns_[live_width]{};
     struct Slot{uint8_t bars[128]{};uint32_t tick{};bool valid{},old{};};
     Slot slots_[neptun_profile::max_bands]{};
@@ -260,8 +310,8 @@ public:
     M4LabView(const M4LabView&)=delete;
     M4LabView& operator=(const M4LabView&)=delete;
     ~M4LabView() override {shutdown_owned();}
-    std::string title() const override {return "NEPTUN A05";}
-    void focus() override {if(setup_)setup_step.focus();else if(offline_)detail_button.focus();else if(preview_)start_button.focus();else load_.focus();}
+    std::string title() const override {return "NEPTUN A05-F1";}
+    void focus() override {if(plot.keypad_active())plot.focus();else if(setup_)setup_step.focus();else if(offline_)detail_button.focus();else if(preview_)start_button.focus();else load_.focus();}
 private:
     LabState state_{LabState::Cold};
     bool owned_{false};
@@ -301,7 +351,7 @@ private:
     void setup_open();
     void setup_refresh();
     void setup_close();
-    void cycle_step(NavigationView& nav);
+    void cycle_step();
     void accept_number(unsigned field,int64_t hz);
     neptun_a05::Markers markers_{},draft_markers_{};
     void cancel_setup();
@@ -407,7 +457,7 @@ M4LabView::M4LabView(NavigationView& nav){
     exit_.on_select=[&nav](Button&){nav.pop();};
     page_button.on_select=[this](Button&){if(state_!=LabState::Error)plot.next_page();};
     setup_button.on_select=[this](Button&){setup_open();};
-    setup_step.on_select=[this,&nav](Button&){cycle_step(nav);};
+    setup_step.on_select=[this](Button&){cycle_step();};
     setup_cancel.on_select=[this](Button&){cancel_setup();};
     setup_next.on_select=[this](Button&){edit_field_=(edit_field_+1u)%20u;setup_refresh();};
     setup_minus.on_select=[this](Button&){change_setting(-1);};
@@ -437,6 +487,13 @@ void M4LabView::visibility(){
     if(setup_){
         preview_header.hidden(true);frame_line.hidden(false);plot.hidden(true);
         status.hidden(true);note.hidden(true);start_button.hidden(true);stop_button.hidden(true);exit_button.hidden(true);
+    }
+    if(plot.keypad_active()){
+        plot.hidden(false);frame_line.hidden(true);
+        setup_title.hidden(true);setup_row.hidden(true);setup_value.hidden(true);
+        setup_range.hidden(true);setup_info.hidden(true);setup_result.hidden(true);
+        setup_next.hidden(true);setup_step.hidden(true);setup_cancel.hidden(true);
+        setup_minus.hidden(true);setup_plus.hidden(true);setup_done.hidden(true);setup_save.hidden(true);
     }
     set_dirty();
 }
@@ -765,20 +822,12 @@ void M4LabView::setup_refresh(){
     }
     render(setup_value,value);
 }
-void M4LabView::cycle_step(NavigationView& nav){
-    if(!setup_||live_running_)return;
+void M4LabView::cycle_step(){
+    if(!setup_||live_running_||plot.keypad_active())return;
     const unsigned field=edit_field_;
-    int64_t value=0;
-    if(field==0)value=int64_t(draft_.start_khz)*1000;
-    else if(field==1)value=int64_t(draft_.stop_khz)*1000;
-    else if(field==8)value=neptun_config::center(draft_);
-    else if(field==12)value=int64_t(draft_ref_.khz)*1000;
-    else if(field==15)value=draft_.stop_khz>draft_.start_khz?int64_t(draft_.stop_khz-draft_.start_khz)*1000:0;
-    else if(field==17)value=draft_markers_.a_hz;
-    else if(field==18)value=draft_markers_.b_hz;
-    else {neptun_config::edit_draft(draft_,9,1);setup_refresh();return;}
-    auto* keypad=nav.push<FrequencyKeypadView>(value);
-    keypad->on_changed=[this,field](rf::Frequency hz){accept_number(field,hz);};
+    if(field==0||field==1||field==8||field==12||field==15||field==17||field==18){
+        plot.keypad_begin();visibility();plot.focus();
+    }else {neptun_config::edit_draft(draft_,9,1);setup_refresh();}
 }
 void M4LabView::accept_number(unsigned field,int64_t hz){
     if(!setup_||live_running_||field!=edit_field_)return;
@@ -911,6 +960,11 @@ void M4LabView::shutdown_owned(){
 void M4LabView::start(){if(live_mode_&&!offline_)measure_live();}
 void M4LabView::stop(){if(live_mode_&&!offline_)stop_live();}
 void M4LabView::sample(){
+    if(setup_&&plot.keypad_active()){
+        const unsigned action=plot.keypad_action();
+        if(action){const int64_t hz=plot.keypad_hz();plot.keypad_end();if(action==1)accept_number(edit_field_,hz);visibility();setup_step.focus();}
+        return;
+    }
     if(!preview_||offline_||!live_mode_)return;
     if(!live_running_)return;
     if(!tile_ready_){
@@ -926,7 +980,7 @@ extern "C" {
 __attribute__((section(".external_app.app_neptun_ui_lab.application_information"),used))
 application_information_t _application_information_neptun_ui_lab={
     (uint8_t*)0,ui::external_app::neptun_ui_lab::initialize_app,
-    CURRENT_HEADER_VERSION,VERSION_MD5,"NEPTUN A05",
+    CURRENT_HEADER_VERSION,VERSION_MD5,"NEPTUN A05-F1",
     {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
      0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},
     ui::Color::cyan().v,app_location_t::UTILITIES,-1,{'N','M','E','2'},0

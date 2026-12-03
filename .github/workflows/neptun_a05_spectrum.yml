@@ -611,6 +611,9 @@ jobs:
       - name: F7 regression import exclusion
         run: |
           python3 -c 'import json; r=json.load(open("evidence/import_audit/prebuild_report.json")); assert not set(r["candidate_imports"]) & {"_ZN5radio20set_tuning_frequencyExb","__aeabi_lasr"}; print("F7_LINK_REGRESSION_IMPORTS_ABSENT")'
+      - name: Record exact ARM object section and relocation inventory
+        run: |
+          readelf -SWr evidence/import_audit/candidate.o > evidence/import_audit/A05_sections_relocations.txt
       - name: PRE-BUILD SECTION PLACEMENT AUDIT
         id: placement_gate
         run: |
@@ -689,7 +692,7 @@ jobs:
           git diff --exit-code 332133a3b0f429415c2b0941bb1b63974f70439e -- neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_range .github/workflows/neptun_a04_f7_target.yml
           git diff --exit-code d51286a8056d064b92606024ef27b9e99b9fff3b -- neptun_hackrf_sdk/a04_f7_f3 .github/workflows/neptun_a04_f7_f3.yml neptun_hackrf_sdk/spectrum_module
           git diff --exit-code 61737ec0f0356acc54701a18c80daa39fdc53078 -- neptun_hackrf_sdk/neptun_core
-          for n in main.cpp measurement_export.hpp stream_export.hpp spectrum_controls.hpp; do
+          for n in main.cpp measurement_export.hpp stream_export.hpp spectrum_controls.hpp keypad_entry.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
           cmp neptun_hackrf_sdk/a04_f7_f3/channel_config.hpp mayhem/firmware/application/external/neptun_ui_lab/channel_config.hpp
@@ -738,12 +741,12 @@ jobs:
       - name: Preserve static-qualified F7 bench candidate
         run: |
           mkdir -p release
-          cp mayhem/build/firmware/application/neptun_ui_lab.ppma release/neptun_a05_spectrum.ppma
-          (cd release && sha256sum neptun_a05_spectrum.ppma > SHA256SUMS.txt)
+          cp mayhem/build/firmware/application/neptun_ui_lab.ppma release/neptun_a05_spectrum_f1.ppma
+          (cd release && sha256sum neptun_a05_spectrum_f1.ppma > SHA256SUMS.txt)
       - name: Upload static-qualified F7 bench candidate
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_A05_SPECTRUM_BENCH_STATIC_PASS
+          name: NEPTUN_A05F1_SPECTRUM_BENCH_STATIC_PASS
           path: release/
           if-no-files-found: error
       - name: Compare stock-link regression after failed QA (read-only)

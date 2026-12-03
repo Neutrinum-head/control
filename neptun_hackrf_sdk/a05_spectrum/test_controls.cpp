@@ -4,6 +4,7 @@
 #include "channel_config.hpp"
 #include "../neptun_core/frequency_range.hpp"
 #include "spectrum_controls.hpp"
+#include "keypad_entry.hpp"
 int main(){
     using neptun_a05::NumberResult;
     neptun_config::Channel c;uint32_t ref=99000;neptun_a05::Markers m{};
@@ -26,5 +27,14 @@ int main(){
     assert(edit(12,100001000)==NumberResult::Ok&&ref==100001);
     assert(edit(17,1234569100)==NumberResult::Ok&&m.a_hz==1234569100);
     assert(edit(18,-1)==NumberResult::Invalid&&m.b_hz==100000000);
+    neptun_a05::KeypadEntry e;
+    for(unsigned k:{0u,1u,2u,3u,9u,4u,5u,8u})e.key(k);
+    assert(e.hz()==1234569000LL);e.key(13);assert(e.action==1);
+    e.reset();e.key(9);e.key(10);e.key(10);e.key(10);e.key(10);e.key(10);e.key(0);
+    assert(e.hz()==1);e.key(1);assert(e.error&&e.hz()==-1);e.key(13);assert(e.action==0);
+    e.key(12);assert(e.length==0&&!e.error);e.key(14);assert(e.action==2);
+    e.reset();e.key(9);e.key(13);assert(e.error&&!e.action);
+    e.reset();e.key(0);e.key(9);e.key(9);assert(e.error);e.key(11);assert(e.hz()==1000000);
+    e.reset();for(unsigned k=0;k<4;++k)e.key(8);e.key(8);assert(e.error);
     std::cout<<"A05_CONTROLS_HOST_PASS exact adapter/markers/draft\n";
 }
