@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "component": "A04-F6 CONFIGURABLE SPECTRUM — product channel configuration, normalized window/averaging and explicit numerical export of own conducted laboratory measurements. No unrelated platform characterization.",
+  "baseline": "88faa62d808e6c3870b798fbda9e5e851b50b2b8",
+  "sdk_toolchain": "F5 source 85b2fb6dcd92600abe2af3aedd2ccc0a6dff92d9, CI 47056071795 SUCCESS artifact 15695580271, preliminary hardware 010O/010P; F4 SGPIO gate and F3 lifecycle retained. Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, qualified cached GCC and P01 reference ELF, all existing static gates. No new dependencies.",
+  "api_evidence": "010P and actual F5 source reviewed. ReceiverModel gain/tuning APIs already used; no new rate/filter implementation initially. UI: preserve single root and qualified buttons/text, separate SETUP mode; any new FrequencyField/NumberField API requires reference ELF proof before integration, otherwise use qualified controls. F5 fixed 20 MS/s/256 FFT and 128 max-pair bars: nominal coordinates not calibrated passband. Default existing F5 behavior (RECT, last block, average 1, 16/16 gains, RF amp off). Hann normalized by sum of weights and linear-power averaging of selected complete 256-sample blocks within existing 2048-sample capture; derive ENBW and count. SDK File::create and make_new_file both use FA_CREATE_ALWAYS (destructive on collision); never assume exclusive creation. Prefer verified exclusive-create FatFs API if import available; otherwise design serialized safe new-file creation with explicit collision check and no overwrite, fail closed if guarantee unavailable. File::write checks exact byte count; File::sync returns error, close void. Directory creation and actual file API symbols require early ELF checks. Store only explicit own-lab numerical spectrum export. Sources: 010F, 010P, pinned file.cpp 75b707486415db44ef371de5adef2ab9ad16b40e and file.hpp 45c2cfc68831889c977ff867804dc0f7d099664c; Keysight RBW https://helpfiles.keysight.com/csg/89600B/Webhelp/Subsystems/gui/content/rbw_about_rbw.htm .",
+  "memory_lifecycle": "Settings edited while RX paused and quiescent; snapshot applied settings immutable for each completed frame. Configuration request/ack contract must be bounded, sequence-bound and versioned in unused own wire area, without changing SharedMemory ABI; exact byte layout checked against offsets 256..403 and 416..431 before code. No stale frames displayed as current after config change; no concurrent producer or new permanent task. Preserve F4 adapter, M4 owned cleanup, F5 rollback. Use static DSP workspaces, prove actual ELF capacity before increasing buffers. SAVE uses immutable completed frame, serialized outside capture/ISR, exact write results, sync and explicit incomplete-file marker or verified completion. No automatic recording or changes to existing profile files. Do not claim all nominal bins valid; requested interval restricted to separately verified coverage. Preserve user settings restoration and Bias-T off.",
+  "placement_review": "Candidate scope below; retain protected F5 and previous source/gates. Use existing M0 graph and controls, no generic nested nav templates, new allocations or global compiler flags. Review new callback/virtual/formatting and filesystem imports exactly. Host test configuration validation, wire integrity, normalization, averaging, export parser/format and error paths; early ARM compile/import/placement and M4 resource gates before full build. No implementation yet. Any extra component or changed API/format requires scoped plan revision before code.",
+  "test_plan": "Own conducted CW bench: settings changes reflected in actual trace and file without replacing PPMA; compare known tones, verify frequency mapping and valid coverage, compare -20/-30/-40 dBm generator with 30 dB ATT, verify repeatability, no dominant mirror; window and averaging must be numerically correct. Validate file metadata corresponds to captured frame, complete numerical rows with unit and reduction labels, collision/full/card errors, no existing file overwritten. START/STOP/EXIT/reopen and F5 marker regression. Fixed rate/FFT initially; larger FFT and requested full range/resolution separately implemented at next product milestone, no false menu options. No absolute dBm accuracy until calibrated.",
+  "rollback": "Immutable F5 artifact 15695580271, CI 47056071795. No firmware/FPGA/bootloader/storage changes. Do not release on failed gates.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f5/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/measurement.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f5/measurement.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/proc_neptun_memory.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f3/proc_neptun_memory.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/channel_config.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/config_wire.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/windowed_spectrum.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/measurement_export.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/test_config.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/test_windowed_spectrum.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/test_export.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f6/prepare.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
