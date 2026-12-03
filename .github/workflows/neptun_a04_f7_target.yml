@@ -6,6 +6,7 @@ on:
       - '.github/workflows/neptun_a04_f7_target.yml'
       - 'neptun_hackrf_sdk/a04_f7_target/**'
       - 'neptun_hackrf_sdk/a04_f7_range/**'
+      - 'neptun_hackrf_sdk/a04_f7_diag/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -378,6 +379,12 @@ jobs:
           /tmp/f6f2_config | tee evidence/A04F6F2_config.log
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 neptun_hackrf_sdk/a04_f6_f2/test_config.cpp -o /tmp/f6f2_config_ubsan
           /tmp/f6f2_config_ubsan | tee evidence/A04F6F2_config_ubsan.log
+      - name: F7 diagnostic PRE-CODE review
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f7_diag/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f7_diag/PRE_CODE_PLAN.json --report evidence/F7_diagnostic_source.json
+          python3 -m py_compile neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py neptun_hackrf_sdk/a04_f7_diag/stock_link_diag.py
       - name: F7 target full bin source and host tests
         run: |
           set -euo pipefail
@@ -578,6 +585,8 @@ jobs:
           python3 neptun_hackrf_sdk/p06e4c2_f3/section_audit.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/F6-F2_placement_candidate.json --candidate evidence/import_audit/candidate.o
           python3 neptun_hackrf_sdk/p06e4c2_f4/check_diag_table.py evidence/import_audit/candidate.o | tee evidence/F6-F2_diag_table.json
           python3 -c 'import json,hashlib,pathlib; r=json.loads(pathlib.Path("evidence/F6-F2_placement_candidate.json").read_text()); assert r["status"]=="PREBUILD_PLACEMENT_PASS" and not r["candidate_rejected"] and r["candidate_sha256"]==hashlib.sha256(pathlib.Path("evidence/import_audit/candidate.o").read_bytes()).hexdigest(); print("PLACEMENT_GATE_PASS")'
+      - name: Early M0 target section budget (read-only)
+        run: python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/F7_prelink_budget.json
       - name: Requalify F5A layout and producer static stack frames
         id: trace_arm
         run: |
@@ -601,7 +610,10 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4c2_f6_f2":/sdk:ro -v "$PWD/evidence/trace_producer":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/trace_gate.py linked' | tee evidence/F6-F2_linked.log
+      - name: Actual linked M0 budget (read-only)
+        run: python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/F7_linked_budget.json mayhem/build/firmware/application/application.map
       - name: Full firmware and reference M4 QA
+        id: stock_qa
         if: ${{ success() && steps.arm_build.conclusion == 'success' }}
         run: python3 neptun_hackrf_sdk/p05/firmware_qa.py A04_F7_target_firmware_qa.json
       - name: Reproduce common ABI with actual build commands
@@ -690,6 +702,13 @@ jobs:
           name: NEPTUN_A04F7_BENCH_STATIC_PASS
           path: release/
           if-no-files-found: error
+      - name: Isolate stock-link regression after failed QA (nondeployable A/B)
+        if: ${{ failure() && steps.stock_qa.conclusion == 'failure' }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/stock_diag
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/neptun_sdk:ro -v "$PWD/reference/mayhem/build/firmware/application":/reference:ro -v "$PWD/evidence/stock_diag":/diagnostic --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /neptun_sdk/a04_f7_diag/stock_link_diag.py matrix /reference/application.elf /diagnostic'
       - name: Collect available ELF diagnostics
         if: always()
         run: |
