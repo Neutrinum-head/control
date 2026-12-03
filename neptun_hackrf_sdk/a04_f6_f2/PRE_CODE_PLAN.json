@@ -34,5 +34,9 @@
       "reference": null
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "0c4cb2c660775323aba0050329a00ffd7578a030985d67e79fcaddc4f0869c09": "Existing title virtual slot changes version string only; import and placement gates retained.",
+    "a865f01036c06dd11ace2d2ebd81a26d4f9181b070ab6734520f509205c5d1b9": "Synchronous existing Button callback changes draft step only. Same owned root and callback lifetime.",
+    "43779c9337158c09ed9c950a667230755ad2dad3c14c0c54b27a5eaedb49c339": "Synchronous existing Button callback cancels draft while RX already paused. Same owned root lifetime."
+  }
 }
