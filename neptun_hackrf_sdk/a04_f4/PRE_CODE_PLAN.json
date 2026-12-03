@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "A04-F4: isolated SGPIO10 DISABLE routing fix for repeated finite measurements of own conducted CW generator. No sweep, recording, decoding, tracking or TX.",
+  "baseline": "a6b6a961c89591c807ea4290649581f5ce2881dd",
+  "sdk_toolchain": "Retain F3 source 935464f70acd43e303cdaee0397d785497de6a98, CI 47049772240 SUCCESS, artifact 15693325184, operator HW-01 13/13 functional PASS, mirror fidelity unresolved. Pinned PRALINE 834076356ef40c1cd5160a920ce6d912e83db427, exact existing GCC/cache/P01 ELF and all prior gates. No new dependencies or baseline update.",
+  "api_evidence": "Upstream Mayhem 6915d919fe5d2981ccc6c6c4368548b6d8f35186 #3405 exact patch inspected; pinned baseband_sgpio.cpp blob 3b90b918e608454332cbb6fd8809384ed5eb23bc skips mux 10 on PRALINE. GPIO_OUT=4, GPIO_OE=0, out_mux_cfg=out|(oe<<4); gpio_outreg sets bit10 high, gpio_oenreg enables bit10 in RX, configure starts counters at end; existing stream functions toggle bit10. In own adapter only, after initial SGPIO init and before stock configure, assert DISABLE latch, select GPIO mux 4, enable pin10 output, DSB, verify configuration and wait one RTOS millisecond to settle before resetting/configuring counters. Keep DISABLE high through configure and DMA arm; stock enable starts data. Verify register readback before arm and at quiet check. Register readback is not physical pin proof. Source fix originally TX, RX applicability must be tested. No global clock/PLL changes, no new M0 API, no FPGA changes.",
+  "memory_lifecycle": "Preserve F3 2048 C8 finite DMA buffer, serialized captures, timeout, callback retirement and sticky fault on uncertain ownership. Only owned SGPIO with DMA inactive may be configured. On prearm gate readback failure stop owned counters, keep disable asserted, report OwnershipFault; on completion require gate asserted in addition to existing DMA inactive/counters quiet proof. 1 ms settle is candidate engineering guard, not upstream specified timing or verified phase proof. No allocations, extra buffers, tasks, IPC schema or receiver settings change.",
+  "placement_review": "New F4 folder: adapter and version-only M0 copy; target-local prepare verifies exact F3 inputs, unchanged proc/FFT/result wire/lifecycle; original shared source hash checked. Existing full compile/import/placement/ABI/P04/combined gates retained; exact source audit, no broad review exemptions. No change to prior versions or common sources.",
+  "test_plan": "PRE-CODE plan before source edit; scan exact candidates before target prep, full F3 gate chain retained, verify stock binaries and candidate source. Operator HW: own attenuated CW generator 100 MHz and 93.900 MHz with center 99 MHz, same F3 gain/rate, verify correct side/no intermittent dominant mirror for repeated frames, generator OFF, repeat START/STOP/EXIT/reopen and 60s stability. No calibration or image-rejection claim without measurement. If failure investigate loaded FPGA provenance or clock/phase path rather than masking via DSP.",
+  "rollback": "F3 artifact 15693325184 unchanged; functional HW PASS 13/13 but spectrum fidelity unresolved. No firmware, FPGA, bootloader or storage flash.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f4/main.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f3/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f4/rx_m4_adapter.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f3/rx_m4_adapter.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f4/prepare.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
