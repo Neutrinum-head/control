@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "A05 shared spectrum presentation, exact frequency edits and marker math; internal core only, not a separate hardware release",
+  "baseline": "3a78af8bf1c8a3942f7d86707130b29616f02eab",
+  "sdk_toolchain": "F7-F3 d51286a8, CI47148710847 success, operator HW18/18; M0 31608/32768. Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 and GCC 9.2.1 existing cache. Host CI g++ C++17 no dependency changes.",
+  "api_evidence": "Read AGENTS, START_HERE, 010B, coding rules, 011H, F7-F3 main/channel_config and spectrum_module. Existing Column has exact frequency 1/2048Hz, generation and validity. Trace commits each ordered column. Sparse empty pixels must be joined only if measured bins adjacent and same nonzero generation; dense adjacent columns within same generation can join; unverified data not bridged. Pinned ui_receiver.hpp FrequencyKeypadView ctor NavigationView&, rf::Frequency; on_changed callback. Native keypad has 4 fractional MHz digits (100Hz), includes save/load, nav.push allocates View: actual reference ELF and ownership must be checked before integration. ui_painter.hpp has draw_hline/draw_vline, no draw_line API; use bounded integer line rasterization through existing draw_vline. No SDK import in internal core. Existing kHz Channel format retained in accepted build; new standalone Hz model does not silently round, exact half-Hz center via twice-center integer. Later adapter/format migration must be explicit.",
+  "memory_lifecycle": "Stateless helpers operate on caller-owned existing Column arrays, no heap, IO, new acquisition, DSP changes or persistent storage. Markers use actual visible sample coordinates; delta returns generation coherence flag, manual horizontal cursor uses independent reference level. No synthetic interpolated measurements. Full target integration will audit M0 and shared profiles/CSV/calibration; preserve F7-F3.",
+  "placement_review": "No new virtuals, callbacks, SDK APIs or allocations in internal core. Pure helpers in separate headers; exact ARM and stock gates required before actual target. Use existing plan/scan and host normal/UBSan. No changes to accepted sources or workflows.",
+  "test_plan": "Test exact START/STOP/CENTER/SPAN edits with 64-bit Hz, odd span/half-Hz center, boundaries 0..7.1GHz, >4.29GHz, rejected out-of-domain without mutation; 1/10/20MHz sparse/dense traces for all FFT sizes, no connecting actual coverage gaps/mixed age, zero-level samples, no extrapolation, line endpoints/clipping, nearest measured marker and signed delta with age. Host test is internal only. Integrated A05 must include native keypad or verified alternative, direct input, renderer and marker UI, ARM/ABI/stock and a single HW protocol.",
+  "rollback": "Accepted F7-F3 source d51286a8056d064b92606024ef27b9e99b9fff3b and artifact15747063809 untouched; no new PPMA from this component.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/neptun_core/frequency_range.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/neptun_core/trace_tools.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/neptun_core/test_a05_core.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

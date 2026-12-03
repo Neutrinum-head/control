@@ -1,0 +1,31 @@
+name: NEPTUN A05 shared core qualification
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    paths: ['neptun_hackrf_sdk/neptun_core/**', '.github/workflows/neptun_a05_core.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE plan
+        run: python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/neptun_core/PRE_CODE_PLAN.json
+      - name: Internal core review and regression
+        run: |
+          set -euo pipefail
+          git diff --exit-code d51286a8056d064b92606024ef27b9e99b9fff3b -- neptun_hackrf_sdk/a04_f7_f3 .github/workflows/neptun_a04_f7_f3.yml neptun_hackrf_sdk/spectrum_module
+          if [ ! -f neptun_hackrf_sdk/neptun_core/frequency_range.hpp ] && [ ! -f neptun_hackrf_sdk/neptun_core/trace_tools.hpp ] && [ ! -f neptun_hackrf_sdk/neptun_core/test_a05_core.cpp ]; then
+            echo PLAN_ONLY_NOT_IMPLEMENTED
+            exit 0
+          fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/neptun_core/PRE_CODE_PLAN.json
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/neptun_core/test_a05_core.cpp -o /tmp/neptun_a05_core
+            /tmp/neptun_a05_core
+          done
+          echo HOST_ONLY_NO_PPMA
