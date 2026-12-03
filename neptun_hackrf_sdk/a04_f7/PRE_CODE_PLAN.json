@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "A04-F7 integrated measurement release, internal host core first; all four owner requirements in one eventual PPMA acceptance, no intermediate device builds. Controlled own laboratory measurements only.",
+  "baseline": "269adf37f67163ae49cab7179d8daaf2efcab08d",
+  "sdk_toolchain": "F5 85b2fb6dcd92600abe2af3aedd2ccc0a6dff92d9 CI 47056071795 release 15695580271 is the preliminary RF benchmark; F6F2 269adf37f67163ae49cab7179d8daaf2efcab08d CI 47073949320 success artifact 15703866407 is functional candidate, hardware not qualified. Existing pinned SDK/compiler/cache and ARM gates retained for future integration. Host-only stage uses existing Ubuntu CI compiler; no new dependencies.",
+  "api_evidence": "Compare actual p07a/spectrum_frame.hpp and a04_f6/windowed_spectrum.hpp: RECT/AVG1 selects same last 256 samples and applies same transform/normalization; compare actual F5/F6 frequency coordinate helpers on default 99 MHz center. No known 500kHz software offset established by source comparison; need matched generator observation. Keysight ENBW and flat top https://helpfiles.keysight.com/csg/89600B/Webhelp/Subsystems/gui/content/windows_shapefactor_and_equiv_noisebw.htm ; https://helpfiles.keysight.com/csg/d9300a/Help/Infiniium-UG/Content/Topics/Measurements/FFT_Measurements/a_FFT_measurements.htm . HackRF measurement range and resolution reference https://hackrf.readthedocs.io/en/latest/hackrf_tools.html . New pure host DSP/math/calibration and coverage primitives; no RF API calls in this commit. Distinguish bin frequency from displayed max-pair center, window coherent gain/ENBW, input calibration from relative dBFS. Plan coverage only with explicitly qualified usable passband; no invented flatness. Use independently supplied calibration samples, same settings, no extrapolation; no automatic offset or universal dBm conversion.",
+  "memory_lifecycle": "Host-only core with caller-owned workspace, no allocation in math/coverage/calibration routines. FFT 256..2048 candidate; memory requirements and M4 placement NOT qualified; no larger FFT integrated on device until actual resource/ELF gates. Preserve F6F2 SGPIO fix and zero extra preconfigure sleep; no changes to F6F2 source. No raw I/Q logging, TX, FPGA or storage changes.",
+  "placement_review": "New a04_f7 host core and tests only, no target integration or PPMA claimed. Existing exact source regression and pre-code scan, host compiler warnings and UBSan; later scoped integration requires separate pre-edit plan and full existing ARM import/section/ABI/combined gates within same release. No intermediate PPMA for operator.",
+  "test_plan": "Test actual old F5 versus F6 RECT/AVG1 on exact same synthetic deterministic complex input and same transform, default nominal marker coordinates; new math known tones at exact and off-bin frequencies, window normalization, ENBW, level steps and no false calibration outside known range, coverage planning boundaries and gaps, signed/64-bit Hz. No claim of hardware accuracy or actual wide coverage. Final single PPMA must include frequency diagnostics and known-tone reference, honest calibration and RBW, validated interval coverage, delay removed and START/STOP/EXIT regression. One operator protocol after static integration.",
+  "rollback": "No modifications to F5/F6F2, no hardware action. F5 and F6F2 immutable releases. Internal source commits do not count as device releases.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7/measurement_core.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7/test_measurement_core.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7/test_f5_f6_regression.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
