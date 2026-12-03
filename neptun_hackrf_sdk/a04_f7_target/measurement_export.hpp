@@ -33,6 +33,14 @@ template<class Sink>
 bool kv(Sink& sink,const char* key,int64_t v){Line l;l.str(key);l.ch(',');l.s64(v);l.end();return l.ok&&sink(l.data,l.len);}
 template<class Sink>
 bool literal(Sink& sink,const char* s){unsigned n=0;while(s[n])++n;return sink(s,n);}
+// Shared acquisition metadata; identical key/value encoding for both paths.
+template<class Sink>
+__attribute__((noinline)) bool acquisition(Sink& sink,const neptun_config::Channel& c){
+    return kv(sink,"fft_size",neptun_config::fft_size(c))&&
+       kv(sink,"fft_bin_millihz",78125000u>>c.fft_shift)&&kv(sink,"enbw_millihz",neptun_config::enbw_millihz(c))&&
+       kv(sink,"window_code",c.hann)&&kv(sink,"average_blocks",c.average)&&kv(sink,"lna_db",c.lna)&&
+       kv(sink,"vga_db",c.vga)&&kv(sink,"rf_amp",c.amp);
+}
 template<class Sink>
 bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr){
     if(!neptun_config::valid(c)||!f.seq)return false;
@@ -42,10 +50,8 @@ bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Fr
     if(!literal(sink,"NEPTUN_SPECTRUM_CSV,3\r\nbuild,A04-F7-DEV\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
        !kv(sink,"frame",f.seq)||!kv(sink,"m4_tick",f.tick)||!kv(sink,"start_hz",int64_t(c.start_khz)*1000)||
        !kv(sink,"stop_hz",int64_t(c.stop_khz)*1000)||!kv(sink,"center_hz",neptun_config::center(c))||
-       !kv(sink,"sample_rate_hz",20000000u)||!kv(sink,"fft_size",n)||
-       !kv(sink,"fft_bin_millihz",78125000u>>c.fft_shift)||!kv(sink,"enbw_millihz",neptun_config::enbw_millihz(c))||
-       !kv(sink,"window_code",c.hann)||!kv(sink,"average_blocks",c.average)||!kv(sink,"lna_db",c.lna)||
-       !kv(sink,"vga_db",c.vga)||!kv(sink,"rf_amp",c.amp)||!kv(sink,"scale_depth_db",c.depth)||!kv(sink,"preconfigure_delay_ms",0))return false;
+       !kv(sink,"sample_rate_hz",20000000u)||!acquisition(sink,c)||
+       !kv(sink,"scale_depth_db",c.depth)||!kv(sink,"preconfigure_delay_ms",0))return false;
     if(diag){
         if(!kv(sink,"tune_api_ok",diag->tune_ok)||!kv(sink,"model_rate_hz",diag->rate)||
            !literal(sink,"physical_lo,UNVERIFIED\r\nconverter,OFF\r\nrx_correction_hz,0\r\n")||

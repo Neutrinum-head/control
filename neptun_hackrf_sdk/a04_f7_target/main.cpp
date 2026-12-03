@@ -304,8 +304,7 @@ public:
 private:
     LabState state_{LabState::Cold};
     bool owned_{false};
-    Diagnostic diag_{};
-    uint32_t seq_{0},last_frame_at_{0},gaps_{0};
+    uint32_t seq_{0},gaps_{0};
     bool preview_{false},offline_{false},live_mode_{false};
     bool live_running_{false},live_quiet_{false},rx_enabled_{false};
     uint32_t live_request_{0};
@@ -358,43 +357,24 @@ private:
     void measure_live();
     void stop_live();
     SpectrumPlot plot{};
-    Text preview_header{{4,0,232,16},"SYNTH PREVIEW"};
+    Text preview_header{{4,0,232,16},"SPECTRUM"};
     Text frame_line{{4,16,232,16},"NO FRAME"};
     Button page_button{{4,264,112,26},"PAGE"};
     Button detail_button{{4,234,112,26},"DETAIL"};
     Button next_detail_button{{124,234,112,26},"NEXT"};
     void load_snapshot();
     void enter_preview();
-    void visibility(bool diagnostic);
+    void visibility();
     bool channel_empty() const;
-    void accept_frame(uint32_t now);
     void show_frame(uint32_t fft_ticks);
-    uint32_t page_{0};
-    uint32_t started_at_{0},last_{0};
+    uint32_t last_{0};
     void start();
     void stop();
     void sample();
     void render(Text& t,uint32_t n);
-    void show_state();
-    void render_hex(Text& t,uint32_t n);
-    void show_diagnostic();
-    void clear_m4();
     void shutdown_owned();
-    void apply(LabTransition t);
-    Text l0{{4,0,152,16},"M4 CORE BYTES"};
-    Text v0{{168,0,68,16},"------"};
-    Text l1{{4,16,152,16},"M4 STACK FREE"};
-    Text v1{{168,16,68,16},"------"};
-    Text l2{{4,32,152,16},"M4 CPU PCT"};
-    Text v2{{168,32,68,16},"------"};
-    Text l3{{4,48,152,16},"M4 READY"};
-    Text v3{{168,48,68,16},"------"};
-    Text l4{{4,64,152,16},"M0 CORE BYTES"};
-    Text v4{{168,64,68,16},"------"};
-    Text l5{{4,80,152,16},"M0 HEAP BYTES"};
-    Text v5{{168,80,68,16},"------"};
-    Text status{{4,200,232,16},"F4 COLD BOOT ONLY"};
-    Text note{{4,216,232,16},"START TO ARM"};
+    Text status{{4,200,232,16},"RF OFF"};
+    Text note{{4,216,232,16},"START / EXIT"};
     Button start_button{{4,234,112,26},"START"};
     Button stop_button{{124,234,112,26},"STOP"};
     Button exit_button{{124,264,112,26},"EXIT"};
@@ -423,21 +403,7 @@ private:
         slot_text_.set(std::string_view{line,sizeof(line)-1});
     }
     static void show_hz(Text& t,uint64_t hz,const char* prefix){
-        // 20-digit unsigned decimal using shift/add; avoid new printf or 64-bit divide import.
-        char digits[20];for(auto& d:digits)d='0';
-        for(int bit=63;bit>=0;--bit){
-            unsigned carry=static_cast<unsigned>((hz>>bit)&1u);
-            for(int j=19;j>=0;--j){
-                unsigned v=static_cast<unsigned>(digits[j]-'0')*2u+carry;
-                carry=v>=10u?1u:0u;digits[j]=static_cast<char>('0'+v-carry*10u);
-            }
-        }
-        char line[29];unsigned n=0;
-        while(*prefix&&n<6)line[n++]=*prefix++;
-        unsigned j=0;while(j<19&&digits[j]=='0')++j;
-        for(;j<20;++j)line[n++]=digits[j];
-        line[n++]=' ';line[n++]='H';line[n++]='z';
-        t.set(std::string_view{line,n});
+        char line[30];axis_hz(line,hz,prefix);t.set(std::string_view{line});
     }
     void show_band(){
         if(!active_.count)return;
@@ -457,7 +423,7 @@ private:
     void load_file(bool snapshot);
 };
 M4LabView::M4LabView(NavigationView& nav){
-    add_children({&l0,&v0,&l1,&v1,&l2,&v2,&l3,&v3,&l4,&v4,&l5,&v5,&preview_header,&frame_line,&plot,&status,&note,&start_button,&stop_button,&page_button,&exit_button,&detail_button,&next_detail_button,
+    add_children({&preview_header,&frame_line,&plot,&status,&note,&start_button,&stop_button,&page_button,&exit_button,&detail_button,&next_detail_button,
                   &mode_,&slot_text_,&profile_name_,&band_name_,&start_text_,&stop_text_,&status_,
                   &prev_,&next_,&load_,&prev_band_,&next_band_,&dsp_,&data_,&exit_,
                   &setup_title,&setup_row,&setup_value,&setup_range,&setup_info,&setup_result,&setup_step,&setup_next,&setup_minus,&setup_plus,&setup_done,&setup_cancel,&setup_save,&setup_button});
@@ -480,25 +446,22 @@ M4LabView::M4LabView(NavigationView& nav){
     setup_plus.on_select=[this](Button&){change_setting(1);};
     setup_done.on_select=[this](Button&){setup_close();};
     setup_save.on_select=[this](Button&){save_measurement();};
-    show_slot();visibility(false);
+    show_slot();visibility();
     start_button.on_select=[this](Button&){start();};
     stop_button.on_select=[this](Button&){stop();};
     exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
 }
-void M4LabView::visibility(bool diagnostic){
+void M4LabView::visibility(){
     const bool config=!preview_;
     mode_.hidden(!config);slot_text_.hidden(!config);profile_name_.hidden(!config);band_name_.hidden(!config);
     start_text_.hidden(!config);stop_text_.hidden(!config);status_.hidden(!config);
     prev_.hidden(!config);next_.hidden(!config);load_.hidden(!config);prev_band_.hidden(!config);
     next_band_.hidden(!config);dsp_.hidden(!config);data_.hidden(!config);exit_.hidden(!config);
-    l0.hidden(!diagnostic);v0.hidden(!diagnostic);l1.hidden(!diagnostic);v1.hidden(!diagnostic);
-    l2.hidden(!diagnostic);v2.hidden(!diagnostic);l3.hidden(!diagnostic);v3.hidden(!diagnostic);
-    l4.hidden(!diagnostic);v4.hidden(!diagnostic);l5.hidden(!diagnostic);v5.hidden(!diagnostic);
-    preview_header.hidden(config||diagnostic);frame_line.hidden(config||diagnostic);plot.hidden(config||diagnostic);
+    preview_header.hidden(config);frame_line.hidden(config);plot.hidden(config);
     status.hidden(config);note.hidden(config);start_button.hidden(config||offline_);stop_button.hidden(config||offline_);
     detail_button.hidden(config||!offline_);next_detail_button.hidden(config||!offline_);
-    page_button.hidden(config||diagnostic||live_mode_);exit_button.hidden(config);
-    setup_button.hidden(config||diagnostic||!live_mode_||setup_);
+    page_button.hidden(config||live_mode_);exit_button.hidden(config);
+    setup_button.hidden(config||!live_mode_||setup_);
     setup_title.hidden(!setup_);setup_row.hidden(!setup_);setup_value.hidden(!setup_);
     setup_range.hidden(!setup_);setup_info.hidden(!setup_);setup_result.hidden(!setup_);setup_next.hidden(!setup_);
     setup_step.hidden(!setup_);setup_cancel.hidden(!setup_);
@@ -546,7 +509,7 @@ __attribute__((noipa)) void M4LabView::load_file(bool snapshot){
     frame_line.set("RELATIVE POWER dBFS");
     status.set("SNAPSHOT OK");
     note.set("DETAIL / PAGE / EXIT");
-    visibility(false);detail_button.focus();
+    visibility();detail_button.focus();
 }
 const char* M4LabView::live_block_reason() const {
     if(shared_memory.m4_panic_msg[0]!=0)return "BLOCK: M4 PANIC";
@@ -566,7 +529,7 @@ void M4LabView::enter_preview(){
     show_hz(preview_header,neptun_config::center(channel_),"NOM CF");
     frame_line.set("RELATIVE POWER dBFS");
     status.set("BENCH / RF OFF");note.set("START / EXIT");
-    visibility(false);start_button.focus();
+    visibility();start_button.focus();
 }
 void M4LabView::release_range(){
     range_.abort();
@@ -759,7 +722,7 @@ void M4LabView::setup_open(){
     setup_value.set_style(Theme::getInstance()->fg_yellow);
     setup_range.set_style(Theme::getInstance()->fg_cyan);
     setup_result.set("EDIT / APPLY / SAVE");
-    setup_refresh();visibility(false);setup_next.focus();
+    setup_refresh();visibility();setup_next.focus();
 }
 void M4LabView::setup_refresh(){
     char range[]="0000.000..0000.000M";
@@ -847,12 +810,12 @@ void M4LabView::setup_close(){
     if(changed){release_range();captured_valid_=false;plot.set_channel(channel_);}
     setup_=false;show_hz(preview_header,neptun_config::center(channel_),"CF ");
     if(!captured_valid_)frame_line.set("NO CURRENT FRAME");
-    visibility(false);start_button.focus();
+    visibility();start_button.focus();
 }
 void M4LabView::cancel_setup(){
     if(!setup_)return;
     draft_=channel_;draft_ref_=reference_;setup_=false;
-    visibility(false);start_button.focus();
+    visibility();start_button.focus();
 }
 __attribute__((noipa)) void M4LabView::save_measurement(){
     if(setup_&&(!neptun_config::same_settings(channel_,draft_)||!neptun_cal::same(reference_,draft_ref_))){
@@ -895,10 +858,6 @@ void M4LabView::render(Text& t,uint32_t n){
     char d[6];for(int i=5;i>=0;--i){d[i]=static_cast<char>('0'+n%10);n/=10;}
     t.set(std::string_view{d,sizeof(d)});
 }
-void M4LabView::render_hex(Text& t,uint32_t n){
-    char d[8];for(int i=7;i>=0;--i){const unsigned v=n&15u;d[i]=static_cast<char>(v<10?'0'+v:'A'+v-10);n>>=4;}
-    t.set(std::string_view{d,sizeof(d)});
-}
 bool M4LabView::channel_empty() const {
     return neptun_spectrum::empty(shared_memory.bb_data.data);
 }
@@ -914,49 +873,6 @@ void M4LabView::show_frame(uint32_t fft_ticks){
     }
     frame_line.set(std::string_view{label,sizeof(label)-1});
 }
-void M4LabView::accept_frame(uint32_t now){
-    neptun_spectrum::Frame f{};
-    if(!neptun_spectrum::read(shared_memory.bb_data.data,f)||f.seq==seq_)return;
-    if(seq_){
-        uint32_t delta=f.seq-seq_;
-        if(f.seq<seq_)--delta; // producer skips zero on rollover
-        if(delta==0||delta>=0x80000000u)return;
-        const uint32_t lost=delta-1;
-        gaps_=lost>UINT32_MAX-gaps_?UINT32_MAX:gaps_+lost;
-    }
-    seq_=f.seq;last_frame_at_=now;plot.update(f,now);show_frame(f.fft_ticks);
-}
-void M4LabView::show_diagnostic(){
-    if(page_>=4)return;
-    const auto& p=diag_text[page_];
-    status.set(p.title);note.set(state_note(LabState::Error));
-    l0.set(p.labels[0]);l1.set(p.labels[1]);l2.set(p.labels[2]);
-    l3.set(p.labels[3]);l4.set(p.labels[4]);l5.set(p.labels[5]);
-    if(page_==1){
-        render_hex(v0,static_cast<uint32_t>(diag_.reason));render_hex(v1,diag_.mask);
-        render_hex(v2,diag_.phase);render_hex(v3,diag_.bad_tick);
-        render_hex(v4,diag_.good_count);render_hex(v5,MS2ST(1000));return;
-    }
-    if(page_==3){
-        if(diag_.good_count){render_hex(v0,diag_.good_tick);render_hex(v4,diag_.bad_tick-diag_.good_tick);}
-        else {v0.set("------");v4.set("------");}
-        render_hex(v1,diag_.bad_tick);render_hex(v2,diag_.good_count);
-        render_hex(v3,MS2ST(1000));render_hex(v5,static_cast<uint32_t>(diag_.reason));return;
-    }
-    if(page_==2&&!diag_.good_count){
-        clear_m4();v4.set("------");v5.set("------");return;
-    }
-    const RawSample& s=page_==0?diag_.bad:diag_.good;
-    render_hex(v0,s.core);render_hex(v1,s.words);render_hex(v2,s.cpu);
-    render_hex(v3,s.ready);render_hex(v4,s.mode);render_hex(v5,s.panic);
-}
-void M4LabView::show_state(){
-    status.set(state_text(state_));
-    note.set(state_note(state_));
-}
-void M4LabView::clear_m4(){
-    v0.set("------");v1.set("------");v2.set("------");v3.set("------");
-}
 void M4LabView::shutdown_owned(){
     if(live_mode_)disable_live_radio();
     if(!owned_)return;
@@ -970,78 +886,14 @@ void M4LabView::shutdown_owned(){
     }
     owned_=false;
 }
-void M4LabView::apply(LabTransition t){
-    if(t.action==LabAction::Launch){
-        // Cold-boot confirmation is an operator precondition, not proof of halt.
-        // Stock panic guards remain; do not reset or stop unowned M4.
-        baseband::run_image(portapack::spi_flash::image_tag_t{'N','M','E','2'});
-        owned_=true;
-        shared_memory.m4_heap_usage=UINT32_MAX;
-        shared_memory.m4_stack_usage=UINT16_MAX;
-        shared_memory.m4_performance_counter=UINT8_MAX;
-        started_at_=chTimeNow();
-        shared_memory.request_m4_performance_counter=1;
-    }else if(t.action==LabAction::Shutdown){
-        shutdown_owned();
-    }
-    if(t.state!=state_){
-        state_=t.state;
-        if(state_!=LabState::Live){clear_m4();if(state_!=LabState::Wait)plot.clear();}
-        show_state();
-        if(state_==LabState::Error){visibility(true);show_diagnostic();}
-    }
-}
-void M4LabView::start(){
-    if(live_mode_){measure_live();return;}
-    if(state_==LabState::Error){page_=page_==3u?0u:page_+1u;show_diagnostic();return;}
-    if(state_==LabState::Stopped)return;
-    const bool busy=shared_memory.baseband_ready || shared_memory.baseband_message!=nullptr ||
-       shared_memory.request_m4_performance_counter!=0 || shared_memory.m4_panic_msg[0]!=0 || !channel_empty();
-    apply(transition(state_,LabEvent::Start,busy));
-}
-void M4LabView::stop(){
-    if(live_mode_){stop_live();return;}
-    if(state_==LabState::Error)return;
-    apply(transition(state_,LabEvent::Stop));
-}
+// In F7 the only preview entry paths are FILE and LIVE RX. The old
+// synthetic/telemetry lab is preserved in its qualified historical app.
+void M4LabView::start(){if(live_mode_&&!offline_)measure_live();}
+void M4LabView::stop(){if(live_mode_&&!offline_)stop_live();}
 void M4LabView::sample(){
-    if(!preview_||offline_)return;
-    if(live_mode_){
-        const uint32_t now=chTimeNow();
-        if(live_running_&&now-last_>=MS2ST(250)){last_=now;capture_live();}
-        return;
-    }
+    if(!preview_||offline_||!live_mode_)return;
     const uint32_t now=chTimeNow();
-    if(now-last_<MS2ST(250))return;
-    last_=now;
-    if(state_==LabState::Error)return;
-    plot.refresh(now);
-    size_t heap=0;chHeapStatus(nullptr,&heap);
-    render(v4,chCoreStatus());render(v5,heap);
-    if(!owned_||(state_!=LabState::Wait&&state_!=LabState::Live))return;
-    // Sequential volatile observations, not an atomic multi-field snapshot.
-    RawSample s{};
-    s.mode=shared_memory.request_m4_performance_counter;
-    s.core=shared_memory.m4_heap_usage;
-    s.words=shared_memory.m4_stack_usage;
-    s.cpu=shared_memory.m4_performance_counter;
-    s.ready=shared_memory.baseband_ready?1u:0u;
-    s.panic=static_cast<uint8_t>(shared_memory.m4_panic_msg[0]);
-    const uint32_t elapsed=now-started_at_;
-    accept_frame(now);
-    auto d=decide(state_,s,elapsed>=MS2ST(5000));
-    // Do not qualify a valid-looking but stale M4 memory snapshot.
-    // Require a first checksummed spectrum and subsequent fresh sequences.
-    if(d.event==LabEvent::SampleValid&&(!seq_||now-last_frame_at_>=MS2ST(2000))){
-        if(state_==LabState::Live)d={LabEvent::SampleInvalid,Failure::Invalid,32u};
-        else if(elapsed>=MS2ST(5000))d={LabEvent::Timeout,Failure::Timeout,32u};
-        else d={LabEvent::SampleInvalid,Failure::None,32u};
-    }
-    diag_.observe(state_,s,elapsed,d);
-    apply(transition(state_,d.event));
-    if(d.event==LabEvent::SampleValid){
-        render(v0,s.core);render(v1,s.words*4u);render(v2,s.cpu);render(v3,1);
-    }
+    if(live_running_&&now-last_>=MS2ST(250)){last_=now;capture_live();}
 }
 void initialize_app(NavigationView& nav){nav.push<M4LabView>();}
 }

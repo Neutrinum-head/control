@@ -8,10 +8,7 @@ bool encode_range(Sink& sink,const neptun_range::Snapshot& snap){
     if(!literal(sink,"NEPTUN_SPECTRUM_CSV,4\r\nbuild,A04-F7-DEV\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\nunits,dBFS_UNCAL\r\ncal_status,UNCALIBRATED\r\nphysical_lo,UNVERIFIED\r\n")||
        !literal(sink,snap.coverage_qualified()?"coverage,QUALIFIED\r\n":"coverage,NOMINAL_UNQUALIFIED\r\n")||
        !kv(sink,"start_hz",p->low)||!kv(sink,"stop_hz",p->high)||!kv(sink,"sample_rate_hz",neptun_range::fs)||
-       !kv(sink,"tile_width_hz",p->width)||!kv(sink,"tiles",p->tiles)||!kv(sink,"fft_size",neptun_range::fft_size(*p))||
-       !kv(sink,"fft_bin_millihz",78125000u>>p->cfg.fft_shift)||!kv(sink,"enbw_millihz",neptun_config::enbw_millihz(p->cfg))||
-       !kv(sink,"window_code",p->cfg.hann)||!kv(sink,"average_blocks",p->cfg.average)||!kv(sink,"lna_db",p->cfg.lna)||
-       !kv(sink,"vga_db",p->cfg.vga)||!kv(sink,"rf_amp",p->cfg.amp)||!kv(sink,"preconfigure_delay_ms",0)||
+       !kv(sink,"tile_width_hz",p->width)||!kv(sink,"tiles",p->tiles)||!acquisition(sink,p->cfg)||!kv(sink,"preconfigure_delay_ms",0)||
        !kv(sink,"peak_hz",snap.peak_hz())||
        !literal(sink,"tile,bin,center_hz,nominal_hz,dbfs,first_seq,last_seq,m4_tick,limit\r\n"))return false;
     size_t total=0;
