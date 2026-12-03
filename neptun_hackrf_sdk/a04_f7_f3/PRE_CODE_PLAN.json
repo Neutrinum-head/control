@@ -28,7 +28,14 @@
     {
       "candidate": "neptun_hackrf_sdk/a04_f7_f3/test_stream.cpp",
       "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp",
+      "reference": "neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp"
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "86dcd8e1ce767a97e41f33b0329d236e2b07237d72b9691709e8d4e2a70eae32": "R05 existing virtual destructor slot unchanged. Explicit shutdown_owned now stops acquisition, freezes trace and closes recording through disable_live_radio; full-span heap no longer allocated so release_range removed. Ownership, panic and M4 checks retained.",
+    "e3f69d518ea8c4ce19b1c441747cec9c927a1db3a5752bbba6840a73d0560dfa": "R05 existing title virtual signature and slot unchanged; only version literal F7-F3. Exact ARM and stock QA remain mandatory."
+  }
 }
