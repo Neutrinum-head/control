@@ -1,0 +1,16 @@
+name: F7 stock-link diagnostic PRE-CODE plan
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    paths: ['neptun_hackrf_sdk/a04_f7_diag/PRE_CODE_PLAN.json']
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f7_diag/PRE_CODE_PLAN.json

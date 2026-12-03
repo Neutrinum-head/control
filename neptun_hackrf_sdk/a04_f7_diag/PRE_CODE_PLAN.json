@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "F7 stock-link regression evidence, read-only prelink resource/import report and isolated nondeployable A/B relink diagnostics",
+  "baseline": "47f5c2570abf87a39a0c0962906db1bee5163d44",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, exact GCC 9.2.1 cache, current F7 b1818793a8effdf293aea1b67af62348a276a0da. No SDK downloads, flag/linker changes or new dependencies.",
+  "api_evidence": "Actual artifact 15712799228 linked M0 32216/32768 bytes, full build passed but stock QA failed. Prior artifact 15706622814 stock QA passed. Actual reference and F7 ELF show stock RadioRxTestView order differs; direct imports radio::set_tuning_frequency, config_converter and config_freq_rx_correction added, cause not yet proven. Reuse exact command discovery and section_audit.inspect; compare named stock symbols and first LOAD bytes. Diagnostic-only source substitutions isolate direct tune vs two offset getters; never use those variants as operational source. Test matrix uses exact existing CMake-generated link.txt and compile command, same already-built stock objects; repeat unchanged candidate as reproducibility control. No claim of physical behavior.",
+  "memory_lifecycle": "No target runtime change. Only CI temporary source/object/ELF/map copies in existing isolated workspace; restore original bytes in finally. No new deployable artifacts. Preserve fail-closed original QA and final gates; run diagnostics only after stock QA failure.",
+  "placement_review": "Retain -Os, scoped IPA flags, all P04/P05 and ABI validators. Prelink resource report is heuristic (actual allocated target sections may merge/discard or gain veneers), never substitute for linked region check. Exact previous data: target section sum vs linked: 26713/27956, 29976/31272, 35757/37052, 32235/32216. Early warn for <2KiB nominal reserve; don't call raw sum exact. Reference compare and import delta report only. No unverified import or private address.",
+  "test_plan": "Locally run read-only report against archived actual ARM ELF/object files; script host tests for exact one-occurrence replacement and ELF parser. CI plan/scan before preparation, original gates retained. A/B after failure: original repeat, no direct tune call, no offset getters, neither; compare to same reference and baseline, report actual import differences and exact named symbol movements. Stop if original repeat not reproducible. Diagnostic source never distributed or used for release; restore and verify hashes. Further production change only after evidence.",
+  "rollback": "No production main.cpp/headers/M4/SDK changes. Revert new diagnostic workflow hooks only if necessary. F5/F6F2 preserved.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_diag/stock_link_diag.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
