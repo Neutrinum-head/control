@@ -1,0 +1,38 @@
+name: NEPTUN A04-F7 internal measurement core
+on:
+  push:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    paths:
+      - 'neptun_hackrf_sdk/a04_f7/**'
+      - '.github/workflows/neptun_a04_f7_core.yml'
+permissions:
+  contents: read
+jobs:
+  host-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Preserve prior releases and audit scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code 269adf37f67163ae49cab7179d8daaf2efcab08d -- neptun_hackrf_sdk/a04_f5 neptun_hackrf_sdk/a04_f6 neptun_hackrf_sdk/a04_f6_f1 neptun_hackrf_sdk/a04_f6_f2 neptun_hackrf_sdk/p07a
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f7/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f7/PRE_CODE_PLAN.json --report evidence/A04F7_core_audit.json
+      - name: Actual source numerical and regression host tests
+        run: |
+          set -euo pipefail
+          for t in measurement_core f5_f6_regression; do
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a04_f7/test_$t.cpp -o /tmp/f7_$t
+            /tmp/f7_$t | tee evidence/F7_$t.log
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a04_f7/test_$t.cpp -o /tmp/f7_${t}_ubsan
+            /tmp/f7_${t}_ubsan | tee evidence/F7_${t}_ubsan.log
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: NEPTUN_A04F7_INTERNAL_HOST_EVIDENCE
+          path: evidence/
+          if-no-files-found: error
