@@ -8,6 +8,13 @@
 int main(){
     neptun_config::Channel c{};
     assert(neptun_config::valid(c)&&neptun_config::center(c)==99000000u);
+    assert(c.start_mhz==89&&c.stop_mhz==109&&c.lna==16&&c.vga==16&&
+           c.amp==0&&c.hann==0&&c.average==1&&c.depth==80);
+    neptun_config::Channel copy=c;
+    copy.lna=24;copy.hann=1;
+    assert(c.lna==16&&c.hann==0&&neptun_config::valid(copy));
+    c=copy;
+    assert(c.lna==24&&c.hann==1&&neptun_config::valid(c));
     unsigned checks=0;
     for(unsigned field=0;field<8;++field)for(int direction=-1;direction<=1;direction+=2)
         for(unsigned j=0;j<128;++j){neptun_config::edit(c,field,direction);assert(neptun_config::valid(c));++checks;}

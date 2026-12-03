@@ -4,8 +4,22 @@
 namespace neptun_config {
 // Restricted initial conducted-bench interval, not the hardware tuning range.
 struct Channel {
-    uint32_t start_mhz{89},stop_mhz{109};
-    uint8_t lna{16},vga{16},amp{0},hann{0},average{1},depth{80};
+    uint32_t start_mhz,stop_mhz;
+    uint8_t lna,vga,amp,hann,average,depth;
+    // GCC 9.2 ARM emitted a shared 16-byte anonymous .rodata initializer
+    // for the previous aggregate defaults. Force individual initialization
+    // stores only; ordinary runtime accesses/copy semantics remain unchanged.
+    __attribute__((always_inline)) Channel() {
+        volatile Channel* self=this;
+        self->start_mhz=89;
+        self->stop_mhz=109;
+        self->lna=16;
+        self->vga=16;
+        self->amp=0;
+        self->hann=0;
+        self->average=1;
+        self->depth=80;
+    }
 };
 inline bool valid(const Channel& c){
     return c.start_mhz>=89&&c.stop_mhz<=109&&c.stop_mhz>c.start_mhz&&
