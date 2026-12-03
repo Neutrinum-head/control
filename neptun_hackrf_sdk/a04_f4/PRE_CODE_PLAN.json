@@ -22,5 +22,7 @@
       "reference": null
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "4695c940295f5bc68c977c813ab722669b3762de039617d68a733f6ac5c87791": "Existing M0 title virtual slot only changes the version string. No new virtual entry or API; exact import, section and linked gates retained."
+  }
 }
