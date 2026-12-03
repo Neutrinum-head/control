@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "component": "F7 internal ARM integration of full-bin FFT transport, selectable FFT and window, exact nominal bin coordinates and full-bin CSV; controlled own conducted bench only. No intermediate PPMA release.",
+  "baseline": "d10467063adba7a521c106eadbc01283e06e2d18",
+  "sdk_toolchain": "F6F2 source 269adf37f67163ae49cab7179d8daaf2efcab08d CI 47073949320. F7 host core 6d5a6609bd6f40ad5da86e05e8171ec96b545e83 CI 47077046432. Pinned SDK and toolchain unchanged. Resource baseline handbook/010T. Retain F5 reference and all ARM gates.",
+  "api_evidence": "Existing synchronous SpectrumStreamingConfig requests, existing 128-byte frame, result and config offsets. Encode FFT size code and window in config byte2, page 0..15 in high nibble, blocks in byte3, unchanged checksummed request size. Page zero takes one finite acquisition; later pages serve same immutable quantized FFT snapshot with exact sequential request IDs, same settings, no additional DMA. Each request retains existing lifecycle and result. M0 only marks snapshot valid after every page and exact tick/FFT timing match; no raw I/Q export. FFT256 RECT/HANN uses actual F6 native path; larger and Flat Top uses verified F7 radix2 and coherent normalization, caller-owned workspace. N*average<=2048. Bin centers computed from signed relative offset and 64-bit center; CSV exports every available quantized bin, labels nominal unqualified coverage and dBFS. Keysight ENBW https://helpfiles.keysight.com/csg/89600B/Webhelp/Subsystems/gui/content/rbw_about_rbw.htm. No unverified retune/absolute calibration or wide coverage claimed.",
+  "memory_lifecycle": "Use bounded static M4 workspace (complex 16384, power 8192, full quantized 2048) plus retained 256 legacy scratch; M0 owns 2048 byte captured bins, no new tasks or shared memory ABI. Preserve F6F2 SGPIO10, zero extra preconfigure pause, no raw recording. Page failure never displays/saves partial snapshot. Bounded up to 16 synchronous requests per capture; hardware update timing unqualified. No changes to old sources, firmware, FPGA or filesystem outside explicit existing safe save path.",
+  "placement_review": "Separate target folder within F7 release development, pre-code exact source scan and all original CI gates; no intermediate operator artifact upload. Test actual code and ELF, report candidate only. If target build succeeds archive diagnostics, not deployable release. Further integration of wide coverage, RF tuning evidence and calibration UI needed before single release.",
+  "test_plan": "Host test wire packing/corruption, every supported FFT/window/average and page order, exact bin coordinates, full export; existing F7 core and F5/F6 regression rerun. ARM compile/import/placement, actual linked stack/code budget and combined gate. Hardware not tested. Do not present this internal candidate as complete F7.",
+  "rollback": "F5 and F6F2 immutable. No device changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_target/main.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f6_f2/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_target/channel_config.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f6_f2/channel_config.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_target/measurement.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f6_f1/measurement.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_target/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f6_f2/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_target/config_wire.hpp",
+      "reference": "neptun_hackrf_sdk/a04_f6/config_wire.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_target/proc_neptun_memory.cpp",
+      "reference": "neptun_hackrf_sdk/a04_f6/proc_neptun_memory.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_target/target_dsp.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_target/test_target.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a04_f7_target/prepare.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
