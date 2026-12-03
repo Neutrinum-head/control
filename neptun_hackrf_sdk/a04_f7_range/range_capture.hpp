@@ -180,6 +180,14 @@ public:
     const Record* record(unsigned i) const{return ready()&&i<p_.tiles?&records_[i]:nullptr;}
     const uint8_t* bins() const{return ready()?output_:nullptr;}
     size_t bin_count() const{return ready()?used_:0;}
+    // UI-only projection. Unknown pixels retain the caller's prior value.
+    // Never grants access to incomplete full-bin/CSV snapshot data.
+    bool preview_into(uint8_t (&bars)[display_points],int64_t& hz,uint8_t& level) const{
+        if(!next_||(state_!=State::Collecting&&!ready()))return false;
+        for(unsigned k=0;k<display_points;++k)if(present_[k])bars[k]=display_[k];
+        level=peak_level_;hz=level?peak_hz_:0;
+        return true;
+    }
     const uint8_t* display() const{return ready()?display_:nullptr;}
     const uint8_t* display_present() const{return ready()?present_:nullptr;}
     uint8_t peak_level() const{return ready()?peak_level_:0;}

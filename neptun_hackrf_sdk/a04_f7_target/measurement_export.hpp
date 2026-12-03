@@ -47,7 +47,7 @@ bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Fr
     if(!bins)return false;
     const unsigned n=neptun_config::fft_size(c);
     for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
-    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,A04-F7-F1\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
+    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,A04-F7-F2\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
        !kv(sink,"frame",f.seq)||!kv(sink,"m4_tick",f.tick)||!kv(sink,"start_hz",int64_t(c.start_khz)*1000)||
        !kv(sink,"stop_hz",int64_t(c.stop_khz)*1000)||!kv(sink,"center_hz",neptun_config::center(c))||
        !kv(sink,"sample_rate_hz",20000000u)||!acquisition(sink,c)||

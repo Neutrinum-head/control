@@ -157,7 +157,7 @@ public:
         file_data_=false;live_data_=false;detail_=false;selected_=page_*4u;clear();
     }
     void set_channel(const neptun_config::Channel& c){channel_=c;clear();}
-    void set_full_peak(uint32_t khz,uint8_t level){peak_khz_=khz;peak_level_=level;set_dirty();}
+    void set_full_peak(uint32_t khz,uint8_t level){peak_khz_=khz;peak_level_=level;}
     void configure_live(const neptun_profile::Profile& profile){
         configure(profile,0);count_=1;page_=0;selected_=0;detail_=true;live_data_=true;set_dirty();
     }
@@ -236,6 +236,7 @@ public:
                 for(unsigned k=0;k<128;++k){
                     if(live_data_&&!wide&&!neptun_config::included(channel_,k))continue;
                     const int x=live_data_&&!wide?33+int(neptun_config::xpixel(channel_,k)):33+int(k*197u/127u);
+                    if(c.bars[k]>80u){prior=false;continue;}
                     const unsigned db=80u-c.bars[k];
                     const int v=top+1+int((db>depth?depth:db)*103u/depth);
                     if(prior){
@@ -265,12 +266,14 @@ public:
             if(detail_&&live_data_){
                 if(measured){
                     char range[]="0000.000..0000.000M";
-                    char summary[]="M -00 L -00 R -00 D+00";
                     neptun_measure::format_range(range,channel_);
-                    neptun_measure::format_summary(ms,summary);
                     p.draw_string(Point{ox+1,oy+126},label,std::string_view{range});
                     if(wide)p.draw_string(Point{ox+1,oy+144},label,"SWEEP NOMINAL / UNCAL");
-                    else p.draw_string(Point{ox+1,oy+144},label,std::string_view{summary});
+                    else{
+                        char summary[]="M -00 L -00 R -00 D+00";
+                        neptun_measure::format_summary(ms,summary);
+                        p.draw_string(Point{ox+1,oy+144},label,std::string_view{summary});
+                    }
                 }else{
                     p.draw_string(Point{ox+1,oy+126},label,"NO CURRENT FRAME");
                     p.draw_string(Point{ox+1,oy+144},label,"NOMINAL / UNCAL");
@@ -299,7 +302,7 @@ public:
     M4LabView(const M4LabView&)=delete;
     M4LabView& operator=(const M4LabView&)=delete;
     ~M4LabView() override {shutdown_owned();release_range();}
-    std::string title() const override {return "A04-F7-F1";}
+    std::string title() const override {return "A04-F7-F2";}
     void focus() override {if(offline_)detail_button.focus();else if(preview_)start_button.focus();else load_.focus();}
 private:
     LabState state_{LabState::Cold};
@@ -547,6 +550,7 @@ bool M4LabView::prepare_range(){
     range_bins_=static_cast<uint8_t*>(chHeapAlloc(nullptr,need));
     if(!range_bins_)return false;
     if(!range_.begin(range_plan_,range_bins_,need,false)){release_range();return false;}
+    for(auto& v:captured_.bars)v=0xff; // unmeasured, not a noise floor
     return true;
 }
 bool M4LabView::tune_checked(int64_t center){
@@ -663,13 +667,14 @@ void M4LabView::capture_live(){
         e.qualified_low=tile.center-range_plan_.width/2;e.qualified_high=tile.center+range_plan_.width/2;
         e.rate=applied_rate_;e.first_seq=first;e.last_seq=live_request_;e.tick=captured_.tick;
         e.cfg=range_plan_.cfg;e.model_ok=tune_checked(tile.center);e.complete=true;e.coverage_qualified=false;
-        if(range_.accept(e,captured_bins_,n)){
-            if(!range_.ready()){if(!stop_after_sweep_){status.set("SWEEP / NOMINAL");note.set("STOP / EXIT");}return;}
-            for(unsigned k=0;k<128;++k)captured_.bars[k]=range_.display()[k];
-            plot.set_full_peak(marker_khz(uint64_t(range_.peak_hz())),range_.peak_level());
+        int64_t preview_hz=0;uint8_t preview_level=0;
+        if(range_.accept(e,captured_bins_,n)&&range_.preview_into(captured_.bars,preview_hz,preview_level)){
+            plot.set_full_peak(marker_khz(uint64_t(preview_hz)),preview_level);
+            plot.update(captured_,chTimeNow());
+            if(!range_.ready()){if(!stop_after_sweep_){status.set("SWEEP / MIXED AGE");note.set("STOP / EXIT");}return;}
             captured_config_=channel_;captured_valid_=true;
             if(seq_!=UINT32_MAX)++seq_;
-            plot.update(captured_,chTimeNow());show_frame(captured_.fft_ticks);
+            show_frame(captured_.fft_ticks);
             if(stop_after_sweep_){stop_live();note.set("SETUP / SAVE CSV");}
             else{status.set("SWEEP / NOMINAL");note.set("STOP / EXIT");}
             return;
@@ -902,7 +907,8 @@ void M4LabView::stop(){if(live_mode_&&!offline_)stop_live();}
 void M4LabView::sample(){
     if(!preview_||offline_||!live_mode_)return;
     const uint32_t now=chTimeNow();
-    if(live_running_&&now-last_>=MS2ST(250)){last_=now;capture_live();}
+    const uint32_t interval=neptun_config::wide(channel_)?MS2ST(50):MS2ST(250);
+    if(live_running_&&now-last_>=interval){last_=now;capture_live();}
 }
 void initialize_app(NavigationView& nav){nav.push<M4LabView>();}
 }
@@ -910,7 +916,7 @@ extern "C" {
 __attribute__((section(".external_app.app_neptun_ui_lab.application_information"),used))
 application_information_t _application_information_neptun_ui_lab={
     (uint8_t*)0,ui::external_app::neptun_ui_lab::initialize_app,
-    CURRENT_HEADER_VERSION,VERSION_MD5,"NEPTUN F7 F1",
+    CURRENT_HEADER_VERSION,VERSION_MD5,"NEPTUN F7 F2",
     {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
      0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},
     ui::Color::cyan().v,app_location_t::UTILITIES,-1,{'N','M','E','2'},0

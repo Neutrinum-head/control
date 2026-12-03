@@ -17,8 +17,11 @@ static void run_grid(const Request& r,unsigned shift){
     Plan p{};assert(make_plan(r,cfg,p));assert(p.width<=r.usable_hz&&p.width%quantum==0);
     const size_t required=required_bins(p);assert(required&&required<=max_tiles*fft_size(p));
     std::vector<uint8_t> output(required,255),input(fft_size(p),0),expected;
-    uint8_t reduced[display_points]{},mask[display_points]{};
+    uint8_t reduced[display_points]{},mask[display_points]{},preview[display_points];
+    for(auto& v:preview)v=0xff;
+    int64_t preview_hz=-1,expected_hz=0;uint8_t preview_level=255;
     Snapshot snap;assert(snap.begin(p,output.data(),output.size()));
+    assert(!snap.preview_into(preview,preview_hz,preview_level));
     int64_t prior=0,peak=0;uint8_t peak_level=0;uint32_t seq=19;
     const int64_t step=20000000000LL>>(8u+shift);
     for(unsigned i=0;i<p.tiles;++i){
@@ -36,10 +39,13 @@ static void run_grid(const Request& r,unsigned shift){
             assert(pix<display_points);
             if(!mask[pix]||input[k]>reduced[pix])reduced[pix]=input[k];
             mask[pix]=1;
-            if(input[k]>peak_level){peak_level=input[k];peak=hz;}
+            if(input[k]>peak_level){peak_level=input[k];peak=hz;expected_hz=nominal_hz(p,t,k);}
         }
         auto e=evidence(p,i,seq);assert(snap.accept(e,input.data(),input.size()));
         seq=e.last_seq+1u;
+        assert(snap.preview_into(preview,preview_hz,preview_level));
+        assert(preview_level==peak_level&&preview_hz==expected_hz);
+        for(unsigned q=0;q<display_points;++q)assert(preview[q]==(mask[q]?reduced[q]:0xff));
         if(i+1<p.tiles)assert(!snap.ready()&&!snap.bins()&&!snap.display()&&!snap.record(0));
     }
     assert(snap.ready()&&snap.coverage_qualified()&&snap.bin_count()==required&&expected.size()==required&&output==expected);
@@ -50,10 +56,22 @@ static void run_grid(const Request& r,unsigned shift){
     for(unsigned i=0;i<display_points;++i){assert(snap.display()[i]==reduced[i]);assert(snap.display_present()[i]==mask[i]);}
     assert(snap.restart()&&!snap.ready()&&!snap.bins()&&!snap.display()&&!snap.record(0));
     assert(!snap.restart());
+    assert(!snap.preview_into(preview,preview_hz,preview_level));
+    uint8_t prior_display[display_points];
+    for(unsigned q=0;q<display_points;++q){prior_display[q]=preview[q];mask[q]=0;reduced[q]=0;}
     for(unsigned i=0;i<p.tiles;++i){
         for(auto& v:input)v=uint8_t(20+i);
         auto e=evidence(p,i,seq);assert(snap.accept(e,input.data(),input.size()));
         seq=e.last_seq+1u;
+        Tile tile_data{};Selection sel{};assert(tile(p,i,tile_data)&&select(p,tile_data,sel));
+        for(unsigned k=sel.first;k<sel.end;++k){
+            const unsigned q=unsigned((bin_millihz(p,tile_data,k)-p.low*1000)*display_points/((p.high-p.low)*1000));
+            if(!mask[q]||input[k]>reduced[q])reduced[q]=input[k];
+            mask[q]=1;
+        }
+        assert(snap.preview_into(preview,preview_hz,preview_level));
+        assert(preview_level==20+i);
+        for(unsigned q=0;q<display_points;++q)assert(preview[q]==(mask[q]?reduced[q]:prior_display[q]));
         if(i+1<p.tiles)assert(!snap.ready()&&!snap.bins()&&!snap.record(0));
     }
     assert(snap.ready()&&snap.bins()==output.data()&&snap.bin_count()==required);
@@ -65,6 +83,7 @@ static void run_grid(const Request& r,unsigned shift){
     assert(snap.restart());
     assert(!snap.accept(evidence(p,0,19),input.data(),input.size()));
     assert(snap.state()==State::Failed&&!snap.ready());
+    assert(!snap.preview_into(preview,preview_hz,preview_level));
     snap.abort();assert(!snap.ready()&&!snap.bins()&&!snap.plan()&&!snap.bin_count());
 }
 int main(){
