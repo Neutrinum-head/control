@@ -23,6 +23,14 @@ inline bool valid(const Channel& c){
         (c.average==1||c.average==2||c.average==4||c.average==8)&&
         (c.depth==40||c.depth==60||c.depth==80);
 }
+constexpr uint32_t max_request_span=160000u;
+inline bool valid_request(const Channel& c){
+    if(c.stop_khz>max_khz||c.stop_khz<=c.start_khz||
+       c.stop_khz-c.start_khz<min_span||c.stop_khz-c.start_khz>max_request_span)return false;
+    Channel controls=c;controls.start_khz=0;controls.stop_khz=min_span;
+    return valid(controls);
+}
+inline bool wide(const Channel& c){return c.stop_khz>c.start_khz&&c.stop_khz-c.start_khz>max_span;}
 inline int64_t center(const Channel& c){return int64_t(c.start_khz+c.stop_khz)*500;}
 inline unsigned fft_size(const Channel& c){return 256u<<c.fft_shift;}
 inline int32_t offset_hz(const Channel& c,unsigned i){
@@ -98,7 +106,12 @@ inline void edit(Channel& c,unsigned field,int d){
 inline void edit_draft(Channel& c,unsigned field,int d){
     if(field==0)c.start_khz=adjust(c.start_khz,d,c.step_khz,0,max_khz);
     else if(field==1)c.stop_khz=adjust(c.stop_khz,d,c.step_khz,0,max_khz);
-    else if(field==8){if(valid(c))edit(c,field,d);}
+    else if(field==8){
+        if(valid_request(c)){
+            const uint32_t span=c.stop_khz-c.start_khz;
+            c.start_khz=adjust(c.start_khz,d,c.step_khz,0,max_khz-span);c.stop_khz=c.start_khz+span;
+        }
+    }
     else {
         Channel controls=c;
         controls.start_khz=0;controls.stop_khz=min_span;

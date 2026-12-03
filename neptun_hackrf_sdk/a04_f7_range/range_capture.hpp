@@ -37,8 +37,9 @@ inline bool make_plan(const Request& r,const Channel& cfg,Plan& out){
        r.high-r.low<=fs)return false;
     const uint32_t width=r.usable_hz/quantum*quantum;
     if(!width)return false;
-    const Request aligned{r.low,r.high,width};
-    const auto count=neptun_measure_core::segment_count(aligned);
+    if(r.high-r.low>int64_t(max_tiles)*width)return false;
+    const uint32_t span32=uint32_t(r.high-r.low);
+    const unsigned count=(span32+width-1u)/width;
     if(!count||count>max_tiles)return false;
     const int64_t span=r.high-r.low,total=int64_t(count)*width;
     out.low=r.low;out.high=r.high;out.width=width;out.tiles=unsigned(count);
@@ -114,11 +115,12 @@ enum class State:uint8_t {Idle,Collecting,Ready,Failed};
 // Only Ready exposes a snapshot; any rejected tile invalidates the sweep.
 class Snapshot {
 public:
-    bool begin(const Plan& p,uint8_t* output,size_t capacity){
+    bool begin(const Plan& p,uint8_t* output,size_t capacity,bool require_qualified=true){
         abort();
         const size_t n=required_bins(p);
         if(!n||!output||capacity<n)return false;
         p_=p;output_=output;capacity_=capacity;required_=n;
+        require_qualified_=require_qualified;qualified_=true;
         for(unsigned i=0;i<display_points;++i){display_[i]=0;present_[i]=0;}
         peak_level_=0;peak_millihz_=0;next_=0;used_=0;last_seq_=0;pixel_=0;
         state_=State::Collecting;return true;
@@ -127,7 +129,7 @@ public:
         if(state_!=State::Collecting)return false;
         Tile t{};Selection s{};
         if(e.index!=next_||!tile(p_,next_,t)||!select(p_,t,s)||
-           !e.complete||!e.tune_ok||!e.coverage_qualified||
+           !e.complete||!e.tune_ok||(require_qualified_&&!e.coverage_qualified)||
            e.programmed_center!=t.center||e.rate!=fs||
            !same_acquisition(p_.cfg,e.cfg)||
            e.qualified_low<t.center-int64_t(fs/2u)||
@@ -153,12 +155,13 @@ public:
             const uint8_t level=values[k];
             if(!present_[pixel_]||level>display_[pixel_])display_[pixel_]=level;
             present_[pixel_]=1;
-            if(level>peak_level_){peak_level_=level;peak_millihz_=hz;}
+            if(level>peak_level_){peak_level_=level;peak_millihz_=hz;peak_hz_=nominal_hz(p_,t,k);}
         }
         // memmove permits an overlapping caller buffer; reduction already read input.
         std::memmove(output_+used_,values+s.first,take);
         auto& r=records_[next_];r.tile=t;r.first_seq=e.first_seq;r.last_seq=e.last_seq;r.tick=e.tick;
         r.first_bin=s.first;r.count=unsigned(take);r.offset=used_;
+        qualified_=qualified_&&e.coverage_qualified;
         used_+=take;last_seq_=e.last_seq;++next_;
         if(next_==p_.tiles){
             if(used_!=required_)return reject();
@@ -169,6 +172,7 @@ public:
     void abort(){state_=State::Failed;output_=nullptr;capacity_=0;required_=0;used_=0;next_=0;}
     State state() const{return state_;}
     bool ready() const{return state_==State::Ready;}
+    bool coverage_qualified() const{return ready()&&qualified_;}
     unsigned accepted_tiles() const{return next_;}
     const Plan* plan() const{return ready()?&p_:nullptr;}
     const Record* record(unsigned i) const{return ready()&&i<p_.tiles?&records_[i]:nullptr;}
@@ -177,6 +181,7 @@ public:
     const uint8_t* display() const{return ready()?display_:nullptr;}
     const uint8_t* display_present() const{return ready()?present_:nullptr;}
     uint8_t peak_level() const{return ready()?peak_level_:0;}
+    int64_t peak_hz() const{return ready()&&peak_level_?peak_hz_:0;}
     int64_t peak_millihz() const{return ready()&&peak_level_?peak_millihz_:0;}
 private:
     bool reject(){abort();return false;}
@@ -188,7 +193,8 @@ private:
     uint32_t last_seq_{0};
     unsigned next_{0},pixel_{0};
     uint8_t peak_level_{0};
-    int64_t peak_millihz_{0};
+    int64_t peak_millihz_{0},peak_hz_{0};
+    bool require_qualified_{true},qualified_{false};
     State state_{State::Idle};
 };
 }

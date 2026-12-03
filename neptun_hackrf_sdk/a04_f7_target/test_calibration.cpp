@@ -3,6 +3,9 @@
 #include "calibration.hpp"
 #include "spectrum_wire.hpp"
 #include "measurement_export.hpp"
+#include "range_capture.hpp"
+#include "range_export.hpp"
+#include <vector>
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -34,5 +37,24 @@ int main(){
     char line[]="CAL -000.0 dBm";neptun_cal::format_dbm10(estimate,line);
     assert(std::string(line)=="CAL -059.5 dBm");
     cal.clear();assert(!cal.estimate10(c,mid,estimate));
-    std::puts("F7 REFERENCE AND TWO POINT CALIBRATION HOST PASS");
+    neptun_range::Plan plan{};
+    assert(neptun_range::make_plan({89000000,150000000,10000000},c,plan));
+    std::vector<uint8_t> output(neptun_range::required_bins(plan)),data(256,42);
+    neptun_range::Snapshot sweep;
+    assert(sweep.begin(plan,output.data(),output.size(),false));
+    csv.clear();assert(!neptun_export::encode_range(sink,sweep));
+    uint32_t seq=100;
+    for(unsigned i=0;i<plan.tiles;++i){
+        neptun_range::Tile t{};assert(neptun_range::tile(plan,i,t));
+        neptun_range::Evidence ev{};ev.index=i;ev.programmed_center=t.center;
+        ev.qualified_low=t.center-plan.width/2;ev.qualified_high=t.center+plan.width/2;
+        ev.rate=20000000;ev.first_seq=seq;ev.last_seq=seq+1;seq+=2;
+        ev.cfg=c;ev.tune_ok=true;ev.complete=true;ev.coverage_qualified=false;
+        assert(sweep.accept(ev,data.data(),data.size()));
+    }
+    csv.clear();assert(neptun_export::encode_range(sink,sweep));
+    assert(csv.find("coverage,NOMINAL_UNQUALIFIED\r\n")!=std::string::npos);
+    assert(csv.find("acquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\n")!=std::string::npos);
+    assert(csv.find("END,"+std::to_string(output.size())+"\r\n")!=std::string::npos);
+    std::puts("F7 REFERENCE CALIBRATION AND RANGE CSV HOST PASS");
 }

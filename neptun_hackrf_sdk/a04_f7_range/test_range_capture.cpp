@@ -42,7 +42,7 @@ static void run_grid(const Request& r,unsigned shift){
         seq=e.last_seq+1u;
         if(i+1<p.tiles)assert(!snap.ready()&&!snap.bins()&&!snap.display()&&!snap.record(0));
     }
-    assert(snap.ready()&&snap.bin_count()==required&&expected.size()==required&&output==expected);
+    assert(snap.ready()&&snap.coverage_qualified()&&snap.bin_count()==required&&expected.size()==required&&output==expected);
     assert(snap.peak_level()==peak_level&&snap.peak_millihz()==peak);
     size_t off=0;
     for(unsigned i=0;i<p.tiles;++i){const auto* rec=snap.record(i);assert(rec&&rec->offset==off);off+=rec->count;}
@@ -94,5 +94,14 @@ int main(){
     assert(!snap.accept(e,input.data(),input.size())&&!snap.ready());
     assert(snap.begin(p,data.data(),data.size()));assert(snap.accept(e,input.data(),input.size()));
     auto later=evidence(p,1,e.last_seq+2);assert(!snap.accept(later,input.data(),input.size())&&!snap.ready());
+    assert(snap.begin(p,data.data(),data.size(),false));
+    uint32_t seq=100;
+    for(unsigned i=0;i<p.tiles;++i){
+        auto unqualified=evidence(p,i,seq);unqualified.coverage_qualified=false;
+        assert(snap.accept(unqualified,input.data(),input.size()));
+        seq=unqualified.last_seq+1u;
+    }
+    assert(snap.ready()&&!snap.coverage_qualified()&&snap.bin_count()==data.size());
+    assert(snap.peak_hz()>0);
     std::puts("F7 RANGE ALIGNED GRID / COVERAGE / FULL BIN SNAPSHOT HOST PASS");
 }

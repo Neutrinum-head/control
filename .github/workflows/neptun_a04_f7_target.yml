@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/neptun_a04_f7_target.yml'
       - 'neptun_hackrf_sdk/a04_f7_target/**'
+      - 'neptun_hackrf_sdk/a04_f7_range/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -388,8 +389,10 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 -Ineptun_hackrf_sdk/a04_f7 neptun_hackrf_sdk/a04_f7_target/test_target.cpp -o /tmp/f7_target_ubsan
           /tmp/f7_target_ubsan | tee evidence/F7_target_ubsan.log
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a04_f7_target/test_calibration.cpp -o /tmp/f7_cal
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f7 -Ineptun_hackrf_sdk/a04_f7_range neptun_hackrf_sdk/a04_f7_target/test_calibration.cpp -o /tmp/f7_cal
             /tmp/f7_cal | tee -a evidence/F7_cal.log
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags -Ineptun_hackrf_sdk/a04_f7 -Ineptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_range/test_range_capture.cpp -o /tmp/f7_range
+            /tmp/f7_range | tee -a evidence/F7_range.log
           done
       - name: Obtain verified P01 evidence
         uses: actions/download-artifact@v4
@@ -639,7 +642,7 @@ jobs:
           git diff --exit-code 1b42538df4b42ae455caa677e67bb98197504789 -- neptun_hackrf_sdk/a04_f6 .github/workflows/neptun_a04_f6_integrated.yml
           git diff --exit-code 2342ed364b287a708d4a7073767258d6e3b9d484 -- neptun_hackrf_sdk/a04_f6_f1 .github/workflows/neptun_a04_f6_f1_integrated.yml
           git diff --exit-code 269adf37f67163ae49cab7179d8daaf2efcab08d -- neptun_hackrf_sdk/a04_f6_f2 .github/workflows/neptun_a04_f6_f2_integrated.yml
-          for n in main.cpp channel_config.hpp measurement_export.hpp measurement.hpp config_wire.hpp calibration.hpp; do
+          for n in main.cpp channel_config.hpp measurement_export.hpp measurement.hpp config_wire.hpp calibration.hpp range_export.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
           for n in proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp; do
@@ -647,6 +650,8 @@ jobs:
           done
           cmp neptun_hackrf_sdk/a04_f6/windowed_spectrum.hpp mayhem/firmware/baseband/windowed_spectrum.hpp
           cmp neptun_hackrf_sdk/a04_f7/measurement_core.hpp mayhem/firmware/baseband/measurement_core.hpp
+          cmp neptun_hackrf_sdk/a04_f7/measurement_core.hpp mayhem/firmware/application/external/neptun_ui_lab/measurement_core.hpp
+          cmp neptun_hackrf_sdk/a04_f7_range/range_capture.hpp mayhem/firmware/application/external/neptun_ui_lab/range_capture.hpp
           cmp neptun_hackrf_sdk/a04_f3/rx_result.hpp mayhem/firmware/application/external/neptun_ui_lab/rx_result.hpp
           cmp neptun_hackrf_sdk/a04_f3/rx_result.hpp mayhem/firmware/baseband/rx_result.hpp
           cmp neptun_hackrf_sdk/a04_f6_f2/rx_m4_adapter.hpp mayhem/firmware/baseband/rx_m4_adapter.hpp
@@ -674,6 +679,17 @@ jobs:
           set -euo pipefail
           stat -c '%s bytes' mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_package_size.txt
           sha256sum mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_internal_package_sha256.txt
+      - name: Preserve static-qualified F7 bench candidate
+        run: |
+          mkdir -p release
+          cp mayhem/build/firmware/application/neptun_ui_lab.ppma release/neptun_a04_f7.ppma
+          (cd release && sha256sum neptun_a04_f7.ppma > SHA256SUMS.txt)
+      - name: Upload static-qualified F7 bench candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_A04F7_BENCH_STATIC_PASS
+          path: release/
+          if-no-files-found: error
       - name: Collect available ELF diagnostics
         if: always()
         run: |
