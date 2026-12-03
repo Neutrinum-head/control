@@ -56,7 +56,7 @@ inline bool tile(const Plan& p,unsigned i,Tile& out){
 }
 // Exact rational FFT grid in millihertz; no floating rounding at a seam.
 inline int64_t bin_millihz(const Plan& p,const Tile& t,unsigned k){
-    const auto step=20000000000LL>>(8u+p.cfg.fft_shift);
+    const uint32_t step=78125000u>>p.cfg.fft_shift;
     return t.center*1000+(int64_t(k)-int64_t(fft_size(p)/2u))*step;
 }
 // Existing target integer-Hz marker convention, not a measured LO.
@@ -100,7 +100,7 @@ struct Evidence {
     int64_t programmed_center{},qualified_low{},qualified_high{};
     uint32_t rate{},first_seq{},last_seq{},tick{};
     Channel cfg{};
-    bool tune_ok{},complete{},coverage_qualified{};
+    bool model_ok{},tune_ok{},complete{},coverage_qualified{};
 };
 struct Record {
     Tile tile{};
@@ -129,7 +129,7 @@ public:
         if(state_!=State::Collecting)return false;
         Tile t{};Selection s{};
         if(e.index!=next_||!tile(p_,next_,t)||!select(p_,t,s)||
-           !e.complete||!e.tune_ok||(require_qualified_&&!e.coverage_qualified)||
+           !e.complete||!e.model_ok||(require_qualified_&&(!e.tune_ok||!e.coverage_qualified))||
            e.programmed_center!=t.center||e.rate!=fs||
            !same_acquisition(p_.cfg,e.cfg)||
            e.qualified_low<t.center-int64_t(fs/2u)||
@@ -161,7 +161,7 @@ public:
         std::memmove(output_+used_,values+s.first,take);
         auto& r=records_[next_];r.tile=t;r.first_seq=e.first_seq;r.last_seq=e.last_seq;r.tick=e.tick;
         r.first_bin=s.first;r.count=unsigned(take);r.offset=used_;
-        qualified_=qualified_&&e.coverage_qualified;
+        qualified_=qualified_&&e.coverage_qualified&&e.tune_ok;
         used_+=take;last_seq_=e.last_seq;++next_;
         if(next_==p_.tiles){
             if(used_!=required_)return reject();

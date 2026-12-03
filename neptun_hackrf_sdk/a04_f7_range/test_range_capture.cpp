@@ -9,7 +9,7 @@ static Evidence evidence(const Plan& p,unsigned i,uint32_t seq){
     Evidence e{};e.index=i;e.programmed_center=t.center;
     e.qualified_low=t.center-p.width/2;e.qualified_high=t.center+p.width/2;
     e.rate=fs;e.first_seq=seq;e.last_seq=seq+fft_size(p)/128u-1u;
-    e.tick=100+i;e.cfg=p.cfg;e.tune_ok=true;e.complete=true;e.coverage_qualified=true;
+    e.tick=100+i;e.cfg=p.cfg;e.model_ok=true;e.tune_ok=true;e.complete=true;e.coverage_qualified=true;
     return e;
 }
 static void run_grid(const Request& r,unsigned shift){
@@ -79,6 +79,7 @@ int main(){
     x=e;x.qualified_high=x.programmed_center+fs;invalid(x);
     x=e;x.complete=false;invalid(x);
     x=e;x.tune_ok=false;invalid(x);
+    x=e;x.model_ok=false;invalid(x);
     x=e;++x.programmed_center;invalid(x);
     x=e;x.rate=10000000;invalid(x);
     x=e;x.cfg.lna=24;invalid(x);
@@ -95,9 +96,12 @@ int main(){
     assert(snap.begin(p,data.data(),data.size()));assert(snap.accept(e,input.data(),input.size()));
     auto later=evidence(p,1,e.last_seq+2);assert(!snap.accept(later,input.data(),input.size())&&!snap.ready());
     assert(snap.begin(p,data.data(),data.size(),false));
+    auto bad=evidence(p,0,100);bad.model_ok=false;
+    assert(!snap.accept(bad,input.data(),input.size()));
+    assert(snap.begin(p,data.data(),data.size(),false));
     uint32_t seq=100;
     for(unsigned i=0;i<p.tiles;++i){
-        auto unqualified=evidence(p,i,seq);unqualified.coverage_qualified=false;
+        auto unqualified=evidence(p,i,seq);unqualified.coverage_qualified=false;unqualified.tune_ok=false;
         assert(snap.accept(unqualified,input.data(),input.size()));
         seq=unqualified.last_seq+1u;
     }

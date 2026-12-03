@@ -5,7 +5,7 @@ template<class Sink>
 bool encode_range(Sink& sink,const neptun_range::Snapshot& snap){
     const auto* p=snap.plan();const auto* bins=snap.bins();
     if(!p||!bins||!snap.bin_count())return false;
-    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,4\r\nbuild,A04-F7-DEV\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\nunits,dBFS_UNCAL\r\ncal_status,UNCALIBRATED\r\nphysical_lo,UNVERIFIED\r\n")||
+    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,A04-F7-DEV\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\nunits,dBFS_UNCAL\r\ncal_status,UNCALIBRATED\r\nmodel_readback_ok,1\r\ntune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\n")||
        !literal(sink,snap.coverage_qualified()?"coverage,QUALIFIED\r\n":"coverage,NOMINAL_UNQUALIFIED\r\n")||
        !kv(sink,"start_hz",p->low)||!kv(sink,"stop_hz",p->high)||!kv(sink,"sample_rate_hz",neptun_range::fs)||
        !kv(sink,"tile_width_hz",p->width)||!kv(sink,"tiles",p->tiles)||!acquisition(sink,p->cfg)||!kv(sink,"preconfigure_delay_ms",0)||

@@ -578,6 +578,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 neptun_hackrf_sdk/p06e4c2_f1/prebuild_import_audit.py audit | tee evidence/import_audit/audit.log
+      - name: F7 regression import exclusion
+        run: |
+          python3 -c 'import json; r=json.load(open("evidence/import_audit/prebuild_report.json")); assert not set(r["candidate_imports"]) & {"_ZN5radio20set_tuning_frequencyExb","__aeabi_lasr"}; print("F7_LINK_REGRESSION_IMPORTS_ABSENT")'
       - name: PRE-BUILD SECTION PLACEMENT AUDIT
         id: placement_gate
         run: |
@@ -702,13 +705,13 @@ jobs:
           name: NEPTUN_A04F7_BENCH_STATIC_PASS
           path: release/
           if-no-files-found: error
-      - name: Isolate stock-link regression after failed QA (nondeployable A/B)
+      - name: Compare stock-link regression after failed QA (read-only)
         if: ${{ failure() && steps.stock_qa.conclusion == 'failure' }}
         timeout-minutes: 20
         run: |
           set -euo pipefail
           mkdir -p evidence/stock_diag
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/neptun_sdk:ro -v "$PWD/reference/mayhem/build/firmware/application":/reference:ro -v "$PWD/evidence/stock_diag":/diagnostic --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /neptun_sdk/a04_f7_diag/stock_link_diag.py matrix /reference/application.elf /diagnostic'
+          python3 neptun_hackrf_sdk/a04_f7_diag/stock_link_diag.py compare reference/mayhem/build/firmware/application/application.elf mayhem/build/firmware/application/application.elf > evidence/stock_diag/current_vs_reference.json
       - name: Collect available ELF diagnostics
         if: always()
         run: |

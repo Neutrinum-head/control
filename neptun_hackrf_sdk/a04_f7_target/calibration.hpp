@@ -22,11 +22,11 @@ struct Diagnostic {
     uint32_t seq{0},rate{0};
     int64_t peak_hz{0};
     int16_t dbfs{0};
-    bool tune_ok{false},peak_valid{false};
+    bool model_ok{false},peak_valid{false};
 };
 inline int64_t residual(const Diagnostic& d){return d.peak_hz-int64_t(d.ref.khz)*1000;}
 inline bool near_reference(const neptun_config::Channel& c,const Diagnostic& d){
-    if(!neptun_config::valid(c)||!d.ref.enabled||!valid(d.ref,c)||!d.tune_ok||!d.peak_valid||!d.seq||
+    if(!neptun_config::valid(c)||!d.ref.enabled||!valid(d.ref,c)||!d.model_ok||!d.peak_valid||!d.seq||
        d.rate!=20000000u||d.dbfs<=-80||d.dbfs>=0)return false;
     const int64_t err=residual(d);
     const int32_t tolerance=int32_t(10000000u>>(8u+c.fft_shift))+501;

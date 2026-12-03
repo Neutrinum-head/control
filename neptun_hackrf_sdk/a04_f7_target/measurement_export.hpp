@@ -47,14 +47,14 @@ bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Fr
     if(!bins)return false;
     const unsigned n=neptun_config::fft_size(c);
     for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
-    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,3\r\nbuild,A04-F7-DEV\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
+    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,A04-F7-DEV\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
        !kv(sink,"frame",f.seq)||!kv(sink,"m4_tick",f.tick)||!kv(sink,"start_hz",int64_t(c.start_khz)*1000)||
        !kv(sink,"stop_hz",int64_t(c.stop_khz)*1000)||!kv(sink,"center_hz",neptun_config::center(c))||
        !kv(sink,"sample_rate_hz",20000000u)||!acquisition(sink,c)||
        !kv(sink,"scale_depth_db",c.depth)||!kv(sink,"preconfigure_delay_ms",0))return false;
     if(diag){
-        if(!kv(sink,"tune_api_ok",diag->tune_ok)||!kv(sink,"model_rate_hz",diag->rate)||
-           !literal(sink,"physical_lo,UNVERIFIED\r\nconverter,OFF\r\nrx_correction_hz,0\r\n")||
+        if(!kv(sink,"model_readback_ok",diag->model_ok)||!kv(sink,"model_rate_hz",diag->rate)||
+           !literal(sink,"tune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\nconverter,OFF\r\nrx_correction_hz,0\r\n")||
            !kv(sink,"ref_enabled",diag->ref.enabled)||!kv(sink,"peak_valid",diag->peak_valid))return false;
         if(diag->peak_valid&&(!kv(sink,"peak_hz",diag->peak_hz)||!kv(sink,"peak_dbfs",diag->dbfs)))return false;
         if(diag->ref.enabled){

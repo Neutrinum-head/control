@@ -550,10 +550,9 @@ bool M4LabView::prepare_range(){
     return true;
 }
 bool M4LabView::tune_checked(int64_t center){
+    // ReceiverModel is the sole RF tuning owner. This is model readback only.
     auto& rx=portapack::receiver_model;
-    rx.set_target_frequency(center);
-    // Programming status and model readback; no independent LO measurement.
-    if(!radio::set_tuning_frequency(center,false)||rx.target_frequency()!=center||rx.sampling_rate()!=live_fs)return false;
+    if(rx.target_frequency()!=center||rx.sampling_rate()!=live_fs)return false;
     applied_rate_=rx.sampling_rate();
     return true;
 }
@@ -588,7 +587,7 @@ void M4LabView::measure_live(){
     rx.set_rf_amp(channel_.amp!=0);rx.set_lna(channel_.lna);rx.set_vga(channel_.vga);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;
     if(!tune_checked(center)){
-        disable_live_radio();release_range();status.set("RX TUNE API ERROR");note.set("RF OFF / START");return;
+        disable_live_radio();release_range();status.set("RX MODEL ERROR");note.set("RF OFF / START");return;
     }
     chThdSleepMilliseconds(20);
     live_running_=true;state_=LabState::Live;
@@ -629,6 +628,7 @@ void M4LabView::capture_live(){
             disable_live_radio();release_range();state_=LabState::Stopped;status.set("RANGE PLAN ERROR");return;
         }
         if(tile_index){
+            portapack::receiver_model.set_target_frequency(tile.center);
             if(!tune_checked(tile.center)){disable_live_radio();release_range();state_=LabState::Stopped;status.set("RANGE TUNE ERROR");note.set("RF OFF / START");return;}
             chThdSleepMilliseconds(20);
         }
@@ -660,7 +660,7 @@ void M4LabView::capture_live(){
         e.index=tile_index;e.programmed_center=tile.center;
         e.qualified_low=tile.center-range_plan_.width/2;e.qualified_high=tile.center+range_plan_.width/2;
         e.rate=applied_rate_;e.first_seq=first;e.last_seq=live_request_;e.tick=captured_.tick;
-        e.cfg=range_plan_.cfg;e.tune_ok=true;e.complete=true;e.coverage_qualified=false;
+        e.cfg=range_plan_.cfg;e.model_ok=tune_checked(tile.center);e.complete=true;e.coverage_qualified=false;
         if(range_.accept(e,captured_bins_,n)){
             if(!range_.ready()){status.set("SWEEP / NOMINAL");note.set("STOP TO CANCEL");return;}
             for(unsigned k=0;k<128;++k)captured_.bars[k]=range_.display()[k];
@@ -686,7 +686,7 @@ void M4LabView::capture_live(){
         plot.set_full_peak(level?neptun_config::bin_khz(channel_,peak):0,level);
         captured_config_=channel_;captured_valid_=true;
         captured_diag_.ref=reference_;captured_diag_.seq=captured_.seq;
-        captured_diag_.rate=applied_rate_;captured_diag_.tune_ok=true;
+        captured_diag_.rate=applied_rate_;captured_diag_.model_ok=tune_checked(neptun_config::center(channel_));
         captured_diag_.peak_hz=level?neptun_config::bin_hz(channel_,peak):0;
         captured_diag_.dbfs=int16_t(int(level)-80);captured_diag_.peak_valid=level!=0;
         if(seq_!=UINT32_MAX)++seq_;
