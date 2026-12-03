@@ -31,7 +31,7 @@ public:
         const uint64_t count=1+(span-1)/usable_width;
         const int64_t excess=int64_t(count*usable_width-span);
         low_=lo;high_=hi;width_=usable_width;fft_=fft;step_=step;
-        edge_=lo-excess/2;
+        edge_=lo-(excess+1)/2; // keep integer center inside even a 1 Hz interval
         count_=count;return true;
     }
     uint64_t count() const{return count_;}
