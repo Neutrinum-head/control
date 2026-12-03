@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include <stdint.h>
+namespace neptun_export {
+struct Line {
+    char data[96];unsigned len{0};bool ok{true};
+    void ch(char c){if(len<sizeof data)data[len++]=c;else ok=false;}
+    void str(const char* s){while(*s)ch(*s++);}
+    void u32(uint32_t v){
+        char digits[10];unsigned n=0;
+        do{digits[n++]=char('0'+v%10u);v/=10u;}while(v);
+        while(n)ch(digits[--n]);
+    }
+    void power(uint8_t v){if(v<80)ch('-');u32(80u-v);}
+    void end(){ch('\r');ch('\n');}
+};
+template<class Sink>
+bool kv(Sink& sink,const char* key,uint32_t v){Line l;l.str(key);l.ch(',');l.u32(v);l.end();return l.ok&&sink(l.data,l.len);}
+template<class Sink>
+bool literal(Sink& sink,const char* s){unsigned n=0;while(s[n])++n;return sink(s,n);}
+template<class Sink>
+bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f){
+    if(!neptun_config::valid(c)||!f.seq)return false;
+    for(auto v:f.bars)if(v>80)return false;
+    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,1\r\nbuild,A04-F6\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,MAX_PAIR\r\nfilter,AUTO_PRALINE\r\n")||
+       !kv(sink,"frame",f.seq)||!kv(sink,"m4_tick",f.tick)||!kv(sink,"start_hz",c.start_mhz*1000000u)||
+       !kv(sink,"stop_hz",c.stop_mhz*1000000u)||!kv(sink,"center_hz",neptun_config::center(c))||
+       !kv(sink,"sample_rate_hz",20000000u)||!kv(sink,"fft_size",256)||
+       !kv(sink,"fft_bin_millihz",78125000u)||!kv(sink,"enbw_millihz",neptun_config::enbw_millihz(c))||
+       !kv(sink,"hann",c.hann)||!kv(sink,"average_blocks",c.average)||!kv(sink,"lna_db",c.lna)||
+       !kv(sink,"vga_db",c.vga)||!kv(sink,"rf_amp",c.amp)||!kv(sink,"scale_depth_db",c.depth)||
+       !literal(sink,"bar,nominal_hz,dbfs,in_requested,limit\r\n"))return false;
+    for(unsigned i=0;i<128;++i){
+        Line l;l.u32(i);l.ch(',');l.u32(neptun_config::bar_hz(c,i));l.ch(',');
+        l.power(f.bars[i]);l.ch(',');l.u32(neptun_config::included(c,i)?1:0);l.ch(',');
+        l.str(f.bars[i]==0?"FLOOR":f.bars[i]==80?"CEILING":"NONE");l.end();
+        if(!l.ok||!sink(l.data,l.len))return false;
+    }
+    return literal(sink,"END,128\r\n");
+}
+}
