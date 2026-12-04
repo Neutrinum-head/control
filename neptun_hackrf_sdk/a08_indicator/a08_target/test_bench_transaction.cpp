@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "bench_transaction.hpp"
+#include "ipc_display.hpp"
+#include <cassert>
+#include <cstdio>
+using namespace neptun_indicator;
+namespace bt=bench_transaction;
+int main(){
+    uint8_t shared[512]{};
+    neptun_ipc::SharedWindow window(shared,sizeof shared);
+    neptun_ipc::IndicatorClient client(window);
+    neptun_ipc::IndicatorProducer producer(window);
+    channel::Settings cfg{};
+    cfg.profile_generation=7;cfg.id=9;cfg.range={99900000,100100000};cfg.max_age_us=1000000;
+    cfg.audio=true;
+    channel::State state;
+    assert(state.configure(cfg,0,7000000000LL)&&state.set_running(true));
+    assert(client.open(1)&&producer.open(1));
+    uint64_t sequence=0;
+    IQ8 samples[4]={{32,0},{64,0},{32,0},{64,0}};
+    unsigned calls=0;
+    auto acquire=[&](bounded::Block& b){++calls;return bounded::collect<bounded::Path::FloatCorrected>(samples,4,b)?bt::Capture::Complete:bt::Capture::Fault;};
+    auto clock=[](){return bt::Stamp{true,1,1000,1000};};
+    const neptun_ipc::IndicatorRequest request{7,9,99900000,100100000};
+    assert(client.submit(request));
+    assert(bt::serve(producer,state,sequence,{true,false,20000000},acquire,clock));
+    neptun_ipc::IndicatorResult result{};
+    auto status=neptun_ipc::Status::Fault;
+    assert(client.collect(true,result,status)&&status==neptun_ipc::Status::Complete);
+    assert(calls==1&&sequence==1&&result.sequence==1&&result.profile==7&&result.channel==9);
+    const auto expected=state.snapshot(1000);
+    assert(result.primary_db10==presentation::decimal_db(expected.avg.valid,expected.avg.db));
+    assert(result.secondary_db10==presentation::decimal_db(expected.act.valid,expected.act.db));
+    ipc_display::Received received{};
+    assert(ipc_display::map(true,status,result,7,9,1,0,{true,1000},received)==ipc_display::Outcome::Ready);
+    assert(received.view.record.row.primary==result.primary_db10);
+    assert(client.submit(request));
+    auto missing=[](bounded::Block&){return bt::Capture::NoData;};
+    assert(bt::serve(producer,state,sequence,{true,false,20000000},missing,clock));
+    assert(client.collect(true,result,status)&&status==neptun_ipc::Status::NoData);
+    assert(sequence==1);
+    assert(client.submit({7,9,99800000,100100000}));
+    assert(!bt::serve(producer,state,sequence,{true,false,20000000},acquire,clock));
+    assert(calls==1&&!client.collect(true,result,status)&&producer.state()==neptun_ipc::State::Fault);
+    std::puts("A08_BENCH_TRANSACTION_HOST_PASS");
+}

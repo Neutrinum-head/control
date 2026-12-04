@@ -50,7 +50,7 @@ assert len(indices)==1
 args[indices[0]]=str(src)
 obj=out/'native_capture_probe.o'
 args[args.index('-o')+1]=str(obj)
-args+=['-fstack-usage']
+args+=['-fstack-usage','-I/core_pin']
 (out/'m4_compile.json').write_text(json.dumps({'reference':row,'command':args,'source_sha256':hashlib.sha256(src.read_bytes()).hexdigest()},indent=2))
 subprocess.run(args,cwd=cwd,check=True)
 for tool,flags,name in [('arm-none-eabi-size',['-A'],'sections'),('arm-none-eabi-nm',['-u'],'imports'),('arm-none-eabi-readelf',['-A'],'attributes'),('arm-none-eabi-objdump',['-dr'],'disassembly')]:
