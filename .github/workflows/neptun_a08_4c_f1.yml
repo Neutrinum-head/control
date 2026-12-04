@@ -1,0 +1,92 @@
+name: NEPTUN A08.4C-F1 compact numeric qualification
+on:
+  push:
+    branches: [work/neptun-indicator-a08-4c-f1]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_4c_f1/**', '.github/workflows/neptun_a08_4c_f1.yml']
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_4c_f1/**', '.github/workflows/neptun_a08_4c_f1.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-4c-f1')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE and immutable scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code 611eeb0e9c2f843a7096284cd1e845350beb2347 -- . ':!neptun_hackrf_sdk/a08_indicator/a08_4c_f1/**' ':!.github/workflows/neptun_a08_4c_f1.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_4c_f1/PRE_CODE_PLAN.json
+          if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_4c_f1/numeric_probe.cpp ]; then echo PLAN_ONLY_NOT_IMPLEMENTED; exit 0; fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_4c_f1/PRE_CODE_PLAN.json
+      - name: HOST normal and UBSan
+        run: |
+          set -euo pipefail
+          r=neptun_hackrf_sdk/a08_indicator
+          if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_4c_f1/numeric_probe.cpp ]; then exit 0; fi
+          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp"; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror $flags "$src" -o /tmp/a08_4c_f1
+              /tmp/a08_4c_f1
+            done
+          done
+  arm:
+    needs: host
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-4c-f1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        id: image_cache
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify exact existing compiler
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$CACHE_HIT" = true
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          image=neptun-toolchain:infra01
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker run --rm --network none --entrypoint /bin/sh "$image" -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1; arm-none-eabi-gcc --version'
+      - name: Standalone compile and helper gates
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker run --rm --network none -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec '
+            for cpu in m0 m4; do
+              flags="-mcpu=cortex-$cpu -mthumb"
+              if [ "$cpu" = m0 ]; then flags="$flags -Os -mfloat-abi=soft --specs=nosys.specs -DPROBE_M0"; else flags="$flags -O3 -falign-functions=16 -fno-math-errno -mfloat-abi=hard -mfpu=fpv4-sp-d16 -fsingle-precision-constant"; fi
+              arm-none-eabi-g++ -std=gnu++17 $flags --specs=nano.specs -ffunction-sections -fdata-sections -fno-common -fno-rtti -fno-exceptions -fstack-usage -c /sdk/a08_indicator/a08_4c_f1/numeric_probe.cpp -o /evidence/$cpu.o
+              arm-none-eabi-size -A /evidence/$cpu.o
+              arm-none-eabi-nm -S --size-sort -C /evidence/$cpu.o
+              arm-none-eabi-nm -u /evidence/$cpu.o > /evidence/$cpu.imports
+              cat /evidence/$cpu.imports
+              arm-none-eabi-readelf -A /evidence/$cpu.o
+              arm-none-eabi-objdump -dr /evidence/$cpu.o > /evidence/$cpu.dis
+              cat /evidence/$cpu.su
+              if grep -E "(__aeabi_d|__aeabi_[iulf]+2d|__aeabi_f2d| U (log10|exp|expm1|round|sqrt|floor)$)" /evidence/$cpu.imports; then exit 1; fi
+              if [ "$cpu" = m0 ] && grep -E "(__aeabi_f|__aeabi_[iul]+2f| U (log10f|expm1f|roundf|sqrtf)$)" /evidence/$cpu.imports; then exit 1; fi
+            done
+          '
+          echo STANDALONE_NUMERIC_IMPORT_GATE_PASS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a08-4c-f1-numeric
+          path: evidence/
+          if-no-files-found: ignore
