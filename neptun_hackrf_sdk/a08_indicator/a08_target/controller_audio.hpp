@@ -31,6 +31,7 @@ public:
     Controller& operator=(const Controller&)=delete;
     gate::State state()const{return gate_.state();}
     uint64_t epoch()const{return gate_.epoch();}
+    wire::Identity transaction_identity()const{return client_.identity();}
     bool editable()const{return gate_.editable();}
     const sc::ViewRecord& view()const{return received_.view;}
     uint16_t acknowledged_tone()const{return tone_;}
