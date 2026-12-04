@@ -646,6 +646,8 @@ jobs:
             /tmp/f6_csv | tee -a evidence/F6_csv.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp -o /tmp/f6_csv_rpc
             /tmp/f6_csv_rpc | tee -a evidence/F6_csv_rpc.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_native_number.cpp -o /tmp/f6_native_number
+            /tmp/f6_native_number | tee -a evidence/F6_native_number.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_shared_raster.cpp -o /tmp/f6_raster
             /tmp/f6_raster | tee -a evidence/F6_raster.log
           done
@@ -887,7 +889,7 @@ jobs:
           for n in keypad_entry.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
-          for n in main.cpp spectrum_controls.hpp setup_controls.hpp settings_codec.hpp channel_config.hpp config_wire.hpp calibration.hpp calibration_record.hpp measurement_export.hpp stream_export.hpp csv_view.hpp plot_columns.hpp csv_wire.hpp csv_service.hpp; do
+          for n in main.cpp spectrum_controls.hpp setup_controls.hpp settings_codec.hpp channel_config.hpp config_wire.hpp calibration.hpp calibration_record.hpp measurement_export.hpp stream_export.hpp csv_view.hpp plot_columns.hpp csv_wire.hpp csv_service.hpp native_number.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
           for n in trace_tools.hpp frequency_range.hpp; do

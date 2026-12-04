@@ -4,6 +4,7 @@
 #include "ui_painter.hpp"
 #include "theme.hpp"
 #include "ui_navigation.hpp"
+#include "ui_textentry.hpp"
 #include "external_app.hpp"
 #include "event_m0.hpp"
 #include "baseband_api.hpp"
@@ -34,6 +35,7 @@ namespace ui::external_app::neptun_ui_lab {
 #include "neptun_core/frequency_range.hpp"
 #include "spectrum_controls.hpp"
 #include "keypad_entry.hpp"
+#include "native_number.hpp"
 #include "settings_codec.hpp"
 #include "calibration_record.hpp"
 #include "setup_controls.hpp"
@@ -121,14 +123,12 @@ public:
         for(unsigned i=0;i<n;++i)p[i]=v[i];
         p[n]=0;set_dirty();
     }
-    void keypad_begin(int64_t hz,unsigned kind=0){
-        keypad_db_=kind;
-        entry_.prefill(hz);key_index_=0;key_touch_.reset();keypad_=true;set_focusable(true);set_dirty();
-    }
-    void keypad_end(){key_touch_.reset();keypad_=false;set_dirty();}
+    void keypad_begin(){keypad_=true;keypad_action_=0;keypad_value_=-1;}
+    void keypad_result(unsigned action,int64_t value){keypad_action_=action;keypad_value_=value;}
+    void keypad_end(){keypad_=false;keypad_action_=0;invalidate();}
     bool keypad_active() const{return keypad_;}
-    unsigned keypad_action() const{return entry_.action;}
-    int64_t keypad_hz() const{return entry_.hz();}
+    unsigned keypad_action() const{return keypad_action_;}
+    int64_t keypad_hz() const{return keypad_value_;}
     unsigned quick_id() const{return neptun_a05::visible_quick_field(quick_index_,markers_);}
     unsigned set_id()const{return csv_page_?25u+set_index_:neptun_a05::settings_row(cal_page_,set_index_);}
     unsigned page_rows()const{return csv_page_?4u:neptun_a05::settings_rows(cal_page_);}
@@ -144,7 +144,8 @@ public:
     void clear_quick(){quick_delta_=0;quick_edit_=false;}
     void set_quick_channel(const neptun_config::Channel& c){channel_=c;set_dirty();}
     bool on_touch(const TouchEvent e) override {
-        if(!keypad_){
+        if(keypad_)return false;
+        {
             const auto r=screen_rect();
             const int x=e.point.x()-r.left(),y=e.point.y()-r.top();
             if(settings_){
@@ -166,21 +167,10 @@ public:
             }
             return quick_touch_<12;
         }
-        const auto r=screen_rect();
-        const unsigned key=neptun_a05::KeypadEntry::hit(e.point.x()-r.left(),e.point.y()-r.top());
-        if(e.type==TouchEvent::Type::Start){
-            key_touch_.start(key);
-            if(key_touch_.key<15){key_index_=key_touch_.key;set_dirty();}
-        }else if(e.type==TouchEvent::Type::Move){
-            key_touch_.move(e.point.x()-r.left(),e.point.y()-r.top());
-        }else if(e.type==TouchEvent::Type::End){
-            const unsigned committed=key_touch_.end();
-            if(committed<15){key_index_=committed;entry_.key(committed);set_dirty();}
-        }
-        return true;
     }
     bool on_key(const KeyEvent e) override {
-        if(!keypad_){
+        if(keypad_)return false;
+        {
             if(e==KeyEvent::Select){quick_edit_=true;return true;}
             if(settings_){
                 if(e==KeyEvent::Up&&set_index_>0){clear_quick();--set_index_;set_dirty();return true;}
@@ -193,48 +183,13 @@ public:
             }
             return false;
         }
-        if(e==KeyEvent::Select)entry_.key(key_index_);
-        else if(e==KeyEvent::Back)entry_.key(14);
-        else if(e==KeyEvent::Left)key_index_=(key_index_+14)%15;
-        else if(e==KeyEvent::Right)key_index_=(key_index_+1)%15;
-        else if(e==KeyEvent::Up)key_index_=(key_index_+12)%15;
-        else if(e==KeyEvent::Down)key_index_=(key_index_+3)%15;
-        else return false;
-        set_dirty();return true;
     }
     bool on_encoder(const EncoderEvent e) override {
-        if(!keypad_){
-            const int d=e>32?32:e< -32?-32:int(e);
-            quick_delta_+=d;
-            if(quick_delta_>32)quick_delta_=32;else if(quick_delta_< -32)quick_delta_=-32;
-            return true;
-        }
-        key_index_=unsigned((int(key_index_)+e%15+15)%15);set_dirty();return true;
-    }
-    void paint_keypad(Painter& p,const Rect& r){
-        render_valid_=false;
-        const int x=r.left(),y=r.top();
-        p.fill_rectangle(r,Color::black());
-        const Style yellow{style().font,Color::black(),Color::yellow()};
-        const Style grey{style().font,Color::black(),Color::grey()};
-        draw_literal(p,Point{x+4,y},yellow,keypad_db_==2?"ENTER -dB MAGNITUDE":keypad_db_==3?"NEW INTEGER":keypad_db_?"NEW VALUE dB":"NEW VALUE MHz");
-        p.draw_string(Point{x+4,y+16},yellow,entry_.length?std::string_view{entry_.chars,entry_.length}:std::string_view{"_",1});
-        draw_literal(p,Point{x+4,y+32},grey,entry_.error?"INVALID / CLR OR <":"TOUCH / SELECT");
-        draw_h(p,x,y+198,231,Color::grey());
-        const auto& font=style().font;
-        for(unsigned i=0;i<15;++i){
-            const int bx=x+int(i%3)*77,by=y+48+int(i/3)*38;
-            const bool selected=i==key_index_;
-            const Color bg=selected?Color::yellow():i==12?Color::dark_orange():i==13?Color::dark_green():i==14?Color::dark_red():Color::dark_grey();
-            const Color fg=selected?Color::black():Color::white();
-            const Style key_style{font,bg,fg};
-            p.fill_rectangle(Rect{bx,by,76,34},bg);
-            char digit=char('1'+i);if(i==9)digit='.';else if(i==10)digit='0';else if(i==11)digit='<';
-            const std::string_view label=i<12?std::string_view{&digit,1}:local_view(i==12?"CLR":i==13?"OK":"CANCEL");
-            const int tx=bx+(76-int(label.size())*font.char_width())/2;
-            const int ty=by+(34-font.line_height())/2;
-            p.draw_string(Point{tx,ty},key_style,label);
-        }
+        if(keypad_)return false;
+        const int d=e>32?32:e< -32?-32:int(e);
+        quick_delta_+=d;
+        if(quick_delta_>32)quick_delta_=32;else if(quick_delta_< -32)quick_delta_=-32;
+        return true;
     }
     void set_markers(const neptun_a05::Markers& v){if(markers_.mode!=v.mode)render_valid_=false;markers_=v;set_dirty();}
     void clear(){
@@ -418,17 +373,16 @@ public:
     }
     void paint(Painter& p) override {
         const auto r=screen_rect();
-        if(keypad_)paint_keypad(p,r);else if(settings_)paint_settings(p,r);else paint_live(p,r);
+        if(settings_)paint_settings(p,r);else paint_live(p,r);
     }
 private:
     neptun_config::Channel channel_{};
     neptun_module::Trace trace_{};
     neptun_a05::Markers markers_{};
-    neptun_a05::KeypadEntry entry_{};
-    unsigned key_index_{0},quick_index_{0},quick_touch_{12};
-    neptun_a05::KeypadTouch key_touch_{};
+    int64_t keypad_value_{-1};unsigned keypad_action_{0};
+    unsigned quick_index_{0},quick_touch_{12};
     int quick_delta_{0};bool keypad_{false},quick_edit_{false},settings_{false},cal_clear_{false},quick_armed_{false},cal_page_{false};
-    unsigned keypad_db_{0},set_index_{0},cal_count_{0},setting_touch_{10},csv_number_{0};
+    unsigned set_index_{0},cal_count_{0},setting_touch_{10},csv_number_{0};
     bool csv_page_{false};uint32_t view_rate_{0};
     const neptun_a05::SavedTrace* ref_trace_{nullptr};
     neptun_a05::ColumnRun ref_runs_[live_width]{};
@@ -521,6 +475,9 @@ private:
     Button stop_button{{4,278,55,26},"STOP",false};
     Button exit_button{{181,278,55,26},"EXIT",false};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
+    NavigationView& nav_;
+    std::string number_text_{};
+    void open_keypad(int64_t value);
     bool settings_pending_{false},resume_quick_{false};
     uint32_t settings_changed_{0};
     void quick_apply(const neptun_config::Channel& c,const neptun_a05::Markers& m,bool resume);
@@ -535,7 +492,7 @@ private:
     void load_settings();
     bool save_settings();
 };
-M4LabView::M4LabView(NavigationView& nav){
+M4LabView::M4LabView(NavigationView& nav):nav_{nav}{
     add_children({&frame_line,&plot,&start_button,&stop_button,&exit_button,
                   &setup_result,&setup_cancel,&setup_save,&setup_button});
     bind_button(setup_button);
@@ -861,6 +818,27 @@ void M4LabView::stop_live(){
     start_button.focus();
 }
 
+// The stock editor owns touch, encoder, focus and key rendering. The parent
+// retains its backing string until the child is popped. Apply only on a later
+// display event, never from a child callback while NavigationView is popping.
+__attribute__((noipa,flatten)) void M4LabView::open_keypad(int64_t value){
+    neptun_a05::KeypadEntry entry;
+    if(!entry.prefill(value)){set_note("INVALID NUMBER");return;}
+    number_text_.assign(entry.chars,entry.length);
+    plot.keypad_begin();
+    text_prompt(nav_,number_text_,11,ENTER_KEYBOARD_MODE_DIGITS,[this](std::string& s){
+        const auto hz=neptun_a05::parse_native_number(s.data(),unsigned(s.size()));
+        plot.keypad_result(1,hz);
+    });
+    if(!nav_.set_on_pop([this](){if(!plot.keypad_action())plot.keypad_result(2,-1);})){
+        // Fail closed: no edit and no RF restart while the editor is active.
+        resume_quick_=false;
+        nav_.pop();
+        plot.keypad_end();
+        visibility();
+        set_note("EDITOR NAV ERROR");
+    }
+}
 void M4LabView::setup_open(){
     if(state_==LabState::Error)return;
     stop_live();if(live_running_)return;
@@ -902,8 +880,7 @@ __attribute__((noipa)) void M4LabView::edit_setup(int d,bool select,int64_t numb
         setup_refresh();return;
     }
     if(select&&neptun_a05::setup_numeric(id)){
-        plot.keypad_begin(neptun_a05::setup_value(channel_,reference_,markers_,id),id==12?0:id==13||id==19?2:3);
-        visibility();plot.focus();return;
+        open_keypad(neptun_a05::setup_value(channel_,reference_,markers_,id));return;
     }
     auto c=channel_;auto ref=reference_;auto m=markers_;
     if(!neptun_a05::edit_setup_value(c,ref,m,id,d,select,number)){text_literal(setup_result,id==11?"CAL: NARROW / REF IN BAND":"INVALID / REF RANGE");return;}
@@ -917,7 +894,7 @@ __attribute__((noipa)) void M4LabView::edit_setup(int d,bool select,int64_t numb
 static void csv_filename(char16_t* path,unsigned n){for(int i=27;i>=24;--i){path[i]=char16_t(u'0'+n%10u);n/=10u;}}
 __attribute__((noipa)) void M4LabView::edit_csv(unsigned id,int d,bool select,int64_t number){
     if(id==25){
-        if(select){plot.keypad_begin(int64_t(csv_file_no_)*1000000,3);visibility();plot.focus();return;}
+        if(select){open_keypad(int64_t(csv_file_no_)*1000000);return;}
         if(number>=0){
             if(number>9999000000LL||number%1000000){text_literal(setup_result,"FILE NUMBER 0..9999");return;}
             csv_file_no_=unsigned(number/1000000);
@@ -1078,7 +1055,7 @@ void M4LabView::sample(){
         const unsigned action=plot.keypad_action();
         if(action){
             const int64_t hz=plot.keypad_hz();plot.keypad_end();
-            if(setup_){visibility();if(action==1)edit_setup(0,false,hz);plot.focus();}
+            if(setup_){visibility();if(action==1&&hz>=0)edit_setup(0,false,hz);else if(action==1)text_literal(setup_result,"INVALID NUMBER");plot.focus();}
             else{
                 visibility();
                 auto c=channel_;auto m=markers_;
@@ -1104,8 +1081,7 @@ void M4LabView::sample(){
             else if(edit){
                 resume_quick_=live_running_;
                 if(live_running_){stop_live();if(live_running_)return;}
-                plot.keypad_begin(neptun_a05::quick_value(channel_,markers_,plot.quick_id()),(plot.quick_id()==19||plot.quick_id()==24)?2u:unsigned(neptun_a05::quick_db(plot.quick_id())));
-                visibility();plot.focus();return;
+                open_keypad(neptun_a05::quick_value(channel_,markers_,plot.quick_id()));return;
             }else{
                 auto c=channel_;auto m=markers_;
                 if(neptun_a05::adjust_quick(c,m,plot.quick_id(),d))quick_apply(c,m,live_running_);
