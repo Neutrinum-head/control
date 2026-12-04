@@ -60,7 +60,11 @@ static void channels(){
     for(auto& x:a)check(x.snapshot(1800).quality==c::Quality::Stopped&&x.ticket().epoch==0,"stopped");
     check(c::set_profile_running(a.data(),a.size(),true)&&a[0].accept(good)==c::Publish::Rejected,"restart rejects old");
     check(a[5].configure(settings(1),0,7000000000LL),"duplicate config local");
-    check(!c::set_profile_running(a.data(),a.size(),false)&&a[0].running(),"duplicate profile atomic");
+    check(c::set_profile_running(a.data(),a.size(),false),"stop despite duplicate");
+    for(auto& x:a)check(!x.running()&&x.ticket().epoch==0,"all stopped despite duplicate");
+    check(!c::set_profile_running(a.data(),a.size(),true)&&!a[0].running(),"duplicate start atomic");
+    c::State unconfigured;
+    check(unconfigured.set_running(false)&&unconfigured.set_enabled(false),"unconfigured stop disable");
 }
 static void modes(){
     c::State a;
@@ -71,10 +75,11 @@ static void modes(){
     check(a.accept(measurement(a,5,300,32))==c::Publish::Accepted&&std::abs(a.snapshot(300).display_avg.db-6.020599913279624)<1e-8,"no hidden learn");
     check(a.accept(measurement(a,7,400,0))==c::Publish::Accepted&&a.snapshot(400).display_avg.valid&&std::isinf(a.snapshot(400).display_avg.db),"auto zero");
     check(a.configure(settings(1,c::Mode::Guard),0,7000000000LL)&&a.begin_reference(),"guard learn");
-    check(a.accept(measurement(a,1,500,16,true))==c::Publish::Accepted&&a.freeze_reference(),"freeze");
+    check(a.accept(measurement(a,1,500,16,true))==c::Publish::Accepted&&a.freeze_reference()&&a.snapshot(500).guard_frozen,"freeze immediate");
     check(a.accept(measurement(a,2,600,32,true))==c::Publish::Accepted&&a.snapshot(600).comparison.outside,"frozen compare");
     check(a.set_running(false)&&a.snapshot(600).guard_frozen,"stop preserves baseline");
     check(a.set_running(true)&&a.accept(measurement(a,1,700,32))==c::Publish::Accepted&&a.snapshot(700).comparison.outside,"restart same baseline");
+    check(a.begin_reference()&&!a.snapshot(700).guard_frozen&&!a.snapshot(700).comparison.valid,"relearn invalidates old comparison immediately");
     check(a.configure(settings(1,c::Mode::Guard),0,7000000000LL)&&!a.snapshot(700).guard_frozen,"configure resets baseline");
 }
 int main(){channels();modes();std::cout<<"NEPTUN_A08_4_CHANNEL_HOST_PASS checks="<<checks<<" SYNTHETIC_ONLY\n";}

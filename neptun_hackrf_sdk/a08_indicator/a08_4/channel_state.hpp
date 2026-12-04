@@ -68,16 +68,22 @@ public:
     bool enabled() const{return enabled_;}
     bool running() const{return running_;}
     bool can_set_running(bool on) const {
-        return configured_&&(running_==on||can_advance());
+        return !on||(configured_&&(running_||can_advance()));
     }
     bool set_running(bool on) {
         if(!can_set_running(on))return false;
-        if(running_!=on){running_=on;++epoch_;learning_=false;clear_observation();}
+        if(running_!=on){
+            running_=on;if(can_advance())++epoch_;
+            learning_=false;clear_observation();
+        }
         return true;
     }
     bool set_enabled(bool on) {
-        if(!configured_||(enabled_!=on&&!can_advance()))return false;
-        if(enabled_!=on){enabled_=on;++epoch_;learning_=false;clear_observation();}
+        if(on&&(!configured_||(!enabled_&&!can_advance())))return false;
+        if(enabled_!=on){
+            enabled_=on;if(can_advance())++epoch_;
+            learning_=false;clear_observation();
+        }
         return true;
     }
     Ticket ticket() const {
@@ -86,11 +92,12 @@ public:
     }
     bool begin_reference() {
         if(!ticket().epoch||settings_.mode!=Mode::Guard)return false;
-        reference_.reset();learning_=true;return true;
+        reference_.reset();learning_=true;
+        last_.guard_frozen=false;last_.comparison={};return true;
     }
     bool freeze_reference() {
         if(!learning_||!reference_.freeze())return false;
-        learning_=false;return true;
+        learning_=false;last_.guard_frozen=true;last_.comparison={};return true;
     }
     Publish accept(const Measurement& m) {
         const auto t=ticket();
@@ -170,9 +177,14 @@ private:
     Snapshot last_{};
 };
 // Caller-owned array with stable object lifetimes and unique profile generation.
-// No fixed application channel cap; validate entire transition before mutating.
+// No fixed application channel cap. START validates entire profile;
+// STOP always invalidates all channel tickets, even with bad settings.
 inline bool set_profile_running(State* channels,size_t n,bool on) {
     if(!channels||!n)return false;
+    if(!on){
+        for(size_t i=0;i<n;++i)channels[i].set_running(false);
+        return true;
+    }
     for(size_t i=0;i<n;++i){
         if(!channels[i].can_set_running(on)||
            channels[i].settings().profile_generation!=channels[0].settings().profile_generation)return false;
