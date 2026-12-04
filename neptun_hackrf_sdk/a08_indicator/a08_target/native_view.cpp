@@ -2,8 +2,8 @@
 #include "native_view.hpp"
 #include <cstring>
 namespace ui::external_app::neptun_indicator {
-namespace pv=::neptun_indicator::presentation;
-namespace nu=::neptun_indicator::numeric;
+namespace pv=neptun_indicator::presentation;
+namespace nu=neptun_indicator::numeric;
 static Rect rect(geom::Region r){return {Coord(r.x),Coord(r.y),Dim(r.w),Dim(r.h)};}
 static void label(char* out,size_t cap,std::string_view s){
     if(!cap)return;

@@ -2,13 +2,12 @@
 #pragma once
 #include "ui_widget.hpp"
 #include "ui_painter.hpp"
-#include "../a08_5/layout.hpp"
-#include "../a08_5/presentation_adapter.hpp"
+#include "target_model.hpp"
 #include <string_view>
 
 namespace ui::external_app::neptun_indicator {
-namespace model=::neptun_indicator::screen;
-namespace geom=::neptun_indicator::layout;
+namespace model=neptun_indicator::screen;
+namespace geom=neptun_indicator::layout;
 enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Volume, Page };
 struct Actions {
     void* context{};
@@ -35,7 +34,7 @@ public:
 private:
     struct Row {
         Row() {}
-        Button name{},audio{},enable{};
+        Button name{{0,0,0,0},""},audio{{0,0,0,0},""},enable{{0,0,0,0},""};
         Text frequency{};
         Meter meter{};
         char name_cache[16]{},range_cache[21]{};
@@ -46,9 +45,9 @@ private:
     Actions actions_{};
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
-    Button profile_{};
+    Button profile_{{0,0,0,0},""};
     Row rows_[geom::visible_rows];
-    Button run_{},settings_{},profiles_{},volume_{};
+    Button run_{{0,0,0,0},""},settings_{{0,0,0,0},""},profiles_{{0,0,0,0},""},volume_{{0,0,0,0},""};
     bool running_{};
 };
 }
