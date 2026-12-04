@@ -1,0 +1,2 @@
+# F5 stage 3B quick controls
+Four frequency controls on top, bottom shared quick value (left/right selects all ten, encoder adjusts, Select opens keypad). SET 12 unique fields. Quiescent stop/restart using existing RF methods, no edits during CSV, old capture invalidated when settings change. Settings writes only paused/STOP/EXIT. Source/host and target qualification pending. The layout and focus behavior require hardware validation.
