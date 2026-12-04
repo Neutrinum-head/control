@@ -15,4 +15,5 @@ namespace ui::external_app::neptun_indicator {
 #include "profile_editor.hpp"
 #include "profile_text.hpp"
 #include "draft_input.hpp"
+#include "local_format.hpp"
 }

@@ -25,7 +25,7 @@ private:
     model::Readout values_{};
     bool available_{};
 };
-class NativeView:public View {
+class NativeView:public LocalRoot {
 public:
     explicit NativeView(Actions actions);
     std::string title() const override;

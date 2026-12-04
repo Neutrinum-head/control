@@ -14,7 +14,7 @@ struct ProfileActions {
 };
 // Native root screen. The owner opens an Editor transaction before constructing
 // this view and handles navigation/transaction cancellation on external exit.
-class NativeProfile final:public View {
+class NativeProfile final:public LocalRoot {
 public:
     NativeProfile(NavigationView&,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t initial=0);
     std::string title() const override;

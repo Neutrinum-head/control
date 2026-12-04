@@ -4,6 +4,11 @@
 #include "ui_painter.hpp"
 #include <string_view>
 namespace ui::external_app::neptun_indicator {
+// One stock View construction site for both app-owned screens.
+class LocalRoot:public View {
+protected:
+    LocalRoot();
+};
 // Native focus/navigation events; all callback and label storage is app-owned.
 class LocalButton final:public Widget {
 public:

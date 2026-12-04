@@ -4,8 +4,11 @@ namespace ui::external_app::neptun_indicator {
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.default_entry"),used))
 static const pe::Entry default_entry_value{};
 static __attribute__((noipa)) const pe::Entry& default_entry(){return default_entry_value;}
+static __attribute__((noipa)) void set_range(pe::Entry& item,int64_t lo,int64_t hi){
+    item.settings.range.start=lo;item.settings.range.stop=hi;
+}
 NativeProfile::NativeProfile(NavigationView&,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t initial)
-    :View(Rect{0,0,240,304}),editor_{editor},active_{active},actions_{actions},index_{initial}{
+    :editor_{editor},active_{active},actions_{actions},index_{initial}{
     set_style(&small_);
     profile_label_.as_label();channel_label_.as_label();start_label_.as_label();stop_label_.as_label();position_.as_label();message_.as_label();
     bind_field(profile_field_,0);bind_field(channel_field_,1);
@@ -166,7 +169,7 @@ void NativeProfile::dispatch(LocalButton& b){
         pe::Entry item=default_entry();
         item.name.assign("LAB");item.settings.profile_generation=draft->generation;
         item.settings.id=id;item.settings.max_age_us=1000000;
-        item.settings.range={99900000,100100000};item.enabled=false;
+        set_range(item,99900000,100100000);item.enabled=false;
         if(editor_.append(item)!=pe::Result::Ok){status("Cannot add");return;}
         index_=draft->count-1;load();return;
     }

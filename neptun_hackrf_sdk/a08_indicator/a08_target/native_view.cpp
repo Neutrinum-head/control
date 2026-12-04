@@ -18,11 +18,16 @@ static void label(char* out,size_t cap,std::string_view s){
     out[n]=0;
 }
 void Meter::present(const model::ViewRecord& v){
-    auto next=model::readout(v);
-    bool good=v.quality==model::c::Quality::Fresh&&(v.record.row.flags&pv::Fresh);
+    model::Readout next;
+    const auto& r=v.record.row;
+    bool good=v.quality==model::c::Quality::Fresh&&(r.flags&pv::Fresh);
+    next.primary_count=good&&(r.flags&pv::PrimaryBar)?r.primary_count:0u;
+    next.secondary_count=good&&(r.flags&pv::SecondaryBar)?r.secondary_count:0u;
     if(next.primary_count>geom::segments||next.secondary_count>geom::segments){
-        good=false;next={nu::format(pv::unavailable),nu::format(pv::unavailable),0,0};
+        good=false;next.primary_count=next.secondary_count=0;
     }
+    neptun_indicator::local_format::decimal(good?r.primary:pv::unavailable,next.primary.data);
+    neptun_indicator::local_format::decimal(good?r.secondary:pv::unavailable,next.secondary.data);
     if(available_==good&&values_.primary_count==next.primary_count&&values_.secondary_count==next.secondary_count&&
        std::strcmp(values_.primary.data,next.primary.data)==0&&std::strcmp(values_.secondary.data,next.secondary.data)==0)return;
     values_=next;available_=good;set_dirty();
@@ -42,7 +47,7 @@ void Meter::paint(Painter& p){
         p.draw_string(Point{Coord(r.left()+186),Coord(r.top()+4+13*j)},s,std::string_view{text.data});
     }
 }
-NativeView::NativeView(Actions actions):View(Rect{0,0,240,304}),actions_{actions}{
+NativeView::NativeView(Actions actions):actions_{actions}{
     set_style(&small_);
     bind(profile_,geom::profile,22);profile_.set_style(&heading_);
     for(unsigned i=0;i<geom::visible_rows;++i){

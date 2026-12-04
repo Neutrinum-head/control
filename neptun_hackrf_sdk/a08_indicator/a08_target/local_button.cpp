@@ -2,6 +2,7 @@
 #include "local_button.hpp"
 #include <cstring>
 namespace ui::external_app::neptun_indicator {
+LocalRoot::LocalRoot():View(){}
 LocalButton::LocalButton(Rect r,const char* label):Widget(r){
     set_focusable(true);set_text(label);
 }
