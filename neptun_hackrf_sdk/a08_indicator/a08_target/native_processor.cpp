@@ -6,6 +6,8 @@
 #include "portapack_shared_memory.hpp"
 #include "profile_setup_wire.hpp"
 #include "native_capture_probe.cpp"
+#include "audio_ack.hpp"
+#include "band_moments.hpp"
 #include "/core_pin/core_audio/audio_service.hpp"
 #include <memory>
 #include <new>
@@ -43,8 +45,19 @@ public:
             const bool rx_idle=!(LPC_GPDMA->CH[portapack::i2s0_rx_gpdma_channel_number].CONFIG&((1u<<0)|(1u<<17)));
             // Clock lease is asserted by the exclusive M0 codec owner at setup.
             // It is not inferred from the message or a successful compilation.
+            const ipc::Identity id{epoch_,transaction_};
+            uint8_t done[32],request[64];
             if(!configured_||!audio_clock_||!rx_idle||tone->sample_rate!=neptun_audio::sample_rate||
-               tone->duration_ms!=10||neptun_audio::play(tone->freq,true,audio_clock_)!=neptun_audio::ToneStatus::Complete)
+               tone->duration_ms!=10||!wire_.snapshot(ipc::Kind::Request,id,request,sizeof request)||
+               !wire_.snapshot(ipc::Kind::Completion,id,done,sizeof done)||done[24]!=uint8_t(ipc::Status::Complete)){
+                fault_=true;return;
+            }
+            const bool played=neptun_audio::play(tone->freq,true,audio_clock_)==neptun_audio::ToneStatus::Complete;
+            const auto began=chTimeNow();
+            while(played&&(LPC_I2S0->STATE&(15u<<16))&&chTimeNow()-began<MS2ST(20))
+                chThdSleepMilliseconds(1);
+            const bool drained=played&&neptun_audio::released()&&!(LPC_I2S0->STATE&(15u<<16));
+            if(!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,tone->freq,drained)||!drained)
                 fault_=true;
             return;
         }
@@ -54,7 +67,7 @@ public:
         }
     }
     bool retire(){
-        if(!owns_||fault_||!neptun_audio::released()||neptun_rx::ownership_fault||
+        if(!owns_||fault_||!neptun_audio::released()||(audio_clock_&&(LPC_I2S0->STATE&(15u<<16)))||neptun_rx::ownership_fault||
            !neptun_rx::dma_inactive()||
            (neptun_rx::initialized&&(!neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE)))return false;
         if(producer_.state()==ipc::State::Ready&&!producer_.close(true))return false;
@@ -92,14 +105,25 @@ private:
            !ipc::unpack_request(payload,request)){fault_=true;return;}
         ch::State* selected=nullptr;
         for(uint32_t i=0;i<count_;++i)if(states_[i].settings().id==request.channel){selected=&states_[i];break;}
-        // Existing F7 raw receive capture uses 20 MS/s. The M0 owner must
-        // qualify the selected band's actual coverage and applied rate first.
-        // No background is learned implicitly; no GUARD baseline is invented.
-        if(!selected||!bt::serve_native_lab(producer_,*selected,sequence_,{true,false,20000000},stamp)){
+        if(!selected){fault_=true;return;}
+        auto acquire=[&](neptun_indicator::bounded::Block& b){
+            const auto width=request.stop_hz-request.start_hz;
+            if(!neptun_indicator::band_moments::supported(width))return bt::Capture::NoData;
+            const auto status=neptun_rx::capture();
+            if(status==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
+            if(status==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
+            if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
+            const bool ok=neptun_indicator::band_moments::measure(band_,[](unsigned i){
+                const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
+            },width,b);
+            return ok?bt::Capture::Complete:bt::Capture::NoData;
+        };
+        if(!bt::serve(producer_,*selected,sequence_,{true,false,20000000},acquire,stamp)){
             fault_=true;return;
         }
         ++transaction_;
     }
+    neptun_indicator::band_moments::Workspace band_{};
     cfg::Window setup_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
     ipc::SharedWindow wire_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
     ipc::IndicatorProducer producer_{wire_};
