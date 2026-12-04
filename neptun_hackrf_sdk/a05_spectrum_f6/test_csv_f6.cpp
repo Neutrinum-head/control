@@ -7,7 +7,7 @@
 #include "spectrum_wire.hpp"
 #include "measurement_export.hpp"
 #include "../neptun_core/trace_tools.hpp"
-#include "../a05_spectrum/plot_columns.hpp"
+#include "plot_columns.hpp"
 #include "stream_export.hpp"
 #include "csv_view.hpp"
 int main(){
@@ -32,5 +32,17 @@ int main(){
  {CsvDecoder d(t);for(unsigned i=0;i<data.size();i+=17){const unsigned n=unsigned(data.size()-i)<17?unsigned(data.size()-i):17;assert(d.feed(data.data()+i,n));}assert(d.finish());}
  assert(t.compatible(c,20000000));ColumnRun runs[plot_width];saved_runs(t,runs,80,150);
  unsigned present=0;for(const auto& r:runs)present+=r.lo!=no_row;assert(present);
+ neptun_module::Column expanded[plot_width]{};
+ for(unsigned x=0;x<plot_width;++x)if(t.level[x]!=255){expanded[x].valid=true;expanded[x].generation=1;expanded[x].level=t.level[x];expanded[x].frequency=t.frequency(x);}
+ ColumnRun live[plot_width];raster_columns(expanded,live,80,150,t.grid.step(),true);
+ for(unsigned x=0;x<plot_width;++x)assert(live[x].same(runs[x]));
+ // Wide files above the old 16 tile cap must be readable.
+ c.start_khz=200000;c.stop_khz=400000;
+ assert(g.configure(200000000,400000000,7100000000LL,20000000,256,10000000));
+ data.clear();assert(s.begin(sink,g,c));
+ for(unsigned i=0;i<g.count();++i)assert(s.append(sink,i,bins,256,2*i+1,2*i+2,1));
+ assert(s.finish(sink));
+ {CsvDecoder d(t);assert(d.feed(data.data(),data.size()));assert(d.finish());}
+ assert(t.grid.count()==20&&t.compatible(c,20000000));
  std::cout<<"F6 CSV VIEW / STREAM / COMPARE HOST PASS\n";
 }

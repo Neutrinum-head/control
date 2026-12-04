@@ -6,3 +6,7 @@ First commit ec163ae74e3399a40d9700b7bd107f2bf1f75d97: host and prebuild placeme
 Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427: ClockManager::set_sampling_frequency selects n<=5, 40 MHz AFE ceiling and FPGA decimation; ReceiverModel::update_sampling_rate reapplies tuning and filter bandwidth.
 
 CSV v6 reader now validates both ordered exporter footer fields (model_readback_ok and measured peak_hz) before END; parser helper boundaries are explicitly noipa to reduce repeated code. Size effect is not yet measured. Run 47428507616 host and prebuild gates passed; later runs need independent qualification.
+
+## F6 size correction (2026-12-04)
+Final pre-optimization run 47430078679: full HOST PASS (including CSV), imports/placement PASS, link FAIL 41628/32768 (overflow 8860 B). Previous 47428507616: 35332 B, overflow 2564 B. Root cause actual M0 code size, not GitHub infrastructure.
+New changes: shared integer raster path for saved/live traces; 32-bit CSV keys and 710-tile bound preserve wide sweep coverage; differential host tests; exact -Os compiler flag matrix, source-local only, selecting eligible smallest raw footprint with archived positive/negative placement controls and verified baseline imports. Original preflight and full-build gates remain. No claimed size savings until measured. CSV stored trace adds 410 bytes in the view object (runtime heap), to be audited. No PPMA release.

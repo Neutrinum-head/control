@@ -644,6 +644,8 @@ jobs:
             /tmp/f6_dsp | tee -a evidence/F6_dsp.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/a05_spectrum -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a05_spectrum_f6/test_csv_f6.cpp -o /tmp/f6_csv
             /tmp/f6_csv | tee -a evidence/F6_csv.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_shared_raster.cpp -o /tmp/f6_raster
+            /tmp/f6_raster | tee -a evidence/F6_raster.log
           done
           python3 neptun_hackrf_sdk/a05_spectrum_f6/prepare.py
       - name: Apply source-local IPA options
@@ -677,6 +679,17 @@ jobs:
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/F6-F2_configure.log
           test -s build/compile_commands.json
           test -s build/firmware/flashsize.h
+      - name: Measure F6-local M0 size variants using pinned compiler
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/f6_size
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence/f6_size":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/a05_spectrum_f6/size_select.py probe'
+          python3 neptun_hackrf_sdk/a05_spectrum_f6/size_select.py choose
+      - name: Reconfigure selected source-local size options
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/F6_size_configure.log
       - name: Verify direct M4 buffer users and isolated linker flag
         id: trace_scope
         run: |
@@ -686,6 +699,15 @@ jobs:
         run: |
           set -euo pipefail
           python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py verify
+          python3 - <<'PY'
+          import json,shlex
+          r=json.load(open("evidence/f6_size/selection.json"))
+          db=json.load(open("mayhem/build/compile_commands.json"))
+          rows=[x for x in db if x["file"].endswith("/firmware/application/external/neptun_ui_lab/main.cpp")]
+          assert len(rows)==1 and r["status"]=="SELECTED"
+          args=rows[0].get("arguments") or shlex.split(rows[0]["command"])
+          for f in r["selected"]["flags"]:assert args.count(f)==1,f
+          PY
           mkdir -p evidence/import_audit
           docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/a05_spectrum_f6":/sdk:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2_f1":/audit:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/old:ro -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /audit/prebuild_import_audit.py compile' 2>&1 | tee evidence/import_audit/compile.log
       - name: PRE-BUILD IMPORT AUDIT against verified P01 ELF
@@ -855,10 +877,10 @@ jobs:
           git diff --exit-code 332133a3b0f429415c2b0941bb1b63974f70439e -- neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_range .github/workflows/neptun_a04_f7_target.yml
           git diff --exit-code d51286a8056d064b92606024ef27b9e99b9fff3b -- neptun_hackrf_sdk/a04_f7_f3 .github/workflows/neptun_a04_f7_f3.yml neptun_hackrf_sdk/spectrum_module
           git diff --exit-code 61737ec0f0356acc54701a18c80daa39fdc53078 -- neptun_hackrf_sdk/neptun_core
-          for n in keypad_entry.hpp plot_columns.hpp; do
+          for n in keypad_entry.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
-          for n in main.cpp spectrum_controls.hpp setup_controls.hpp settings_codec.hpp channel_config.hpp config_wire.hpp calibration.hpp calibration_record.hpp measurement_export.hpp stream_export.hpp csv_view.hpp; do
+          for n in main.cpp spectrum_controls.hpp setup_controls.hpp settings_codec.hpp channel_config.hpp config_wire.hpp calibration.hpp calibration_record.hpp measurement_export.hpp stream_export.hpp csv_view.hpp plot_columns.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
           for n in trace_tools.hpp frequency_range.hpp; do

@@ -7,7 +7,7 @@ struct SavedTrace {
     neptun_config::Channel config{};
     neptun_module::Grid grid{};
     uint32_t rate{0};
-    uint16_t key[plot_width]{};
+    uint32_t key[plot_width]{};
     uint8_t level[plot_width]{};
     bool valid{false};
     void reset(){valid=false;rate=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
@@ -23,7 +23,7 @@ struct SavedTrace {
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
         const unsigned x=marker_column(grid.low(),grid.high(),f);
         if(x>=plot_width)return;
-        if(level[x]==255||v>level[x]){level[x]=v;key[x]=uint16_t(tile*2048u+bin);}
+        if(level[x]==255||v>level[x]){level[x]=v;key[x]=tile*2048u+bin;}
     }
 };
 __attribute__((noipa)) inline bool csv_equal(const char* a,const char* b){while(*a&&*a==*b){++a;++b;}return *a==*b;}
@@ -88,7 +88,7 @@ private:
         else if(id==7){if(v>40)return false;c.lna=uint8_t(v);}
         else if(id==8){if(v>62)return false;c.vga=uint8_t(v);}
         else if(id==9){if(v>1)return false;c.amp=uint8_t(v);}
-        else if(id==11){if(v<1||v>16)return false;tiles_=unsigned(v);}
+        else if(id==11){if(v<1||v>710)return false;tiles_=unsigned(v);}
         else if(id==12){if(v!=40&&v!=60&&v!=80)return false;c.depth=uint8_t(v);}
         return true;
     }
@@ -177,17 +177,14 @@ private:
     bool data_{false},done_{false},failed_{false};
     char line_[128]{};
 };
-__attribute__((noipa)) inline void saved_runs(const SavedTrace& saved,ColumnRun* runs,unsigned depth,unsigned h){
-    for(unsigned i=0;i<plot_width;++i)runs[i].reset();
-    unsigned prev=0;bool have=false;
-    const bool dense=saved.grid.high()-saved.grid.low()>=saved.grid.step()*plot_width;
-    for(unsigned i=0;i<plot_width;++i){
-        if(saved.level[i]==255)continue;
-        const unsigned y=plot_y(saved.level[i],depth,h);
-        if(have&&((dense&&i==prev+1)||saved.frequency(i)-saved.frequency(prev)==saved.grid.step())){
-            neptun_core::raster_line(prev,plot_y(saved.level[prev],depth,h),i,y,[&](unsigned x,unsigned a,unsigned b){runs[x].add(a,b);});
-        }else runs[i].add(y,y);
-        prev=i;have=true;
-    }
+__attribute__((noipa)) inline bool read_saved_column(const void* source,unsigned x,neptun_module::Column& out){
+    const auto& saved=*static_cast<const SavedTrace*>(source);
+    if(saved.level[x]==255)return false;
+    out.frequency=saved.frequency(x);out.generation=1;out.level=saved.level[x];out.valid=true;
+    return true;
+}
+inline void saved_runs(const SavedTrace& saved,ColumnRun* runs,unsigned depth,unsigned h){
+    raster_read(&saved,read_saved_column,runs,depth,h,saved.grid.step(),
+        saved.grid.high()-saved.grid.low()>=saved.grid.step()*plot_width);
 }
 }
