@@ -1,17 +1,20 @@
 name: NEPTUN A08.3B ARM standalone comparison
 on:
-  push:
-    branches: [work/neptun-indicator-a08-3b]
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
     paths: ['neptun_hackrf_sdk/a08_indicator/a08_3b/**', '.github/workflows/neptun_a08_3b_arm.yml']
 permissions:
   contents: read
 jobs:
   arm:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-3b'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: PRE-CODE and immutable A08.3A baseline
@@ -22,6 +25,16 @@ jobs:
           if [ -f neptun_hackrf_sdk/a08_indicator/a08_3b/arm_probe.cpp ]; then
             python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_3b/PRE_CODE_PLAN.json
           fi
+      - name: Immutable reference HOST regressions
+        run: |
+          set -euo pipefail
+          root=neptun_hackrf_sdk/a08_indicator
+          for src in "$root/test_indicator_math.cpp" "$root/a08_3/test_block_moments.cpp"; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror $flags "$src" -o /tmp/a08_ref
+              /tmp/a08_ref
+            done
+          done
       - name: Restore existing qualified image, no fallback
         id: image_cache
         uses: actions/cache/restore@v4
@@ -56,7 +69,8 @@ jobs:
               arm-none-eabi-size -A /evidence/path$mode.o
               arm-none-eabi-nm -u /evidence/path$mode.o
               arm-none-eabi-readelf -A /evidence/path$mode.o
-              arm-none-eabi-objdump -dr /evidence/path$mode.o | tee /evidence/path$mode.dis
+              arm-none-eabi-objdump -dr /evidence/path$mode.o > /evidence/path$mode.dis
+              grep -Ei "vsqrt|\\bblx?\\b" /evidence/path$mode.dis || true
               cat /evidence/path$mode.su
             done
           '
