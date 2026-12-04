@@ -124,6 +124,25 @@ jobs:
           set -euo pipefail
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py
+      - name: Read-only main ELF layout attribution (diagnostic only)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'neptun_hackrf_sdk/p04')
+          from compare_main_elf import load, compare
+          ref = Path('reference/mayhem/build/firmware/application/application.elf')
+          candidate = Path('mayhem/build/firmware/application/application.elf')
+          report = compare(load('readelf', ref), load('readelf', candidate))
+          Path('evidence/main_layout_attribution.json').write_text(json.dumps(report, indent=2) + '\n')
+          print(json.dumps({k: report[k] for k in ('status', 'symbol_counts', 'section_differences', 'watch_symbols')}, indent=2))
+          for key in ('changed_symbols', 'missing_symbols', 'added_symbols'):
+              value = report[key]
+              sample = dict(list(value.items())[:30]) if isinstance(value, dict) else value[:30]
+              print(key, json.dumps(sample, indent=2))
+          PY
+          # Diagnostic only; the original mandatory P04/P05 acceptance gates below remain unchanged.
       - name: Unchanged P04 M0 static and P05 stock firmware gates
         run: |
           set -euo pipefail
