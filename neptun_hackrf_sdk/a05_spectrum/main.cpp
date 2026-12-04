@@ -236,7 +236,7 @@ public:
     M4LabView(const M4LabView&)=delete;
     M4LabView& operator=(const M4LabView&)=delete;
     ~M4LabView() override {shutdown_owned();}
-    std::string title() const override {return "NEPTUN A05-F4-F1";}
+    std::string title() const override {return "n-SPECTR";}
     void focus() override {if(plot.keypad_active())plot.focus();else if(setup_)setup_step.focus();else if(live_running_)stop_button.focus();else start_button.focus();}
 private:
     LabState state_{LabState::Cold};
@@ -282,7 +282,7 @@ private:
     void cancel_setup();
     void change_setting(int d);
     void save_measurement();
-    Text setup_title{{4,0,232,16},"SETUP / RF OFF"};
+    Text setup_title{{4,0,232,16},"SETUP / RF OFF     A05-F4-F2"};
     Text setup_row{{4,36,232,16},"START"};
     Text setup_value{{4,56,232,16},"---"};
     Text setup_range{{4,76,232,16},"---"};
@@ -837,7 +837,7 @@ extern "C" {
 __attribute__((section(".external_app.app_neptun_ui_lab.application_information"),used))
 application_information_t _application_information_neptun_ui_lab={
     (uint8_t*)0,ui::external_app::neptun_ui_lab::initialize_app,
-    CURRENT_HEADER_VERSION,VERSION_MD5,"NEPTUN A05F4F1",
+    CURRENT_HEADER_VERSION,VERSION_MD5,"n-SPECTR",
     {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
      0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},
     ui::Color::cyan().v,app_location_t::UTILITIES,-1,{'N','M','E','2'},0

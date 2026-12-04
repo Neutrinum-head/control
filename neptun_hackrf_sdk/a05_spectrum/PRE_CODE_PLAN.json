@@ -1,36 +1,20 @@
 {
   "schema": 1,
-  "component": "A05-F4-F1 targeted callback lowering correction",
-  "baseline": "3c2b83cb77f16ecea17a8072299904e619db1b4b",
-  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427; existing GCC9.2.1 qualified cache. F4 CI47309985099/job144965541780 source/host/UBSan/ARM import PASS, raw 27473 bytes, placement rejected. Diagnostic CI47313016450/job144972886320 verified archived object hashes and executable relocations in bind_button and constructor to new 24-byte weak std::swap<std::_Any_data> section. No new dependencies or flags.",
-  "api_evidence": "Pinned ui_widget.hpp declares public std::function<void(Button&)> on_select{} and native Button ctor. GCC9.2 std_function.h assignment uses temporary function and swap. Proposed source-local GCC flatten attribute on existing noipa bind_button and new isolated bind_exit(NavigationView&) helper, moving original exit lambda assignment verbatim from constructor. GCC Common Function Attributes 9.2.0. The existing callback types, captures, Button API, dispatch, ERROR guard and nav.pop semantics are retained. No std internals, ABI casts, object lifetime reconstruction, or native modifications. Actual effect on placement and size is not yet known. Metadata correction: pinned firmware/common/external_app.hpp declares uint8_t app_name[16]; previous full label 16 characters plus NUL rejected at ARM compile. Header label NEPTUN A05F4F1 is 14 characters plus NUL; UI title unchanged. Within existing approved version-label change scope.",
-  "memory_lifecycle": "Only main.cpp callback registration and label; no new widgets, state, heap policy, lifetime, M4/RF, IPC, calibration, profile or export changes. nav captured by reference as F4; helper argument references same NavigationView object. noipa isolates callers. Existing frame handler unchanged.",
-  "placement_review": "No global compiler flags or linker changes, no gate exceptions. Local flatten is a hypothesis to test via exact ARM compile-only. Existing F4 source guard and all protected-source, import, section, stack, stock, ABI, full link and combined gates preserved. Compare against F4 raw object verified SHA256 16fd0cf0a36be77d93bcc26a4e65037d58fa6c8e60a931f3cf7baed473e0d66a. Require new outside swap section absent and existing positive/negative controls retained. Historical F4 workflow immutable.",
-  "test_plan": "Pre-edit plan check with existing scanner in GitHub CI. Exact callback-only source diff plus label. Existing F3 source guard, host/UBSan controls/stream/profile tests, ARM import and placement, link budget, all stock/ABI/final gates. Add F4 source delta guard and archived F4 object comparison. Hardware direct RF OFF entry, SET/keypad/START/STOP/EXIT and repeated cycles only after STATIC PASS. Pre-edit CI47313817843 SUCCESS (job144975622981); exact source invariant compares six unique transformations to F4, all prior measurement methods retained. CI47314181442 HOST/UBSan and exact source guard PASS; ARM compile failed only overlong app_name at main.cpp:840. Exact source guard now verifies shortened header label; no callback or runtime changes.",
-  "rollback": "F4 source commit 3c2b83cb77f16ecea17a8072299904e619db1b4b immutable. F7-F3 d51286a8056d064b92606024ef27b9e99b9fff3b HW18/18 rollback artifact15747063809. Work only work/neptun-spectrum draft PR1, no merge.",
+  "component": "A05-F4-F2 permanent n-SPECTR label and build ID in SET",
+  "baseline": "18fe6f4da96715d5c3036e5e7c8f32e6695c5d9e",
+  "sdk_toolchain": "Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, GCC9.2.1 qualified cache unchanged. F4-F1 CI47314693124 STATIC PASS, linked reserve3988 B, release artifact15831086796, hardware NOT TESTED.",
+  "api_evidence": "Three existing text literals only: root title and application_information_t app_name become n-SPECTR; existing setup_title Text rectangle 232x16 holds SETUP / RF OFF and A05-F4-F2 in 28 ASCII characters (224px at 8px nominal glyph width). Pinned external_app.hpp app_name[16]; n-SPECTR 8 chars + NUL. Existing Text and title APIs; no added widget, callback or version-dependent filename in metadata. Actual visual fit checked on hardware.",
+  "memory_lifecycle": "No changes to object layout, runtime, callback, RF, DSP, M4, CORE, settings, profiles or CSV. Three unique replacements only in main.cpp; label length fits header. Preserve RF OFF message.",
+  "placement_review": "Recompile with exact existing qualified target flags and all previous import, placement, budget, ABI, stock, combined, immutable gates. New workflow with isolated concurrency; historical workflows unchanged. Compare actual linked budget with F4-F1; no inferred equivalence of binary from text-only changes.",
+  "test_plan": "Existing source review, host/UBSan and all F4-F1 guards plus exact three-literal delta against F4-F1, full static qualification before release. Hardware check menu name, title, SET version, RF OFF direct entry, live spectrum/controls/profile/CSV regressions and clean lifecycle. No claim of HW PASS until operator tests. Pre-edit PRE-CODE CI47316563092 SUCCESS. Exact three-literal guard against qualified F4-F1. Prior callback guard retained with the three reviewed replacements applied after its existing six transformations.",
+  "rollback": "Immutable F4-F1 STATIC artifact15831086796 and F7-F3 HW18/18 artifact15747063809. Work only draft PR1 work/neptun-spectrum, no merge or flash.",
   "files": [
     {
       "candidate": "neptun_hackrf_sdk/a05_spectrum/main.cpp",
       "reference": "neptun_hackrf_sdk/a05_spectrum/main.cpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp",
-      "reference": "neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_controls.cpp",
-      "reference": "neptun_hackrf_sdk/a05_spectrum/test_controls.cpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/measurement_export.hpp",
-      "reference": "neptun_hackrf_sdk/a05_spectrum/measurement_export.hpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/stream_export.hpp",
-      "reference": "neptun_hackrf_sdk/a05_spectrum/stream_export.hpp"
     }
   ],
   "reviews": {
-    "b5cb47e333e10cd41f1f1370cdc64315d4a9dde65311edcbdf9830f0407ce809": "Existing title virtual slot; only the version string changes. Both callback lambda lines exactly preserved; target-local flatten is reviewed in recorded plan."
+    "afe7e96900575f08941aad3b2a9d84d24df45e1fcbe9f6730997a2171959d024": "Existing title virtual slot; return string only changes to approved permanent product label."
   }
 }
