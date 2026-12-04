@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Compile exact registered TU; independently reject imports and escaped sections."""
+import hashlib,json,pathlib,shlex,subprocess,sys
+from pathlib import Path
+def compile_root():
+    root=Path("/havoc")
+    rows=json.loads((root/"build/compile_commands.json").read_text())
+    matches=[r for r in rows if r["file"].endswith("/external/neptun_indicator/main.cpp")]
+    assert len(matches)==1
+    row=matches[0]
+    args=row.get("arguments") or shlex.split(row["command"])
+    assert args.count("-o")==1 and args.count("-c")==1
+    assert "-mcpu=cortex-m0" in args and "-DPRALINE" in args
+    assert all(args.count(f)==1 for f in ("-fno-ipa-cp","-fno-ipa-sra","-fno-partial-inlining"))
+    assert not any(a=="-flto" or a.startswith("-flto=") for a in args)
+    args[args.index("-o")+1]="/evidence/registered_root.o"
+    args+=["-fstack-usage"]
+    Path("/evidence/root_registered_command.json").write_text(json.dumps({"reference":row,"command":args},indent=2))
+    subprocess.run(args,cwd=row["directory"],check=True)
+def audit():
+    sdk=Path(__file__).resolve().parents[2]
+    sys.path.insert(0,str(sdk/"p06e4c2_f1"))
+    import prebuild_import_audit as ia
+    sys.path.insert(0,str(sdk/"p06e4c2_f3"))
+    import section_audit as sa
+    import re
+    ref=Path("reference/mayhem/build/firmware/application/application.elf")
+    f1=sa.inspect(Path("f1_reference/import_audit/candidate.o"))
+    f2=sa.inspect(Path("f2_reference/import_audit/candidate.o"))
+    assert f1["sha256"]==sa.F1_SHA and f2["sha256"]==sa.F2_SHA
+    assert len(f1["outside"])==14
+    assert sa.diff(f1["outside"],f2["outside"])=={k:"new" for k in sa.LEAKS}
+    obj=Path("evidence/registered_root.o")
+    inspected=sa.inspect(obj)
+    all_sections={**inspected["outside"],**inspected["inside"]}
+    inside={k:v for k,v in all_sections.items() if k==".external_app.app_neptun_indicator.application_information" or re.search("ui.*external_app.*neptun_indicator",k)}
+    outside={k:v for k,v in all_sections.items() if k not in inside}
+    missing=sorted(ia.imports(obj)-ia.baseline(ref))
+    escaped=sa.diff(f1["outside"],outside)
+    raw=sum(x["size"] for x in inside.values())
+    report={"status":"PRELINK_PASS" if not missing and not escaped else "REJECTED","object_sha256":hashlib.sha256(obj.read_bytes()).hexdigest(),"missing_imports":missing,"escaped_sections":escaped,"outside":outside,"raw_target_bytes":raw,"nominal_reserve":32768-raw,"scope":"registered root only; incomplete RC1, no physical RX/audio, no final link"}
+    Path("evidence/root_preflight.json").write_text(json.dumps(report,indent=2)+"\n")
+    print(json.dumps(report,indent=2))
+    assert report["status"]=="PRELINK_PASS","root prelink rejected; no waiver"
+if __name__=="__main__":
+    assert len(sys.argv)==2 and sys.argv[1] in ("compile","audit")
+    (compile_root if sys.argv[1]=="compile" else audit)()

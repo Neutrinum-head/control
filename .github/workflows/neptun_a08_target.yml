@@ -9,6 +9,7 @@ on:
     paths: ['neptun_hackrf_sdk/a08_indicator/a08_target/**', '.github/workflows/neptun_a08_target.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
   source:
     if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration')
@@ -91,6 +92,33 @@ jobs:
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/compile_native.py'
           git -C mayhem diff --exit-code
           echo NATIVE_COMPONENT_COMPILE_ONLY_NO_PPMA
+      - name: Obtain verified P01 evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Obtain F1 section baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4C2F1_EVIDENCE
+          run-id: 46459816604
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f1_reference
+      - name: Obtain F2 placement negative control
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4C2F2_EVIDENCE
+          run-id: 46468067658
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f2_reference
+      - name: Register exact root and compile prelink
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_root.py
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
       - uses: actions/upload-artifact@v4
         if: always()
         with:
