@@ -207,6 +207,7 @@
     "997adcb7700488e10923712ff2ea5d72fab99b2188a3eea7956e697b9eb7f626": "Native blur clears pending touch state and invalidates paint, preventing stale action after navigation.",
     "f6a54be5f028790cabf652fcada25f96f6dfab8c75a7ebd490f34349975c74c7": "Native hide resets pending touch latch and invalidates paint. No resource or global event changes.",
     "847d6012a9ebcc0ba649d5923d19a444fbf2345c127be5fd3739c2e5d6e77f33": "Exact BasebandProcessor::execute signature from pinned SDK; intentionally empty because the existing finite SGPIO DMA capture is serialized by EventDispatcher, not a second RX worker.",
-    "abc19bba9ff4d61d533f277b319a64859cbbcb66b3f196c06e0be7c54d42c3d5": "Exact BasebandProcessor::on_message signature, dispatch only from stock EventDispatcher. No global ISR or callback replacement; verify full native compile/link and ownership teardown."
+    "abc19bba9ff4d61d533f277b319a64859cbbcb66b3f196c06e0be7c54d42c3d5": "Exact BasebandProcessor::on_message signature, dispatch only from stock EventDispatcher. No global ISR or callback replacement; verify full native compile/link and ownership teardown.",
+    "9cc3f59955ca847d2104a8ddcd4a7604d81b6a490bd5cdb14d4b01879b901674": "Exact pinned SDK FrequencyKeypadView::on_changed; navigation owns keypad, parent NativeProfile remains alive below it; callback only edits selected draft field and refreshes draft, validates frequency bounds, no RX access or persistent mutation. Verify native import/placement and actual keypad cancellation/return on hardware."
   }
 }
