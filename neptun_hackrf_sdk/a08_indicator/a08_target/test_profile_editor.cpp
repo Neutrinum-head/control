@@ -26,7 +26,9 @@ int main(){
     check(e.rename("")==p::Result::Invalid,"empty name");
     check(e.rename("01234567890123456789012345678901")==p::Result::Invalid,"no name truncation");
     auto x=entry(1);x.settings.range={6000000003LL,6000002001LL};x.enabled=false;
-    x.settings.audio=true;x.settings.mode=p::c::Mode::Auto;
+    x.settings.audio=true;x.settings.mode=p::c::Mode::Auto;x.lna=40;x.vga=22;
+    auto bad_gain=x;bad_gain.lna=3;check(e.replace(0,bad_gain)==p::Result::Invalid,"invalid LNA");
+    bad_gain=x;bad_gain.vga=63;check(e.replace(0,bad_gain)==p::Result::Invalid,"invalid VGA");
     check(e.replace(0,x)==p::Result::Ok,"edit");
     check(e.replace(1,x)==p::Result::Invalid,"duplicate");
     auto y=entry(8);y.settings.range.stop=hi+1;
@@ -46,6 +48,7 @@ int main(){
     check(active.revision==11&&active.name.text()=="NEW"&&active.count==7&&!e.draft(),"committed metadata");
     check(a[0].settings.range.start==6000000003LL&&a[0].settings.range.stop==6000002001LL&&
       a[0].settings.audio&&a[0].settings.mode==p::c::Mode::Auto&&!a[0].enabled,"exact settings retained");
+    check(a[0].lna==40&&a[0].vga==22,"independent gain retained");
     check(a[4].settings.id==6&&a[6].settings.id==8,"ordering");
     active.revision=UINT64_MAX;
     check(e.begin(active,b,10,lo,hi)==p::Result::Ok&&e.commit(active,true)==p::Result::Exhausted,"revision exhaustion");
