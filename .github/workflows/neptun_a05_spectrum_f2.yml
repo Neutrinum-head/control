@@ -1,4 +1,4 @@
-name: NEPTUN A05-F2 SPECTRUM footprint optimization
+name: NEPTUN A05-F3 SPECTRUM footprint optimization
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -446,6 +446,13 @@ jobs:
           run-id: 47148710847
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: f7f3_evidence
+      - name: Obtain prior A05-F2 size evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_A05F2_SPECTRUM_EVIDENCE
+          run-id: 47300287018
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: a05f2_evidence
       - name: Obtain verified P01 evidence
         uses: actions/download-artifact@v4
         with:
@@ -650,6 +657,19 @@ jobs:
           print(json.dumps(dict(raw_bytes=[sum(x["size"] for x in r.values()) for r in reports],
               section_deltas=sorted(rows,key=lambda r:abs(r["delta"]),reverse=True)),indent=2))
           PY
+      - name: Compare F2 and F3 exact ARM section sizes
+        run: |
+          set -euo pipefail
+          echo "687b73a997fbfb1a581ee1854d3f107da652041d3f35892b9eeecd892e8399c6  a05f2_evidence/import_audit/candidate.o" | sha256sum -c
+          python3 - <<'PY' | tee evidence/A05F3_section_delta.json
+          import sys,json,pathlib
+          sys.path.insert(0,"neptun_hackrf_sdk/p06e4c2_f3")
+          from section_audit import inspect
+          a,b=[inspect(pathlib.Path(p))["inside"] for p in ("a05f2_evidence/import_audit/candidate.o","evidence/import_audit/candidate.o")]
+          rows=[dict(section=n,f2=a.get(n,{}).get("size",0),f3=b.get(n,{}).get("size",0)) for n in set(a)|set(b)]
+          for r in rows: r["delta"]=r["f3"]-r["f2"]
+          print(json.dumps(dict(raw_bytes=[sum(x["size"] for x in r.values()) for r in (a,b)],section_deltas=sorted(rows,key=lambda r:abs(r["delta"]),reverse=True)),indent=2))
+          PY
       - name: PRE-BUILD SECTION PLACEMENT AUDIT
         id: placement_gate
         run: |
@@ -777,12 +797,12 @@ jobs:
       - name: Preserve static-qualified F7 bench candidate
         run: |
           mkdir -p release
-          cp mayhem/build/firmware/application/neptun_ui_lab.ppma release/neptun_a05_spectrum_f2.ppma
-          (cd release && sha256sum neptun_a05_spectrum_f2.ppma > SHA256SUMS.txt)
+          cp mayhem/build/firmware/application/neptun_ui_lab.ppma release/neptun_a05_spectrum_f3.ppma
+          (cd release && sha256sum neptun_a05_spectrum_f3.ppma > SHA256SUMS.txt)
       - name: Upload static-qualified F7 bench candidate
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_A05F2_SPECTRUM_BENCH_STATIC_PASS
+          name: NEPTUN_A05F3_SPECTRUM_BENCH_STATIC_PASS
           path: release/
           if-no-files-found: error
       - name: Compare stock-link regression after failed QA (read-only)
@@ -803,6 +823,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_A05F2_SPECTRUM_EVIDENCE
+          name: NEPTUN_A05F3_SPECTRUM_EVIDENCE
           path: evidence/
           if-no-files-found: warn
