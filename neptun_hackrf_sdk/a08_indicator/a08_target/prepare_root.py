@@ -25,7 +25,7 @@ s+='\nset_source_files_properties(external/neptun_indicator/main.cpp PROPERTIES 
 p.write_text(s)
 # The tier generator scans literal section attributes; use the actual source
 # rather than a wrapper, and keep its includes resolvable from the pinned tree.
-(d/"main.cpp").write_text((source/"native_root.cpp").read_text().replace('#include "native_view.cpp"','#include "/sdk/a08_indicator/a08_target/native_view.cpp"').replace('#include "native_profile.cpp"','#include "/sdk/a08_indicator/a08_target/native_profile.cpp"'))
+(d/"main.cpp").write_text((source/"native_root.cpp").read_text().replace('#include "local_button.cpp"','#include "/sdk/a08_indicator/a08_target/local_button.cpp"').replace('#include "native_view.cpp"','#include "/sdk/a08_indicator/a08_target/native_view.cpp"').replace('#include "native_profile.cpp"','#include "/sdk/a08_indicator/a08_target/native_profile.cpp"'))
 subprocess.run(["python3",str(root/"tools/update_external_tier_ld.py")],check=True)
 subprocess.run(["python3",str(root/"tools/update_external_tier_ld.py"),"--check"],check=True)
 changes=git("status","--porcelain")

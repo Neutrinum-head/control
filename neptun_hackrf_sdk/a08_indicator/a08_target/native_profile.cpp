@@ -20,8 +20,7 @@ NativeProfile::NativeProfile(NavigationView&,pe::Editor& editor,pe::Profile& act
     bind(char_next_,{148,250,36,21},9,"+");
     bind(char_delete_,{188,250,48,21},10,"DEL");
     char_add_.set_parent_rect({48,250,96,21});char_add_.set_style(&small_);
-    char_add_.on_change=[this](){const auto d=char_add_.get_encoder_delta();char_add_.set_encoder_delta(0);entry_rotate(d);};
-    char_add_.on_select=[this](ButtonWithEncoder&){entry_add();};
+    char_add_.bind_action(this,character_selected,character_rotated);
     add_child(&char_add_);
     bind(apply_,{4,274,112,26},5,"APPLY");
     bind(cancel_,{124,274,112,26},6,"CANCEL");
@@ -30,11 +29,14 @@ NativeProfile::NativeProfile(NavigationView&,pe::Editor& editor,pe::Profile& act
 }
 std::string NativeProfile::title() const{return "NEPTUN PROFILE";}
 void NativeProfile::focus(){cancel_.focus();}
-void NativeProfile::bind(Button& b,Rect r,int16_t id,const char* text){
+void NativeProfile::bind(LocalButton& b,Rect r,int16_t id,const char* text){
     b.set_parent_rect(r);b.set_style(&small_);b.set_text(text);b.id=id;
-    b.on_select=[this](Button& button){dispatch(button);};
+    b.bind_action(this,selected);
     add_child(&b);
 }
+void NativeProfile::selected(void* p,LocalButton& b){static_cast<NativeProfile*>(p)->dispatch(b);}
+void NativeProfile::character_selected(void* p,LocalButton&){static_cast<NativeProfile*>(p)->entry_add();}
+void NativeProfile::character_rotated(void* p,LocalButton&,int32_t d){static_cast<NativeProfile*>(p)->entry_rotate(d);}
 void NativeProfile::status(const char* msg){message_.set(msg);}
 void NativeProfile::load(){
     const auto* draft=editor_.draft();
@@ -78,23 +80,27 @@ std::string& NativeProfile::entry_field(){
     if(entry_target_==3)return stop_;
     return profile_name_;
 }
-void NativeProfile::bind_field(ButtonWithEncoder& b,uint8_t target){
-    b.set_style(&field_style_);
-    b.on_select=[this,target](ButtonWithEncoder&){choose_field(target);};
-    b.on_change=[this,target,&b](){
-        const auto d=b.get_encoder_delta();b.set_encoder_delta(0);
-        if(target&&!loaded_)return;
-        if(entry_target_!=target)choose_field(target);
-        cursor_=neptun_indicator::draft_input::move(cursor_,entry_field().size(),d);
-        fields_refresh();
-    };
+void NativeProfile::bind_field(LocalButton& b,uint8_t target){
+    b.set_style(&field_style_);b.id=target;
+    b.bind_action(this,field_selected,field_rotated);
+}
+void NativeProfile::field_selected(void* p,LocalButton& b){
+    static_cast<NativeProfile*>(p)->choose_field(uint8_t(b.id));
+}
+void NativeProfile::field_rotated(void* p,LocalButton& b,int32_t d){
+    auto& self=*static_cast<NativeProfile*>(p);
+    const auto target=uint8_t(b.id);
+    if(target&&!self.loaded_)return;
+    if(self.entry_target_!=target)self.choose_field(target);
+    self.cursor_=neptun_indicator::draft_input::move(self.cursor_,self.entry_field().size(),d);
+    self.fields_refresh();
 }
 void NativeProfile::choose_field(uint8_t target){
     if(target&&!loaded_)return;
     entry_target_=target;cursor_=entry_field().size();entry_char_=0;entry_refresh();
 }
 void NativeProfile::fields_refresh(){
-    ButtonWithEncoder* const fields[]={&profile_field_,&channel_field_,&start_field_,&stop_field_};
+    LocalButton* const fields[]={&profile_field_,&channel_field_,&start_field_,&stop_field_};
     const std::string* const values[]={&profile_name_,&channel_name_,&start_,&stop_};
     for(unsigned i=0;i<4;++i){
         std::string display{};
@@ -130,7 +136,7 @@ void NativeProfile::entry_delete(){
     if(!editor_.draft()||(!loaded_&&entry_target_))return;
     if(neptun_indicator::draft_input::erase(entry_field(),cursor_))fields_refresh();
 }
-void NativeProfile::dispatch(Button& b){
+void NativeProfile::dispatch(LocalButton& b){
     if(b.id==7){choose_field(loaded_?uint8_t((entry_target_+1)%4):0);return;}
     if(b.id==8){entry_rotate(-1);return;}
     if(b.id==9){entry_rotate(1);return;}

@@ -17,6 +17,18 @@ def compile_root():
     args+=["-fstack-usage"]
     Path("/evidence/root_registered_command.json").write_text(json.dumps({"reference":row,"command":args},indent=2))
     subprocess.run(args,cwd=row["directory"],check=True)
+    obj=Path("/evidence/registered_root.o")
+    dump=subprocess.check_output(["arm-none-eabi-objdump","-r",str(obj)],text=True)
+    Path("/evidence/root_registered_relocations.txt").write_text(dump)
+    current=""
+    for line in dump.splitlines():
+        if line.startswith("RELOCATION RECORDS FOR"):current=line
+        if ".rodata" in line and not line.startswith("RELOCATION RECORDS FOR"):print(current,line)
+    sections=subprocess.check_output(["arm-none-eabi-size","-A",str(obj)],text=True)
+    if any(line.split()[:1]==[".rodata"] for line in sections.splitlines()):
+        data=subprocess.check_output(["arm-none-eabi-objdump","-s","-j",".rodata",str(obj)],text=True)
+        Path("/evidence/root_anonymous_rodata.txt").write_text(data)
+        print(data)
 def audit():
     sdk=Path(__file__).resolve().parents[2]
     sys.path.insert(0,str(sdk/"p06e4c2_f1"))

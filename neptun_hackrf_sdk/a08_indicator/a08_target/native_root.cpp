@@ -5,9 +5,14 @@
 #include "ui_widget.hpp"
 #include "ui_navigation.hpp"
 #include "external_app.hpp"
+#include "local_button.cpp"
 #include "native_view.cpp"
 #include "native_profile.cpp"
 namespace ui::external_app::neptun_indicator {
+// One ownership transfer, using the pinned native push_view API.
+static __attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
+    nav.push_view(std::unique_ptr<View>(v));
+}
 class ControllerView final:public NativeView {
 public:
     explicit ControllerView(NavigationView& nav)
@@ -58,7 +63,7 @@ private:
     }
     void edit(size_t index){
         if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
-        nav_.push<NativeProfile>(editor_,active_,ProfileActions{this,stopped,finished},index);
+        show_owned(nav_,new NativeProfile(nav_,editor_,active_,ProfileActions{this,stopped,finished},index));
     }
     void dispatch_request(Command c,unsigned slot){
         const size_t j=page_+slot;
@@ -78,7 +83,7 @@ private:
         ++active_.revision;refresh();
     }
 };
-void initialize_app(NavigationView& nav){nav.push<ControllerView>();}
+void initialize_app(NavigationView& nav){show_owned(nav,new ControllerView(nav));}
 }
 extern "C" {
 __attribute__((section(".external_app.app_neptun_indicator.application_information"),used))

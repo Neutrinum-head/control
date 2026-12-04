@@ -58,12 +58,13 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     bind(volume_,geom::button(3),21);volume_.set_text("VOL");
     profile_.set_text("NO PROFILE");
 }
-void NativeView::bind(Button& button,geom::Region r,int16_t id){
+void NativeView::bind(LocalButton& button,geom::Region r,int16_t id){
     button.set_parent_rect(rect(r));button.set_style(&small_);button.id=id;
-    button.on_select=[this](Button& b){dispatch(b);};
+    button.bind_action(this,selected);
     add_child(&button);
 }
-void NativeView::dispatch(Button& b){
+void NativeView::selected(void* owner,LocalButton& b){static_cast<NativeView*>(owner)->dispatch(b);}
+void NativeView::dispatch(LocalButton& b){
     if(!actions_.request||b.id<0||b.id>22)return;
     const unsigned id=unsigned(b.id);
     if(id<18){

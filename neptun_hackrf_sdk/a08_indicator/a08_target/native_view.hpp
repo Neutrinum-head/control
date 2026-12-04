@@ -3,6 +3,7 @@
 #include "ui_widget.hpp"
 #include "ui_painter.hpp"
 #include "target_model.hpp"
+#include "local_button.hpp"
 #include <string_view>
 
 namespace ui::external_app::neptun_indicator {
@@ -17,6 +18,7 @@ struct Actions {
 // requests only, and renders acknowledged values without a synthetic fallback.
 class Meter final:public Widget {
 public:
+    Meter():Widget(Rect{0,0,0,0}){}
     void present(const model::ViewRecord& v);
     void paint(Painter& p) override;
 private:
@@ -34,20 +36,21 @@ public:
 private:
     struct Row {
         Row() {}
-        Button name{{0,0,0,0},""},audio{{0,0,0,0},""},enable{{0,0,0,0},""};
-        Text frequency{};
+        LocalButton name{{0,0,0,0},""},audio{{0,0,0,0},""},enable{{0,0,0,0},""};
+        Text frequency{{0,0,0,0},""};
         Meter meter{};
         char name_cache[16]{},range_cache[21]{};
         bool initialized{},enabled{},sound{};
     };
-    void bind(Button& button,geom::Region r,int16_t id);
-    void dispatch(Button& button);
+    void bind(LocalButton& button,geom::Region r,int16_t id);
+    void dispatch(LocalButton& button);
+    static void selected(void* owner,LocalButton& button);
     Actions actions_{};
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
-    Button profile_{{0,0,0,0},""};
+    LocalButton profile_{{0,0,0,0},""};
     Row rows_[geom::visible_rows];
-    Button run_{{0,0,0,0},""},settings_{{0,0,0,0},""},profiles_{{0,0,0,0},""},volume_{{0,0,0,0},""};
+    LocalButton run_{{0,0,0,0},""},settings_{{0,0,0,0},""},profiles_{{0,0,0,0},""},volume_{{0,0,0,0},""};
     bool running_{};
 };
 }

@@ -3,6 +3,7 @@
 #include "ui_widget.hpp"
 #include "ui_navigation.hpp"
 #include "target_model.hpp"
+#include "local_button.hpp"
 #include <string>
 namespace ui::external_app::neptun_indicator {
 namespace pe=neptun_indicator::profiles;
@@ -19,13 +20,18 @@ public:
     std::string title() const override;
     void focus() override;
 private:
-    void bind(Button& b,Rect r,int16_t id,const char* label);
-    void dispatch(Button& b);
+    void bind(LocalButton& b,Rect r,int16_t id,const char* label);
+    void dispatch(LocalButton& b);
+    static void selected(void*,LocalButton&);
+    static void field_selected(void*,LocalButton&);
+    static void field_rotated(void*,LocalButton&,int32_t);
+    static void character_selected(void*,LocalButton&);
+    static void character_rotated(void*,LocalButton&,int32_t);
     void load();
     bool store();
     void status(const char* msg);
     std::string& entry_field();
-    void bind_field(ButtonWithEncoder& b,uint8_t target);
+    void bind_field(LocalButton& b,uint8_t target);
     void choose_field(uint8_t target);
     void fields_refresh();
     void entry_refresh();
@@ -46,10 +52,10 @@ private:
     Text profile_label_{{4,4,232,12},"Profile name"},channel_label_{{4,40,232,12},"Channel name"},
          start_label_{{4,76,232,12},"Start (Hz)"},stop_label_{{4,112,232,12},"Stop (Hz)"},
          position_{{4,151,92,12},""},message_{{4,239,232,10},""};
-    ButtonWithEncoder profile_field_{{4,18,232,18},""},channel_field_{{4,54,232,18},""},
+    LocalButton profile_field_{{4,18,232,18},""},channel_field_{{4,54,232,18},""},
                       start_field_{{4,90,232,18},""},stop_field_{{4,126,232,18},""};
-    Button prev_{{0,0,0,0},""},next_{{0,0,0,0},""},mode_button_{{0,0,0,0},""},enable_{{0,0,0,0},""},sound_button_{{0,0,0,0},""},apply_{{0,0,0,0},""},cancel_{{0,0,0,0},""};
-    Button field_button_{{0,0,0,0},""},char_prev_{{0,0,0,0},""},char_next_{{0,0,0,0},""},char_delete_{{0,0,0,0},""},add_channel_{{0,0,0,0},""},remove_channel_{{0,0,0,0},""};
-    ButtonWithEncoder char_add_{{0,0,0,0},""};
+    LocalButton prev_{{0,0,0,0},""},next_{{0,0,0,0},""},mode_button_{{0,0,0,0},""},enable_{{0,0,0,0},""},sound_button_{{0,0,0,0},""},apply_{{0,0,0,0},""},cancel_{{0,0,0,0},""};
+    LocalButton field_button_{{0,0,0,0},""},char_prev_{{0,0,0,0},""},char_next_{{0,0,0,0},""},char_delete_{{0,0,0,0},""},add_channel_{{0,0,0,0},""},remove_channel_{{0,0,0,0},""};
+    LocalButton char_add_{{0,0,0,0},""};
 };
 }
