@@ -40,12 +40,19 @@ namespace ui::external_app::neptun_ui_lab {
 #include "stream_export.hpp"
 // Actual live receiver states; historical P06 lab remains in its original source.
 enum class LabState { Cold, Live, Error, Stopped };
+// Explicit pointer + length prevents out-of-section string_view constructors.
+static __attribute__((noipa)) std::string_view local_view(const char* s){
+    return {s,std::strlen(s)};
+}
+static __attribute__((noipa)) bool same_literal(std::string_view v,const char* s,unsigned n){
+    return v.size()==n&&std::memcmp(v.data(),s,n)==0;
+}
 // One shared literal-to-view conversion rather than repeated call-site code.
 static __attribute__((noipa)) void text_literal(Text& t,const char* s){
-    t.set(std::string_view{s});
+    t.set(local_view(s));
 }
 static __attribute__((noipa)) void draw_literal(Painter& p,Point pt,const Style& style,const char* s){
-    p.draw_string(pt,style,std::string_view{s});
+    p.draw_string(pt,style,local_view(s));
 }
 static __attribute__((noipa)) void draw_h(Painter& p,int x,int y,int w,Color c){
     p.draw_hline(Point{x,y},w,c);
@@ -85,9 +92,16 @@ public:
     void message(bool note,std::string_view v){
         // Routine status is not a permanent screen row. Actual faults, CSV
         // progress and calibrated reference values remain visible.
-        if(v=="RX RUNNING"||v=="SWEEP / NOMINAL"||v=="SWEEP / MIXED AGE"||v=="PAUSED / RF OFF"||
-           v=="BENCH / RF OFF"||v=="NOMINAL / UNCAL"||v=="START / SET / EXIT"||v=="STOP / EXIT"||
-           v=="RF OFF / START"||v=="RF OFF / EXIT")v={};
+        if(same_literal(v,"RX RUNNING",10u)||
+           same_literal(v,"SWEEP / NOMINAL",15u)||
+           same_literal(v,"SWEEP / MIXED AGE",17u)||
+           same_literal(v,"PAUSED / RF OFF",15u)||
+           same_literal(v,"BENCH / RF OFF",14u)||
+           same_literal(v,"NOMINAL / UNCAL",15u)||
+           same_literal(v,"START / SET / EXIT",18u)||
+           same_literal(v,"STOP / EXIT",11u)||
+           same_literal(v,"RF OFF / START",14u)||
+           same_literal(v,"RF OFF / EXIT",13u))v={};
         char* p=messages_[note?1:0];const unsigned n=v.size()>29?29:unsigned(v.size());
         bool changed=p[n]!=0;for(unsigned i=0;i<n;++i)if(p[i]!=v[i])changed=true;
         if(!changed)return;
@@ -183,7 +197,7 @@ public:
         const Style yellow{style().font,Color::black(),Color::yellow()};
         const Style grey{style().font,Color::black(),Color::grey()};
         draw_literal(p,Point{x+4,y},yellow,keypad_db_==2?"ENTER -dB MAGNITUDE":keypad_db_==3?"NEW INTEGER":keypad_db_?"NEW VALUE dB":"NEW VALUE MHz");
-        p.draw_string(Point{x+4,y+16},yellow,entry_.length?std::string_view{entry_.chars,entry_.length}:std::string_view{"_"});
+        p.draw_string(Point{x+4,y+16},yellow,entry_.length?std::string_view{entry_.chars,entry_.length}:std::string_view{"_",1});
         draw_literal(p,Point{x+4,y+32},grey,entry_.error?"INVALID / CLR OR <":"TOUCH / SELECT");
         draw_h(p,x,y+198,231,Color::grey());
         const auto& font=style().font;
@@ -195,7 +209,7 @@ public:
             const Style key_style{font,bg,fg};
             p.fill_rectangle(Rect{bx,by,76,34},bg);
             char digit=char('1'+i);if(i==9)digit='.';else if(i==10)digit='0';else if(i==11)digit='<';
-            const std::string_view label=i<12?std::string_view{&digit,1}:std::string_view{i==12?"CLR":i==13?"OK":"CANCEL"};
+            const std::string_view label=i<12?std::string_view{&digit,1}:local_view(i==12?"CLR":i==13?"OK":"CANCEL");
             const int tx=bx+(76-int(label.size())*font.char_width())/2;
             const int ty=by+(34-font.line_height())/2;
             p.draw_string(Point{tx,ty},key_style,label);
@@ -233,7 +247,7 @@ public:
         const Style label{style().font,bg,selected?Color::white():Color::cyan()};
         const Style value{style().font,bg,Color::yellow()};
         p.fill_rectangle(Rect{x,y,116,16},bg);
-        const std::string_view title{name};p.draw_string(Point{x,y},label,title);
+        const auto title=local_view(name);p.draw_string(Point{x,y},label,title);
         const int end=x+int(title.size())*style().font.char_width();
         neptun_a05::KeypadEntry n;n.prefill(hz);
         p.draw_string(Point{end,y},value,std::string_view{n.chars,n.length});
@@ -264,7 +278,7 @@ public:
             neptun_measure::format_full_peak(marker_khz((uint64_t(peak.sample.frequency)+1024u)>>11u),peak.sample.level,pk);
             if(manual){pk[0]='M';pk[1]='1';}
             if(neptun_config::wide(channel_)&&!trace_.complete())pk[2]='*';
-            cached_line(p,5,ox+1,oy+32,231,yellow,std::string_view{pk},full);
+            cached_line(p,5,ox+1,oy+32,231,yellow,local_view(pk),full);
         }else cached_line(p,5,ox+1,oy+32,231,yellow,manual?"M1 OUTSIDE / NO DATA":"NO CURRENT DATA",full);
 
         if(full)p.draw_rectangle(Rect{x-1,top-1,207,h+2},Color::grey());
@@ -301,7 +315,7 @@ public:
         int message_y=oy+(markers_.mode>=2?64:48);
         unsigned message_slot=0;
         for(unsigned i=0;i<2;++i)if(messages_[i][0]){
-            cached_line(p,message_slot++,ox+1,message_y,231,yellow,std::string_view{messages_[i]},full);message_y+=16;
+            cached_line(p,message_slot++,ox+1,message_y,231,yellow,local_view(messages_[i]),full);message_y+=16;
         }
         const neptun_module::Frequency step=160000000u>>channel_.fft_shift;
         const bool dense=uint64_t(channel_.stop_khz-channel_.start_khz)*2048000u>=uint64_t(step)*live_width;
@@ -339,7 +353,7 @@ public:
         const Style selected{style().font,Color::dark_cyan(),Color::white()};
         const Style value{style().font,Color::black(),Color::yellow()};
         p.fill_rectangle(r,Color::black());
-        draw_literal(p,Point{x,y},normal,"SET / RF OFF      A05-F5-F4");
+        draw_literal(p,Point{x,y},normal,"SET / RF OFF    A05-F5-F4-F1");
         for(unsigned i=0;i<neptun_a05::setup_count;++i){
             const unsigned id=neptun_a05::setup_field(i);
             const bool active=i==set_index_&&has_focus();
@@ -450,8 +464,8 @@ private:
     SpectrumPlot plot{};
     Text frame_line{{4,244,232,16},"NO FRAME"};
     void visibility();
-    void set_status(std::string_view v){plot.message(false,v);}
-    void set_note(std::string_view v){plot.message(true,v);}
+    void set_status(const char* v){plot.message(false,local_view(v));}
+    void set_note(const char* v){plot.message(true,local_view(v));}
     bool channel_empty() const;
     void show_frame(uint32_t fft_ticks);
     uint32_t last_{0};
@@ -757,7 +771,7 @@ void M4LabView::capture_live(){
         int dbm10=0;
         if(calibration_.estimate10(channel_,captured_diag_,dbm10)){
             char line[]="CAL -000.0 dBm";
-            neptun_cal::format_dbm10(dbm10,line);set_note(std::string_view{line});
+            neptun_cal::format_dbm10(dbm10,line);set_note(line);
         }else if(reference_.enabled){
             set_note(neptun_cal::near_reference(channel_,captured_diag_)?"REF MATCH / UNCAL":"REF FREQ/LEVEL ERROR");
         }else set_note("STOP / EXIT");
@@ -852,7 +866,7 @@ __attribute__((noipa)) void M4LabView::save_measurement(){
     if(!complete||!closed){text_literal(setup_result,"CSV INCOMPLETE");return;}
     char label[]="SAVED F7_0000.csv";
     for(unsigned i=0;i<4;++i)label[9+i]=char(filename[24+i]);
-    setup_result.set(std::string_view{label});
+    setup_result.set(local_view(label));
 }
 
 static __attribute__((noipa)) void six_digits(char* d,uint32_t n){
