@@ -15,7 +15,7 @@ struct ColumnRun {
 };
 // Return the smallest contiguous dirty span covering all changed layers.
 inline ColumnRun dirty_rows(const ColumnRun& old,const ColumnRun& next,unsigned h,bool full,
-                            bool old_v,bool new_v,unsigned old_h,unsigned new_h,unsigned old_tick,unsigned new_tick){
+                            unsigned old_v,unsigned new_v,unsigned old_h,unsigned new_h,unsigned old_tick,unsigned new_tick){
     ColumnRun d;d.reset();
     if(full||old_v!=new_v){d.add(0,h-1);return d;}
     if(!old.same(next)){
@@ -31,6 +31,33 @@ inline ColumnRun dirty_rows(const ColumnRun& old,const ColumnRun& next,unsigned 
         if(new_tick<h)d.add(new_tick,new_tick+5<h?new_tick+5:h-1);
     }
     return d;
+}
+// Map a visible request to a cursor column without 64-bit division.
+inline unsigned marker_column(int64_t lo,int64_t hi,int64_t hz){
+    if(hz<lo||hz>=hi||hi<=lo)return no_row;
+    const uint64_t scaled=uint64_t(hz-lo)*plot_width,span=uint64_t(hi-lo);
+    unsigned a=0,b=plot_width;
+    while(a+1<b){const unsigned m=(a+b)/2;if(scaled>=span*m)a=m;else b=m;}
+    return a;
+}
+// Read a measured column, or a nearby genuine sparse bin within half a bin.
+// Never invent a level at an uncovered cursor.
+inline bool marker_sample(const neptun_module::Column* cols,unsigned cursor,
+                          neptun_module::Frequency requested,neptun_module::Frequency step,
+                          neptun_module::Peak& out){
+    if(cursor>=plot_width)return false;
+    if(cols[cursor].valid&&cols[cursor].generation){out.sample=cols[cursor];out.column=cursor;return true;}
+    if(!neptun_core::nearest_marker(cols,plot_width,requested,out))return false;
+    const auto d=out.sample.frequency-requested;
+    return d>=-step/2&&d<=step/2;
+}
+// Overlay priority: cursors remain visible even where they cross the trace.
+// IDs 3/4/5 map to yellow/magenta/green.
+inline unsigned overlay_layer(const ColumnRun& r,unsigned row,unsigned vertical,unsigned horizontal,unsigned peak){
+    if(vertical)return vertical==2?4u:3u;
+    if(row==horizontal)return 5;
+    if(peak!=no_row&&row>=peak&&row<peak+6)return 3;
+    return r.contains(row)?2u:0u;
 }
 inline unsigned plot_y(unsigned level,unsigned depth,unsigned h){
     const unsigned db=80u-level;

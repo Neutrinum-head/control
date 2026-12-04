@@ -1,6 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace neptun_a05 {
+// Compact exact grouped frequency difference, e.g. -1G234M567k890Hz.
+// Line::s64 already implements bounded decimal conversion without div64.
+template<class Line>
+inline void grouped_delta(Line& out,int64_t hz){
+    Line digits;digits.s64(hz);
+    unsigned i=hz<0?1u:0u;
+    if(i)out.ch('-');
+    for(;i<digits.len;++i){
+        out.ch(digits.data[i]);
+        const unsigned left=digits.len-i-1;
+        if(left==9)out.ch('G');
+        else if(left==6)out.ch('M');
+        else if(left==3)out.ch('k');
+    }
+    out.str("Hz");
+}
 inline bool setup_numeric(unsigned id){return id==6||id==10||id==12||id==13||id==19;}
 inline int64_t setup_value(const neptun_config::Channel& c,const neptun_cal::Reference& r,const Markers& m,unsigned id){
     if(id==12)return int64_t(r.khz)*1000;
@@ -42,6 +58,7 @@ inline bool edit_setup_value(neptun_config::Channel& c,neptun_cal::Reference& r,
         }
     }
     if(!settings_valid(nc,nr,nm))return false;
+    keep_markers_visible(nc,nm);
     c=nc;r=nr;m=nm;return true;
 }
 }

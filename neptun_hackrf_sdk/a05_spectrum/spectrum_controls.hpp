@@ -42,6 +42,17 @@ inline void keep_markers_visible(const neptun_config::Channel& c,Markers& m){
     const int64_t lo=int64_t(c.start_khz)*1000,span=int64_t(c.stop_khz-c.start_khz)*1000;
     if(!marker_in_range(c,m.a_hz))m.a_hz=lo+span/3;
     if(!marker_in_range(c,m.b_hz))m.b_hz=lo+2*span/3;
+    if(m.mode==3&&m.level< -int(c.depth))m.level=-int(c.depth);
+}
+// H mode uses the right-hand lower marker slot for the level control.
+inline unsigned visible_quick_field(unsigned ordinal,const Markers& m){
+    return ordinal==9&&m.mode==3?19u:quick_field_at(ordinal);
+}
+constexpr unsigned settings_rows(bool cal){return cal?4u:6u;}
+constexpr unsigned settings_row(bool cal,unsigned i){
+    if(i>=settings_rows(cal))return field_count;
+    if(cal)return 11u+i;
+    return i==0?4u:i==1?5u:i==2?6u:i==3?10u:i==4?14u:16u;
 }
 enum class NumberResult { Ok, Grid, Invalid };
 // Explicit adapter: accepted F7-F3 Channel/Reference/CSV are kHz-based.
@@ -89,13 +100,17 @@ inline int64_t quick_value(const neptun_config::Channel& c,const Markers& m,unsi
     if(id==9)return int64_t(c.step_khz)*1000;
     if(id==17)return m.a_hz;
     if(id==18)return m.b_hz;
+    if(id==19)return int64_t(-int(m.level))*1000000;
     return int64_t(id==2?c.lna:id==3?c.vga:c.depth)*1000000;
 }
 inline bool quick_db(unsigned id){return id==2||id==3||id==7;}
 inline NumberResult apply_quick_number(neptun_config::Channel& c,Markers& m,unsigned id,int64_t value){
-    if(id>=field_count||!quick_field(id)||value<0)return NumberResult::Invalid;
+    if(id>=field_count||(!quick_field(id)&&!(id==19&&m.mode==3))||value<0)return NumberResult::Invalid;
     auto next=c;auto mark=m;uint32_t unused=0;
-    if(quick_db(id)){
+    if(id==19){
+        if(value>int64_t(c.depth)*1000000||value%1000000)return NumberResult::Invalid;
+        mark.level=-int(value/1000000);
+    }else if(quick_db(id)){
         if(value>80000000||value%1000000)return NumberResult::Invalid;
         const auto v=uint8_t(value/1000000);
         if(id==2)next.lna=v;else if(id==3)next.vga=v;else next.depth=v;
@@ -115,12 +130,15 @@ inline NumberResult apply_quick_number(neptun_config::Channel& c,Markers& m,unsi
 // Apply bounded encoder deltas to a temporary copy. Span changes move both
 // edges by one step, preserving the exact center even on an odd-kHz grid.
 inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int delta){
-    if(id>=field_count||!quick_field(id)||!neptun_config::valid_request(c)||!delta)return false;
+    if(id>=field_count||(!quick_field(id)&&!(id==19&&m.mode==3))||!neptun_config::valid_request(c)||!delta)return false;
     if(delta>32)delta=32;else if(delta< -32)delta=-32;
     const int sign=delta>0?1:-1;
     auto next=c;auto mark=m;
     for(unsigned n=0;n<unsigned(delta>0?delta:-delta);++n){
-        if(id==15||id==17||id==18){
+        if(id==19){
+            const int v=int(mark.level)+sign;
+            if(v<=0&&v>=-int(next.depth))mark.level=int8_t(v);
+        }else if(id==15||id==17||id==18){
             const auto value=quick_value(next,mark,id)+int64_t(sign)*next.step_khz*(id==15?2000:1000);
             if(apply_quick_number(next,mark,id,value)!=NumberResult::Ok)break;
         }else{
