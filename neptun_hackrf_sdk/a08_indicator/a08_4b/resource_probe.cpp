@@ -3,7 +3,6 @@
 #include "../a08_4/channel_state.hpp"
 namespace c=neptun_indicator::channel;
 namespace bm=neptun_indicator::bounded;
-extern "C" {
 // Read-only object symbols encode target ABI sizes, not runtime allocations.
 extern const unsigned char size_state[sizeof(c::State)]={};
 extern const unsigned char size_settings[sizeof(c::Settings)]={};
@@ -18,4 +17,3 @@ c::Publish probe_accept(c::State& s,const c::Measurement& m){return s.accept(m);
 c::Snapshot probe_snapshot(const c::State& s,uint64_t now){return s.snapshot(now);}
 bool probe_begin(c::State& s){return s.begin_reference();}
 bool probe_freeze(c::State& s){return s.freeze_reference();}
-}
