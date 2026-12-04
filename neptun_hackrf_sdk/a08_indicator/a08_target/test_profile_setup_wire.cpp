@@ -34,5 +34,17 @@ int main(){
     packet[240]=1;neptun_ipc::put32(packet+252,neptun_ipc::checksum(packet+1,251));
     assert(!cfg::decode(packet,id,decoded,0,7000000000LL));
     s.response.avg.attack=0;assert(!cfg::encode(packet,id,s,0,7000000000LL));
+    s.response.avg.attack=0.17;
+    assert(cfg::encode(packet,id,s,0,7000000000LL));
+    uint8_t shared[512]{};shared[0]=0x5a;
+    cfg::Window window(shared,sizeof shared);
+    assert(window.empty()&&window.publish(packet,0));
+    assert(!window.empty()&&!window.publish(packet,0));
+    assert(window.snapshot(copy,cfg::ready)&&std::memcmp(copy,packet,sizeof packet)==0);
+    cfg::ack(copy,id,true);assert(window.publish(copy,cfg::ready));
+    assert(window.snapshot(packet,cfg::acknowledged)&&cfg::accept_ack(packet,id));
+    assert(!cfg::accept_ack(packet,{id.epoch+1,id.index,id.count}));
+    assert(window.clear_ack()&&window.empty()&&shared[0]==0x5a);
+    cfg::ack(packet,id,false);assert(!cfg::accept_ack(packet,id));
     std::puts("A08_PROFILE_SETUP_WIRE_HOST_PASS");
 }
