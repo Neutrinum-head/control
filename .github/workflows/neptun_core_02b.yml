@@ -35,6 +35,8 @@ jobs:
             /tmp/core02b_shared
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_transaction.cpp -o /tmp/core02b_transaction
             /tmp/core02b_transaction
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_audio.cpp -o /tmp/core02b_audio
+            /tmp/core02b_audio
           done
           echo HOST_ONLY_NOT_TARGET_ABI
   arm:
@@ -76,6 +78,23 @@ jobs:
           '
           cat evidence/*.size evidence/*.imports evidence/*.su
           echo ISOLATED_ARM_COMPILE_NOT_SDK_INTEGRATION
+      - name: Checkout pinned SDK
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Compile native PRALINE integration components
+        run: |
+          set -euo pipefail
+          test "$(git -C mayhem rev-parse HEAD)" = 834076356ef40c1cd5160a920ce6d912e83db427
+          test -z "$(git -C mayhem status --porcelain)"
+          if git -C mayhem submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/core_02b/compile_native.py'
+          git -C mayhem diff --exit-code
       - uses: actions/upload-artifact@v4
         if: always()
         with:
