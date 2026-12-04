@@ -33,6 +33,8 @@ jobs:
             /tmp/core02b
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_shared.cpp -o /tmp/core02b_shared
             /tmp/core02b_shared
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_transaction.cpp -o /tmp/core02b_transaction
+            /tmp/core02b_transaction
           done
           echo HOST_ONLY_NOT_TARGET_ABI
   arm:
