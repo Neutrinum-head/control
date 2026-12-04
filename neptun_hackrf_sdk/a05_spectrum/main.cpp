@@ -83,7 +83,7 @@ public:
     void invalidate(){render_valid_=false;set_dirty();}
     void keypad_begin(int64_t hz,unsigned kind=0){
         keypad_db_=kind;
-        entry_.prefill(hz);key_index_=0;touch_key_=15;keypad_=true;set_focusable(true);set_dirty();
+        entry_.prefill(hz);key_index_=0;key_touch_.reset();keypad_=true;set_focusable(true);set_dirty();
     }
     void keypad_end(){keypad_=false;set_dirty();}
     bool keypad_active() const{return keypad_;}
@@ -122,11 +122,13 @@ public:
         const auto r=screen_rect();
         const unsigned key=neptun_a05::KeypadEntry::hit(e.point.x()-r.left(),e.point.y()-r.top());
         if(e.type==TouchEvent::Type::Start){
-            touch_key_=key;
-            if(key<15){key_index_=key;set_dirty();}
+            key_touch_.start(key);
+            if(key_touch_.key<15){key_index_=key_touch_.key;set_dirty();}
+        }else if(e.type==TouchEvent::Type::Move){
+            key_touch_.move(e.point.x()-r.left(),e.point.y()-r.top());
         }else if(e.type==TouchEvent::Type::End){
-            if(key<15&&key==touch_key_){key_index_=key;entry_.key(key);set_dirty();}
-            touch_key_=15;
+            const unsigned committed=key_touch_.end();
+            if(committed<15){key_index_=committed;entry_.key(committed);set_dirty();}
         }
         return true;
     }
@@ -287,13 +289,19 @@ public:
             const bool prior_vertical=col==last_m1_||col==last_m2_;
             const unsigned tick=col==peak_col?peak_top:neptun_a05::no_row;
             const unsigned prior_tick=col==last_peak_col_?last_peak_top_:neptun_a05::no_row;
-            if(!full&&next_runs_[col].same(old_runs_[col])&&vertical==prior_vertical&&tick==prior_tick&&horizontal==last_horizontal_)continue;
-            for(unsigned row=0;row<unsigned(h);++row){
-                const unsigned layer=neptun_a05::pixel_layer(next_runs_[col],col,row,unsigned(h),vertical,horizontal,tick);
-                column_buf_[row]=layer==3?Color::yellow():layer==2?Color::cyan():layer==1?Color::grey():Color::black();
+            const auto dirty=neptun_a05::dirty_rows(old_runs_[col],next_runs_[col],unsigned(h),full,
+                prior_vertical,vertical,last_horizontal_,horizontal,prior_tick,tick);
+            if(dirty.lo==neptun_a05::no_row)continue;
+            const bool vgrid=col==51||col==102||col==153;
+            const unsigned q1=unsigned(h-1)/4u,q2=2u*unsigned(h-1)/4u,q3=3u*unsigned(h-1)/4u;
+            for(unsigned row=dirty.lo;row<=dirty.hi;++row){
+                const bool marker=(tick!=neptun_a05::no_row&&row>=tick&&row<tick+6u);
+                column_buf_[row]=marker?Color::yellow():next_runs_[col].contains(row)?Color::cyan():
+                    vertical||row==horizontal?Color::yellow():vgrid||row==q1||row==q2||row==q3?Color::grey():Color::black();
             }
-            portapack::display.start_pixels(Rect{x+int(col),top,1,h});
-            portapack::display.stream_pixels(column_buf_,unsigned(h));
+            const unsigned count=unsigned(dirty.hi)-dirty.lo+1u;
+            portapack::display.start_pixels(Rect{x+int(col),top+int(dirty.lo),1,int(count)});
+            portapack::display.stream_pixels(column_buf_+dirty.lo,count);
             old_runs_[col]=next_runs_[col];
         }
         last_m1_=m1;last_m2_=m2;last_peak_col_=peak_col;last_peak_top_=peak_top;last_horizontal_=horizontal;
@@ -342,7 +350,8 @@ private:
     neptun_module::Trace trace_{};
     neptun_a05::Markers markers_{};
     neptun_a05::KeypadEntry entry_{};
-    unsigned key_index_{0},touch_key_{15},quick_index_{0},quick_touch_{10};
+    unsigned key_index_{0},quick_index_{0},quick_touch_{10};
+    neptun_a05::KeypadTouch key_touch_{};
     int quick_delta_{0};bool keypad_{false},quick_edit_{false},settings_{false},cal_clear_{false};
     unsigned keypad_db_{0},set_index_{0},cal_count_{0};
     neptun_cal::Reference ref_{};

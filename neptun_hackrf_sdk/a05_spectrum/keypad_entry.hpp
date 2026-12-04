@@ -3,6 +3,16 @@
 namespace neptun_a05 {
 // MHz decimal input, 4 whole + 6 fractional digits, exact integer Hz.
 // This is an input buffer, not a frequency-domain or RF limit.
+// Touch release coordinates may be invalid after the native filter reset.
+// Latch the Start key and use the last Move to determine whether it is armed.
+struct KeypadTouch {
+    unsigned key=15;
+    bool armed=false;
+    void reset(){key=15;armed=false;}
+    void start(unsigned hit){if(key==15&&hit<15){key=hit;armed=true;}}
+    unsigned end(){const unsigned hit=armed?key:15;reset();return hit;}
+    void move(int x,int y);
+};
 struct KeypadEntry {
     char chars[11];
     unsigned length,action;
@@ -61,4 +71,11 @@ struct KeypadEntry {
         chars[length++]=k==9?'.':k==10?'0':char('1'+k);
     }
 };
+inline void KeypadTouch::move(int x,int y){
+    if(key>=15)return;
+    const unsigned hit=KeypadEntry::hit(x,y);
+    const int bx=int(key%3)*77,by=48+int(key/3)*38;
+    // A gutter can tolerate jitter, but never reassign a gesture to a neighbour.
+    armed=hit==key||(hit==15&&x>=bx-3&&x<bx+79&&y>=by-3&&y<by+37);
+}
 }

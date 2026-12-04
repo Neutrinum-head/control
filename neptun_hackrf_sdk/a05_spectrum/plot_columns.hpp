@@ -13,6 +13,25 @@ struct ColumnRun {
     bool contains(unsigned y)const{return y>=lo&&y<=hi;}
     bool same(const ColumnRun& r)const{return lo==r.lo&&hi==r.hi;}
 };
+// Return the smallest contiguous dirty span covering all changed layers.
+inline ColumnRun dirty_rows(const ColumnRun& old,const ColumnRun& next,unsigned h,bool full,
+                            bool old_v,bool new_v,unsigned old_h,unsigned new_h,unsigned old_tick,unsigned new_tick){
+    ColumnRun d;d.reset();
+    if(full||old_v!=new_v){d.add(0,h-1);return d;}
+    if(!old.same(next)){
+        if(old.lo!=no_row)d.add(old.lo,old.hi);
+        if(next.lo!=no_row)d.add(next.lo,next.hi);
+    }
+    if(old_h!=new_h){
+        if(old_h<h)d.add(old_h,old_h);
+        if(new_h<h)d.add(new_h,new_h);
+    }
+    if(old_tick!=new_tick){
+        if(old_tick<h)d.add(old_tick,old_tick+5<h?old_tick+5:h-1);
+        if(new_tick<h)d.add(new_tick,new_tick+5<h?new_tick+5:h-1);
+    }
+    return d;
+}
 inline unsigned plot_y(unsigned level,unsigned depth,unsigned h){
     const unsigned db=80u-level;
     return (db>depth?depth:db)*(h-1)/depth;
