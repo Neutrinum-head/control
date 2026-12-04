@@ -27,6 +27,7 @@
 namespace ui::external_app::neptun_indicator {
 #include "/sdk/a08_indicator/a08_target/native_ipc.cpp"
 #include "/sdk/a08_indicator/a08_target/audio_ack.hpp"
+#include "/sdk/a08_indicator/a08_target/band_plan.hpp"
 #include "/core_pin/core_audio/audio_client.hpp"
 namespace ctl=neptun_indicator::controller_audio;
 namespace gate=neptun_indicator::session_gate;
@@ -71,6 +72,7 @@ private:
     systime_t settle_tick_{},last_tick_{chTimeNow()};
     uint64_t local_us_{};
     model::ViewRecord records_[capacity]{};
+    uint16_t rails_[capacity]{};
     neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
     neptun_audio::AudioClient audio_;
     ctl::Controller controller_{wire_,{this,audio_command}};
@@ -156,7 +158,7 @@ private:
         rx.set_rf_amp(false);rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);rx.set_hidden_offset(0);
         rx.enable();rx_enabled_=true;
         running_=true;tuned_=false;next_=0;
-        for(size_t j=0;j<capacity;++j)records_[j]=empty_record();
+        for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;}
         refresh();
     }
     void stop_live(){
@@ -179,7 +181,7 @@ private:
             fail_live();return;
         }
         owned_=false;audio_ready_=false;
-        for(size_t j=0;j<capacity;++j)records_[j]=empty_record();
+        for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;}
         refresh();
     }
     void sample(){
@@ -188,29 +190,30 @@ private:
         if(!clock_now(now)||!image_idle()){fail_live();return;}
         for(size_t j=0;j<active_.count;++j){
             auto& v=records_[j];
-            if(v.quality==model::c::Quality::Fresh&&
+            if((v.quality==model::c::Quality::Fresh||rails_[j])&&
                (now<v.record.identity.end_us||now-v.record.identity.end_us>entries_[j].settings.max_age_us))
-                v=empty_record();
+                {v=empty_record();rails_[j]=0;}
         }
         if(!tuned_){
             size_t j=next_;
             for(size_t k=0;k<active_.count&&!entries_[j].enabled;++k){if(++j==active_.count)j=0;}
             if(!entries_[j].enabled){stop_live();return;}
             const auto& range=entries_[j].settings.range;
-            const auto center=range.start+(range.stop-range.start)/2;
+            const auto center=neptun_indicator::band_plan::tune(range.start,range.stop);
             auto& rx=portapack::receiver_model;
-            if(rx.target_frequency()!=center)rx.set_target_frequency(center);
-            if(rx.target_frequency()!=center||rx.sampling_rate()!=20000000){fail_live();return;}
+            rx.set_lna(entries_[j].lna);rx.set_vga(entries_[j].vga);
+            if(uint64_t(rx.target_frequency())!=center)rx.set_target_frequency(center);
+            if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=20000000){fail_live();return;}
             tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();refresh();return;
         }
         if(chTimeNow()-settle_tick_<MS2ST(20)){refresh();return;}
         const auto j=tuned_index_;
         next_=j+1;if(next_==active_.count)next_=0;tuned_=false;
-        if(!entries_[j].enabled){records_[j]=empty_record();refresh();return;}
+        if(!entries_[j].enabled){records_[j]=empty_record();rails_[j]=0;refresh();return;}
         const auto& s=entries_[j].settings;
-        const auto center=s.range.start+(s.range.stop-s.range.start)/2;
+        const auto center=neptun_indicator::band_plan::tune(s.range.start,s.range.stop);
         auto& rx=portapack::receiver_model;
-        if(rx.target_frequency()!=center||rx.sampling_rate()!=20000000||!controller_.sound(false)){
+        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=20000000||!controller_.sound(false)){
             fail_live();return;
         }
         const auto begin=now;
@@ -223,6 +226,8 @@ private:
         const bool fresh=controller_.collect(true,{true,begin},now,s.max_age_us);
         if(controller_.state()==gate::State::Fault){fail_live();return;}
         records_[j]=fresh?controller_.view():empty_record();
+        rails_[j]=fresh?0:aa::overload_count(shared_memory.bb_data.data,512,controller_.transaction_identity());
+        if(rails_[j])records_[j].record.identity.end_us=begin;
         refresh();
     }
     static void request(void* p,Command c,unsigned slot){
@@ -246,7 +251,7 @@ private:
             for(const char* x=a.data;*x&&n<19;++x)range[n++]=*x;
             range[n++]='-';
             for(const char* x=b.data;*x&&n<39;++x)range[n++]=*x;
-            present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,records_[j]);
+            present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,records_[j],rails_[j]);
         }
     }
     void edit(size_t index){
