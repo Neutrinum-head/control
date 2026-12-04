@@ -4,6 +4,8 @@ namespace ui::external_app::neptun_indicator {
 NativeProfile::NativeProfile(pe::Editor& editor,pe::Profile& active,ProfileActions actions)
     :editor_{editor},active_{active},actions_{actions}{
     set_style(&small_);
+    profile_field_.set_style(&field_style_);channel_field_.set_style(&field_style_);
+    start_field_.set_style(&field_style_);stop_field_.set_style(&field_style_);
     add_children({&profile_label_,&channel_label_,&start_label_,&stop_label_,&position_,&message_,
                   &profile_field_,&channel_field_,&start_field_,&stop_field_});
     bind(prev_,{4,166,72,22},0,"PREV");
@@ -11,6 +13,14 @@ NativeProfile::NativeProfile(pe::Editor& editor,pe::Profile& active,ProfileActio
     bind(mode_button_,{4,195,76,22},2,"MANUAL");
     bind(enable_,{84,195,72,22},3,"OFF");
     bind(sound_button_,{160,195,76,22},4,"MUT");
+    bind(field_button_,{100,147,136,17},7,"FIELD");
+    bind(char_prev_,{4,250,40,21},8,"-");
+    bind(char_next_,{148,250,36,21},9,"+");
+    bind(char_delete_,{188,250,48,21},10,"DEL");
+    char_add_.set_parent_rect({48,250,96,21});char_add_.set_style(&small_);
+    char_add_.on_change=[this](){const auto d=char_add_.get_encoder_delta();char_add_.set_encoder_delta(0);entry_rotate(d);};
+    char_add_.on_select=[this](ButtonWithEncoder&){entry_add();};
+    add_child(&char_add_);
     bind(apply_,{4,274,112,26},5,"APPLY");
     bind(cancel_,{124,274,112,26},6,"CANCEL");
     if(const auto* draft=editor_.draft())profile_name_.assign(draft->name.text());
@@ -41,6 +51,8 @@ void NativeProfile::load(){
     enable_.set_text(enabled_?"ON":"OFF");sound_button_.set_text(sound_?"SND":"MUT");
     profile_field_.set_cursor(0);channel_field_.set_cursor(0);start_field_.set_cursor(0);stop_field_.set_cursor(0);
     profile_field_.set_dirty();channel_field_.set_dirty();start_field_.set_dirty();stop_field_.set_dirty();
+    if(!loaded_)entry_target_=0;
+    entry_char_=0;entry_refresh();
     status(loaded_?"Edit then APPLY":"No channel selected");
 }
 bool NativeProfile::store(){
@@ -60,7 +72,41 @@ bool NativeProfile::store(){
     if(editor_.rename(profile_name_)!=pe::Result::Ok){status("Invalid profile");return false;}
     return true;
 }
+TextEdit& NativeProfile::entry_field(){
+    if(entry_target_==1)return channel_field_;
+    if(entry_target_==2)return start_field_;
+    if(entry_target_==3)return stop_field_;
+    return profile_field_;
+}
+void NativeProfile::entry_refresh(){
+    field_button_.set_text(entry_target_==0?"FIELD: PROFILE":entry_target_==1?"FIELD: CHANNEL":entry_target_==2?"FIELD: START":"FIELD: STOP");
+    const char ch=char((entry_target_>=2?'0':' ')+entry_char_);
+    std::string label="ADD ";
+    if(ch==' ')label+="SPACE";else label+=ch;
+    char_add_.set_text(label);
+}
+void NativeProfile::entry_rotate(int32_t delta){
+    const int32_t count=entry_target_>=2?10:95;
+    entry_char_=uint8_t((int32_t(entry_char_)+delta%count+count)%count);
+    entry_refresh();
+}
+void NativeProfile::entry_add(){
+    if(!editor_.draft()||(!loaded_&&entry_target_))return;
+    auto& field=entry_field();
+    const size_t limit=entry_target_>=2?19:31;
+    if(field.value().size()>=limit){status("Field full");return;}
+    field.set_cursor(uint32_t(field.value().size()));field.set_insert_mode();
+    field.char_add(char((entry_target_>=2?'0':' ')+entry_char_));
+}
+void NativeProfile::entry_delete(){
+    if(!editor_.draft()||(!loaded_&&entry_target_))return;
+    auto& field=entry_field();field.set_cursor(uint32_t(field.value().size()));field.char_delete();
+}
 void NativeProfile::dispatch(Button& b){
+    if(b.id==7){entry_target_=loaded_?uint8_t((entry_target_+1)%4):0;entry_char_=0;entry_refresh();return;}
+    if(b.id==8){entry_rotate(-1);return;}
+    if(b.id==9){entry_rotate(1);return;}
+    if(b.id==10){entry_delete();return;}
     if(b.id==6){editor_.cancel();if(actions_.finished)actions_.finished(actions_.context,false);return;}
     if(b.id==5){
         if(!actions_.stopped||!actions_.stopped(actions_.context)){status("STOP required");return;}
