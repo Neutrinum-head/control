@@ -88,6 +88,11 @@ jobs:
             git show 8e7aca7a5a0a58a70aebf44c78e45704c8b42253:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/"$f"
           done
           sha256sum /tmp/a08-core-pin/*
+          mkdir -p /tmp/a08-core-pin/core_audio
+          for f in audio_service.hpp audio_samples.hpp; do
+            git show b15498460a82fdad8b81557be254c84d1e328c79:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/core_audio/"$f"
+          done
+          sha256sum /tmp/a08-core-pin/core_audio/*
           mkdir -p evidence
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/compile_native.py'
           git -C mayhem diff --exit-code
@@ -117,13 +122,15 @@ jobs:
         run: |
           set -euo pipefail
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_root.py
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_m4.py
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
       - name: Full link of PRELINK-qualified internal M0 root
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
       - name: Read-only main ELF layout attribution (diagnostic only)
         run: |
           set -euo pipefail
