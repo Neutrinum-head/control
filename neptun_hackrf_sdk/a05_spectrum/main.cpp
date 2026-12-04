@@ -89,8 +89,8 @@ public:
         return trace_.configure(g,columns_,live_width)&&trace_.begin_pass();
     }
     void live_changed(){set_dirty();}
-    void keypad_begin(){
-        entry_.reset();key_index_=0;keypad_=true;set_focusable(true);set_dirty();
+    void keypad_begin(int64_t hz){
+        entry_.prefill(hz);key_index_=0;touch_key_=15;keypad_=true;set_focusable(true);set_dirty();
     }
     void keypad_end(){keypad_=false;set_focusable(false);set_dirty();}
     bool keypad_active() const{return keypad_;}
@@ -98,10 +98,14 @@ public:
     int64_t keypad_hz() const{return entry_.hz();}
     bool on_touch(const TouchEvent e) override {
         if(!keypad_)return false;
+        const auto r=screen_rect();
+        const unsigned key=neptun_a05::KeypadEntry::hit(e.point.x()-r.left(),e.point.y()-r.top());
         if(e.type==TouchEvent::Type::Start){
-            const auto r=screen_rect();
-            const int dx=e.point.x()-r.left(),dy=e.point.y()-r.top()-48;
-            if(dx>=0&&dx<231&&dy>=0&&dy<190){key_index_=unsigned(dy/38*3+dx/77);entry_.key(key_index_);set_dirty();}
+            touch_key_=key;
+            if(key<15){key_index_=key;set_dirty();}
+        }else if(e.type==TouchEvent::Type::End){
+            if(key<15&&key==touch_key_){key_index_=key;entry_.key(key);set_dirty();}
+            touch_key_=15;
         }
         return true;
     }
@@ -128,12 +132,20 @@ public:
         draw_literal(p,Point{x+4,y},yellow,"NEW VALUE MHz");
         p.draw_string(Point{x+4,y+16},yellow,entry_.length?std::string_view{entry_.chars,entry_.length}:std::string_view{"_"});
         draw_literal(p,Point{x+4,y+32},grey,entry_.error?"INVALID / CLR OR <":"TOUCH / SELECT");
+        draw_h(p,x,y+198,231,Color::grey());
+        const auto& font=style().font;
         for(unsigned i=0;i<15;++i){
             const int bx=x+int(i%3)*77,by=y+48+int(i/3)*38;
-            p.draw_rectangle(Rect{bx,by,76,37},i==key_index_?Color::yellow():Color::grey());
+            const bool selected=i==key_index_;
+            const Color bg=selected?Color::yellow():i==12?Color::dark_orange():i==13?Color::dark_green():i==14?Color::dark_red():Color::dark_grey();
+            const Color fg=selected?Color::black():Color::white();
+            const Style key_style{font,bg,fg};
+            p.fill_rectangle(Rect{bx,by,76,34},bg);
             char digit=char('1'+i);if(i==9)digit='.';else if(i==10)digit='0';else if(i==11)digit='<';
-            if(i<12)p.draw_string(Point{bx+34,by+10},yellow,std::string_view{&digit,1});
-            else draw_literal(p,Point{bx+8,by+10},yellow,i==12?"CLR":i==13?"OK":"CANCEL");
+            const std::string_view label=i<12?std::string_view{&digit,1}:std::string_view{i==12?"CLR":i==13?"OK":"CANCEL"};
+            const int tx=bx+(76-int(label.size())*font.char_width())/2;
+            const int ty=by+(34-font.line_height())/2;
+            p.draw_string(Point{tx,ty},key_style,label);
         }
     }
     void set_markers(const neptun_a05::Markers& v){markers_=v;set_dirty();}
@@ -227,7 +239,7 @@ private:
     neptun_module::Trace trace_{};
     neptun_a05::Markers markers_{};
     neptun_a05::KeypadEntry entry_{};
-    unsigned key_index_{0};bool keypad_{false};
+    unsigned key_index_{0},touch_key_{15};bool keypad_{false};
     neptun_module::Column columns_[live_width]{};
 };
 class M4LabView final : public View {
@@ -688,7 +700,11 @@ void M4LabView::cycle_step(){
     const unsigned field=edit_field_;
     if(field>=20){load_profile();return;}
     if(field==0||field==1||field==8||field==12||field==15||field==17||field==18){
-        plot.keypad_begin();visibility();plot.focus();
+        const int64_t hz=field==0?int64_t(draft_.start_khz)*1000:
+            field==1?int64_t(draft_.stop_khz)*1000:field==8?neptun_config::center(draft_):
+            field==12?int64_t(draft_ref_.khz)*1000:field==15?int64_t(draft_.stop_khz-draft_.start_khz)*1000:
+            field==17?draft_markers_.a_hz:draft_markers_.b_hz;
+        plot.keypad_begin(hz);visibility();plot.focus();
     }else {neptun_config::edit_draft(draft_,9,1);setup_refresh();}
 }
 void M4LabView::accept_number(unsigned field,int64_t hz){

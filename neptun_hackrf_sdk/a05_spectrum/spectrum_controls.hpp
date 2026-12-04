@@ -1,6 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace neptun_a05 {
+// Field identities are shared with existing A05 editor; display order is independent.
+constexpr unsigned field_count=22,quick_count=10,setup_count=12;
+constexpr bool quick_field(unsigned id){
+    return id<=3||id==7||id==8||id==9||id==15||id==17||id==18;
+}
+constexpr unsigned setup_field(unsigned ordinal){
+    for(unsigned id=0;id<field_count;++id)
+        if(!quick_field(id)){if(!ordinal)return id;--ordinal;}
+    return field_count;
+}
+constexpr unsigned quick_field_at(unsigned ordinal){
+    // START, STOP, CENTER, SPAN, STEP, LNA, VGA, SCALE, M1, M2.
+    return ordinal==0?0:ordinal==1?1:ordinal==2?8:ordinal==3?15:
+           ordinal==4?9:ordinal==5?2:ordinal==6?3:ordinal==7?7:
+           ordinal==8?17:ordinal==9?18:field_count;
+}
 struct Markers {
     int64_t a_hz,b_hz;
     int8_t level;
