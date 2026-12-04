@@ -5,6 +5,10 @@ namespace ui::external_app::neptun_indicator {
 LocalButton::LocalButton(Rect r,const char* label):Widget(r){
     set_focusable(true);set_text(label);
 }
+void LocalButton::set_focusable(bool enabled){
+    enabled_=enabled;Widget::set_focusable(enabled);if(!enabled)tracking_=armed_=false;
+}
+void LocalButton::as_label(){label_only_=true;set_focusable(false);}
 void LocalButton::bind_action(void* owner,Select select,Rotate rotate){
     owner_=owner;select_=select;rotate_=rotate;
 }
@@ -19,19 +23,19 @@ void LocalButton::set_text(std::string_view s){
 }
 void LocalButton::paint(Painter& p){
     const auto r=screen_rect();
-    const bool selected=has_focus()||armed_;
+    const bool selected=enabled_&&(has_focus()||armed_);
     const auto& base=style();
-    const Color bg=selected?base.foreground:Color::RGB(0x202020);
+    const Color bg=selected?base.foreground:label_only_?base.background:Color::RGB(0x202020);
     const Color fg=selected?Color::black():base.foreground;
     p.fill_rectangle(r,bg);
     const unsigned fit=unsigned(r.width())/5u;
     const unsigned n=length_<fit?length_:fit;
     if(!n)return;
     const Style s{font::fixed_5x8,bg,fg};
-    p.draw_string(Point{Coord(r.left()+(r.width()-5*n)/2),Coord(r.top()+(r.height()-8)/2)},s,std::string_view(label_,n));
+    p.draw_string(Point{Coord(r.left()+(label_only_?0:(r.width()-5*n)/2)),Coord(r.top()+(r.height()-8)/2)},s,std::string_view(label_,n));
 }
 bool LocalButton::invoke(){
-    if(!select_||!focusable())return false;
+    if(!select_||!enabled_)return false;
     auto fn=select_;auto* owner=owner_;
     fn(owner,*this);return true;
 }
@@ -42,12 +46,12 @@ bool LocalButton::on_keyboard(const KeyboardEvent key){
     return (key==32||key==10)&&invoke();
 }
 bool LocalButton::on_encoder(const EncoderEvent delta){
-    if(!rotate_||!focusable())return false;
+    if(!rotate_||!enabled_)return false;
     if(delta){auto fn=rotate_;auto* owner=owner_;fn(owner,*this,delta);}
     return true;
 }
 bool LocalButton::on_touch(const TouchEvent e){
-    if(!focusable())return false;
+    if(!enabled_)return false;
     if(e.type==TouchEvent::Type::End){
         if(!tracking_)return false;
         const bool fire=armed_;tracking_=armed_=false;set_dirty();

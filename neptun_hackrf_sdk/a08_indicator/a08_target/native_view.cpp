@@ -4,6 +4,10 @@
 namespace ui::external_app::neptun_indicator {
 namespace pv=neptun_indicator::presentation;
 namespace nu=neptun_indicator::numeric;
+// Named immutable app-owned constant; no aggregate temporary outside PPMA.
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.empty_record"),used))
+static const model::ViewRecord empty_record_value{};
+static __attribute__((noipa)) const model::ViewRecord& empty_record(){return empty_record_value;}
 static Rect rect(geom::Region r){return {Coord(r.x),Coord(r.y),Dim(r.w),Dim(r.h)};}
 static void label(char* out,size_t cap,std::string_view s){
     if(!cap)return;
@@ -38,14 +42,14 @@ void Meter::paint(Painter& p){
         p.draw_string(Point{Coord(r.left()+186),Coord(r.top()+4+13*j)},s,std::string_view{text.data});
     }
 }
-NativeView::NativeView(Actions actions):actions_{actions}{
+NativeView::NativeView(Actions actions):View(Rect{0,0,240,304}),actions_{actions}{
     set_style(&small_);
     bind(profile_,geom::profile,22);profile_.set_style(&heading_);
     for(unsigned i=0;i<geom::visible_rows;++i){
         auto& row=rows_[i];
         bind(row.name,geom::name(i),int16_t(i*3));
         row.name.set_style(&heading_);
-        row.frequency.set_parent_rect(rect(geom::frequency(i)));row.frequency.set_style(&heading_);add_child(&row.frequency);
+        row.frequency.as_label();row.frequency.set_parent_rect(rect(geom::frequency(i)));row.frequency.set_style(&heading_);add_child(&row.frequency);
         bind(row.audio,geom::audio(i),int16_t(i*3+1));
         bind(row.enable,geom::enable(i),int16_t(i*3+2));
         const auto area=geom::row(i);
@@ -92,7 +96,7 @@ void NativeView::present(unsigned slot,std::string_view name,std::string_view ra
     if(!row.initialized||row.sound!=audio){row.sound=audio;row.audio.set_text(audio?"SND":"MUT");}
     row.initialized=true;
     row.name.set_focusable(true);row.audio.set_focusable(true);row.enable.set_focusable(true);
-    row.meter.present(enabled?record:model::ViewRecord{});
+    row.meter.present(enabled?record:empty_record());
 }
 void NativeView::clear(unsigned slot){
     if(slot>=geom::visible_rows)return;
@@ -100,6 +104,6 @@ void NativeView::clear(unsigned slot){
     row.name_cache[0]=0;row.range_cache[0]=0;row.name.set_text("---");row.frequency.set("");
     row.audio.set_text("---");row.enable.set_text("OFF");
     row.name.set_focusable(false);row.audio.set_focusable(false);row.enable.set_focusable(false);
-    row.meter.present(model::ViewRecord{});
+    row.meter.present(empty_record());
 }
 }

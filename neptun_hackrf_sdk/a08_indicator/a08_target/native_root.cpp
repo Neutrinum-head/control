@@ -58,7 +58,7 @@ private:
             for(const char* x=a.data;*x&&n<19;++x)range[n++]=*x;
             range[n++]='-';
             for(const char* x=b.data;*x&&n<39;++x)range[n++]=*x;
-            present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,model::ViewRecord{});
+            present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,empty_record());
         }
     }
     void edit(size_t index){

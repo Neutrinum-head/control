@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_profile.hpp"
 namespace ui::external_app::neptun_indicator {
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.default_entry"),used))
+static const pe::Entry default_entry_value{};
+static __attribute__((noipa)) const pe::Entry& default_entry(){return default_entry_value;}
 NativeProfile::NativeProfile(NavigationView&,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t initial)
-    :editor_{editor},active_{active},actions_{actions},index_{initial}{
+    :View(Rect{0,0,240,304}),editor_{editor},active_{active},actions_{actions},index_{initial}{
     set_style(&small_);
+    profile_label_.as_label();channel_label_.as_label();start_label_.as_label();stop_label_.as_label();position_.as_label();message_.as_label();
     bind_field(profile_field_,0);bind_field(channel_field_,1);
     bind_field(start_field_,2);bind_field(stop_field_,3);
     add_children({&profile_label_,&channel_label_,&start_label_,&stop_label_,&position_,&message_,
@@ -159,7 +163,7 @@ void NativeProfile::dispatch(LocalButton& b){
                 id=draft->entries[i].settings.id+1;
             }
         }
-        pe::Entry item{};
+        pe::Entry item=default_entry();
         item.name.assign("LAB");item.settings.profile_generation=draft->generation;
         item.settings.id=id;item.settings.max_age_us=1000000;
         item.settings.range={99900000,100100000};item.enabled=false;

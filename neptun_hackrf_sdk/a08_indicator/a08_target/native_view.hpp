@@ -37,7 +37,7 @@ private:
     struct Row {
         Row() {}
         LocalButton name{{0,0,0,0},""},audio{{0,0,0,0},""},enable{{0,0,0,0},""};
-        Text frequency{{0,0,0,0},""};
+        LocalButton frequency{{0,0,0,0},""};
         Meter meter{};
         char name_cache[16]{},range_cache[21]{};
         bool initialized{},enabled{},sound{};

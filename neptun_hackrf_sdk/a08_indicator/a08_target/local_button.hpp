@@ -10,6 +10,9 @@ public:
     using Select=void(*)(void*,LocalButton&);
     using Rotate=void(*)(void*,LocalButton&,int32_t);
     explicit LocalButton(Rect r=Rect{0,0,0,0},const char* label="");
+    void set_focusable(bool enabled);
+    void set(std::string_view s){set_text(s);}
+    void as_label();
     void bind_action(void* owner,Select select,Rotate rotate=nullptr);
     void set_text(std::string_view s);
     void set_text(const char* s);
@@ -28,6 +31,6 @@ private:
     Rotate rotate_{};
     char label_[48]{};
     uint8_t length_{};
-    bool tracking_{},armed_{};
+    bool tracking_{},armed_{},enabled_{true},label_only_{};
 };
 }

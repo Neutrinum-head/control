@@ -49,7 +49,7 @@ private:
     size_t cursor_{};
     Style field_style_{font::fixed_5x8,Color::black(),Color::cyan()};
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
-    Text profile_label_{{4,4,232,12},"Profile name"},channel_label_{{4,40,232,12},"Channel name"},
+    LocalButton profile_label_{{4,4,232,12},"Profile name"},channel_label_{{4,40,232,12},"Channel name"},
          start_label_{{4,76,232,12},"Start (Hz)"},stop_label_{{4,112,232,12},"Stop (Hz)"},
          position_{{4,151,92,12},""},message_{{4,239,232,10},""};
     LocalButton profile_field_{{4,18,232,18},""},channel_field_{{4,54,232,18},""},
