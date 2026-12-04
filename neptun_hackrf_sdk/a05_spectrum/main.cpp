@@ -81,6 +81,19 @@ public:
     void on_focus() override {set_dirty();}
     void on_blur() override {set_dirty();}
     void invalidate(){render_valid_=false;set_dirty();}
+    void layout(bool main){set_parent_rect({4,0,232,main?276:244});invalidate();}
+    void message(bool note,std::string_view v){
+        // Routine status is not a permanent screen row. Actual faults, CSV
+        // progress and calibrated reference values remain visible.
+        if(v=="RX RUNNING"||v=="SWEEP / NOMINAL"||v=="SWEEP / MIXED AGE"||v=="PAUSED / RF OFF"||
+           v=="BENCH / RF OFF"||v=="NOMINAL / UNCAL"||v=="START / SET / EXIT"||v=="STOP / EXIT"||
+           v=="RF OFF / START"||v=="RF OFF / EXIT")v={};
+        char* p=messages_[note?1:0];const unsigned n=v.size()>29?29:unsigned(v.size());
+        bool changed=p[n]!=0;for(unsigned i=0;i<n;++i)if(p[i]!=v[i])changed=true;
+        if(!changed)return;
+        for(unsigned i=0;i<n;++i)p[i]=v[i];
+        p[n]=0;set_dirty();
+    }
     void keypad_begin(int64_t hz,unsigned kind=0){
         keypad_db_=kind;
         entry_.prefill(hz);key_index_=0;key_touch_.reset();keypad_=true;set_focusable(true);set_dirty();
@@ -105,17 +118,16 @@ public:
                 if(e.type==TouchEvent::Type::Start&&x>=0&&x<232&&y>=24&&y<204){clear_quick();set_index_=unsigned((y-24)/18);focus();set_dirty();return true;}
                 return false;
             }
+            const unsigned hit=neptun_a05::quick_hit(x,y);
             if(e.type==TouchEvent::Type::Start){
-                quick_touch_=10;
-                if(x>=0&&x<232&&y>=0&&y<32)quick_touch_=unsigned(y/16*2+x/116);
-                else if(y>=228&&y<244)quick_touch_=quick_index_>=4?quick_index_:4;
-                if(quick_touch_<10){clear_quick();quick_index_=quick_touch_;focus();set_dirty();return true;}
+                if(quick_touch_<10)return true;
+                quick_touch_=hit;quick_armed_=hit<10;
+                if(quick_armed_){clear_quick();quick_index_=hit;focus();set_dirty();return true;}
                 return false;
             }
+            if(e.type==TouchEvent::Type::Move&&quick_touch_<10)quick_armed_=hit==quick_touch_;
             if(e.type==TouchEvent::Type::End&&quick_touch_<10){
-                if(x>=0&&x<232&&((quick_touch_<4&&y>=0&&y<32&&unsigned(y/16*2+x/116)==quick_touch_)||
-                    (quick_touch_>=4&&y>=228&&y<244)))quick_edit_=true;
-                quick_touch_=10;return true;
+                quick_edit_=quick_armed_;quick_touch_=10;quick_armed_=false;return true;
             }
             return quick_touch_<10;
         }
@@ -210,19 +222,26 @@ public:
     }
     __attribute__((noipa)) void quick_text(Painter& p,int x,int y,unsigned ordinal,bool full){
         const unsigned id=neptun_a05::quick_field_at(ordinal);
-        const char* name=id==0?"ST ":id==1?"SP ":id==8?"CF ":id==15?"BW ":id==9?"STEP ":id==2?"LNA ":id==3?"VGA ":id==7?"SCALE ":id==17?"M1 ":"M2 ";
-        neptun_a05::KeypadEntry value;value.prefill(neptun_a05::quick_value(channel_,markers_,id));
-        char line[29];unsigned n=0;
-        while(*name)line[n++]=*name++;
-        for(unsigned i=0;i<value.length;++i)line[n++]=value.chars[i];
+        const int64_t hz=neptun_a05::quick_value(channel_,markers_,id);
+        const unsigned mask=1u<<ordinal;
         const bool selected=ordinal==quick_index_&&has_focus();
-        const Style st{style().font,selected?Color::dark_cyan():Color::black(),selected?Color::white():Color::cyan()};
-        const int w=ordinal<4?116:232;
-        cached_line(p,ordinal<4?ordinal:4,x,y,w,st,std::string_view{line,n},full);
+        if(!full&&quick_cache_[ordinal]==hz&&selected==bool(quick_selected_&mask))return;
+        quick_cache_[ordinal]=hz;
+        if(selected)quick_selected_|=mask;else quick_selected_&=~mask;
+        const char* name=neptun_a05::quick_label(ordinal);
+        const Color bg=selected?Color::dark_cyan():Color::black();
+        const Style label{style().font,bg,selected?Color::white():Color::cyan()};
+        const Style value{style().font,bg,Color::yellow()};
+        p.fill_rectangle(Rect{x,y,116,16},bg);
+        const std::string_view title{name};p.draw_string(Point{x,y},label,title);
+        const int end=x+int(title.size())*style().font.char_width();
+        neptun_a05::KeypadEntry n;n.prefill(hz);
+        p.draw_string(Point{end,y},value,std::string_view{n.chars,n.length});
     }
     void paint_live(Painter& p,const Rect& r){
         const int ox=r.left(),oy=r.top();
-        const int x=ox+26,top=oy+(markers_.mode>=2?66:50),h=r.height()-(top-oy)-18;
+        const unsigned diagnostics=unsigned(messages_[0][0]!=0)+unsigned(messages_[1][0]!=0);
+        const int x=ox+26,top=oy+(markers_.mode>=2?66:50)+int(diagnostics)*16,h=r.height()-(top-oy)-50;
         if(r.width()!=232||h<16||h>int(neptun_a05::plot_max_height))return;
         const unsigned depth=channel_.depth;
         const bool full=!render_valid_||last_top_!=top||last_x_!=x||last_h_!=h||last_depth_!=depth||(parent()&&parent()->dirty());
@@ -230,7 +249,7 @@ public:
         const Style grey{style().font,Color::black(),Color::grey()};
         const Style yellow{style().font,Color::black(),Color::yellow()};
         for(unsigned i=0;i<4;++i)quick_text(p,ox+int(i%2)*116,oy+int(i/2)*16,i,full);
-        quick_text(p,ox,oy+228,quick_index_>=4?quick_index_:4,full);
+        for(unsigned i=4;i<10;++i)quick_text(p,ox+int(i%2)*116,oy+228+int((i-4)/2)*16,i,full);
         neptun_module::Peak peak{};
         const auto valid_marker=[&](int64_t hz,neptun_module::Peak& out){
             return hz>=int64_t(channel_.start_khz)*1000&&hz<int64_t(channel_.stop_khz)*1000&&
@@ -244,6 +263,7 @@ public:
             char pk[]="PK 0000.000M -00dBFS";
             neptun_measure::format_full_peak(marker_khz((uint64_t(peak.sample.frequency)+1024u)>>11u),peak.sample.level,pk);
             if(manual){pk[0]='M';pk[1]='1';}
+            if(neptun_config::wide(channel_)&&!trace_.complete())pk[2]='*';
             cached_line(p,5,ox+1,oy+32,231,yellow,std::string_view{pk},full);
         }else cached_line(p,5,ox+1,oy+32,231,yellow,manual?"M1 OUTSIDE / NO DATA":"NO CURRENT DATA",full);
 
@@ -277,6 +297,10 @@ public:
             if(unsigned(-markers_.level)<=depth)horizontal=neptun_a05::plot_y(unsigned(80+markers_.level),depth,unsigned(h));
             else l.str(" OUT");
             cached_line(p,6,ox+1,oy+48,231,yellow,std::string_view{l.data,l.len},full);
+        }
+        int message_y=oy+(markers_.mode>=2?64:48);
+        for(unsigned i=0;i<2;++i)if(messages_[i][0]){
+            cached_line(p,i,ox+1,message_y,231,yellow,std::string_view{messages_[i]},full);message_y+=16;
         }
         const neptun_module::Frequency step=160000000u>>channel_.fft_shift;
         const bool dense=uint64_t(channel_.stop_khz-channel_.start_khz)*2048000u>=uint64_t(step)*live_width;
@@ -314,7 +338,7 @@ public:
         const Style selected{style().font,Color::dark_cyan(),Color::white()};
         const Style value{style().font,Color::black(),Color::yellow()};
         p.fill_rectangle(r,Color::black());
-        draw_literal(p,Point{x,y},normal,"SET / RF OFF      A05-F5-F3");
+        draw_literal(p,Point{x,y},normal,"SET / RF OFF      A05-F5-F4");
         for(unsigned i=0;i<neptun_a05::setup_count;++i){
             const unsigned id=neptun_a05::setup_field(i);
             const bool active=i==set_index_&&has_focus();
@@ -352,12 +376,14 @@ private:
     neptun_a05::KeypadEntry entry_{};
     unsigned key_index_{0},quick_index_{0},quick_touch_{10};
     neptun_a05::KeypadTouch key_touch_{};
-    int quick_delta_{0};bool keypad_{false},quick_edit_{false},settings_{false},cal_clear_{false};
+    int quick_delta_{0};bool keypad_{false},quick_edit_{false},settings_{false},cal_clear_{false},quick_armed_{false};
     unsigned keypad_db_{0},set_index_{0},cal_count_{0};
     neptun_cal::Reference ref_{};
     neptun_module::Column columns_[live_width]{};
     neptun_a05::ColumnRun old_runs_[live_width]{},next_runs_[live_width]{};
     Color column_buf_[neptun_a05::plot_max_height]{};
+    int64_t quick_cache_[10]{};unsigned quick_selected_{0};
+    char messages_[2][30]{};
     char text_cache_[7][29]{};
     uint16_t text_bg_[7]{},text_fg_[7]{};
     unsigned last_m1_{255},last_m2_{255},last_peak_col_{255},last_peak_top_{255},last_horizontal_{255},last_depth_{0};
@@ -423,10 +449,8 @@ private:
     SpectrumPlot plot{};
     Text frame_line{{4,244,232,16},"NO FRAME"};
     void visibility();
-    char status_cache_[30]{},note_cache_[30]{};
-    static void cached_text(Text& t,char* cache,std::string_view value);
-    void set_status(std::string_view v){cached_text(status,status_cache_,v);}
-    void set_note(std::string_view v){cached_text(note,note_cache_,v);}
+    void set_status(std::string_view v){plot.message(false,v);}
+    void set_note(std::string_view v){plot.message(true,v);}
     bool channel_empty() const;
     void show_frame(uint32_t fft_ticks);
     uint32_t last_{0};
@@ -434,8 +458,6 @@ private:
     void stop();
     void sample();
     void shutdown_owned();
-    Text status{{4,244,232,16},"BENCH / RF OFF"};
-    Text note{{4,260,232,16},"START / SET / EXIT"};
     Button start_button{{4,278,72,26},"START",false};
     Button stop_button{{4,278,72,26},"STOP",false};
     Button exit_button{{164,278,72,26},"EXIT",false};
@@ -453,7 +475,7 @@ private:
     bool save_settings();
 };
 M4LabView::M4LabView(NavigationView& nav){
-    add_children({&frame_line,&plot,&status,&note,&start_button,&stop_button,&exit_button,
+    add_children({&frame_line,&plot,&start_button,&stop_button,&exit_button,
                   &setup_result,&setup_cancel,&setup_save,&setup_button});
     bind_button(setup_button);
     bind_button(setup_cancel);
@@ -479,21 +501,13 @@ __attribute__((noipa)) void M4LabView::button_selected(Button& b){
     else if(&b==&start_button){start();}
     else if(&b==&stop_button){stop();}
 }
-__attribute__((noipa)) void M4LabView::cached_text(Text& t,char* cache,std::string_view value){
-    if(value.size()>=30){cache[0]=0;t.set(value);return;}
-    bool changed=cache[value.size()]!=0;
-    for(unsigned i=0;i<value.size();++i)if(cache[i]!=value[i])changed=true;
-    if(!changed)return;
-    for(unsigned i=0;i<value.size();++i)cache[i]=value[i];
-    cache[value.size()]=0;t.set(value);
-}
 void M4LabView::visibility(){
-    plot.invalidate();
     const bool keypad=plot.keypad_active();
+    plot.layout(!setup_&&!keypad);
     const bool show_setup=setup_&&!keypad;
     frame_line.hidden(!show_setup);
     plot.hidden(false);
-    status.hidden(setup_||keypad);note.hidden(setup_||keypad);sync_run_button();
+    sync_run_button();
     exit_button.hidden(setup_||keypad);setup_button.hidden(setup_||keypad);
     setup_result.hidden(!show_setup);setup_cancel.hidden(!show_setup);setup_save.hidden(!show_setup);
     set_dirty();

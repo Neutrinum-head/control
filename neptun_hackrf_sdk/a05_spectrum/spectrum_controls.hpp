@@ -17,6 +17,15 @@ constexpr unsigned quick_field_at(unsigned ordinal){
            ordinal==4?9:ordinal==5?2:ordinal==6?3:ordinal==7?7:
            ordinal==8?17:ordinal==9?18:field_count;
 }
+// Main controls use two columns: two rows above and three below the graph.
+constexpr unsigned quick_hit(int x,int y){
+    return x<0||x>=232||y<0?10u:y<32?unsigned(y/16*2+x/116):
+           y>=228&&y<276?unsigned(4+(y-228)/16*2+x/116):10u;
+}
+inline const char* quick_label(unsigned ordinal){
+    return ordinal==0?"Start:":ordinal==1?"End:":ordinal==2?"Move:":ordinal==3?"Span:":
+           ordinal==4?"Step:":ordinal==5?"LNA:":ordinal==6?"VGA:":ordinal==7?"Scale:":ordinal==8?"M1:":"M2:";
+}
 struct Markers {
     int64_t a_hz,b_hz;
     int8_t level;

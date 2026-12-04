@@ -1,40 +1,38 @@
 {
   "schema": 1,
-  "component": "A05-F5-F3 compact single-list SET and remove SPECTRUM profile loader",
-  "baseline": "71d1b8e62c7e513fdd0403b149e270747dbf93d2",
-  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 and existing GCC9.2.1 cache; unchanged production CORE pin. F5-F2 CI47343843506 compile/import/placement PASS, linked region demand34152/32768 B, overflow1384 B. Aim save >=2544 B to retain1160 B reserve; measure rather than assume. F4-F3 smoke14/14 rollback, F7-F3 full HW rollback.",
-  "api_evidence": "Current main.cpp inspected at baseline: SET has six text widgets, seven buttons, draft_ channel/reference/markers, setup_refresh/change_setting/cycle_step/accept_number/setup_close/cancel_setup and load_profile; setup_refresh text912 B plus constants449 B, change_setting text684 B plus constants97 B, load_profile text648 B (raw ARM sections from CI145078274287; not all removable). Existing SpectrumPlot has attached on_key/on_encoder/on_touch, keypad and shared rendering functions; reuse one compact settings surface and existing editor rather than creating ten native widget objects or nested nav. Verify actual SDK methods and font geometry before edits; no focus/context before attachment. User approved remove profile file/band and local parsing from SPECTRUM target, retain profile utilities and tests outside target and MULTIBAND ownership. No shared file removal. PRE-CODE CI47348030905 PASS. Shared existing plot view for all ten rows; two real buttons EXIT/CSV; retained native focus transfer at top/bottom boundaries. Numeric negative-only fields explicitly use magnitude label; CAL encoder selects ADD/CLEAR and Select confirms; no action on detent. Immediate validation and stale capture invalidation. Existing FatFs and RF blocks unchanged. Native display geometry and actual usability pending hardware.",
-  "memory_lifecycle": "All ten remaining settings visible together: RF AMP, WINDOW, AVG BLOCKS, FFT SIZE, REF MODE, REF FREQ, REF INPUT, CAL, MARKER MODE, H LEVEL. No NEXT, KEY/LOAD, +/- or APPLY/CANCEL buttons. Only EXIT (return to spectrum) and CSV. Keep existing main quick field ownership, no duplicate settings. UP/DOWN select; encoder adjusts; Select on numeric opens existing keypad prefilled. Use exact validated units and signed magnitude for negative-only dBm/dBFS if appropriate, clearly label sign; AVG/FFT only accepted discrete values. CAL row preserves add/clear functions with explicit intentional action, avoid accidental erase on detent; exact interaction to be verified. Apply valid edits immediately in RAM while RF stopped in SET; invalid candidate leaves active settings unchanged; keypad CANCEL discards only pending input. Reference range and calibration validity maintained, invalidate stale captures on RF/reference change; marker-only edits do not discard valid data unnecessarily. Keep CSV narrow captured-frame and wide new-sweep behavior, exclusive create, failure handling; no obsolete APPLY prerequisite. Settings save coalesced and on exit, no per-detent write, no automatic RX start. Preserve incrementally rendered spectrum, keypad appearance, two-slot settings schema and all measurement math. Remove local profile parser/objects/UI only, do not delete user SD profiles or shared libraries. No production CORE/M4/SDK changes. Keep RF OFF during SET, no constructor focus, test navigation to EXIT/CSV and keypad return. Layout must fit actual available client area and native font; concept not final pixel geometry.",
-  "placement_review": "Keep all ARM import/placement/link/stock/ABI/combined gates and same qualified cache. New exact protected-source guards permit approved SET/profile target changes and only necessary CSV precondition adjustment. No linker enlargement or global compiler flag changes. Compare actual raw and linked demand against F5-F2 archived evidence. Prefer one rendered list, shared numeric formatting and shared event dispatch. Do not use pointer tables or new template instantiations without placement review. Preserve historical workflows/rollback.",
-  "test_plan": "Pre-edit plan CI, host/UBSan tests for 10 unique SET IDs (10 quick + 10 SET + 2 explicitly retired profile IDs), immediate edit validation, REF bounds, signed exact keypad numbers, discrete AVG/FFT, calibration action guard, CSV stale-capture rejection, settings persistence, existing tests/raster. Full ARM qualification and actual section/linked comparison. Hardware: smoke14/14, all ten rows simultaneously visible, navigation/encoder/keypad/EXIT/CSV, invalid edits preserve valid settings, calibration, persistent cold boot, no flicker and full measurement regression. No intermediate PPMA; no HW claim before operator tests. New test_f5_setup validates discrete AVG/FFT, negative-only level limits, reference exact grid, active reference bounds and retired profile IDs. Earlier field partition test updated to assert retired IDs20/21 absent. Existing renderer, settings and export source preserved.",
-  "rollback": "F4-F3 bcd417b2f05db6d72a8d1d4d23d70aa88869de93 artifact15833576704 smoke14/14; F7-F3 d51286a8056d064b92606024ef27b9e99b9fff3b artifact15747063809 full HW. F5-F2 historical failed link preserved. Draft PR1 work/neptun-spectrum only; no merge/flash.",
+  "component": "A05-F5-F4 integrated clipped renderer, keypad and ten quick fields",
+  "baseline": "78d3eb03a2e36b91ceb4db045722f95d63186f44",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, existing qualified GCC9.2.1 cache and unchanged production CORE. F5-F3 CI47349093778 STATIC PASS, linked M0 30748/32768 B, reserve2020 B. Operator partial HW: flicker absent; Select keypad works; visually slow drawing, imprecise touch. No measured FPS or full HW acceptance.",
+  "api_evidence": "Inspected exact pinned spec_an/ui_spec_an.cpp render_column: old/new vertical extent union, bounded column buffer, start_pixels/stream_pixels. Current F5-F3 paint_live streams full height for each changed column and computes grid expressions per pixel. P01 start_pixels/stream_pixels already qualified. Pinned event_m0.cpp captured_widget receives Start twice; touch.cpp uses filtered coordinates and resets filters after release. Check touch.hpp touch_ended semantics before altering touch state. Existing 232px content, native font metrics, main plot parent rect 244px and buttons y278. No new API imports assumed. Stage1 CI47356821274 SUCCESS, 30000 randomized column cases equivalent, pixel count2295903/3368060 synthetic stress. Pinned touch.cpp filter reset before End; use start/last Move latch. Main plot extends to276 only in main, settings/keypad retain244, bottom rows228..275. Use font char_width and cached raw quick values, exact no truncation within 14 native chars for supported domains. Remove two Text widgets and replace with compact conditional diagnostics above plot. Routine status suppressed; errors, CSV, calibrated reference values kept. Mixed-age peak flagged * when wide trace incomplete. Main RF source unchanged, no new callbacks or APIs.",
+  "memory_lifecycle": "Render: clip each dirty column to union of old/new trace runs and peak ticks; changed vertical marker requires whole affected column, changed horizontal line includes old/new rows, full redraw only on layout/exposure. Compose final grid/marker/trace pixels before transfer, preserve exact layer priority, no blanket clear on steady frame. Precompute grid row positions outside pixel loop. No DSP, RF, FFT, capture/sweep/CSV/calibration/persistence change. Keypad: one commit per gesture, tolerate small release drift only around original key, never switch to another key on release; preserve action-key confirmation and encoder behavior. Main controls: Start/End/Move/Span names, colons, cyan labels/yellow values, focus contrast, all ten quick fields visible with two columns x five rows split above/below plot; reclaim routine status rows, keep critical errors and mixed-age/calibration truth accessible via compact flags/diagnostics. Preserve exact numeric entry and avoid truncation; verify width and touch hit rectangles. Reuse current view, no new native widgets or pre-attach focus. Cache numeric formatting where feasible. Stage renderer/touch math before layout, one final PPMA only.",
+  "placement_review": "Keep existing SDK and toolchain, all import/placement/link/stock/ABI/combined gates. Target linked <=32768 B, aim reserve >=1160 B, no linker enlargement or feature reduction. Check object/heap/stack costs separately. Protected RF/measurement/SET semantics stay identical apart from approved labels/diagnostic layout. Historical workflows and F5-F3 rollback immutable.",
+  "test_plan": "Host/UBSan differential pixel comparison of partial updates vs full original render including absent trace, gaps, old/new peak, vertical/horizontal markers, first frame and geometry changes; count transferred pixels for small motion. Touch duplicate Start, End drift, cross-key release, duplicate End and action key boundaries; no accidental confirmation. Layout test all ten fields/hits and worst-case value widths. Existing controls/settings/setup/stream/measurement tests and full ARM gates. HW operator: smoke, 50MHz sweep and narrow span compare visible update rate, no flicker, touch keypad accuracy, all quick controls, persistent settings, SET, calibration, CSV and measurement accuracy. Only actual hardware tests qualify HW PASS. Host quick hit/label/width tests and stage1 render/touch regressions, full ARM gates. Hardware focus/touch timing and real draw rate pending.",
+  "rollback": "F5-F3 HEAD78d3eb03a2e36b91ceb4db045722f95d63186f44 artifact15850133487 static and partial HW flicker/select; F4-F3 smoke14/14 artifact15833576704; F7-F3 full HW artifact15747063809. Draft work/neptun-spectrum only; no merge/flash.",
   "files": [
     {
       "candidate": "neptun_hackrf_sdk/a05_spectrum/main.cpp",
       "reference": "neptun_hackrf_sdk/a05_spectrum/main.cpp"
     },
     {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/keypad_entry.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/keypad_entry.hpp"
+    },
+    {
       "candidate": "neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp",
       "reference": "neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp"
     },
     {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5_keypad.cpp",
-      "reference": "neptun_hackrf_sdk/a05_spectrum/test_f5_keypad.cpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/prepare.py",
-      "reference": "neptun_hackrf_sdk/a05_spectrum/prepare.py"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/setup_controls.hpp",
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5f4_render_touch.cpp",
       "reference": null
     },
     {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5_setup.cpp",
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5f4_layout.cpp",
       "reference": null
     }
   ],
-  "reviews": {
-    "da99a2a81baaaef3edbc28bbd2505b0376aeefe617d8887008613ec76fa1c317": "Existing root focus virtual slot, routes SET to already attached plot; no new ABI or constructor focus."
-  }
+  "reviews": {}
 }
