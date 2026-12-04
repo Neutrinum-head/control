@@ -837,7 +837,7 @@ extern "C" {
 __attribute__((section(".external_app.app_neptun_ui_lab.application_information"),used))
 application_information_t _application_information_neptun_ui_lab={
     (uint8_t*)0,ui::external_app::neptun_ui_lab::initialize_app,
-    CURRENT_HEADER_VERSION,VERSION_MD5,"NEPTUN A05-F4-F1",
+    CURRENT_HEADER_VERSION,VERSION_MD5,"NEPTUN A05F4F1",
     {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
      0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},
     ui::Color::cyan().v,app_location_t::UTILITIES,-1,{'N','M','E','2'},0
