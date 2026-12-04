@@ -17,7 +17,7 @@ static void label(char* out,size_t cap,std::string_view s){
     if(s.size()>n&&n>=3){out[n-3]='.';out[n-2]='.';out[n-1]='.';}
     out[n]=0;
 }
-void Meter::present(const model::ViewRecord& v){
+void Meter::present(const model::ViewRecord& v,uint16_t rails){
     // No default-initialized aggregate temporary: GCC9 emitted a 24-byte
     // anonymous zero template for Readout. Every scalar/byte is assigned.
     char primary[8],secondary[8];
@@ -30,12 +30,18 @@ void Meter::present(const model::ViewRecord& v){
     }
     neptun_indicator::local_format::decimal(good?r.primary:pv::unavailable,primary);
     neptun_indicator::local_format::decimal(good?r.secondary:pv::unavailable,secondary);
-    if(available_==good&&values_.primary_count==primary_count&&values_.secondary_count==secondary_count&&
+    if(rails){
+        std::memset(primary,0,sizeof primary);std::memset(secondary,0,sizeof secondary);
+        std::memcpy(primary,"OVL",3);
+        unsigned n=rails;for(int i=3;i>=0;--i){secondary[i]=char('0'+n%10);n/=10;}
+        good=false;primary_count=secondary_count=0;
+    }
+    if(rails_==rails&&available_==good&&values_.primary_count==primary_count&&values_.secondary_count==secondary_count&&
        std::strcmp(values_.primary.data,primary)==0&&std::strcmp(values_.secondary.data,secondary)==0)return;
     std::memcpy(values_.primary.data,primary,sizeof primary);
     std::memcpy(values_.secondary.data,secondary,sizeof secondary);
     values_.primary_count=primary_count;values_.secondary_count=secondary_count;
-    available_=good;set_dirty();
+    rails_=rails;available_=good;set_dirty();
 }
 void Meter::paint(Painter& p){
     const auto r=screen_rect();
@@ -48,7 +54,7 @@ void Meter::paint(Painter& p){
         for(unsigned k=0;k<geom::segments;++k)
             p.fill_rectangle(Rect{Coord(r.left()+4+3*k),Coord(r.top()+3+13*j),2,10},available_&&k<count?lit:dim);
         const auto text=j?values_.secondary:values_.primary;
-        const Style s{font::fixed_5x8,Color::black(),available_?lit:Color::grey()};
+        const Style s{font::fixed_5x8,Color::black(),rails_?Color::red():available_?lit:Color::grey()};
         p.draw_string(Point{Coord(r.left()+186),Coord(r.top()+4+13*j)},s,std::string_view{text.data});
     }
 }
@@ -97,7 +103,7 @@ void NativeView::set_profile(std::string_view name,bool running){
     char line[48]{};label(line,sizeof line,name);profile_.set_text(line);
     if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
 }
-void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record){
+void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails){
     if(slot>=geom::visible_rows)return;
     auto& row=rows_[slot];char nm[16]{},fq[21]{};label(nm,sizeof nm,name);label(fq,sizeof fq,range);
     if(!row.initialized||std::strcmp(nm,row.name_cache)){row.name.set_text(nm);std::memcpy(row.name_cache,nm,sizeof nm);}
@@ -106,7 +112,7 @@ void NativeView::present(unsigned slot,std::string_view name,std::string_view ra
     if(!row.initialized||row.sound!=audio){row.sound=audio;row.audio.set_text(audio?"SND":"MUT");}
     row.initialized=true;
     row.name.set_focusable(true);row.audio.set_focusable(true);row.enable.set_focusable(true);
-    row.meter.present(enabled?record:empty_record());
+    row.meter.present(enabled?record:empty_record(),enabled?rails:0);
 }
 void NativeView::clear(unsigned slot){
     if(slot>=geom::visible_rows)return;
