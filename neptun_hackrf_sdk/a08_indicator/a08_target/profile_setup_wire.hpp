@@ -11,7 +11,7 @@ namespace w=neptun_ipc;
 constexpr size_t bytes=256;
 constexpr uint8_t ready=0xa6;
 static_assert(sizeof(double)==8 && std::numeric_limits<double>::is_iec559,"binary64");
-struct Identity {uint64_t epoch{};uint32_t index{},count{};};
+struct Identity {uint64_t epoch{};uint32_t index{},count{};bool audio_clock{};};
 inline bool valid(Identity i){return i.epoch&&i.count&&i.index<i.count;}
 inline void put_double(uint8_t* p,double v){
     uint64_t u;std::memcpy(&u,&v,sizeof u);w::put64(p,u);
@@ -36,7 +36,7 @@ inline bool encode(uint8_t (&p)[bytes],Identity id,const c::Settings& s,
     static_assert(sizeof v==168,"full settings");
     for(size_t i=0;i<21;++i)put_double(p+64+8*i,v[i]);
     w::put32(p+232,s.avg_scale.segments);w::put32(p+236,s.act_scale.segments);
-    w::put32(p+252,w::checksum(p+1,251));p[0]=ready;return true;
+    p[240]=id.audio_clock?1:0;w::put32(p+252,w::checksum(p+1,251));p[0]=ready;return true;
 }
 inline bool decode(const uint8_t (&p)[bytes],Identity expected,c::Settings& out,
                    neptun_core::Hz lo,neptun_core::Hz hi){
@@ -44,7 +44,8 @@ inline bool decode(const uint8_t (&p)[bytes],Identity expected,c::Settings& out,
        w::get32(p+4)!=expected.index||w::get32(p+8)!=expected.count||
        w::get64(p+12)!=expected.epoch||p[60]>2||p[61]>1||p[62]||p[63]||
        w::get32(p+252)!=w::checksum(p+1,251))return false;
-    for(size_t i=240;i<252;++i)if(p[i])return false;
+    if(p[240]!=(expected.audio_clock?1:0))return false;
+    for(size_t i=241;i<252;++i)if(p[i])return false;
     const auto start=w::get64(p+36),stop=w::get64(p+44);
     if(start>uint64_t(INT64_MAX)||stop>uint64_t(INT64_MAX))return false;
     c::Settings s{};
@@ -65,19 +66,19 @@ inline bool decode(const uint8_t (&p)[bytes],Identity expected,c::Settings& out,
 // CORE request. Acknowledgement is distinct from an accepted configuration.
 constexpr uint8_t acknowledged=0xa7;
 inline Identity identity(const uint8_t (&p)[bytes]){
-    return {w::get64(p+12),w::get32(p+4),w::get32(p+8)};
+    return {w::get64(p+12),w::get32(p+4),w::get32(p+8),p[240]==1};
 }
 inline void ack(uint8_t (&p)[bytes],Identity id,bool ok){
     for(size_t i=0;i<bytes;++i)p[i]=0;
     p[1]='N';p[2]='A';p[3]=1;
     w::put32(p+4,id.index);w::put32(p+8,id.count);w::put64(p+12,id.epoch);
-    p[20]=ok?1:2;w::put32(p+252,w::checksum(p+1,251));p[0]=acknowledged;
+    p[20]=ok?1:2;p[21]=id.audio_clock?1:0;w::put32(p+252,w::checksum(p+1,251));p[0]=acknowledged;
 }
 inline bool accept_ack(const uint8_t (&p)[bytes],Identity id){
     if(!valid(id)||p[0]!=acknowledged||p[1]!='N'||p[2]!='A'||p[3]!=1||
        w::get32(p+4)!=id.index||w::get32(p+8)!=id.count||w::get64(p+12)!=id.epoch||
-       p[20]!=1||w::get32(p+252)!=w::checksum(p+1,251))return false;
-    for(size_t i=21;i<252;++i)if(p[i])return false;
+       p[20]!=1||p[21]!=(id.audio_clock?1:0)||w::get32(p+252)!=w::checksum(p+1,251))return false;
+    for(size_t i=22;i<252;++i)if(p[i])return false;
     return true;
 }
 class Window {
