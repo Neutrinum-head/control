@@ -35,7 +35,7 @@ namespace ps=neptun_indicator::profile_setup;
 namespace ni=neptun_indicator::native_ipc;
 namespace aa=neptun_indicator::audio_ack;
 // One ownership transfer, using the pinned native push_view API.
-static __attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
+__attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
     nav.push_view(std::unique_ptr<View>(v));
 }
 class ControllerView final:public NativeView {
