@@ -2,13 +2,13 @@
 #pragma once
 namespace neptun_a05 {
 // Field identities are shared with existing A05 editor; display order is independent.
-constexpr unsigned field_count=22,quick_count=10,setup_count=12;
+constexpr unsigned field_count=22,quick_count=10,setup_count=10;
 constexpr bool quick_field(unsigned id){
     return id<=3||id==7||id==8||id==9||id==15||id==17||id==18;
 }
 constexpr unsigned setup_field(unsigned ordinal){
     for(unsigned id=0;id<field_count;++id)
-        if(!quick_field(id)){if(!ordinal)return id;--ordinal;}
+        if(id<20&&!quick_field(id)){if(!ordinal)return id;--ordinal;}
     return field_count;
 }
 constexpr unsigned quick_field_at(unsigned ordinal){

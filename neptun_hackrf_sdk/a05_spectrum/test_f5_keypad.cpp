@@ -31,7 +31,7 @@ int main(){
     bool seen[field_count]{};
     for(unsigned n=0;n<quick_count;++n){const auto f=quick_field_at(n);assert(f<field_count&&quick_field(f)&&!seen[f]);seen[f]=true;}
     for(unsigned n=0;n<setup_count;++n){const auto f=setup_field(n);assert(f<field_count&&!quick_field(f)&&!seen[f]);seen[f]=true;}
-    for(bool v:seen)assert(v);
+    for(unsigned i=0;i<field_count;++i)assert(seen[i]==(i<20));
     assert(quick_field_at(quick_count)==field_count&&setup_field(setup_count)==field_count);
     std::cout<<"F5_KEYPAD_FIELD_OWNERSHIP_HOST_PASS\n";
 }

@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+namespace neptun_a05 {
+inline bool setup_numeric(unsigned id){return id==6||id==10||id==12||id==13||id==19;}
+inline int64_t setup_value(const neptun_config::Channel& c,const neptun_cal::Reference& r,const Markers& m,unsigned id){
+    if(id==12)return int64_t(r.khz)*1000;
+    return int64_t(id==6?c.average:id==10?int(neptun_config::fft_size(c)):id==13?-int(r.input_dbm):-int(m.level))*1000000;
+}
+// Negative-only levels use an explicitly labelled positive magnitude keypad.
+// Validate a candidate atomically; the caller invalidates old RF captures.
+inline bool edit_setup_value(neptun_config::Channel& c,neptun_cal::Reference& r,Markers& m,unsigned id,int d,bool select,int64_t n){
+    if(id>=20||quick_field(id)||id==14)return false;
+    auto nc=c;auto nr=r;auto nm=m;
+    if(n>=0){
+        if(!setup_numeric(id))return false;
+        if(id==12){
+            if(apply_number(nc,nr.khz,nm,id,n)!=NumberResult::Ok)return false;
+        }else{
+            if(n>2048000000LL||n%1000000)return false;
+            const unsigned v=unsigned(n/1000000);
+            if(id==6){if(v>8)return false;nc.average=uint8_t(v);}
+            else if(id==10){if(v!=256&&v!=512&&v!=1024&&v!=2048)return false;
+                nc.fft_shift=v==256?0:v==512?1:v==1024?2:3;
+                if(nc.average>(8u>>nc.fft_shift))nc.average=8u>>nc.fft_shift;
+            }else if(id==13){if(v<20||v>120)return false;nr.input_dbm=-int(v);}
+            else {if(v>80)return false;nm.level=-int(v);}
+        }
+    }else{
+        if(select)d=1;
+        if(!d)return false;
+        if(d>32)d=32;
+        if(d< -32)d=-32;
+        const int sign=d>0?1:-1;
+        for(unsigned i=0;i<unsigned(d>0?d:-d);++i){
+            if(id==11)nr.enabled=!nr.enabled;
+            else if(id==12)nr.khz=neptun_config::adjust(nr.khz,sign,nc.step_khz,0,neptun_config::max_khz);
+            else if(id==13){int v=nr.input_dbm+sign;if(v>=-120&&v<=-20)nr.input_dbm=v;}
+            else if(id==16)nm.mode=uint8_t((nm.mode+(sign>0?1u:3u))%4u);
+            else if(id==19){int v=nm.level+sign;if(v>=-80&&v<=0)nm.level=v;}
+            else neptun_config::edit_draft(nc,id,sign);
+            if(!settings_valid(nc,nr,nm))return false;
+        }
+    }
+    if(!settings_valid(nc,nr,nm))return false;
+    c=nc;r=nr;m=nm;return true;
+}
+}
