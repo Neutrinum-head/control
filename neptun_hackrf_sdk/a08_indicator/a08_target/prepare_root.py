@@ -21,7 +21,7 @@ s=p.read_text()
 for key,entry in [("EXTCPPSRC","external/neptun_indicator/main.cpp"),("EXTAPPLIST","neptun_indicator")]:
     s,n=re.subn(r"(set\("+key+r"\s*\n)",lambda m:m.group(1)+"\t"+entry+"\n",s)
     assert n==1,key
-s+='\nset_source_files_properties(external/neptun_indicator/main.cpp PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining")\n'
+s+='\nset_source_files_properties(external/neptun_indicator/main.cpp PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-I/core_pin")\n'
 p.write_text(s)
 # The tier generator scans literal section attributes; use the actual source
 # rather than a wrapper, and keep its includes resolvable from the pinned tree.
@@ -32,4 +32,4 @@ changes=git("status","--porcelain")
 allowed={"firmware/application/external/external.cmake","firmware/application/external/external_tier0.ld","firmware/application/external/external_tier1.ld","firmware/application/external/external_tier2.ld","firmware/application/external/neptun_indicator/"}
 assert all(l[3:] in allowed for l in changes.splitlines()),changes
 Path("evidence/root_registration.txt").write_text(changes)
-print("RC1_REGISTERED_ROOT_ONLY")
+print("RC1_REGISTERED_COMBINED_ROOT")
