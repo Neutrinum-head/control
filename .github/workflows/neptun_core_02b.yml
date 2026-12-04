@@ -3,14 +3,20 @@ on:
   push:
     branches: [work/neptun-core]
     paths: ['neptun_hackrf_sdk/core_02b/**', '.github/workflows/neptun_core_02b.yml']
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths: ['neptun_hackrf_sdk/core_02b/**', '.github/workflows/neptun_core_02b.yml']
 permissions:
   contents: read
 jobs:
   host:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-core')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: PRE-CODE and immutable source guard
@@ -25,5 +31,51 @@ jobs:
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_ipc.cpp -o /tmp/core02b
             /tmp/core02b
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_shared.cpp -o /tmp/core02b_shared
+            /tmp/core02b_shared
           done
           echo HOST_ONLY_NOT_TARGET_ABI
+  arm:
+    needs: host
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-core'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        id: image_cache
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify cached toolchain and compile both cores
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$CACHE_HIT" = true
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          test "$(docker image inspect --format '{{.Id}}' neptun-toolchain:infra01)" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          mkdir -p evidence
+          docker run --rm --network none -v "$PWD":/work -w /work --entrypoint /bin/sh neptun-toolchain:infra01 -ec '
+            test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1
+            for cpu in cortex-m0 cortex-m4; do
+              extra=""
+              if [ "$cpu" = cortex-m4 ]; then extra="-mfpu=fpv4-sp-d16 -mfloat-abi=hard"; fi
+              arm-none-eabi-g++ -mcpu=$cpu -mthumb $extra -Os -std=c++17 -ffunction-sections -fdata-sections -fno-common -fno-rtti -fno-exceptions -fno-ipa-cp -fno-ipa-sra -fno-partial-inlining -fstack-usage -c neptun_hackrf_sdk/core_02b/arm_probe.cpp -o evidence/$cpu.o
+              arm-none-eabi-size -A evidence/$cpu.o > evidence/$cpu.size
+              arm-none-eabi-nm -u evidence/$cpu.o > evidence/$cpu.imports
+              arm-none-eabi-objdump -dr evidence/$cpu.o > evidence/$cpu.disassembly
+              arm-none-eabi-readelf -A evidence/$cpu.o > evidence/$cpu.attributes
+              grep -q "\bdmb\b" evidence/$cpu.disassembly
+            done
+          '
+          cat evidence/*.size evidence/*.imports evidence/*.su
+          echo ISOLATED_ARM_COMPILE_NOT_SDK_INTEGRATION
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CORE02B3-ARM-evidence
+          path: evidence/
