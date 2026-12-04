@@ -28,7 +28,7 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
           python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py
           r=neptun_hackrf_sdk/a08_indicator
-          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp" "$r/a08_5/test_presentation_adapter.cpp" "$r/a08_live/test_native_samples.cpp"; do
+          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp" "$r/a08_5/test_presentation_adapter.cpp" "$r/a08_live/test_native_samples.cpp" "$r/a08_target/test_profile_editor.cpp"; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
               g++ -std=c++17 -Wall -Wextra -Werror $flags "$src" -o /tmp/a08_target
               /tmp/a08_target
