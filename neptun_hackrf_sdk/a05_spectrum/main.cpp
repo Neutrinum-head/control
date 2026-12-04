@@ -291,7 +291,8 @@ public:
                 const unsigned layer=neptun_a05::pixel_layer(next_runs_[col],col,row,unsigned(h),vertical,horizontal,tick);
                 column_buf_[row]=layer==3?Color::yellow():layer==2?Color::cyan():layer==1?Color::grey():Color::black();
             }
-            portapack::display.draw_pixels(Rect{x+int(col),top,1,h},column_buf_,unsigned(h));
+            portapack::display.start_pixels(Rect{x+int(col),top,1,h});
+            portapack::display.stream_pixels(column_buf_,unsigned(h));
             old_runs_[col]=next_runs_[col];
         }
         last_m1_=m1;last_m2_=m2;last_peak_col_=peak_col;last_peak_top_=peak_top;last_horizontal_=horizontal;
@@ -368,7 +369,7 @@ private:
     void cancel_setup();
     void change_setting(int d);
     void save_measurement();
-    Text setup_title{{4,0,232,16},"SETUP / RF OFF       A05-F5"};
+    Text setup_title{{4,0,232,16},"SETUP / RF OFF    A05-F5-F1"};
     Text setup_row{{4,36,232,16},"START"};
     Text setup_value{{4,56,232,16},"---"};
     Text setup_range{{4,76,232,16},"---"};
