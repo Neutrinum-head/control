@@ -55,6 +55,43 @@ jobs:
           image=neptun-toolchain:infra01
           test "$(docker image inspect --format '{{.Id}}' "$image")" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
           docker run --rm --network none --entrypoint /bin/sh "$image" -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1; arm-none-eabi-gcc --version'
+      - name: Prepare audited transient standalone source
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY'
+          import pathlib, shutil, difflib
+          src=pathlib.Path('neptun_hackrf_sdk/a08_indicator')
+          dst=pathlib.Path('/tmp/a08-arm-src/a08_indicator')
+          assert not dst.exists()
+          for name in ('indicator_math.hpp','test_indicator_math.cpp','a08_3/block_moments.hpp','a08_3/test_block_moments.cpp','a08_3b/arm_probe.cpp'):
+              target=dst/name
+              target.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copyfile(src/name,target)
+          f=dst/'indicator_math.hpp'
+          before=f.read_text()
+          after=before
+          for old,new in (
+              ('std::max(1.0,mean)','std::max<double>(1.0,mean)'),
+              ('std::max(0.0,p-a*a)','std::max<double>(0.0,p-a*a)'),
+              ('std::clamp((l.db-s.low)/s.step,0.0,double(s.segments))','std::clamp<double>((l.db-s.low)/s.step,0.0,double(s.segments))'),
+              ('std::clamp((l.db-c.low)/(c.high-c.low),0.0,1.0)','std::clamp<double>((l.db-c.low)/(c.high-c.low),0.0,1.0)')):
+              assert after.count(old)==1, old
+              after=after.replace(old,new)
+          f.write_text(after)
+          diff=''.join(difflib.unified_diff(before.splitlines(True),after.splitlines(True),fromfile='immutable',tofile='standalone'))
+          assert len([x for x in diff.splitlines() if x.startswith('+') and not x.startswith('+++')])==4
+          pathlib.Path('evidence/compatibility.diff').write_text(diff)
+          print(diff)
+          for name in ('a08_3/block_moments.hpp','a08_3b/arm_probe.cpp'):
+              assert (dst/name).read_bytes()==(src/name).read_bytes()
+          PY
+          for src in /tmp/a08-arm-src/a08_indicator/test_indicator_math.cpp /tmp/a08-arm-src/a08_indicator/a08_3/test_block_moments.cpp; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror $flags "$src" -o /tmp/a08_staged
+              /tmp/a08_staged
+            done
+          done
       - name: Standalone ARM object comparison
         run: |
           set -euo pipefail
@@ -63,11 +100,12 @@ jobs:
             exit 0
           fi
           mkdir -p evidence
-          docker run --rm --network none -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec '
+          docker run --rm --network none -v /tmp/a08-arm-src:/sdk:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec '
             for mode in 0 1; do
               arm-none-eabi-g++ -std=gnu++17 -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -O3 -falign-functions=16 -fno-math-errno --specs=nano.specs -fsingle-precision-constant -ffunction-sections -fdata-sections -fno-common -fno-rtti -fno-exceptions -fstack-usage -DA08_PROBE_FLOAT=$mode -c /sdk/a08_indicator/a08_3b/arm_probe.cpp -o /evidence/path$mode.o
               arm-none-eabi-size -A /evidence/path$mode.o
               arm-none-eabi-nm -u /evidence/path$mode.o
+              arm-none-eabi-nm -S --size-sort -C /evidence/path$mode.o
               arm-none-eabi-readelf -A /evidence/path$mode.o
               arm-none-eabi-objdump -dr /evidence/path$mode.o > /evidence/path$mode.dis
               grep -Ei "vsqrt|\\bblx?\\b" /evidence/path$mode.dis || true
