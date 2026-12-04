@@ -44,7 +44,7 @@ jobs:
     needs: source
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -119,6 +119,17 @@ jobs:
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_root.py
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
+      - name: Full link of PRELINK-qualified internal M0 root
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py
+      - name: Unchanged P04 M0 static and P05 stock firmware gates
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p04/validate_m0.py reference/mayhem/build/firmware/application/application.elf mayhem/build/firmware/application/application.elf neptun_indicator mayhem/build/firmware/application/neptun_indicator.ppma | tee evidence/root_m0_static.json
+          python3 neptun_hackrf_sdk/p05/firmware_qa.py A08_root_firmware_qa.json
+          echo INTERNAL_M0_BASELINE_ONLY_NO_DEPLOYABLE_RC1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
