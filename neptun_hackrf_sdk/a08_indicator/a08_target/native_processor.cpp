@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Actual external-only INDICATOR processor, one serialized image owner.
+// Internal target pending M0 controller, selected-band and audio qualification.
+#include "event_m4.hpp"
+#include "baseband_processor.hpp"
+#include "portapack_shared_memory.hpp"
+#include "profile_setup_wire.hpp"
+#include "native_capture_probe.cpp"
+#include "/core_pin/core_audio/audio_service.hpp"
+#include <memory>
+#include <new>
+
+namespace {
+namespace cfg=neptun_indicator::profile_setup;
+namespace bt=neptun_indicator::bench_transaction;
+namespace ch=neptun_indicator::channel;
+namespace ipc=neptun_ipc;
+static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
+bt::Stamp stamp(){
+    static uint32_t previous=chTimeNow();
+    static uint64_t ticks=0;
+    const uint32_t now=chTimeNow(),delta=now-previous;
+    if(delta>0x7fffffffu||ticks>UINT64_MAX-delta)return {};
+    ticks+=delta;previous=now;
+    const uint64_t seconds=ticks/CH_FREQUENCY;
+    if(seconds>UINT64_MAX/1000000u-1)return {};
+    const uint64_t us=seconds*1000000u+(ticks%CH_FREQUENCY)*1000000u/CH_FREQUENCY;
+    return {true,ticks,us,CH_FREQUENCY};
+}
+class Processor final:public BasebandProcessor {
+public:
+    Processor():owns_(setup_.empty()&&neptun_rx::dma_inactive()&&neptun_audio::released()){}
+    void execute(const buffer_c8_t&) override {}
+    void on_message(const Message* const msg) override {
+        if(!owns_||fault_||!msg)return;
+        if(msg->id==Message::ID::SpectrumStreamingConfig){
+            const auto mode=static_cast<const SpectrumStreamingConfigMessage*>(msg)->mode;
+            if(mode==SpectrumStreamingConfigMessage::Mode::Stopped){if(!configured_)configure();return;}
+            if(mode==SpectrumStreamingConfigMessage::Mode::Running){capture();return;}
+        }
+        if(msg->id==Message::ID::AudioBeep){
+            const auto* tone=static_cast<const AudioBeepMessage*>(msg);
+            const bool rx_idle=!(LPC_GPDMA->CH[portapack::i2s0_rx_gpdma_channel_number].CONFIG&((1u<<0)|(1u<<17)));
+            // Clock lease is asserted by the exclusive M0 codec owner at setup.
+            // It is not inferred from the message or a successful compilation.
+            if(!configured_||!audio_clock_||!rx_idle||tone->sample_rate!=neptun_audio::sample_rate||
+               tone->duration_ms!=10||neptun_audio::play(tone->freq,true,audio_clock_)!=neptun_audio::ToneStatus::Complete)
+                fault_=true;
+            return;
+        }
+        if(msg->id==Message::ID::RequestSignal){
+            const auto* request=static_cast<const RequestSignalMessage*>(msg);
+            if(request->signal==RequestSignalMessage::Signal::BeepStopRequest&&!neptun_audio::released())fault_=true;
+        }
+    }
+    bool retire(){
+        if(!owns_||fault_||!neptun_audio::released()||neptun_rx::ownership_fault||
+           !neptun_rx::dma_inactive()||
+           (neptun_rx::initialized&&(!neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE)))return false;
+        if(producer_.state()==ipc::State::Ready&&!producer_.close(true))return false;
+        if(producer_.state()!=ipc::State::Idle)return false;
+        states_.reset();return wire_.clear_after_release(true);
+    }
+private:
+    void configure(){
+        uint8_t record[cfg::bytes];
+        if(!setup_.snapshot(record,cfg::ready)){fault_=true;return;}
+        const auto id=cfg::identity(record);
+        ch::Settings settings{};
+        bool ok=cfg::decode(record,id,settings,0,7000000000LL)&&id.index==next_;
+        if(ok&&next_==0){
+            ok=id.count<=SIZE_MAX/sizeof(ch::State);
+            if(ok)states_.reset(new(std::nothrow) ch::State[id.count]);
+            ok=ok&&bool(states_);
+            if(ok){epoch_=id.epoch;count_=id.count;profile_=settings.profile_generation;audio_clock_=id.audio_clock;}
+        }
+        ok=ok&&states_&&id.epoch==epoch_&&id.count==count_&&
+            id.audio_clock==audio_clock_&&settings.profile_generation==profile_&&next_<count_;
+        if(ok)for(uint32_t i=0;i<next_;++i)if(states_[i].settings().id==settings.id)ok=false;
+        if(ok)ok=states_[next_].configure(settings,0,7000000000LL)&&states_[next_].set_running(true);
+        if(ok){++next_;configured_=next_==count_;}
+        cfg::ack(record,id,ok);
+        if(!setup_.publish(record,cfg::ready)||!ok)fault_=true;
+    }
+    void capture(){
+        if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
+        if(producer_.state()==ipc::State::Idle&&!producer_.open(epoch_)){fault_=true;return;}
+        uint8_t record[64],payload[36];ipc::IndicatorRequest request{};
+        const ipc::Identity next{epoch_,transaction_+1};
+        if(!wire_.snapshot(ipc::Kind::Request,next,record,sizeof record)||
+           !ipc::decode(record,sizeof record,ipc::Kind::Request,next,payload,sizeof payload)||
+           !ipc::unpack_request(payload,request)){fault_=true;return;}
+        ch::State* selected=nullptr;
+        for(uint32_t i=0;i<count_;++i)if(states_[i].settings().id==request.channel){selected=&states_[i];break;}
+        // Existing F7 raw receive capture uses 20 MS/s. The M0 owner must
+        // qualify the selected band's actual coverage and applied rate first.
+        // No background is learned implicitly; no GUARD baseline is invented.
+        if(!selected||!bt::serve_native_lab(producer_,*selected,sequence_,{true,false,20000000},stamp)){
+            fault_=true;return;
+        }
+        ++transaction_;
+    }
+    cfg::Window setup_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
+    ipc::SharedWindow wire_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
+    ipc::IndicatorProducer producer_{wire_};
+    std::unique_ptr<ch::State[]> states_{};
+    uint64_t epoch_{},profile_{},sequence_{};
+    uint32_t count_{},next_{},transaction_{};
+    bool owns_{},configured_{},fault_{},audio_clock_{};
+};
+}
+int main(){
+    bool retired=false;
+    {
+        auto owner=std::unique_ptr<Processor>(new Processor());
+        auto* processor=owner.get();
+        EventDispatcher dispatcher{std::move(owner)};
+        dispatcher.run();
+        retired=processor->retire();
+    }
+    if(retired){ipc::shared_barrier();shared_memory.clear_baseband_ready();ipc::shared_barrier();}
+    return 0;
+}
