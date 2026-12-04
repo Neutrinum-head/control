@@ -5,6 +5,19 @@ from pathlib import Path
 def compile_root():
     root=Path("/havoc")
     rows=json.loads((root/"build/compile_commands.json").read_text())
+    # Scope proof: size optimization must not leak into stock M4 modes.
+    def effective_opt(suffix):
+        matches=[r for r in rows if r["file"].endswith(suffix)]
+        assert len(matches)==1,suffix
+        argv=matches[0].get("arguments") or shlex.split(matches[0]["command"])
+        flags=[x for x in argv if x in ("-O","-O0","-O1","-O2","-O3","-Os","-Og","-Ofast")]
+        assert flags,suffix
+        return flags[-1]
+    scope={"NIN1":effective_opt("/baseband/proc_neptun_indicator.cpp"),
+           "PSAN":effective_opt("/baseband/proc_spec_an.cpp")}
+    assert scope=={"NIN1":"-Os","PSAN":"-O3"},scope
+    Path("/evidence/m4_optimization_scope.json").write_text(json.dumps(scope,indent=2)+"\n")
+    print("A08_M4_OPTIMIZATION_SCOPE_PASS",scope)
     matches=[r for r in rows if r["file"].endswith("/external/neptun_indicator/main.cpp")]
     assert len(matches)==1
     row=matches[0]
