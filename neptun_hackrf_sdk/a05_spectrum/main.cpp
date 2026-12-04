@@ -236,7 +236,7 @@ public:
     M4LabView(const M4LabView&)=delete;
     M4LabView& operator=(const M4LabView&)=delete;
     ~M4LabView() override {shutdown_owned();}
-    std::string title() const override {return "NEPTUN A05-F4";}
+    std::string title() const override {return "NEPTUN A05-F4-F1";}
     void focus() override {if(plot.keypad_active())plot.focus();else if(setup_)setup_step.focus();else if(live_running_)stop_button.focus();else start_button.focus();}
 private:
     LabState state_{LabState::Cold};
@@ -323,6 +323,7 @@ private:
         char line[30];axis_hz(line,hz,prefix);t.set(std::string_view{line});
     }
     void bind_button(Button& b);
+    void bind_exit(NavigationView& nav);
     void button_selected(Button& b);
     void load_profile();
 };
@@ -339,13 +340,16 @@ M4LabView::M4LabView(NavigationView& nav){
     bind_button(setup_save);
     bind_button(start_button);
     bind_button(stop_button);
-    exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
+    bind_exit(nav);
     plot.set_channel(channel_);
     if(const auto* why=live_block_reason())status.set(why);
     visibility();start_button.focus();
 }
-__attribute__((noipa)) void M4LabView::bind_button(Button& b){
+__attribute__((noipa,flatten)) void M4LabView::bind_button(Button& b){
     b.on_select=[this](Button& button){button_selected(button);};
+}
+__attribute__((noipa,flatten)) void M4LabView::bind_exit(NavigationView& nav){
+    exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
 }
 __attribute__((noipa)) void M4LabView::button_selected(Button& b){
     if(&b==&setup_button){setup_open();}
@@ -833,7 +837,7 @@ extern "C" {
 __attribute__((section(".external_app.app_neptun_ui_lab.application_information"),used))
 application_information_t _application_information_neptun_ui_lab={
     (uint8_t*)0,ui::external_app::neptun_ui_lab::initialize_app,
-    CURRENT_HEADER_VERSION,VERSION_MD5,"NEPTUN A05-F4",
+    CURRENT_HEADER_VERSION,VERSION_MD5,"NEPTUN A05-F4-F1",
     {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
      0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},
     ui::Color::cyan().v,app_location_t::UTILITIES,-1,{'N','M','E','2'},0

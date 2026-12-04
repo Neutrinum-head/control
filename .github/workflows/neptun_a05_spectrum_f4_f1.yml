@@ -1,0 +1,910 @@
+name: NEPTUN A05-F4-F1 SPECTRUM callback correction
+on:
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/neptun_a05_spectrum_f4_f1.yml'
+      - 'neptun_hackrf_sdk/a05_spectrum/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: neptun-sdk-infra01
+  cancel-in-progress: false
+jobs:
+  ui-lab:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/neptun-spectrum' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout SDK sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Early Git history and protected-source guard
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            test "$(git rev-parse --is-shallow-repository)" = false
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            git cat-file -e 'b97664eea6dbded5831ebd759e70f50a95be84b3^{commit}'
+            git merge-base --is-ancestor 'b97664eea6dbded5831ebd759e70f50a95be84b3' HEAD
+            git diff --exit-code 'b97664eea6dbded5831ebd759e70f50a95be84b3' -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06a_f3
+            git cat-file -e '6cb7f24220f3f4b5280aac7a3138947bf683a3b4^{commit}'
+            git merge-base --is-ancestor '6cb7f24220f3f4b5280aac7a3138947bf683a3b4' HEAD
+            git diff --exit-code '6cb7f24220f3f4b5280aac7a3138947bf683a3b4' -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p06e4c1 neptun_hackrf_sdk/p06e4c2 .github/workflows/neptun_sdk_p06e4c2_memory.yml
+            git cat-file -e '48a95077cc8a5e48e4ced01fe061fd37538496b6^{commit}'
+            git merge-base --is-ancestor '48a95077cc8a5e48e4ced01fe061fd37538496b6' HEAD
+            git diff --exit-code '48a95077cc8a5e48e4ced01fe061fd37538496b6' -- neptun_hackrf_sdk/p06e4c2_f1 .github/workflows/neptun_sdk_p06e4c2_f1_memory.yml
+            git cat-file -e 'd95df70d2f4fcd67f2f655f7610288c1a5a79878^{commit}'
+            git merge-base --is-ancestor 'd95df70d2f4fcd67f2f655f7610288c1a5a79878' HEAD
+            git diff --exit-code 'd95df70d2f4fcd67f2f655f7610288c1a5a79878' -- neptun_hackrf_sdk/p06e4c2_f2 .github/workflows/neptun_sdk_p06e4c2_f2_memory.yml
+            git cat-file -e '369f0be356e0ca7415f15d187754df5e9cc91ed4^{commit}'
+            git merge-base --is-ancestor '369f0be356e0ca7415f15d187754df5e9cc91ed4' HEAD
+            git diff --exit-code '369f0be356e0ca7415f15d187754df5e9cc91ed4' -- neptun_hackrf_sdk/p06e4c2_f3 .github/workflows/neptun_sdk_p06e4c2_f3_memory.yml
+            git cat-file -e '2327f58d0fa28c40dbeb87bb0950d2d3f7f9493a^{commit}'
+            git merge-base --is-ancestor '2327f58d0fa28c40dbeb87bb0950d2d3f7f9493a' HEAD
+            git diff --exit-code '2327f58d0fa28c40dbeb87bb0950d2d3f7f9493a' -- neptun_hackrf_sdk/p06e4c2_f4 .github/workflows/neptun_sdk_p06e4c2_f4_memory.yml
+            git cat-file -e '159c10af6ca0a23b2250b27b8d1755f76f74e505^{commit}'
+            git merge-base --is-ancestor '159c10af6ca0a23b2250b27b8d1755f76f74e505' HEAD
+            git diff --exit-code '159c10af6ca0a23b2250b27b8d1755f76f74e505' -- neptun_hackrf_sdk/p06e4c2_f4_f2 neptun_hackrf_sdk/p06e4c2_f5a .github/workflows/neptun_sdk_p06e4c2_f4_f2_memory.yml .github/workflows/neptun_sdk_p06e4c2_f5a_ipc.yml
+            git cat-file -e '7cb7166cd60bb6f5063b7c6e3f5a5a99f3dae40f^{commit}'
+            git merge-base --is-ancestor '7cb7166cd60bb6f5063b7c6e3f5a5a99f3dae40f' HEAD
+            git diff --exit-code '7cb7166cd60bb6f5063b7c6e3f5a5a99f3dae40f' -- neptun_hackrf_sdk/p06e4c2_f5b .github/workflows/neptun_sdk_p06e4c2_f5b_memory.yml
+            git cat-file -e '19d973a687c50b59cace354611a3eca89c9ff1e4^{commit}'
+            git merge-base --is-ancestor '19d973a687c50b59cace354611a3eca89c9ff1e4' HEAD
+            git diff --exit-code '19d973a687c50b59cace354611a3eca89c9ff1e4' -- neptun_hackrf_sdk/p06e4c2_f6 .github/workflows/neptun_sdk_p06e4c2_f6_memory.yml
+            git cat-file -e 'f3556a4b14228c94b0a5d44bd4b56c4de0f4dc9a^{commit}'
+            git merge-base --is-ancestor 'f3556a4b14228c94b0a5d44bd4b56c4de0f4dc9a' HEAD
+            git diff --exit-code 'f3556a4b14228c94b0a5d44bd4b56c4de0f4dc9a' -- neptun_hackrf_sdk/p06e4c2_f6_f1 .github/workflows/neptun_sdk_p06e4c2_f6_f1_memory.yml
+            git cat-file -e '189f8ea4b74ca228752ae1d0f1a75e102c9cfc66^{commit}'
+            git merge-base --is-ancestor '189f8ea4b74ca228752ae1d0f1a75e102c9cfc66' HEAD
+            git diff --exit-code '189f8ea4b74ca228752ae1d0f1a75e102c9cfc66' -- neptun_hackrf_sdk/p06e4c2_f6_f2 .github/workflows/neptun_sdk_p06e4c2_f6_f2_memory.yml
+            git diff --exit-code '93871c82050eedbc23564e8c11cc8c1c7e033138' -- neptun_hackrf_sdk/p07a .github/workflows/neptun_sdk_p07a_spectrum.yml neptun_hackrf_sdk/profile_contract
+            git cat-file -e '97888e3c5e7190ba7d8bfaf42d45315571694975^{commit}'
+            git merge-base --is-ancestor '97888e3c5e7190ba7d8bfaf42d45315571694975' HEAD
+            git diff --exit-code '97888e3c5e7190ba7d8bfaf42d45315571694975' -- neptun_hackrf_sdk/p08a .github/workflows/neptun_sdk_p08a_profiles.yml
+            git cat-file -e 'aab73934635245fef13c480fa22003ee80047f66^{commit}'
+            git merge-base --is-ancestor 'aab73934635245fef13c480fa22003ee80047f66' HEAD
+            git diff --exit-code 'aab73934635245fef13c480fa22003ee80047f66' -- neptun_hackrf_sdk/p08a_f1 .github/workflows/neptun_sdk_p08a_f1_profiles.yml
+            git cat-file -e '9862aa8ec56129269d8c79f297c32b54da856b6b^{commit}'
+            git merge-base --is-ancestor '9862aa8ec56129269d8c79f297c32b54da856b6b' HEAD
+            git diff --exit-code '9862aa8ec56129269d8c79f297c32b54da856b6b' -- neptun_hackrf_sdk/p08a_f2 .github/workflows/neptun_sdk_p08a_f2_profiles.yml neptun_hackrf_sdk/pre_code_audit
+            git cat-file -e 'd6f17b93b51d073d0365199c47765829f429de7f^{commit}'
+            git merge-base --is-ancestor 'd6f17b93b51d073d0365199c47765829f429de7f' HEAD
+            git diff --exit-code 'd6f17b93b51d073d0365199c47765829f429de7f' -- neptun_hackrf_sdk/a03 .github/workflows/neptun_sdk_a03.yml
+            git cat-file -e '05a6fe28b2d27ee231edfb59c2ee234c14605229^{commit}'
+            git merge-base --is-ancestor '05a6fe28b2d27ee231edfb59c2ee234c14605229' HEAD
+            git diff --exit-code '05a6fe28b2d27ee231edfb59c2ee234c14605229' -- neptun_hackrf_sdk/a03_f1 .github/workflows/neptun_sdk_a03_f1.yml
+            git cat-file -e '765bacbe296a96b367ef904c5b41ee39f66dea61^{commit}'
+            git merge-base --is-ancestor '765bacbe296a96b367ef904c5b41ee39f66dea61' HEAD
+            git diff --exit-code '765bacbe296a96b367ef904c5b41ee39f66dea61' -- neptun_hackrf_sdk/a03_f2 .github/workflows/neptun_sdk_a03_f2.yml
+            echo GIT_HISTORY_AND_PROTECTED_SOURCES_PASS
+          } 2>&1 | tee evidence/E4B_git_preflight.log
+      - name: Check exact P04 validator hashes
+        working-directory: neptun_hackrf_sdk/p04
+        run: |
+          sha256sum -c <<'EOF'
+          dbd66280179564f1f2d62dc76ebd7626f7459a6f0e05f7bd5e3e94145806bf4a  audit_veneer.py
+          4ad45b043d6418820c32132c38d156901a71b6fcd246960b63d9d8d6783c7b79  compare_main_elf.py
+          c8422d9c24dfae73e278ba00d09f5543f0d9c822faf78671eeacf57a005aff3f  validate_m0.py
+          EOF
+      - name: Verify preserved input lab and graphics source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/p06a/main.cpp)" = d9cf03b463833b4e1c35f662685303b4f8d6982d
+          test "$(git hash-object neptun_hackrf_sdk/p05/prepare.py)" = 28092a0d47e42a67c67b9f902e03e237295bc52d
+          test "$(git hash-object neptun_hackrf_sdk/p06a_f2/main.cpp)" = bb4a8f08ef01df388fc247a51b240a7323654e9e
+          test "$(git hash-object neptun_hackrf_sdk/p06a_f3/main.cpp)" = cd14b153f6da3fcb67367bbf1ef2031818187189
+          test "$(git hash-object neptun_hackrf_sdk/p06a_f3/ipa_scope.py)" = ee82443d483d5fc2ff8baf1f9a3f4b9c6d2b7734
+          test "$(git hash-object neptun_hackrf_sdk/p06b/main.cpp)" = 9f535f67ea9fc070d821279b5fdfbe3e6d900955
+          test "$(git hash-object neptun_hackrf_sdk/p06b_f1/main.cpp)" = c2b6b3ed1bdcbd9ed866e11563d9a8d876707c98
+          test "$(git hash-object neptun_hackrf_sdk/p06c/main.cpp)" = 5cea199e843686b39f0cddea541b554df54276fc
+          test "$(git hash-object neptun_hackrf_sdk/p06c_f1/main.cpp)" = 8ce1290ede6ba0a340e03d67f66b3220a01aeba3
+          test "$(git hash-object neptun_hackrf_sdk/p06c_f2/main.cpp)" = 3ee3800f64da2c1c5bc969746e5a594e059c55f6
+          test "$(git hash-object neptun_hackrf_sdk/p06d/main.cpp)" = 03ac639787be620faee4befa93770dc62c9f9cf3
+          test "$(git hash-object neptun_hackrf_sdk/p06d_f1/main.cpp)" = 7f9a501693a5eab9eb2c2ba2897b2734fc804c37
+          test "$(git hash-object neptun_hackrf_sdk/p06d_f2/main.cpp)" = d15ccb3971f6fd7c94f99bbe8d9b63722cc66384
+          mkdir -p evidence
+      - name: Test exact production lifecycle FSM before target build
+        run: |
+          set -euo pipefail
+          command -v g++
+          python3 neptun_hackrf_sdk/p06e4c2_f6_f2/test_fsm.py | tee evidence/F6-F2_fsm_tests.log
+      - name: F6-F2 exact host inputs and producer tests
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/main.cpp)" = cd8a3e5973bd9c1517bdfd34f8f26d7f4ade1694
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/test_fsm.py)" = 5055d29ee7e90187dcbffe1c0b64ee0a99cef814
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/producer.hpp)" = d08abf008ba52d49db1a7dacb9bd31d3cc953dee
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/test_producer.cpp)" = 22f399e6170ba83181c6a9e4e4ef9c2a5578622c
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/proc_neptun_memory.cpp)" = 1d77fac2c5721304357e7fc12ec5aa94835d67c3
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/prepare_trace.py)" = d80b65932fd97f699112c676bff21274427ea61a
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/trace_gate.py)" = d3ab4f967d80f1d82d9852ce9122125a5764a597
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/test_scope.py)" = 03cfcbb1688543a1e9d5e987b6d21447df8ca65c
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f5a/trace_wire.hpp)" = 3f297e150589197c59c95fd01b3786b8afde4f67
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f5a/test_wire.cpp)" = b7d9bd6e9ffc2a4306291007a5724bf8997f7b14
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/idle_cpu.hpp)" = b46e8153fd244f2ca8377e333f6e31973edd0964
+          test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/test_idle_cpu.cpp)" = 96069e42434ca1ea534f40883cabacad04a1d5f4
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 neptun_hackrf_sdk/p06e4c2_f6_f2/test_idle_cpu.cpp -o /tmp/neptun_f6_f2_idle_cpu
+          /tmp/neptun_f6_f2_idle_cpu | tee evidence/F6-F2_idle_cpu_host.log
+          grep -Fx 'F6 IDLE CPU HOST PASS: 7456 checks' evidence/F6-F2_idle_cpu_host.log
+          python3 -m py_compile neptun_hackrf_sdk/p06e4c2_f6_f2/*.py
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 neptun_hackrf_sdk/p06e4c2_f5a/test_wire.cpp -o /tmp/neptun_f6_f2_wire
+          /tmp/neptun_f6_f2_wire | tee evidence/F6-F2_wire_host.log
+          grep -Fx 'F5A WIRE HOST PASS: 2371 checks' evidence/F6-F2_wire_host.log
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 -Ineptun_hackrf_sdk/p06e4c2_f5a neptun_hackrf_sdk/p06e4c2_f6_f2/test_producer.cpp -o /tmp/neptun_f6_f2_producer
+          /tmp/neptun_f6_f2_producer | tee evidence/F6-F2_producer_host.log
+          grep -Fx 'F6-F1 PRODUCER HOST PASS: 452 checks' evidence/F6-F2_producer_host.log
+          python3 neptun_hackrf_sdk/p06e4c2_f6_f2/test_scope.py | tee evidence/F6-F2_scope_host.log
+          grep -Fx 'F6-F1 SCOPE HOST PASS: 3 checks' evidence/F6-F2_scope_host.log
+      - name: Verify P07A exact source and host spectrum / wire contracts
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/p07a/main.cpp)" = b22d16711d4ccb2a1d8f73445d8b0da338d08d2a
+          test "$(git hash-object neptun_hackrf_sdk/p07a/native_fft.hpp)" = 43d56f0da1122d56ec74fec12bc919e36dfba4d3
+          test "$(git hash-object neptun_hackrf_sdk/p07a/prepare.py)" = 895804c8f598e942e7455e278616e202a00b1008
+          test "$(git hash-object neptun_hackrf_sdk/p07a/proc_neptun_memory.cpp)" = a01d72309ecaf0562d168238f7b4fcb9c0154125
+          test "$(git hash-object neptun_hackrf_sdk/p07a/spectrum_frame.hpp)" = a4c00ce485f597f9ba09c15828801dfcc8875e45
+          test "$(git hash-object neptun_hackrf_sdk/p07a/spectrum_wire.hpp)" = db6aa194d1ea645e533f101a3077c07fadf31ac0
+          test "$(git hash-object neptun_hackrf_sdk/p07a/test_fsm.py)" = 5055d29ee7e90187dcbffe1c0b64ee0a99cef814
+          test "$(git hash-object neptun_hackrf_sdk/p07a/test_spectrum.cpp)" = cf9d4c6377cde16a86093e1eb6b4a33682a65fc7
+          python3 -m py_compile neptun_hackrf_sdk/p07a/*.py
+          python3 neptun_hackrf_sdk/p07a/test_fsm.py | tee evidence/P07A_fsm_host.log
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 neptun_hackrf_sdk/p07a/test_spectrum.cpp -o /tmp/neptun_p07a_spectrum
+          /tmp/neptun_p07a_spectrum | tee evidence/P07A_spectrum_host.log
+          grep -Fx 'P07A HOST PASS: 2121 checks; reference DFT, not native ARM FFT' evidence/P07A_spectrum_host.log
+      - name: Check exact profile sources and bounded parser
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/p08a/main.cpp)" = 2d3c0e2105d93ebff477619d972a65a9b293b032
+          test "$(git hash-object neptun_hackrf_sdk/p08a/prepare.py)" = ae141379310a53bcfb0008cbafca944595478f9f
+          test "$(git hash-object neptun_hackrf_sdk/p08a/profile_reader.hpp)" = dd91f540c2a2a3eba825815d283ab74f7d597fa5
+          test "$(git hash-object neptun_hackrf_sdk/p08a/test_profile.cpp)" = d1fb208341941f9aa1a8909398dd5469eaa2564b
+          python3 -m py_compile neptun_hackrf_sdk/p08a/prepare.py
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 neptun_hackrf_sdk/p08a/test_profile.cpp -o /tmp/neptun_profile_test
+          /tmp/neptun_profile_test | tee evidence/P08A_profile_host.log
+          grep -F 'P08A PROFILE HOST PASS;' evidence/P08A_profile_host.log
+      - name: Verify P08A-F1 single-root source and preserved parser
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/p08a_f1/main.cpp)" = c429659b71d093a81c8c1665028ea666714080cb
+          test "$(git hash-object neptun_hackrf_sdk/p08a_f1/profile_reader.hpp)" = dd91f540c2a2a3eba825815d283ab74f7d597fa5
+          cmp neptun_hackrf_sdk/p08a_f1/profile_reader.hpp neptun_hackrf_sdk/p08a/profile_reader.hpp
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path('neptun_hackrf_sdk/p08a/main.cpp').read_text()
+          b=Path('neptun_hackrf_sdk/p08a_f1/main.cpp').read_text()
+          assert b.count('nav.push<') == 1 and 'ProfileView' not in b
+          assert a.split('// FSM_BEGIN')[1].split('// FSM_END')[0] == b.split('// FSM_BEGIN')[1].split('// FSM_END')[0]
+          print('P08A-F1 SINGLE ROOT AND FSM GUARD PASS')
+          PY
+      - name: Verify P08A-F2 exact UI source and immutable parser
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/p08a_f2/main.cpp)" = 137154a12402d78cc50d1397a53efc65ffdbce18
+          test "$(git hash-object neptun_hackrf_sdk/p08a_f2/profile_reader.hpp)" = dd91f540c2a2a3eba825815d283ab74f7d597fa5
+          cmp neptun_hackrf_sdk/p08a_f2/profile_reader.hpp neptun_hackrf_sdk/p08a_f1/profile_reader.hpp
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path('neptun_hackrf_sdk/p08a_f1/main.cpp').read_text()
+          b=Path('neptun_hackrf_sdk/p08a_f2/main.cpp').read_text()
+          assert b.count('nav.push<') == 1 and 'ProfileView' not in b
+          assert a.split('// FSM_BEGIN')[1].split('// FSM_END')[0] == b.split('// FSM_BEGIN')[1].split('// FSM_END')[0]
+          assert 'o+Point{' not in b and 'char name[30]="SYNTH ";' not in b
+          print('P08A-F2 SOURCE GUARD PASS')
+          PY
+      - name: A03 mandatory PRE-CODE AUDIT and offline host tests
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/a03/PRE_CODE_PLAN.json)" = edbcbcbc4f838c5eb1fb8905399aefecd82bb231
+          test "$(git hash-object neptun_hackrf_sdk/a03/iq_to_snapshot.py)" = b6e4b8321e9f554ea8ac073643b8a22289198344
+          test "$(git hash-object neptun_hackrf_sdk/a03/main.cpp)" = 5de120b0031ea6d4e6d306e54ca4f9a63ea4e96b
+          test "$(git hash-object neptun_hackrf_sdk/a03/profile_reader.hpp)" = dd91f540c2a2a3eba825815d283ab74f7d597fa5
+          test "$(git hash-object neptun_hackrf_sdk/a03/snapshot.hpp)" = 640f27c80e39d504281a0fd3f4ec124ce9e65ba7
+          test "$(git hash-object neptun_hackrf_sdk/a03/test_iq_to_snapshot.py)" = db9a11089c6bfae51df15409f704915e93e2d614
+          test "$(git hash-object neptun_hackrf_sdk/a03/test_snapshot.cpp)" = e42ba6077d9d785a2dbb46b8bccd6bd0564b9d9b
+          test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = 75215620d65e03d1a4e8df50b1d52fd801c96ca0
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a03/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a03/PRE_CODE_PLAN.json --report evidence/A03_source_audit.json
+          cmp neptun_hackrf_sdk/a03/profile_reader.hpp neptun_hackrf_sdk/p08a_f2/profile_reader.hpp
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path('neptun_hackrf_sdk/p08a_f2/main.cpp').read_text()
+          b=Path('neptun_hackrf_sdk/a03/main.cpp').read_text()
+          assert b.count('nav.push<') == 1 and 'ProfileView' not in b
+          assert a.split('// FSM_BEGIN')[1].split('// FSM_END')[0] == b.split('// FSM_BEGIN')[1].split('// FSM_END')[0]
+          assert 'o+Point{' not in b and 'char name[30]="SYNTH ";' not in b
+          print('A03 FSM AND SOURCE GUARD PASS')
+          PY
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 neptun_hackrf_sdk/a03/test_snapshot.cpp -o /tmp/neptun_a03_snapshot
+          /tmp/neptun_a03_snapshot | tee evidence/A03_snapshot_host.log
+          grep -F 'A03 SNAPSHOT HOST PASS:' evidence/A03_snapshot_host.log
+          python3 -m unittest discover -s neptun_hackrf_sdk/a03 -p test_iq_to_snapshot.py -v 2>&1 | tee evidence/A03_iq_host.log
+      - name: A03-F1 mandatory PRE-CODE AUDIT and single-path guard
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/a03_f1/PRE_CODE_PLAN.json)" = 0a138c0c5c18d288d4fbb06133e0067a3aa54f36
+          test "$(git hash-object neptun_hackrf_sdk/a03_f1/main.cpp)" = 7f71d99e048c68d36091027a5305639f8b18ee23
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a03_f1/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a03_f1/PRE_CODE_PLAN.json --report evidence/A03_F1_source_audit.json
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path('neptun_hackrf_sdk/a03/main.cpp').read_text()
+          b=Path('neptun_hackrf_sdk/a03_f1/main.cpp').read_text()
+          assert b.count('std::filesystem::path{') == 1
+          assert b.count('open_failed(file,filename)') == 2
+          assert b.count('file.open(') == 1
+          assert 'file.open(std::filesystem::path{filename},true,false)' in b
+          assert a.split('// FSM_BEGIN')[1].split('// FSM_END')[0] == b.split('// FSM_BEGIN')[1].split('// FSM_END')[0]
+          print('A03-F1 SINGLE PATH AND FSM GUARD PASS')
+          PY
+      - name: A03-F2 mandatory PRE-CODE AUDIT and fixed-path guard
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/a03_f2/PRE_CODE_PLAN.json)" = 7937acbd255160414cf1a881d2f14c26bca2572c
+          test "$(git hash-object neptun_hackrf_sdk/a03_f2/main.cpp)" = 45b0bd62ddfa857d1a0c64a9f02f3f1ea9a7d219
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a03_f2/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a03_f2/PRE_CODE_PLAN.json --report evidence/A03_F2_source_audit.json
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path('neptun_hackrf_sdk/a03_f1/main.cpp').read_text()
+          b=Path('neptun_hackrf_sdk/a03_f2/main.cpp').read_text()
+          assert b.count('std::filesystem::path{') == b.count('file.open(') == 1
+          assert 'file.open(std::filesystem::path{static_cast<const char16_t*>(filename)})' in b
+          assert b.count('chHeapAlloc(') == b.count('chHeapFree(') == 1
+          assert 'open_failed' not in b and 'snapshot_path' not in b
+          assert 'char16_t filename[]=u"/NEPTUN/MULTIBAND/PROFILES/profile_01.json";' in b
+          assert "filename[38]=u'n';filename[39]=u's';filename[40]=u'p';filename[41]=u'1';" in b
+          assert "filename[36]=static_cast<char16_t>(u'0'+(snapshot?active_slot_:slot_));" in b
+          for slot in range(1,9):
+              for snap in (False,True):
+                  n=list('/NEPTUN/MULTIBAND/PROFILES/profile_01.json'+'\0')
+                  n[36]=str(slot)
+                  if snap: n[38:42]=list('nsp1')
+                  assert len(n)==43 and n[-1]=='\0' and '\0' not in n[:-1]
+                  assert ''.join(n[:-1])==f'/NEPTUN/MULTIBAND/PROFILES/profile_0{slot}.'+('nsp1' if snap else 'json')
+          assert a.split('// FSM_BEGIN')[1].split('// FSM_END')[0] == b.split('// FSM_BEGIN')[1].split('// FSM_END')[0]
+          print('A03-F2 FIXED PATH AND FSM GUARD PASS')
+          PY
+      - name: A03-F3 mandatory PRE-CODE AUDIT and offline display guard
+        run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/a03_f3/PRE_CODE_PLAN.json)" = afb0fdc86a624338cc26ce4553cc71cb7fc9b148
+          test "$(git hash-object neptun_hackrf_sdk/a03_f3/main.cpp)" = cabbbf4352a09422df91bed352180f15b326c050
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a03_f3/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a03_f3/PRE_CODE_PLAN.json --report evidence/A03_F3_source_audit.json
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path('neptun_hackrf_sdk/a03_f2/main.cpp').read_text()
+          b=Path('neptun_hackrf_sdk/a03_f3/main.cpp').read_text().replace('MULTIBAND A03-F3','MULTIBAND A03-F2').replace('NEPTUN A03-F3','NEPTUN A03-F2')
+          def split(s):
+              start=s.index('            const int top=y+16,h=detail_?106:row_h-18;')+len('            const int top=y+16,h=detail_?106:row_h-18;')
+              end=s.index('            if(detail_&&file_data_){\n                char axis[30];',start)
+              return s[:start],s[start:end],s[end:]
+          a0,ap,a1=split(a)
+          b0,bp,b1=split(b)
+          assert a0==b0 and a1==b1
+          assert bp.startswith('\n            if(detail_&&file_data_){')
+          assert 'baseband::' not in bp and 'receiver_model' not in bp
+          assert bp.split('            }else{\n')[1].rsplit('            }\n',1)[0] == ''.join('    '+line+'\n' for line in ap.strip('\n').splitlines())
+          xs=[33+k*197//127 for k in range(128)]
+          ys=[104-v*103//80 for v in range(81)]
+          assert xs[0]==33 and xs[-1]==230 and all(x<y for x,y in zip(xs,xs[1:]))
+          assert min(ys)==1 and max(ys)==104
+          for y in ys:
+              for v in ys:
+                  assert 1<=min(y,v)<=max(y,v)<=104
+          assert all(1<=1+g*103//4<=104 for g in range(1,4))
+          print('A03-F3 OFFLINE ONLY AND TRACE BOUNDS PASS')
+          PY
+      - name: A04-F1 integrated PRE-CODE and exact result-wire host tests
+        run: |
+          set -euo pipefail
+          git diff --exit-code 454ba79bdbd8edff107ec487d2d58f25def7c852 -- neptun_hackrf_sdk/a03_f3 neptun_hackrf_sdk/p07a neptun_hackrf_sdk/pre_code_audit neptun_hackrf_sdk/a04_f1/rx_m4_adapter.hpp neptun_hackrf_sdk/a04_f1/rx_lifecycle.hpp neptun_hackrf_sdk/a04_f1/prepare.py .github/workflows/neptun_sdk_a03_f3.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f1/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f1/PRE_CODE_PLAN.json --report evidence/A04F1_source_audit.json
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a04_f1/test_rx_result.cpp -o /tmp/neptun_rx_result
+          /tmp/neptun_rx_result | tee evidence/A04F1_result_wire.log
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 neptun_hackrf_sdk/a04_f1/test_lifecycle.cpp -o /tmp/neptun_rx_lifecycle
+          /tmp/neptun_rx_lifecycle | tee evidence/A04F1_lifecycle.log
+      - name: A04-F2 minimal M0 correction source audit
+        run: |
+          set -euo pipefail
+          git diff --exit-code 54cc367d4286ba1a7c28eb1194e11f40560f3841 -- neptun_hackrf_sdk/a04_f1 neptun_hackrf_sdk/a03_f3 neptun_hackrf_sdk/pre_code_audit .github/workflows/neptun_a04_f1_integrated.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f2/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f2/PRE_CODE_PLAN.json --report evidence/A04F2_source_audit.json
+      - name: A04-F3 actual candidate source and repeated-result wire qualification
+        run: |
+          set -euo pipefail
+          git diff --exit-code 40799dcfb3a49c70a030d35c4ff85699e184fe3e -- neptun_hackrf_sdk/a04_f1 neptun_hackrf_sdk/a04_f2 neptun_hackrf_sdk/a03_f3 neptun_hackrf_sdk/p07a neptun_hackrf_sdk/pre_code_audit .github/workflows/neptun_a04_f2_integrated.yml
+          test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = 75215620d65e03d1a4e8df50b1d52fd801c96ca0
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f3/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f3/PRE_CODE_PLAN.json --report evidence/A04F3_source_audit.json
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a04_f3/test_rx_result.cpp -o /tmp/neptun_f3_wire
+          /tmp/neptun_f3_wire | tee evidence/A04F3_result_wire.log
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a04_f3/test_rx_result.cpp -o /tmp/neptun_f3_wire_ubsan
+          /tmp/neptun_f3_wire_ubsan | tee evidence/A04F3_result_wire_ubsan.log
+      - name: A04-F4 minimal target-local source audit
+        run: |
+          set -euo pipefail
+          git diff --exit-code 935464f70acd43e303cdaee0397d785497de6a98 -- neptun_hackrf_sdk/a04_f3 .github/workflows/neptun_a04_f3_integrated.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f4/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f4/PRE_CODE_PLAN.json --report evidence/A04F4_source_audit.json
+      - name: A04-F5 actual measurement source and host tests
+        run: |
+          set -euo pipefail
+          git diff --exit-code 0d59762dc37d3779d8a3689dc82b204e284c147f -- neptun_hackrf_sdk/a04_f4 .github/workflows/neptun_a04_f4_integrated.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f5/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f5/PRE_CODE_PLAN.json --report evidence/A04F5_source_audit.json
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 neptun_hackrf_sdk/a04_f5/test_measurement.cpp -o /tmp/neptun_f5_measure
+          /tmp/neptun_f5_measure | tee evidence/A04F5_measurement.log
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all neptun_hackrf_sdk/a04_f5/test_measurement.cpp -o /tmp/neptun_f5_measure_ubsan
+          /tmp/neptun_f5_measure_ubsan | tee evidence/A04F5_measurement_ubsan.log
+      - name: A04-F6 config, window and export source and host tests
+        run: |
+          set -euo pipefail
+          git diff --exit-code 85b2fb6dcd92600abe2af3aedd2ccc0a6dff92d9 -- neptun_hackrf_sdk/a04_f5 .github/workflows/neptun_a04_f5_integrated.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f6/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f6/PRE_CODE_PLAN.json --report evidence/A04F6_source_audit.json
+          for t in config windowed_spectrum export; do
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a04_f6/test_$t.cpp -o /tmp/f6_$t
+            /tmp/f6_$t | tee evidence/A04F6_$t.log
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a04_f6/test_$t.cpp -o /tmp/f6_${t}_ubsan
+            /tmp/f6_${t}_ubsan | tee evidence/A04F6_${t}_ubsan.log
+          done
+      - name: A04-F6F1 actual range source and host tests
+        run: |
+          set -euo pipefail
+          git diff --exit-code 1b42538df4b42ae455caa677e67bb98197504789 -- neptun_hackrf_sdk/a04_f6 .github/workflows/neptun_a04_f6_integrated.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f6_f1/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f6_f1/PRE_CODE_PLAN.json --report evidence/A04F6F1_source_audit.json
+          for t in config export; do
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 neptun_hackrf_sdk/a04_f6_f1/test_$t.cpp -o /tmp/f6f1_$t
+            /tmp/f6f1_$t | tee evidence/A04F6F1_$t.log
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 neptun_hackrf_sdk/a04_f6_f1/test_$t.cpp -o /tmp/f6f1_${t}_ubsan
+            /tmp/f6f1_${t}_ubsan | tee evidence/A04F6F1_${t}_ubsan.log
+          done
+      - name: F6F2 independent editor and scope audit
+        run: |
+          set -euo pipefail
+          git diff --exit-code 2342ed364b287a708d4a7073767258d6e3b9d484 -- neptun_hackrf_sdk/a04_f6_f1 .github/workflows/neptun_a04_f6_f1_integrated.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f6_f2/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f6_f2/PRE_CODE_PLAN.json --report evidence/A04F6F2_source_audit.json
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 neptun_hackrf_sdk/a04_f6_f2/test_config.cpp -o /tmp/f6f2_config
+          /tmp/f6f2_config | tee evidence/A04F6F2_config.log
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 neptun_hackrf_sdk/a04_f6_f2/test_config.cpp -o /tmp/f6f2_config_ubsan
+          /tmp/f6f2_config_ubsan | tee evidence/A04F6F2_config_ubsan.log
+      - name: F7 diagnostic PRE-CODE review
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f7_diag/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f7_diag/PRE_CODE_PLAN.json --report evidence/F7_diagnostic_source.json
+          python3 -m py_compile neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py neptun_hackrf_sdk/a04_f7_diag/stock_link_diag.py
+      - name: F7 target full bin source and host tests
+        run: |
+          set -euo pipefail
+          git diff --exit-code 269adf37f67163ae49cab7179d8daaf2efcab08d -- neptun_hackrf_sdk/a04_f6_f2 .github/workflows/neptun_a04_f6_f2_integrated.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f7_target/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f7_target/PRE_CODE_PLAN.json --report evidence/F7_target_audit.json
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 -Ineptun_hackrf_sdk/a04_f7 neptun_hackrf_sdk/a04_f7_target/test_target.cpp -o /tmp/f7_target
+          /tmp/f7_target | tee evidence/F7_target.log
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 -Ineptun_hackrf_sdk/a04_f7 neptun_hackrf_sdk/a04_f7_target/test_target.cpp -o /tmp/f7_target_ubsan
+          /tmp/f7_target_ubsan | tee evidence/F7_target_ubsan.log
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f7 -Ineptun_hackrf_sdk/a04_f7_range -Ineptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_target/test_calibration.cpp -o /tmp/f7_cal
+            /tmp/f7_cal | tee -a evidence/F7_cal.log
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags -Ineptun_hackrf_sdk/a04_f7 -Ineptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_range/test_range_capture.cpp -o /tmp/f7_range
+            /tmp/f7_range | tee -a evidence/F7_range.log
+          done
+      - name: F7-F3 exact source review and module/export host tests
+        run: |
+          set -euo pipefail
+          git diff --exit-code 332133a3b0f429415c2b0941bb1b63974f70439e -- neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_range .github/workflows/neptun_a04_f7_target.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a04_f7_f3/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a04_f7_f3/PRE_CODE_PLAN.json --report evidence/F7F3_source_audit.json
+          python3 -m py_compile neptun_hackrf_sdk/a04_f7_f3/prepare.py neptun_hackrf_sdk/a04_f7_f3/placement.py
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/spectrum_module/test_spectrum_module.cpp -o /tmp/f7f3_module
+            /tmp/f7f3_module | tee -a evidence/F7F3_module.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/a04_f7_target -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/spectrum_module neptun_hackrf_sdk/a04_f7_f3/test_stream.cpp -o /tmp/f7f3_stream
+            /tmp/f7f3_stream | tee -a evidence/F7F3_stream.log
+          done
+      - name: A05 exact source review and integrated controls/stream regressions
+        run: |
+          set -euo pipefail
+          git diff --exit-code d51286a8056d064b92606024ef27b9e99b9fff3b -- neptun_hackrf_sdk/a04_f7_f3 .github/workflows/neptun_a04_f7_f3.yml neptun_hackrf_sdk/spectrum_module
+          git diff --exit-code 61737ec0f0356acc54701a18c80daa39fdc53078 -- neptun_hackrf_sdk/neptun_core
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum/PRE_CODE_PLAN.json --report evidence/A05_source_audit.json
+          python3 -m py_compile neptun_hackrf_sdk/a05_spectrum/prepare.py
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/neptun_core/test_a05_core.cpp -o /tmp/a05_core
+            /tmp/a05_core | tee -a evidence/A05_core.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/a05_spectrum/test_controls.cpp -o /tmp/a05_controls
+            /tmp/a05_controls | tee -a evidence/A05_controls.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/a04_f7_f3 -Ineptun_hackrf_sdk/a04_f7_target -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/spectrum_module neptun_hackrf_sdk/a05_spectrum/test_stream.cpp -o /tmp/a05_stream
+            /tmp/a05_stream | tee -a evidence/A05_stream.log
+          done
+      - name: Preserve A05-F1 workflow and shared core
+        run: |
+          git diff --exit-code 59853c7401f9d9235d293993847067f5c2320175 -- .github/workflows/neptun_a05_spectrum.yml neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
+      - name: F4 direct-entry and preserved measurement source guard
+        run: |
+          set -euo pipefail
+          git diff --exit-code 2f61845509ddb0a2d58139d362dba00020ff905a -- .github/workflows/neptun_a05_spectrum_f2.yml neptun_hackrf_sdk/a05_spectrum/prepare.py neptun_hackrf_sdk/a05_spectrum/measurement_export.hpp neptun_hackrf_sdk/a05_spectrum/stream_export.hpp neptun_hackrf_sdk/a05_spectrum/keypad_entry.hpp neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
+          python3 - <<'PY'
+          import pathlib,subprocess
+          p="neptun_hackrf_sdk/a05_spectrum/main.cpp"
+          a=subprocess.check_output(["git","show","2f61845509ddb0a2d58139d362dba00020ff905a:"+p],text=True)
+          b=pathlib.Path(p).read_text()
+          def part(s,x,y):
+              i=s.index(x)
+              return s[i:s.index(y,i+len(x))]
+          for x,y,z in [
+              ("    void paint_live(Painter& p,const Rect& r){","    void paint(Painter& p) override {","    void paint(Painter& p) override {"),
+              ("const char* M4LabView::live_block_reason() const {","void M4LabView::enter_preview(){","void M4LabView::sync_run_button(){"),
+              ("bool M4LabView::close_record(){","void M4LabView::setup_open(){","void M4LabView::setup_open(){"),
+              ("void M4LabView::cancel_setup(){","static __attribute__((noipa)) void six_digits(","static __attribute__((noipa)) void six_digits(")]:
+              assert part(a,x,y)==part(b,x,z),x
+          constructor=part(b,"M4LabView::M4LabView(NavigationView& nav){","__attribute__((noipa,flatten)) void M4LabView::bind_button")
+          assert "plot.set_channel(channel_)" in constructor and "visibility();start_button.focus();" in constructor
+          assert not any(x in constructor for x in ("measure_live(","run_image(","rx.enable("))
+          assert "void M4LabView::start(){measure_live();}" in b
+          for x in ("PROFILE VIEW","DATA VIEW","load_snapshot","enter_preview","live_mode_","offline_"):
+              assert x not in b,x
+          print("F4_DIRECT_ENTRY_PRESERVED_LIVE_SOURCE_PASS")
+          PY
+      - name: F4-F1 exact callback-only source guard
+        run: |
+          set -euo pipefail
+          git diff --exit-code 3c2b83cb77f16ecea17a8072299904e619db1b4b -- .github/workflows/neptun_a05_spectrum_f4.yml neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp neptun_hackrf_sdk/a05_spectrum/test_controls.cpp neptun_hackrf_sdk/a05_spectrum/prepare.py neptun_hackrf_sdk/a05_spectrum/keypad_entry.hpp neptun_hackrf_sdk/a05_spectrum/stream_export.hpp neptun_hackrf_sdk/a05_spectrum/measurement_export.hpp
+          python3 - <<'PY'
+          import json,pathlib,subprocess
+          p="neptun_hackrf_sdk/a05_spectrum/main.cpp"
+          a=subprocess.check_output(["git","show","3c2b83cb77f16ecea17a8072299904e619db1b4b:"+p],text=True)
+          pairs=json.loads("[[\"    void bind_button(Button& b);\\n\",\"    void bind_button(Button& b);\\n    void bind_exit(NavigationView& nav);\\n\"],[\"    exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};\\n\",\"    bind_exit(nav);\\n\"],[\"__attribute__((noipa)) void M4LabView::bind_button(Button& b){\",\"__attribute__((noipa,flatten)) void M4LabView::bind_button(Button& b){\"],[\"__attribute__((noipa)) void M4LabView::button_selected(Button& b){\",\"__attribute__((noipa,flatten)) void M4LabView::bind_exit(NavigationView& nav){\\n    exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};\\n}\\n__attribute__((noipa)) void M4LabView::button_selected(Button& b){\"],[\"std::string title() const override {return \\\"NEPTUN A05-F4\\\";}\",\"std::string title() const override {return \\\"NEPTUN A05-F4-F1\\\";}\"],[\"CURRENT_HEADER_VERSION,VERSION_MD5,\\\"NEPTUN A05-F4\\\",\",\"CURRENT_HEADER_VERSION,VERSION_MD5,\\\"NEPTUN A05-F4-F1\\\",\"]]")
+          for old,new in pairs:
+              assert a.count(old)==1,old
+              a=a.replace(old,new)
+          assert a==pathlib.Path(p).read_text(),"unexpected F4-F1 source delta"
+          print("F4_F1_CALLBACK_ONLY_SOURCE_PASS")
+          PY
+      - name: Obtain prior A05-F1 size evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_A05_SPECTRUM_EVIDENCE
+          run-id: 47205552700
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: a05f1_evidence
+      - name: Obtain verified F7-F3 size evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_F7F3_INTERNAL_TARGET_EVIDENCE
+          run-id: 47148710847
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f7f3_evidence
+      - name: Obtain prior A05-F2 size evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_A05F2_SPECTRUM_EVIDENCE
+          run-id: 47300287018
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: a05f2_evidence
+      - name: Obtain prior A05-F3 size evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_A05F3_SPECTRUM_EVIDENCE
+          run-id: 47303243584
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: a05f3_evidence
+      - name: Obtain F4 rejected ARM evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_A05F4_SPECTRUM_EVIDENCE
+          run-id: 47309985099
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: a05f4_evidence
+      - name: Obtain verified P01 evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Obtain qualified E4B-F2 ABI evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4BF2_ABI_EVIDENCE
+          run-id: 46450940370
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: abi_reference
+      - name: Obtain F1 section baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4C2F1_EVIDENCE
+          run-id: 46459816604
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f1_reference
+      - name: Obtain F2 section negative control
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4C2F2_EVIDENCE
+          run-id: 46468067658
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f2_reference
+      - name: Qualify placement audit on archived objects
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p06e4c2_f3/section_audit.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/F6-F2_placement_controls.json
+      - name: Checkout pinned upstream
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Preflight preparation dependencies and hashes
+        run: |
+          set -euo pipefail
+          {
+            test "$(git -C mayhem rev-parse HEAD)" = 834076356ef40c1cd5160a920ce6d912e83db427
+            test -z "$(git -C mayhem status --porcelain)"
+            git -C mayhem submodule status --recursive
+            if git -C mayhem submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
+            test -s mayhem/tools/update_external_tier_ld.py
+            test -s mayhem/firmware/application/external/external.cmake
+            test -s mayhem/firmware/application/event_m0.cpp
+            test -s mayhem/firmware/baseband/event_m4.cpp
+            test -s mayhem/firmware/common/portapack_shared_memory.hpp
+            test -s mayhem/firmware/common/message.hpp
+            test -s mayhem/firmware/common/fifo.hpp
+            test -s mayhem/firmware/common/memory_map.hpp
+            test -d evidence
+            sha256sum -c <<'EOF'
+          240e6a878373fa6b747864a62db08d1ea1e4ea0b89260faa9af25987ea4eeeab  reference/mayhem/build/firmware/application/application.elf
+          e681dfcd21ae4b9fc48f9c16fa47a08e8371b8a1042e0c9a4ad4513d13dc5c9f  reference/mayhem/build/firmware/portapack-mayhem-firmware.bin
+          EOF
+            test "$(git hash-object neptun_hackrf_sdk/p06e4b/abi_probe.py)" = 57a3910c651be800adf47788664ab4deabccf746
+            test "$(git hash-object neptun_hackrf_sdk/p06e4a/validate_m4_baseline.py)" = 7fc5ae0046243e6672b8a2e19e619d6d67460c2d
+            test "$(git hash-object neptun_hackrf_sdk/p06e4a/test_validator.py)" = 98e0e21ccb6ebfbbf0352b06b9fa7b30f48a0d4e
+            python3 -m py_compile neptun_hackrf_sdk/p05/prepare.py neptun_hackrf_sdk/p06a_f3/ipa_scope.py neptun_hackrf_sdk/p06e4b/abi_probe.py
+            test -s neptun_hackrf_sdk/p06e4c2/main.cpp
+            test -s neptun_hackrf_sdk/p06e4c2/proc_neptun_memory.cpp
+            test "$(git hash-object neptun_hackrf_sdk/p06e4c1/validate_combined.py)" = b67758f20dc2643a618121c1e9e2459629bfc690
+            python3 -m py_compile neptun_hackrf_sdk/p06e4c2/*.py
+            test -n "$(find abi_reference -name E4B_report.json -type f)"
+            test -s neptun_hackrf_sdk/p06e4c2_f1/main.cpp
+            test "$(git hash-object neptun_hackrf_sdk/p06e4c2/main.cpp)" = 4dbc74ecb0934821e9ef0394e9400199729c6543
+            test "$(git hash-object neptun_hackrf_sdk/p06e4c2/proc_neptun_memory.cpp)" = e789cdf8dcafe11bd43be85ba597d786538478a9
+            command -v readelf
+            python3 -m py_compile neptun_hackrf_sdk/p06e4c2_f1/prebuild_import_audit.py
+            test -s neptun_hackrf_sdk/p06e4c2_f6_f2/main.cpp
+            test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f1/prebuild_import_audit.py)" = d10a8910fe31eb22e7e61d1f987a60dea4193102
+            test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f3/section_audit.py)" = a26ac91c8dc783d3f02be9a3326dca3755e37a8e
+            python3 -m py_compile neptun_hackrf_sdk/p06e4c2_f4/check_diag_table.py
+            test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/main.cpp)" = cd8a3e5973bd9c1517bdfd34f8f26d7f4ade1694
+            test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f6_f2/test_fsm.py)" = 5055d29ee7e90187dcbffe1c0b64ee0a99cef814
+            test "$(git hash-object neptun_hackrf_sdk/p06e4c2_f4/check_diag_table.py)" = ad8771d11bb90631171bcf353645268e7c7da813
+            echo PREPARATION_INPUTS_PASS
+          } 2>&1 | tee evidence/E4B_preflight.log
+      - name: Audit preparation pins before any target modifications
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p06e4c2_f6_f2/audit_prepare_pins.py | tee evidence/F6-F2_prepare_pins.log
+      - name: Isolate and register UI Lab only
+        run: python3 neptun_hackrf_sdk/p05/prepare.py neptun_hackrf_sdk/p06e4c2_f6_f2/main.cpp
+      - name: Register external-only diagnostic M4
+        run: python3 neptun_hackrf_sdk/p06e4c2/prepare_m4.py
+      - name: Prepare target-local producer and inventory union users
+        run: python3 neptun_hackrf_sdk/p06e4c2_f6_f2/prepare_trace.py
+      - name: Install P07A spectrum components into isolated prepared target
+        run: python3 neptun_hackrf_sdk/p07a/prepare.py
+      - name: Install profile preview into P07A isolated M0 target
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p08a/prepare.py
+          cmp neptun_hackrf_sdk/p08a/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cmp neptun_hackrf_sdk/p08a_f1/profile_reader.hpp mayhem/firmware/application/external/neptun_ui_lab/profile_reader.hpp
+          cp neptun_hackrf_sdk/p08a_f1/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cmp neptun_hackrf_sdk/p08a_f1/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cmp neptun_hackrf_sdk/p08a_f2/profile_reader.hpp mayhem/firmware/application/external/neptun_ui_lab/profile_reader.hpp
+          cp neptun_hackrf_sdk/p08a_f2/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cmp neptun_hackrf_sdk/p08a_f2/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cmp neptun_hackrf_sdk/a03/profile_reader.hpp mayhem/firmware/application/external/neptun_ui_lab/profile_reader.hpp
+          test ! -e mayhem/firmware/application/external/neptun_ui_lab/snapshot.hpp
+          cp neptun_hackrf_sdk/a03/snapshot.hpp mayhem/firmware/application/external/neptun_ui_lab/snapshot.hpp
+          cp neptun_hackrf_sdk/a03/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cmp neptun_hackrf_sdk/a03/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cp neptun_hackrf_sdk/a03_f1/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cmp neptun_hackrf_sdk/a03_f1/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cp neptun_hackrf_sdk/a03_f2/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cmp neptun_hackrf_sdk/a03_f2/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+          cp neptun_hackrf_sdk/a03_f3/main.cpp mayhem/firmware/application/external/neptun_ui_lab/main.cpp
+      - name: Install isolated A04-F1 M4 and integrated M0
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/a04_f1/prepare.py
+          python3 neptun_hackrf_sdk/a04_f1/prepare_integration.py
+          python3 neptun_hackrf_sdk/a04_f2/prepare.py
+          python3 neptun_hackrf_sdk/a04_f3/prepare.py
+          python3 neptun_hackrf_sdk/a04_f4/prepare.py
+          python3 neptun_hackrf_sdk/a04_f5/prepare.py
+          python3 neptun_hackrf_sdk/a04_f6/prepare.py
+          python3 neptun_hackrf_sdk/a04_f6_f1/prepare.py
+          python3 neptun_hackrf_sdk/a04_f6_f2/prepare.py
+          python3 neptun_hackrf_sdk/a04_f7_target/prepare.py
+          python3 neptun_hackrf_sdk/a04_f7_f3/prepare.py
+          python3 neptun_hackrf_sdk/a05_spectrum/prepare.py
+      - name: Apply source-local IPA options
+        run: python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py prepare
+      - name: Restore exact qualified image (no fallback download)
+        id: image_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify and load qualified image
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [ "$CACHE_HIT" != true ]; then
+            echo "INFRA BLOCKED: exact qualified toolchain cache unavailable" | tee evidence/toolchain-origin.txt
+            exit 1
+          fi
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c | tee evidence/image-check.log
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          image=neptun-toolchain:infra01
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker image inspect --format '{{.Id}}' "$image" > evidence/image-id.txt
+          docker run --rm --network none --entrypoint /bin/sh "$image" -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1; arm-none-eabi-gcc --version' > evidence/toolchain-versions.txt
+          echo CACHE_HIT > evidence/toolchain-origin.txt
+      - name: Configure exact PRALINE build for early import audit
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/F6-F2_configure.log
+          test -s build/compile_commands.json
+          test -s build/firmware/flashsize.h
+      - name: Verify direct M4 buffer users and isolated linker flag
+        id: trace_scope
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p06e4c2_f6_f2/trace_gate.py scope | tee evidence/F6-F2_scope.json
+      - name: Compile two isolated M0 objects without full build
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py verify
+          mkdir -p evidence/import_audit
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/a05_spectrum":/sdk:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2_f1":/audit:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/old:ro -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /audit/prebuild_import_audit.py compile' 2>&1 | tee evidence/import_audit/compile.log
+      - name: PRE-BUILD IMPORT AUDIT against verified P01 ELF
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p06e4c2_f1/prebuild_import_audit.py audit | tee evidence/import_audit/audit.log
+      - name: F7 regression import exclusion
+        run: |
+          python3 -c 'import json; r=json.load(open("evidence/import_audit/prebuild_report.json")); assert not set(r["candidate_imports"]) & {"_ZN5radio20set_tuning_frequencyExb","__aeabi_lasr"}; print("F7_LINK_REGRESSION_IMPORTS_ABSENT")'
+      - name: Record exact ARM object section and relocation inventory
+        run: |
+          readelf -SWr evidence/import_audit/candidate.o > evidence/import_audit/A05_sections_relocations.txt
+      - name: Read-only F7-F3 / F1 / F2 ARM section comparison
+        run: |
+          set -euo pipefail
+          echo "699167cf760dd065e46a3f0c840d6a5807ad2ed4bbf5063386a16b8d0c47d508  a05f1_evidence/import_audit/candidate.o" | sha256sum -c
+          echo "47633222b71a655046eec8ebe7fc81ff6fa269090cb8a705c31237309958c13d  f7f3_evidence/import_audit/candidate.o" | sha256sum -c
+          python3 - <<'PY' | tee evidence/A05F2_section_delta.json
+          import sys,json,pathlib
+          sys.path.insert(0,"neptun_hackrf_sdk/p06e4c2_f3")
+          from section_audit import inspect
+          paths=["f7f3_evidence/import_audit/candidate.o","a05f1_evidence/import_audit/candidate.o","evidence/import_audit/candidate.o"]
+          reports=[inspect(pathlib.Path(p))["inside"] for p in paths]
+          names=set().union(*reports)
+          rows=[]
+          for n in names:
+              a,b,c=[r.get(n,{}).get("size",0) for r in reports]
+              rows.append(dict(section=n,f7f3=a,f1=b,f2=c,delta=c-b))
+          print(json.dumps(dict(raw_bytes=[sum(x["size"] for x in r.values()) for r in reports],
+              section_deltas=sorted(rows,key=lambda r:abs(r["delta"]),reverse=True)),indent=2))
+          PY
+      - name: Compare F2 and F4 exact ARM section sizes
+        run: |
+          set -euo pipefail
+          echo "687b73a997fbfb1a581ee1854d3f107da652041d3f35892b9eeecd892e8399c6  a05f2_evidence/import_audit/candidate.o" | sha256sum -c
+          python3 - <<'PY' | tee evidence/A05F4_vs_F2_section_delta.json
+          import sys,json,pathlib
+          sys.path.insert(0,"neptun_hackrf_sdk/p06e4c2_f3")
+          from section_audit import inspect
+          a,b=[inspect(pathlib.Path(p))["inside"] for p in ("a05f2_evidence/import_audit/candidate.o","evidence/import_audit/candidate.o")]
+          rows=[dict(section=n,f2=a.get(n,{}).get("size",0),f4=b.get(n,{}).get("size",0)) for n in set(a)|set(b)]
+          for r in rows: r["delta"]=r["f4"]-r["f2"]
+          print(json.dumps(dict(raw_bytes=[sum(x["size"] for x in r.values()) for r in (a,b)],section_deltas=sorted(rows,key=lambda r:abs(r["delta"]),reverse=True)),indent=2))
+          PY
+      - name: Compare F3 and F4 exact ARM section sizes
+        run: |
+          set -euo pipefail
+          echo "b5c8fc5aee469b34e56194ad536ea5ff274dd8a80fdd0fb9196777c5d37bd778  a05f3_evidence/import_audit/candidate.o" | sha256sum -c
+          python3 - <<'PY' | tee evidence/A05F4_section_delta.json
+          import sys,json,pathlib
+          sys.path.insert(0,"neptun_hackrf_sdk/p06e4c2_f3")
+          from section_audit import inspect
+          a,b=[inspect(pathlib.Path(p))["inside"] for p in ("a05f3_evidence/import_audit/candidate.o","evidence/import_audit/candidate.o")]
+          rows=[dict(section=n,f3=a.get(n,{}).get("size",0),f4=b.get(n,{}).get("size",0)) for n in set(a)|set(b)]
+          for r in rows: r["delta"]=r["f4"]-r["f3"]
+          print(json.dumps(dict(raw_bytes=[sum(x["size"] for x in r.values()) for r in (a,b)],section_deltas=sorted(rows,key=lambda r:abs(r["delta"]),reverse=True)),indent=2))
+          PY
+      - name: F4-F1 compare archived rejected object and exact ARM relocations
+        run: |
+          set -euo pipefail
+          echo "16fd0cf0a36be77d93bcc26a4e65037d58fa6c8e60a931f3cf7baed473e0d66a  a05f4_evidence/import_audit/candidate.o" | sha256sum -c
+          readelf -Wr evidence/import_audit/candidate.o > evidence/F4F1_relocations.txt
+          python3 - <<'PY' | tee evidence/A05F4F1_section_delta.json
+          import sys,json,pathlib
+          sys.path.insert(0,"neptun_hackrf_sdk/p06e4c2_f3")
+          from section_audit import inspect
+          a,b=[inspect(pathlib.Path(p))["inside"] for p in ("a05f4_evidence/import_audit/candidate.o","evidence/import_audit/candidate.o")]
+          rows=[dict(section=n,f4=a.get(n,{}).get("size",0),f4f1=b.get(n,{}).get("size",0)) for n in set(a)|set(b)]
+          for r in rows: r["delta"]=r["f4f1"]-r["f4"]
+          print(json.dumps(dict(raw_bytes=[sum(x["size"] for x in r.values()) for r in (a,b)],section_deltas=sorted(rows,key=lambda r:abs(r["delta"]),reverse=True)),indent=2))
+          PY
+      - name: PRE-BUILD SECTION PLACEMENT AUDIT
+        id: placement_gate
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/a04_f7_f3/placement.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/import_audit/candidate.o evidence/F6-F2_placement_candidate.json
+          python3 -c 'import json,hashlib,pathlib; r=json.loads(pathlib.Path("evidence/F6-F2_placement_candidate.json").read_text()); assert r["status"]=="PREBUILD_PLACEMENT_PASS" and not r["candidate_rejected"] and r["candidate_sha256"]==hashlib.sha256(pathlib.Path("evidence/import_audit/candidate.o").read_bytes()).hexdigest(); print("PLACEMENT_GATE_PASS")'
+      - name: Early M0 target section budget (read-only)
+        run: python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/F7_prelink_budget.json
+      - name: Requalify F5A layout and producer static stack frames
+        id: trace_arm
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/trace_layout evidence/trace_producer
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4c2_f5a":/trace:ro -v "$PWD/evidence/trace_layout":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /trace/probe.py' | tee evidence/F6-F2_layout.log
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4c2_f6_f2":/sdk:ro -v "$PWD/evidence/trace_producer":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/trace_gate.py arm' | tee evidence/F6-F2_stack.log
+          # Archived F3 controls retained; F7-F3 placement gate requires obsolete P06 tables absent.
+      - name: Build F7 internal target with qualified image and no container network
+        id: arm_build
+        if: ${{ success() && steps.placement_gate.outcome == 'success' && steps.trace_scope.outcome == 'success' && steps.trace_arm.outcome == 'success' }}
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/build.log
+      - name: Verify actual compiler flag scope
+        run: python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py verify
+      - name: Verify full-build command and object imports against preflight
+        run: python3 neptun_hackrf_sdk/p06e4c2_f1/prebuild_import_audit.py verify
+      - name: Verify linked tick hook and DMB
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4c2_f6_f2":/sdk:ro -v "$PWD/evidence/trace_producer":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/trace_gate.py linked' | tee evidence/F6-F2_linked.log
+      - name: Actual linked M0 budget (read-only)
+        run: python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/F7_linked_budget.json mayhem/build/firmware/application/application.map
+      - name: Full firmware and reference M4 QA
+        id: stock_qa
+        if: ${{ success() && steps.arm_build.conclusion == 'success' }}
+        run: python3 neptun_hackrf_sdk/p05/firmware_qa.py A04_F7_target_firmware_qa.json
+      - name: Reproduce common ABI with actual build commands
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/abi_common evidence/abi_candidate
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/sdk:ro -v "$PWD/evidence/abi_common":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/abi_probe.py' | tee evidence/E4C2_abi_common.log
+      - name: Verify actual candidate TU ABI
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/sdk:ro -v "$PWD/evidence/abi_candidate":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/candidate_abi.py' | tee evidence/E4C2_abi_candidate.log
+      - name: Combined candidate gate
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/p06e4c2/validate_candidate.py | tee evidence/E4C2_gate.log
+      - name: Final immutable source guard
+        run: |
+          git diff --exit-code 13c5562028bf037c209e4b584f1b2e1bbe8b181d -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p06e4c1 neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06a_f3 neptun_hackrf_sdk/p06d_f2
+          git diff --exit-code 6cb7f24220f3f4b5280aac7a3138947bf683a3b4 -- neptun_hackrf_sdk/p06e4c2 .github/workflows/neptun_sdk_p06e4c2_memory.yml
+          git diff --exit-code 48a95077cc8a5e48e4ced01fe061fd37538496b6 -- neptun_hackrf_sdk/p06e4c2_f1 .github/workflows/neptun_sdk_p06e4c2_f1_memory.yml
+          git diff --exit-code d95df70d2f4fcd67f2f655f7610288c1a5a79878 -- neptun_hackrf_sdk/p06e4c2_f2 .github/workflows/neptun_sdk_p06e4c2_f2_memory.yml
+          git diff --exit-code 369f0be356e0ca7415f15d187754df5e9cc91ed4 -- neptun_hackrf_sdk/p06e4c2_f3 .github/workflows/neptun_sdk_p06e4c2_f3_memory.yml
+          git diff --exit-code 2327f58d0fa28c40dbeb87bb0950d2d3f7f9493a -- neptun_hackrf_sdk/p06e4c2_f4 .github/workflows/neptun_sdk_p06e4c2_f4_memory.yml
+          git diff --exit-code '189f8ea4b74ca228752ae1d0f1a75e102c9cfc66' -- neptun_hackrf_sdk/p06e4c2_f6_f2 .github/workflows/neptun_sdk_p06e4c2_f6_f2_memory.yml
+          git diff --exit-code '93871c82050eedbc23564e8c11cc8c1c7e033138' -- neptun_hackrf_sdk/p07a .github/workflows/neptun_sdk_p07a_spectrum.yml neptun_hackrf_sdk/profile_contract
+          git diff --exit-code '97888e3c5e7190ba7d8bfaf42d45315571694975' -- neptun_hackrf_sdk/p08a .github/workflows/neptun_sdk_p08a_profiles.yml
+          git diff --exit-code 'aab73934635245fef13c480fa22003ee80047f66' -- neptun_hackrf_sdk/p08a_f1 .github/workflows/neptun_sdk_p08a_f1_profiles.yml
+          git diff --exit-code '9862aa8ec56129269d8c79f297c32b54da856b6b' -- neptun_hackrf_sdk/p08a_f2 .github/workflows/neptun_sdk_p08a_f2_profiles.yml neptun_hackrf_sdk/pre_code_audit
+          git diff --exit-code 'd6f17b93b51d073d0365199c47765829f429de7f' -- neptun_hackrf_sdk/a03 .github/workflows/neptun_sdk_a03.yml
+          git diff --exit-code '05a6fe28b2d27ee231edfb59c2ee234c14605229' -- neptun_hackrf_sdk/a03_f1 .github/workflows/neptun_sdk_a03_f1.yml
+          git diff --exit-code '765bacbe296a96b367ef904c5b41ee39f66dea61' -- neptun_hackrf_sdk/a03_f2 .github/workflows/neptun_sdk_a03_f2.yml
+          git diff --exit-code 454ba79bdbd8edff107ec487d2d58f25def7c852 -- neptun_hackrf_sdk/a03_f3 neptun_hackrf_sdk/p07a neptun_hackrf_sdk/pre_code_audit neptun_hackrf_sdk/a04_f1/rx_m4_adapter.hpp neptun_hackrf_sdk/a04_f1/rx_lifecycle.hpp neptun_hackrf_sdk/a04_f1/prepare.py .github/workflows/neptun_sdk_a03_f3.yml
+          git diff --exit-code 54cc367d4286ba1a7c28eb1194e11f40560f3841 -- neptun_hackrf_sdk/a04_f1 .github/workflows/neptun_a04_f1_integrated.yml
+          git diff --exit-code 40799dcfb3a49c70a030d35c4ff85699e184fe3e -- neptun_hackrf_sdk/a04_f1 neptun_hackrf_sdk/a04_f2 .github/workflows/neptun_a04_f2_integrated.yml
+          git diff --exit-code 935464f70acd43e303cdaee0397d785497de6a98 -- neptun_hackrf_sdk/a04_f3 .github/workflows/neptun_a04_f3_integrated.yml
+          git diff --exit-code 0d59762dc37d3779d8a3689dc82b204e284c147f -- neptun_hackrf_sdk/a04_f4 .github/workflows/neptun_a04_f4_integrated.yml
+          git diff --exit-code 85b2fb6dcd92600abe2af3aedd2ccc0a6dff92d9 -- neptun_hackrf_sdk/a04_f5 .github/workflows/neptun_a04_f5_integrated.yml
+          git diff --exit-code 1b42538df4b42ae455caa677e67bb98197504789 -- neptun_hackrf_sdk/a04_f6 .github/workflows/neptun_a04_f6_integrated.yml
+          git diff --exit-code 2342ed364b287a708d4a7073767258d6e3b9d484 -- neptun_hackrf_sdk/a04_f6_f1 .github/workflows/neptun_a04_f6_f1_integrated.yml
+          git diff --exit-code 269adf37f67163ae49cab7179d8daaf2efcab08d -- neptun_hackrf_sdk/a04_f6_f2 .github/workflows/neptun_a04_f6_f2_integrated.yml
+          git diff --exit-code 332133a3b0f429415c2b0941bb1b63974f70439e -- neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_range .github/workflows/neptun_a04_f7_target.yml
+          git diff --exit-code d51286a8056d064b92606024ef27b9e99b9fff3b -- neptun_hackrf_sdk/a04_f7_f3 .github/workflows/neptun_a04_f7_f3.yml neptun_hackrf_sdk/spectrum_module
+          git diff --exit-code 61737ec0f0356acc54701a18c80daa39fdc53078 -- neptun_hackrf_sdk/neptun_core
+          for n in main.cpp measurement_export.hpp stream_export.hpp spectrum_controls.hpp keypad_entry.hpp; do
+            cmp neptun_hackrf_sdk/a05_spectrum/$n mayhem/firmware/application/external/neptun_ui_lab/$n
+          done
+          cmp neptun_hackrf_sdk/a04_f7_f3/channel_config.hpp mayhem/firmware/application/external/neptun_ui_lab/channel_config.hpp
+          for n in trace_tools.hpp frequency_range.hpp; do
+            cmp neptun_hackrf_sdk/neptun_core/$n mayhem/firmware/application/external/neptun_ui_lab/neptun_core/$n
+          done
+          cmp neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module/spectrum_module.hpp
+          cmp neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module.hpp
+          for n in measurement.hpp config_wire.hpp calibration.hpp range_export.hpp; do
+            cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
+          done
+          for n in proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp; do
+            cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/baseband/$n
+          done
+          cmp neptun_hackrf_sdk/a04_f6/windowed_spectrum.hpp mayhem/firmware/baseband/windowed_spectrum.hpp
+          cmp neptun_hackrf_sdk/a04_f7/measurement_core.hpp mayhem/firmware/baseband/measurement_core.hpp
+          cmp neptun_hackrf_sdk/a04_f7/measurement_core.hpp mayhem/firmware/application/external/neptun_ui_lab/measurement_core.hpp
+          cmp neptun_hackrf_sdk/a04_f7_range/range_capture.hpp mayhem/firmware/application/external/neptun_ui_lab/range_capture.hpp
+          cmp neptun_hackrf_sdk/a04_f3/rx_result.hpp mayhem/firmware/application/external/neptun_ui_lab/rx_result.hpp
+          cmp neptun_hackrf_sdk/a04_f3/rx_result.hpp mayhem/firmware/baseband/rx_result.hpp
+          cmp neptun_hackrf_sdk/a04_f6_f2/rx_m4_adapter.hpp mayhem/firmware/baseband/rx_m4_adapter.hpp
+          cmp neptun_hackrf_sdk/a04_f1/rx_lifecycle.hpp mayhem/firmware/baseband/rx_lifecycle.hpp
+          git -C mayhem diff --exit-code -- firmware/baseband/baseband_dma.cpp firmware/baseband/baseband_thread.cpp firmware/common/thread_wait.cpp firmware/common/gpdma.cpp firmware/common/baseband_sgpio.cpp
+          cmp neptun_hackrf_sdk/a03/profile_reader.hpp mayhem/firmware/application/external/neptun_ui_lab/profile_reader.hpp
+          cmp neptun_hackrf_sdk/a03/snapshot.hpp mayhem/firmware/application/external/neptun_ui_lab/snapshot.hpp
+          git diff --exit-code 159c10af6ca0a23b2250b27b8d1755f76f74e505 -- neptun_hackrf_sdk/p06e4c2_f4_f2 neptun_hackrf_sdk/p06e4c2_f5a .github/workflows/neptun_sdk_p06e4c2_f4_f2_memory.yml .github/workflows/neptun_sdk_p06e4c2_f5a_ipc.yml
+          cmp neptun_hackrf_sdk/a04_f7_target/proc_neptun_memory.cpp mayhem/firmware/baseband/proc_neptun_memory.cpp
+          cmp neptun_hackrf_sdk/p07a/spectrum_wire.hpp mayhem/firmware/baseband/spectrum_wire.hpp
+          cmp neptun_hackrf_sdk/p07a/spectrum_wire.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_wire.hpp
+          cmp neptun_hackrf_sdk/p07a/spectrum_frame.hpp mayhem/firmware/baseband/spectrum_frame.hpp
+          cmp neptun_hackrf_sdk/p07a/native_fft.hpp mayhem/firmware/baseband/native_fft.hpp
+          git diff --exit-code '7cb7166cd60bb6f5063b7c6e3f5a5a99f3dae40f' -- neptun_hackrf_sdk/p06e4c2_f5b .github/workflows/neptun_sdk_p06e4c2_f5b_memory.yml
+          cmp neptun_hackrf_sdk/p06e4c2_f6_f2/producer.hpp mayhem/firmware/baseband/producer.hpp
+          git diff --exit-code '19d973a687c50b59cace354611a3eca89c9ff1e4' -- neptun_hackrf_sdk/p06e4c2_f6 .github/workflows/neptun_sdk_p06e4c2_f6_memory.yml
+          git diff --exit-code 'f3556a4b14228c94b0a5d44bd4b56c4de0f4dc9a' -- neptun_hackrf_sdk/p06e4c2_f6_f1 .github/workflows/neptun_sdk_p06e4c2_f6_f1_memory.yml
+          cmp neptun_hackrf_sdk/p06e4c2_f6_f2/idle_cpu.hpp mayhem/firmware/baseband/idle_cpu.hpp
+          cmp neptun_hackrf_sdk/p06e4c2_f5a/trace_wire.hpp mayhem/firmware/baseband/trace_wire.hpp
+          cmp neptun_hackrf_sdk/p06e4c2_f5a/trace_wire.hpp mayhem/firmware/application/external/neptun_ui_lab/trace_wire.hpp
+          git -C mayhem diff --exit-code -- firmware/baseband/debug.cpp firmware/baseband/event_m4.cpp firmware/common/portapack_shared_memory.hpp firmware/common/performance_counter.cpp firmware/chibios/os/kernel/src/chsys.c firmware/chibios/os/kernel/src/chthreads.c firmware/chibios/os/kernel/include/chschd.h firmware/chibios/os/kernel/include/chthreads.h firmware/chibios/os/kernel/include/ch.h firmware/baseband/chconf.h firmware/common/dsp_fft.hpp firmware/baseband/event_m4.hpp firmware/common/ui_painter.hpp firmware/common/ui_widget.hpp
+          python3 neptun_hackrf_sdk/p06e4c2_f6_f2/trace_gate.py scope | tee evidence/F6-F2_scope_final.json
+      - name: Internal package resource report only
+        run: |
+          set -euo pipefail
+          stat -c '%s bytes' mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_package_size.txt
+          sha256sum mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_internal_package_sha256.txt
+      - name: Preserve static-qualified F7 bench candidate
+        run: |
+          mkdir -p release
+          cp mayhem/build/firmware/application/neptun_ui_lab.ppma release/neptun_a05_spectrum_f4_f1.ppma
+          (cd release && sha256sum neptun_a05_spectrum_f4_f1.ppma > SHA256SUMS.txt)
+      - name: Upload static-qualified F7 bench candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_A05F4F1_SPECTRUM_BENCH_STATIC_PASS
+          path: release/
+          if-no-files-found: error
+      - name: Compare stock-link regression after failed QA (read-only)
+        if: ${{ failure() && steps.stock_qa.conclusion == 'failure' }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/stock_diag
+          python3 neptun_hackrf_sdk/a04_f7_diag/stock_link_diag.py compare reference/mayhem/build/firmware/application/application.elf mayhem/build/firmware/application/application.elf > evidence/stock_diag/current_vs_reference.json
+      - name: Collect available ELF diagnostics
+        if: always()
+        run: |
+          mkdir -p evidence/elf
+          for f in mayhem/build/firmware/application/application.elf mayhem/build/firmware/application/application.map mayhem/build/firmware/baseband/baseband_neptun_memory.elf mayhem/build/firmware/baseband/baseband_neptun_memory.map mayhem/build/firmware/baseband/NME2.bin; do
+            if [ -s "$f" ]; then cp "$f" evidence/elf/; fi
+          done
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_A05F4F1_SPECTRUM_EVIDENCE
+          path: evidence/
+          if-no-files-found: warn
