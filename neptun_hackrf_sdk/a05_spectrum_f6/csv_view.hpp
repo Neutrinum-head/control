@@ -26,13 +26,13 @@ struct SavedTrace {
         if(level[x]==255||v>level[x]){level[x]=v;key[x]=uint16_t(tile*2048u+bin);}
     }
 };
-inline bool csv_equal(const char* a,const char* b){while(*a&&*a==*b){++a;++b;}return *a==*b;}
-inline bool csv_int(const char* p,int64_t& out){
+__attribute__((noipa)) inline bool csv_equal(const char* a,const char* b){while(*a&&*a==*b){++a;++b;}return *a==*b;}
+__attribute__((noipa)) inline bool csv_int(const char* p,int64_t& out){
     bool neg=*p=='-';if(neg)++p;if(!*p)return false;
     int64_t n=0;for(;*p;++p){if(*p<'0'||*p>'9'||n>10000000000LL)return false;n=n*10+(*p-'0');}
     out=neg?-n:n;return true;
 }
-inline bool csv_khz(char* p,uint32_t& v){
+__attribute__((noipa)) inline bool csv_khz(char* p,uint32_t& v){
     if(csv_equal(p,"0")){v=0;return true;}
     unsigned n=0;while(p[n])++n;
     if(n<4||n>10||p[n-1]!='0'||p[n-2]!='0'||p[n-3]!='0')return false;
@@ -62,7 +62,7 @@ public:
     bool finish(){trace_.valid=!failed_&&done_&&!len_&&rows_!=0;return trace_.valid;}
 private:
     bool fail(){failed_=true;trace_.valid=false;return false;}
-    bool meta(char* name,char* value){
+    __attribute__((noipa)) bool meta(char* name,char* value){
         auto& c=trace_.config;unsigned id=0;
         if(csv_equal(name,"start_hz"))id=1;
         else if(csv_equal(name,"stop_hz"))id=2;
@@ -103,7 +103,7 @@ private:
         if(!trace_.grid.tile(0,tile_))return false;
         tile_id_=0;bin_=wide?tile_.first:0;data_=true;return true;
     }
-    bool row(char** part,unsigned n){
+    __attribute__((noipa)) bool row(char** part,unsigned n){
         const bool wide=version_==6;
         if(n!=(wide?9u:5u)||tile_id_>=trace_.grid.count())return false;
         int64_t v[8];for(unsigned i=0;i<n-1;++i)if(!csv_int(part[i],v[i]))return false;
@@ -127,6 +127,7 @@ private:
         const uint8_t level=uint8_t(v[power]+80);
         if(!csv_equal(part[n-1],level==0?"FLOOR":level==80?"CEILING":"NONE"))return false;
         if(included)trace_.add(tile_id_,bin_,f,level);
+        if(wide&&(!rows_||level>peak_level_)){peak_level_=level;peak_hz_=hz;}
         ++rows_;++bin_;
         if(bin_==(wide?tile_.end:trace_.grid.fft())){
             ++tile_id_;
@@ -137,7 +138,7 @@ private:
         }
         return true;
     }
-    bool line(unsigned len){
+    __attribute__((noipa)) bool line(unsigned len){
         if(!len)return false;
         char* part[9];unsigned n=1;part[0]=line_;
         for(unsigned i=0;i<len;++i){
@@ -155,6 +156,13 @@ private:
             }
             return ++headers_<=64&&n==2&&meta(part[0],part[1]);
         }
+        if(version_==6&&tile_id_==trace_.grid.count()&&footer_<2){
+            int64_t x=0;
+            if(n!=2||!csv_int(part[1],x))return false;
+            if(footer_==0){if(!csv_equal(part[0],"model_readback_ok")||x!=1)return false;}
+            else if(!csv_equal(part[0],"peak_hz")||x!=peak_hz_)return false;
+            ++footer_;return true;
+        }
         if(csv_equal(part[0],"END")){
             int64_t x=0;if(n!=2||!csv_int(part[1],x)||x!=rows_||tile_id_!=trace_.grid.count()||!rows_)return false;
             done_=true;return true;
@@ -164,11 +172,12 @@ private:
     SavedTrace& trace_;
     neptun_module::Tile tile_{};
     uint32_t first_seq_{0},last_seq_{0},tick_{0},rows_{0};
-    unsigned len_{0},version_{0},fields_{0},headers_{0},tiles_{0},tile_id_{0},bin_{0};
+    unsigned len_{0},version_{0},fields_{0},headers_{0},tiles_{0},tile_id_{0},bin_{0},footer_{0};
+    int64_t peak_hz_{0};uint8_t peak_level_{0};
     bool data_{false},done_{false},failed_{false};
     char line_[128]{};
 };
-inline void saved_runs(const SavedTrace& saved,ColumnRun* runs,unsigned depth,unsigned h){
+__attribute__((noipa)) inline void saved_runs(const SavedTrace& saved,ColumnRun* runs,unsigned depth,unsigned h){
     for(unsigned i=0;i<plot_width;++i)runs[i].reset();
     unsigned prev=0;bool have=false;
     const bool dense=saved.grid.high()-saved.grid.low()>=saved.grid.step()*plot_width;
