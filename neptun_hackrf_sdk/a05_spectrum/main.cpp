@@ -369,7 +369,7 @@ private:
     void cancel_setup();
     void change_setting(int d);
     void save_measurement();
-    Text setup_title{{4,0,232,16},"SETUP / RF OFF    A05-F5-F1"};
+    Text setup_title{{4,0,232,16},"SETUP / RF OFF    A05-F5-F2"};
     Text setup_row{{4,36,232,16},"START"};
     Text setup_value{{4,56,232,16},"---"};
     Text setup_range{{4,76,232,16},"---"};
@@ -486,20 +486,27 @@ void M4LabView::visibility(){
     setup_minus.hidden(!show_setup);setup_plus.hidden(!show_setup);setup_done.hidden(!show_setup);setup_save.hidden(!show_setup);
     set_dirty();
 }
-static __attribute__((noipa)) unsigned read_settings_slot(unsigned slot,neptun_a05::SettingsRecord& data){
+// One shared bounded read and close; callers own an already opened FIL.
+static __attribute__((noipa)) bool read_exact_close(FIL& file,void* data,UINT length){
+    UINT count=0;
+    const auto result=f_read(&file,data,length,&count);
+    const auto closed=f_close(&file);
+    return result==FR_OK&&count==length&&closed==FR_OK;
+}
+static __attribute__((noipa)) unsigned read_settings_slot(FIL& file,unsigned slot,neptun_a05::SettingsRecord& data){
     const char16_t* path=slot?u"/NEPTUN/NSPECTR1.CFG":u"/NEPTUN/NSPECTR0.CFG";
-    File file;
-    if(file.open(std::filesystem::path{path}))return 0;
-    if(file.size()!=neptun_a05::SettingsRecord::size)return 2;
-    const auto n=file.read(data.bytes,neptun_a05::SettingsRecord::size);
-    return n&&*n==neptun_a05::SettingsRecord::size?1:2;
+    const auto opened=f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_READ);
+    if(opened!=FR_OK)return opened==FR_NO_FILE||opened==FR_NO_PATH?0:2;
+    if(f_size(&file)!=neptun_a05::SettingsRecord::size){f_close(&file);return 2;}
+    return read_exact_close(file,data.bytes,neptun_a05::SettingsRecord::size)?1:2;
 }
 __attribute__((noipa)) void M4LabView::load_settings(){
     neptun_a05::encode_settings(saved_settings_,0,channel_,reference_,markers_);
     bool found=false,bad=false;
     neptun_a05::SettingsRecord candidate;
+    FIL file{};
     for(unsigned slot=0;slot<2;++slot){
-        const unsigned r=read_settings_slot(slot,candidate);
+        const unsigned r=read_settings_slot(file,slot,candidate);
         if(!r)continue;
         if(r!=1){bad=true;continue;}
         neptun_config::Channel c;neptun_cal::Reference ref;neptun_a05::Markers m;
@@ -528,7 +535,7 @@ __attribute__((noipa)) bool M4LabView::save_settings(){
     if(!complete||synced!=FR_OK||closed!=FR_OK)return false;
     // Verify the freshly written alternate slot before advancing the generation.
     neptun_a05::SettingsRecord check;
-    if(read_settings_slot(slot,check)!=1)return false;
+    if(read_settings_slot(file,slot,check)!=1)return false;
     for(unsigned i=0;i<neptun_a05::SettingsRecord::size;++i)if(check.bytes[i]!=next.bytes[i])return false;
     saved_settings_=next;settings_slot_=slot;return true;
 }
@@ -537,16 +544,15 @@ __attribute__((noipa)) void M4LabView::load_profile(){
     char16_t filename[]=u"/NEPTUN/MULTIBAND/PROFILES/profile_01.json";
     static_assert(sizeof(filename)/sizeof(filename[0])==43,"filename extent");
     filename[35]=u'0';filename[36]=static_cast<char16_t>(u'0'+slot_);
-    File file;
-    if(file.open(std::filesystem::path{static_cast<const char16_t*>(filename)})){
+    FIL file{};
+    if(f_open(&file,reinterpret_cast<const TCHAR*>(filename),FA_READ)!=FR_OK){
         text_literal(setup_result,"FILE OPEN ERROR");return;
     }
-    const auto length=file.size();
-    if(!length||length>neptun_profile::max_file){text_literal(setup_result,"FILE SIZE ERROR");return;}
+    const auto length=f_size(&file);
+    if(!length||length>neptun_profile::max_file){f_close(&file);text_literal(setup_result,"FILE SIZE ERROR");return;}
     auto* raw=static_cast<char*>(chHeapAlloc(nullptr,static_cast<size_t>(length)));
-    if(!raw){text_literal(setup_result,"PROFILE NO MEMORY");return;}
-    const auto read=file.read(raw,length);
-    const bool complete=read&&*read==length;
+    if(!raw){f_close(&file);text_literal(setup_result,"PROFILE NO MEMORY");return;}
+    const bool complete=read_exact_close(file,raw,static_cast<UINT>(length));
     const bool valid=complete&&neptun_profile::Reader(raw,static_cast<size_t>(length)).parse(profile_candidate_);
     chHeapFree(raw);
     if(!complete){text_literal(setup_result,"FILE READ ERROR");return;}
