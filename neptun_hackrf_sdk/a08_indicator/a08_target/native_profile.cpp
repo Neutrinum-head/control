@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_profile.hpp"
+#include "ui_receiver.hpp"
 namespace ui::external_app::neptun_indicator {
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.default_entry"),used))
 static const pe::Entry default_entry_value{};
@@ -7,16 +8,18 @@ static __attribute__((noipa)) const pe::Entry& default_entry(){return default_en
 static __attribute__((noipa)) void set_range(pe::Entry& item,int64_t lo,int64_t hi){
     item.settings.range.start=lo;item.settings.range.stop=hi;
 }
-NativeProfile::NativeProfile(NavigationView&,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t initial)
-    :editor_{editor},active_{active},actions_{actions},index_{initial}{
+NativeProfile::NativeProfile(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t initial)
+    :nav_{nav},editor_{editor},active_{active},actions_{actions},index_{initial}{
     set_style(&small_);
     profile_label_.as_label();channel_label_.as_label();start_label_.as_label();stop_label_.as_label();position_.as_label();message_.as_label();
     bind_field(profile_field_,0);bind_field(channel_field_,1);
     bind_field(start_field_,2);bind_field(stop_field_,3);
     add_children({&profile_label_,&channel_label_,&start_label_,&stop_label_,&position_,&message_,
                   &profile_field_,&channel_field_,&start_field_,&stop_field_});
-    bind(prev_,{4,166,72,22},0,"PREV");
-    bind(next_,{82,166,72,22},1,"NEXT");
+    bind(prev_,{4,166,52,22},0,"PREV");
+    bind(next_,{60,166,52,22},1,"NEXT");
+    bind(lna_button_,{116,166,58,22},13,"L16");
+    bind(vga_button_,{178,166,58,22},14,"V16");
     bind(mode_button_,{4,195,76,22},2,"MANUAL");
     bind(enable_,{84,195,72,22},3,"OFF");
     bind(sound_button_,{160,195,76,22},4,"MUT");
@@ -53,7 +56,7 @@ void NativeProfile::load(){
         channel_name_.assign(item.name.text());
         start_=pe::format_hz(item.settings.range.start).data;
         stop_=pe::format_hz(item.settings.range.stop).data;
-        mode_=item.settings.mode;enabled_=item.enabled;sound_=item.settings.audio;
+        mode_=item.settings.mode;enabled_=item.enabled;sound_=item.settings.audio;lna_=item.lna;vga_=item.vga;
     }else{channel_name_.clear();start_.clear();stop_.clear();enabled_=sound_=false;mode_=pe::c::Mode::Manual;}
     const auto number=pe::format_hz(loaded_?int64_t(index_+1):0);
     const auto count=pe::format_hz(draft?int64_t(draft->count):0);
@@ -62,7 +65,7 @@ void NativeProfile::load(){
     enable_.set_text(enabled_?"ON":"OFF");sound_button_.set_text(sound_?"SND":"MUT");
     if(!loaded_)entry_target_=0;
     cursor_=entry_field().size();entry_char_=0;entry_refresh();
-    status(loaded_?"Edit then APPLY":"No channel selected");
+    gain_labels();status(loaded_?"Edit then APPLY":"No channel selected");
 }
 bool NativeProfile::store(){
     const auto* draft=editor_.draft();
@@ -75,7 +78,7 @@ bool NativeProfile::store(){
         if(!item.name.assign(channel_name_)||!pe::parse_hz(start_,lo)||!pe::parse_hz(stop_,hi)){
             status("Invalid name or Hz");return false;
         }
-        item.settings.range={lo,hi};item.settings.mode=mode_;item.enabled=enabled_;item.settings.audio=sound_;
+        item.settings.range={lo,hi};item.settings.mode=mode_;item.enabled=enabled_;item.settings.audio=sound_;item.lna=lna_;item.vga=vga_;
         if(editor_.replace(index_,item)!=pe::Result::Ok){status("Invalid channel settings");return false;}
     }
     if(editor_.rename(profile_name_)!=pe::Result::Ok){status("Invalid profile");return false;}
@@ -92,7 +95,9 @@ void NativeProfile::bind_field(LocalButton& b,uint8_t target){
     b.bind_action(this,field_selected,field_rotated);
 }
 void NativeProfile::field_selected(void* p,LocalButton& b){
-    static_cast<NativeProfile*>(p)->choose_field(uint8_t(b.id));
+    auto& self=*static_cast<NativeProfile*>(p);
+    if(b.id==2||b.id==3){self.keypad(uint8_t(b.id));return;}
+    self.choose_field(uint8_t(b.id));
 }
 void NativeProfile::field_rotated(void* p,LocalButton& b,int32_t d){
     auto& self=*static_cast<NativeProfile*>(p);
@@ -101,6 +106,24 @@ void NativeProfile::field_rotated(void* p,LocalButton& b,int32_t d){
     if(self.entry_target_!=target)self.choose_field(target);
     self.cursor_=neptun_indicator::draft_input::move(self.cursor_,self.entry_field().size(),d);
     self.fields_refresh();
+}
+void NativeProfile::gain_labels(){
+    char l[4]={'L',char('0'+lna_/10),char('0'+lna_%10),0};
+    char v[4]={'V',char('0'+vga_/10),char('0'+vga_%10),0};
+    lna_button_.set_text(l);vga_button_.set_text(v);
+}
+void NativeProfile::keypad(uint8_t target){
+    if(!loaded_||(target!=2&&target!=3))return;
+    int64_t current=0;
+    pe::parse_hz(target==2?start_:stop_,current);
+    auto* view=new FrequencyKeypadView(nav_,current);
+    view->on_changed=[this,target](rf::Frequency hz){
+        if(hz<0||hz>7000000000LL)return;
+        auto& field=target==2?start_:stop_;
+        field=pe::format_hz(hz).data;
+        choose_field(target);
+    };
+    nav_.push_view(std::unique_ptr<View>(view));
 }
 void NativeProfile::choose_field(uint8_t target){
     if(target&&!loaded_)return;
@@ -180,6 +203,8 @@ void NativeProfile::dispatch(LocalButton& b){
         load();return;
     }
     if(!loaded_)return;
+    if(b.id==13){lna_=lna_==40?0:lna_+8;gain_labels();return;}
+    if(b.id==14){vga_=vga_==62?0:vga_+2;gain_labels();return;}
     if(b.id==0||b.id==1){
         if(!store())return;
         const auto* draft=editor_.draft();
