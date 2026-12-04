@@ -4,9 +4,9 @@
   "baseline": "19418d561246472b2494d7301794595afeb31d56",
   "sdk_toolchain": "Existing Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 GCC9.2.1 for later ARM; host C++17 now",
   "api_evidence": "CORE_02A_IPC_AUDIO_REVIEW.md; legacy F7-F3 wire immutable; pure byte codec and local state only, no device API; legacy p07a DMB pattern, caller-owned negotiated window, no SDK calls or private addresses",
-  "memory_lifecycle": "Fixed 256 byte logical window; explicit LE fields, no allocation; caller-owned local buffers, one outstanding transaction; no shared volatile access in host codec; single writer per slot; marker-last publish, double snapshot compare, external ownership and message completion mandatory; no overwrite while reader active",
+  "memory_lifecycle": "Fixed 256 byte logical window; explicit LE fields, no allocation; caller-owned local buffers, one outstanding transaction; no shared volatile access in host codec; single writer per slot; marker-last publish, double snapshot compare, external ownership and message completion mandatory; no overwrite while reader active; serialized two-ended indicator transaction, explicit externally supplied completion/quiescence, no RF device calls",
   "placement_review": "No new firmware imports or runtime placement claims; exact ARM and barrier audit later",
-  "test_plan": "Host O2 and UBSan: roundtrip, single-byte mutation, bounds, identity, sequencing, completion status, wrap and fault; no target access; typed payload boundaries, signed encoding, slot guards, snapshot, M0/M4 isolated compile with pinned cache",
+  "test_plan": "Host O2 and UBSan: roundtrip, single-byte mutation, bounds, identity, sequencing, completion status, wrap and fault; no target access; typed payload boundaries, signed encoding, slot guards, snapshot, M0/M4 isolated compile with pinned cache; bidirectional mock transport, replay, malformed completion, error and fault",
   "rollback": "Delete isolated candidate from integration consideration; retain existing F7-F3 and CORE pin",
   "files": [
     {
@@ -35,6 +35,14 @@
     },
     {
       "candidate": "neptun_hackrf_sdk/core_02b/arm_probe.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/core_02b/ipc_transaction.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/core_02b/test_transaction.cpp",
       "reference": null
     }
   ],
