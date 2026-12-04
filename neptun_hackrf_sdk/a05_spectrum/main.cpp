@@ -282,7 +282,7 @@ private:
     void cancel_setup();
     void change_setting(int d);
     void save_measurement();
-    Text setup_title{{4,0,232,16},"SETUP / RF OFF     A05-F4-F2"};
+    Text setup_title{{4,0,232,16},"SETUP / RF OFF     A05-F4-F3"};
     Text setup_row{{4,36,232,16},"START"};
     Text setup_value{{4,56,232,16},"---"};
     Text setup_range{{4,76,232,16},"---"};
@@ -343,7 +343,7 @@ M4LabView::M4LabView(NavigationView& nav){
     bind_exit(nav);
     plot.set_channel(channel_);
     if(const auto* why=live_block_reason())status.set(why);
-    visibility();start_button.focus();
+    visibility();
 }
 __attribute__((noipa,flatten)) void M4LabView::bind_button(Button& b){
     b.on_select=[this](Button& button){button_selected(button);};

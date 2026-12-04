@@ -1,20 +1,18 @@
 {
   "schema": 1,
-  "component": "A05-F4-F2 permanent n-SPECTR label and build ID in SET",
-  "baseline": "18fe6f4da96715d5c3036e5e7c8f32e6695c5d9e",
-  "sdk_toolchain": "Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, GCC9.2.1 qualified cache unchanged. F4-F1 CI47314693124 STATIC PASS, linked reserve3988 B, release artifact15831086796, hardware NOT TESTED.",
-  "api_evidence": "Three existing text literals only: root title and application_information_t app_name become n-SPECTR; existing setup_title Text rectangle 232x16 holds SETUP / RF OFF and A05-F4-F2 in 28 ASCII characters (224px at 8px nominal glyph width). Pinned external_app.hpp app_name[16]; n-SPECTR 8 chars + NUL. Existing Text and title APIs; no added widget, callback or version-dependent filename in metadata. Actual visual fit checked on hardware.",
-  "memory_lifecycle": "No changes to object layout, runtime, callback, RF, DSP, M4, CORE, settings, profiles or CSV. Three unique replacements only in main.cpp; label length fits header. Preserve RF OFF message.",
-  "placement_review": "Recompile with exact existing qualified target flags and all previous import, placement, budget, ABI, stock, combined, immutable gates. New workflow with isolated concurrency; historical workflows unchanged. Compare actual linked budget with F4-F1; no inferred equivalence of binary from text-only changes.",
-  "test_plan": "Existing source review, host/UBSan and all F4-F1 guards plus exact three-literal delta against F4-F1, full static qualification before release. Hardware check menu name, title, SET version, RF OFF direct entry, live spectrum/controls/profile/CSV regressions and clean lifecycle. No claim of HW PASS until operator tests. Pre-edit PRE-CODE CI47316563092 SUCCESS. Exact three-literal guard against qualified F4-F1. Prior callback guard retained with the three reviewed replacements applied after its existing six transformations.",
-  "rollback": "Immutable F4-F1 STATIC artifact15831086796 and F7-F3 HW18/18 artifact15747063809. Work only draft PR1 work/neptun-spectrum, no merge or flash.",
+  "component": "A05-F4-F3 remove constructor-time focus before view attachment",
+  "baseline": "a931447db71501cdd5e9d52dfdace4d6ee4c6211",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 GCC9.2.1 existing qualified cache. F4-F1 CI47314693124 and F4-F2 CI47316754061 STATIC PASS. Operator F4-F1 immediate startup HW FAIL; DFU dump diagnostic CI47318654960. No new dependencies.",
+  "api_evidence": "Pinned firmware/application/ui_navigation.hpp NavigationView::push constructs new T before push_view. ui_navigation.cpp update_view attaches top_view via add_child then calls focus; NavigationView::focus dispatches to view()->focus(). firmware/common/ui_widget.cpp Widget::focus invokes context().focus_manager(); Widget::context asserts parent_ then recursively calls parent()->context(). F4-F2 constructor calls visibility();start_button.focus(); before root attachment, violating this precondition. Remove only constructor focus call, retain existing M4LabView::focus override, and update SET build label F4-F3. Confirm fault hypothesis on hardware; exact panic PC/LR not captured.",
+  "memory_lifecycle": "No new widgets or allocation, no RF/DSP/IPC/CORE/M4/callback changes. Constructor visibility retained, RF OFF retained. NavigationView performs initial focus after attaching root. All subsequent focus calls and existing shutdown unchanged.",
+  "placement_review": "Keep exact qualified toolchain flags and all import, placement, stock, ABI, budget and combined gates. Replace previous source guard requiring premature focus with a regression asserting no focus call in constructor; preserve historical guards via exact cumulative delta and immutable old workflows. New workflow independent concurrency.",
+  "test_plan": "Pre-edit plan CI, exact two source replacements from F4-F2, existing host/UBSan, source and ARM gates. Regression checks constructor has no focus call and existing root focus override and nav.push entry unchanged. Hardware: cold boot, open directly, RF OFF, focus START, SET/EXIT before RX, repeated cycles, then full measurement regression. No HW PASS until actual operator test. Pre-edit CI47319523810 SUCCESS. Constructor regression explicitly forbids any .focus()/->focus() call; native root focus override and APPLY/CANCEL focus remain unchanged. Exact cumulative source guards preserve prior callback and label changes plus these two replacements.",
+  "rollback": "F7-F3 HW18/18 artifact15747063809 remains known hardware rollback. F4-F1 HW FAIL, F4-F2 STATIC only not runtime fix. Draft PR1 work/neptun-spectrum, no merge or flash.",
   "files": [
     {
       "candidate": "neptun_hackrf_sdk/a05_spectrum/main.cpp",
       "reference": "neptun_hackrf_sdk/a05_spectrum/main.cpp"
     }
   ],
-  "reviews": {
-    "afe7e96900575f08941aad3b2a9d84d24df45e1fcbe9f6730997a2171959d024": "Existing title virtual slot; return string only changes to approved permanent product label."
-  }
+  "reviews": {}
 }
