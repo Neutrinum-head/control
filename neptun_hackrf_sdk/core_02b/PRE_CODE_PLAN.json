@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "component": "CORE-02B3 isolated application payload and shared transport qualification",
+  "component": "CORE-02B4 native integration and bounded tone service",
   "baseline": "19418d561246472b2494d7301794595afeb31d56",
   "sdk_toolchain": "Existing Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 GCC9.2.1 for later ARM; host C++17 now",
-  "api_evidence": "CORE_02A_IPC_AUDIO_REVIEW.md; legacy F7-F3 wire immutable; pure byte codec and local state only, no device API; legacy p07a DMB pattern, caller-owned negotiated window, no SDK calls or private addresses",
-  "memory_lifecycle": "Fixed 256 byte logical window; explicit LE fields, no allocation; caller-owned local buffers, one outstanding transaction; no shared volatile access in host codec; single writer per slot; marker-last publish, double snapshot compare, external ownership and message completion mandatory; no overwrite while reader active; serialized two-ended indicator transaction, explicit externally supplied completion/quiescence, no RF device calls",
+  "api_evidence": "CORE_02A_IPC_AUDIO_REVIEW.md; legacy F7-F3 wire immutable; pure byte codec and local state only, no device API; legacy p07a DMB pattern, caller-owned negotiated window, no SDK calls or private addresses; pinned portapack_shared_memory.hpp, gpdma.hpp, gpdma.cpp, portapack_dma.hpp, tone_gen.hpp, audio.hpp, existing rx_m4_adapter.hpp",
+  "memory_lifecycle": "Fixed 256 byte logical window; explicit LE fields, no allocation; caller-owned local buffers, one outstanding transaction; no shared volatile access in host codec; single writer per slot; marker-last publish, double snapshot compare, external ownership and message completion mandatory; no overwrite while reader active; serialized two-ended indicator transaction, explicit externally supplied completion/quiescence, no RF device calls; audio TX2 exclusive, finite DMA descriptor, no ISR buffer mutation, no RX3 disable, caller owns M0 audio clock/mute restoration",
   "placement_review": "No new firmware imports or runtime placement claims; exact ARM and barrier audit later",
-  "test_plan": "Host O2 and UBSan: roundtrip, single-byte mutation, bounds, identity, sequencing, completion status, wrap and fault; no target access; typed payload boundaries, signed encoding, slot guards, snapshot, M0/M4 isolated compile with pinned cache; bidirectional mock transport, replay, malformed completion, error and fault",
+  "test_plan": "Host O2 and UBSan: roundtrip, single-byte mutation, bounds, identity, sequencing, completion status, wrap and fault; no target access; typed payload boundaries, signed encoding, slot guards, snapshot, M0/M4 isolated compile with pinned cache; bidirectional mock transport, replay, malformed completion, error and fault; exact PRALINE SDK native object compile, tone buffer HOST checks, finite TX stop and callback retirement on target later",
   "rollback": "Delete isolated candidate from integration consideration; retain existing F7-F3 and CORE pin",
   "files": [
     {
@@ -43,6 +43,34 @@
     },
     {
       "candidate": "neptun_hackrf_sdk/core_02b/test_transaction.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/core_02b/mayhem_ipc_adapter.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/core_02b/audio_samples.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/core_02b/audio_service.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/core_02b/native_m0.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/core_02b/native_m4.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/core_02b/test_audio.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/core_02b/compile_native.py",
       "reference": null
     }
   ],
