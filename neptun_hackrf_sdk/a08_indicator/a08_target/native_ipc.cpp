@@ -4,6 +4,7 @@
 #include "portapack_shared_memory.hpp"
 #include "ipc_display.hpp"
 #include "controller_audio.hpp"
+#include "profile_setup_wire.hpp"
 namespace neptun_indicator::native_ipc {
 static_assert(sizeof(shared_memory.bb_data.data)==512,"exact SDK shared extent");
 neptun_ipc::SharedWindow bind_window(){
@@ -44,6 +45,19 @@ static bool native_transport_idle(){
 // Only the serialized owner of the INDICATOR image can invoke this.
 // True acknowledges SDK transport completion, not a valid measurement.
 // The owner must subsequently collect with independently qualified timing.
+bool setup_controlled(controller_audio::Controller& controller,
+    profile_setup::Identity id,const channel::Settings& settings,bool image_owned){
+    if(!image_owned||!controller.editable()||controller.epoch()==UINT64_MAX||
+       id.epoch!=controller.epoch()+1||!native_transport_idle())return false;
+    profile_setup::Window window(shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data));
+    uint8_t record[profile_setup::bytes];
+    if(!profile_setup::encode(record,id,settings,0,7000000000LL)||
+       !window.publish(record,0))return false;
+    baseband::spectrum_streaming_stop();
+    if(!native_transport_idle()||!window.snapshot(record,profile_setup::acknowledged)||
+       !profile_setup::accept_ack(record,id))return false;
+    return window.clear_ack();
+}
 bool dispatch_controlled(controller_audio::Controller& controller,
     const neptun_ipc::IndicatorRequest& request,bool image_owned){
     if(!image_owned || controller.state()!=session_gate::State::Ready ||
