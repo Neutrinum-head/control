@@ -50,7 +50,7 @@ def audit():
     missing=sorted(ia.imports(obj)-ia.baseline(ref))
     escaped=sa.diff(f1["outside"],outside)
     raw=sum(x["size"] for x in inside.values())
-    report={"status":"PRELINK_PASS" if not missing and not escaped else "REJECTED","object_sha256":hashlib.sha256(obj.read_bytes()).hexdigest(),"missing_imports":missing,"escaped_sections":escaped,"outside":outside,"raw_target_bytes":raw,"nominal_reserve":32768-raw,"scope":"registered root only; incomplete RC1, no physical RX/audio, no final link"}
+    report={"status":"PRELINK_PASS" if not missing and not escaped else "REJECTED","object_sha256":hashlib.sha256(obj.read_bytes()).hexdigest(),"missing_imports":missing,"escaped_sections":escaped,"outside":outside,"raw_target_bytes":raw,"nominal_reserve":32768-raw,"scope":"registered combined controller root; no final link or hardware proof"}
     Path("evidence/root_preflight.json").write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
     assert report["status"]=="PRELINK_PASS","root prelink rejected; no waiver"
