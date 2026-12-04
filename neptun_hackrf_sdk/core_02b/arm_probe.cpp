@@ -12,3 +12,19 @@ bool core02b_read(volatile uint8_t* mem,Identity id,const IndicatorRequest& requ
  SharedWindow w(mem,512);
  return w.snapshot(Kind::Indicator,id,slot,160)&&decode(slot,160,Kind::Indicator,id,payload,68)&&unpack_result(payload,request,result);
 }
+
+// Instantiate both endpoints with the same target compiler and flags.
+// External dispatcher owns transport_done and physical quiescence.
+#include "ipc_transaction.hpp"
+bool core02b_submit(IndicatorClient& client,const IndicatorRequest& request){
+ return client.submit(request);
+}
+bool core02b_accept(IndicatorProducer& producer,IndicatorRequest& request){
+ return producer.accept(request);
+}
+bool core02b_complete(IndicatorProducer& producer,Status status,const IndicatorResult* value,bool quiet){
+ return producer.complete(status,value,quiet);
+}
+bool core02b_collect(IndicatorClient& client,bool done,IndicatorResult& result,Status& status){
+ return client.collect(done,result,status);
+}
