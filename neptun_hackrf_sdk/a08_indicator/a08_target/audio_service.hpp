@@ -76,4 +76,5 @@ private:
     bool claimed_{};
 };
 using NativeService=Service<NativeBackend>;
+bool apply_native_command(NativeService& service,Lease lease,uint16_t hz);
 } // namespace neptun_indicator::audio_service

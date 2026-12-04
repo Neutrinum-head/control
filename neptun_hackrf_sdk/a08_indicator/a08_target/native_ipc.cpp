@@ -3,6 +3,7 @@
 // No active doorbell, capture or hardware execution in this component test.
 #include "portapack_shared_memory.hpp"
 #include "ipc_display.hpp"
+#include "controller_audio.hpp"
 namespace neptun_indicator::native_ipc {
 static_assert(sizeof(shared_memory.bb_data.data)==512,"exact SDK shared extent");
 neptun_ipc::SharedWindow bind_window(){
@@ -15,5 +16,17 @@ ipc_display::Outcome collect_display(neptun_ipc::IndicatorClient& client,bool tr
     auto status=neptun_ipc::Status::Fault;
     const bool ok=client.collect(transport_done,result,status);
     return ipc_display::map(ok,status,result,profile,channel,client.identity().epoch,previous_sequence,timing,out);
+}
+}
+
+// This is the same controller exercised end-to-end on host. The eventual
+// registered owner supplies the real transport completion and common clock.
+namespace neptun_indicator::native_ipc {
+bool collect_controlled(controller_audio::Controller& controller,bool completed,
+    ipc_display::Timing timing,uint64_t now_us,uint64_t max_age_us){
+    return controller.collect(completed,timing,now_us,max_age_us);
+}
+bool submit_controlled(controller_audio::Controller& controller,const neptun_ipc::IndicatorRequest& request){
+    return controller.submit(request);
 }
 }

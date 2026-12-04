@@ -56,3 +56,12 @@ bool NativeBackend::release(){
     chSysUnlock();return true;
 }
 } // namespace neptun_indicator::audio_service
+
+// Native command endpoint for the serialized lab owner. No implicit codec
+// mute/rate or DMA quiet acknowledgement is invented here.
+namespace neptun_indicator::audio_service {
+bool apply_native_command(NativeService& service,Lease lease,uint16_t hz){
+    if(hz)return service.tone(lease,hz)==Result::Ok;
+    return service.silence(lease)==Result::Ok;
+}
+}
