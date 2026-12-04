@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "A08 integrated candidate: actual Mayhem native main-screen component for controlled laboratory measurements, no live acquisition or driver changes in this commit",
+  "baseline": "829d5acd731e2dcf3679517c8591005a16c5cb82",
+  "sdk_toolchain": "Reuse previously qualified existing GCC9.2.1 cache; archive SHA256/image ID pinned. Checkout same existing Mayhem SDK revision 834076356ef40c1cd5160a920ce6d912e83db427 via established checkout recipe, no new dependencies or toolchain install. Configure PRALINE n_261104 and compile candidate as M0 object using actual stock external metronome compile command; not a full app link.",
+  "api_evidence": "Pinned firmware/common/ui_widget.hpp and ui_widget.cpp native Button::on_select, Button::paint, focusable, Text, View::add_child and Widget::set_style/dirty. ui_painter.hpp Style/Painter, ui.hpp Color/Coord/Dim, fixed_5x8 included in ui_widget.hpp; ui_navigation.cpp native 16 px status bar. A08.5 geometry and compact presentation adapter. Native widget layout accepts controller-provided rows and emits UI commands only; no RF, IPC, audio driver, automatic tuning, live monitor or signal processing. No synthetic data substitution. No custom global key handlers, no nested navigation. Name select, on/off, mute, start/stop, SET, PROFILE, VOL actions are requests to controller; controller owns actual state and resource lifecycle.",
+  "memory_lifecycle": "View owns child widgets and styles; non-owning command callback context valid for View lifetime; no explicit heap allocation or extra sample buffer. Native std::string/std::function/vector internals require full target resource audit. Bounded ASCII labels, no numeric truncation silently; unavailable readout cleared. UI does not manage hardware. Producer must refresh validity; no timer/IPC assumptions.",
+  "placement_review": "Only stage-local native_view.hpp/.cpp and exact-SDK compile script plus workflow; old branches and SDK source immutable. Review actual native override and Button callback lines with exact findings, no waiver. M0 compile using existing stock external app flags; inventory symbols, section size and stack; this is not P01 import acceptance/full link/placement. No PPMA until full gates.",
+  "test_plan": "Plan CI first. Exact source audit; normal/UBSan existing regression including all geometry checks. PR cache restore, exact pinned upstream checkout with clean submodules, configure with pinned image offline, compile native view using stock external app compile_commands.json row, nm/size/readelf and stack. No hardware results; native UI focus, label readability and actual response tested only on completed candidate.",
+  "rollback": "Separate integration branch, retain A08 LIVE/A08.5A and F7-F3; no merge, flash, hardware or new SDK version.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
