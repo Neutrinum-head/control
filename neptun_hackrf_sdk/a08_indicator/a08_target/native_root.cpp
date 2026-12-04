@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Internal RC1 root integration candidate. No live backend is attached yet.
 // This TU must not be distributed as a complete RC1.
+#include "ui.hpp"
+#include "ui_widget.hpp"
+#include "ui_navigation.hpp"
 #include "external_app.hpp"
 #include "native_view.cpp"
 #include "native_profile.cpp"
