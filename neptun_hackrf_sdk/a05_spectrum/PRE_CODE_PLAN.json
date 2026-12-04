@@ -1,18 +1,71 @@
 {
   "schema": 1,
-  "component": "A05-F4-F3 remove constructor-time focus before view attachment",
-  "baseline": "a931447db71501cdd5e9d52dfdace4d6ee4c6211",
-  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 GCC9.2.1 existing qualified cache. F4-F1 CI47314693124 and F4-F2 CI47316754061 STATIC PASS. Operator F4-F1 immediate startup HW FAIL; DFU dump diagnostic CI47318654960. No new dependencies.",
-  "api_evidence": "Pinned firmware/application/ui_navigation.hpp NavigationView::push constructs new T before push_view. ui_navigation.cpp update_view attaches top_view via add_child then calls focus; NavigationView::focus dispatches to view()->focus(). firmware/common/ui_widget.cpp Widget::focus invokes context().focus_manager(); Widget::context asserts parent_ then recursively calls parent()->context(). F4-F2 constructor calls visibility();start_button.focus(); before root attachment, violating this precondition. Remove only constructor focus call, retain existing M4LabView::focus override, and update SET build label F4-F3. Confirm fault hypothesis on hardware; exact panic PC/LR not captured.",
-  "memory_lifecycle": "No new widgets or allocation, no RF/DSP/IPC/CORE/M4/callback changes. Constructor visibility retained, RF OFF retained. NavigationView performs initial focus after attaching root. All subsequent focus calls and existing shutdown unchanged.",
-  "placement_review": "Keep exact qualified toolchain flags and all import, placement, stock, ABI, budget and combined gates. Replace previous source guard requiring premature focus with a regression asserting no focus call in constructor; preserve historical guards via exact cumulative delta and immutable old workflows. New workflow independent concurrency.",
-  "test_plan": "Pre-edit plan CI, exact two source replacements from F4-F2, existing host/UBSan, source and ARM gates. Regression checks constructor has no focus call and existing root focus override and nav.push entry unchanged. Hardware: cold boot, open directly, RF OFF, focus START, SET/EXIT before RX, repeated cycles, then full measurement regression. No HW PASS until actual operator test. Pre-edit CI47319523810 SUCCESS. Constructor regression explicitly forbids any .focus()/->focus() call; native root focus override and APPLY/CANCEL focus remain unchanged. Exact cumulative source guards preserve prior callback and label changes plus these two replacements.",
-  "rollback": "F7-F3 HW18/18 artifact15747063809 remains known hardware rollback. F4-F1 HW FAIL, F4-F2 STATIC only not runtime fix. Draft PR1 work/neptun-spectrum, no merge or flash.",
+  "component": "A05-F5 integrated UX and incremental column renderer",
+  "baseline": "bcd417b2f05db6d72a8d1d4d23d70aa88869de93",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427; existing GCC9.2.1 cache, no new dependencies. F4-F3 CI47319807482 STATIC PASS linked M0 28780/32768 reserve3988 B, operator HW SMOKE 14/14 PASS; full measurement acceptance pending. Artifact15833576704.",
+  "api_evidence": "Pinned ui_receiver.cpp FrequencyField::on_key/encoder and native spec_an ui_spec_an.cpp render_column, render_columns, draw_text_line, open_keypad. Native display.start_pixels/stream_pixels are source-visible; must qualify exact imports/ABI on P01 before use. F4-F3 paint_live clears full rect every tile; Text::set dirties even unchanged. Existing keypad_entry.hpp 15 key indexes, MHz decimal exact Hz. Existing spectrum_controls.hpp apply_number and CORE edit_range preserve kHz grid. Use current verified single-root keypad, prefill current value (up to 4 whole + 6 fractional digits), short Select opens numeric editor, no early focus. Do not assume availability of nested native keypad or SettingsStore in PPMA. Use existing qualified file API where possible; check exact imports for read/write/sync/rename and no global radio settings effects. Stage 3B source/host/UBSan CI47331871797 PASS. Pinned lcd_ili9341.hpp declares display.draw_pixels(Rect,const Color*,size_t); native painter forces children dirty while parent remains dirty, so full redraw on parent dirty or geometry/show/keypad invalidation. Fixed buffer 208 RGB565 pixels plus old/new column runs, text caches. Existing trace visitor/raster preserved; compose grid, markers, trace, peak tick in original precedence. Normal frame transfers only changed complete columns, no blank-before-render. Text updates compare cached content and colors, status/note Text::set only when changed. Actual exact import, heap and M0/M4 budget pending ARM. User-facing layout four fields plus lower shared value.",
+  "memory_lifecycle": "F5 one final PPMA, internal stages with independent host and ARM checks. UI: main START(0), STOP(1), CENTER(8), SPAN(15), STEP(9), LNA(2), VGA(3), SCALE(7), M1(17), M2(18); SET only RF AMP(4), WINDOW(5), AVG(6), FFT(10), REF MODE(11), REF FREQ(12), REF INPUT(13), CAL(14), MARKER MODE(16), H LEVEL(19), PROFILE FILE(20), PROFILE BAND(21). Exactly 12 SET entries, stable field identities independent of displayed ordinal. Shared editor and math, no duplicate handlers. CENTER shifts both bounds preserving span, SPAN preserves center subject to exact grid. Quick selection with existing navigation and encoder, selected numeric Select opens keypad; validate candidate atomically, reject invalid/out-of-domain/no silent rounding. Reconfigure only at verified quiescent boundary; prevent edits during recording; invalidate old generation when RF settings change, maintain RF OFF when paused. Persistence: app-owned SD path, versioned validated encoding, bounded read, defaults on missing/corrupt, retain previous valid record if feasible, only committed settings, no save on every detent, no auto-start, no global persistent settings, no stale capture/calibration point persistence. Test interrupted write and failure status. Renderer: no full clear for normal frames; composite small column/strip with grid/trace/marker layers and exact existing gap/sparse/dense geometry; invalidate on exposure/layout/scale/keypad changes. Text cache, bounded update work. Full buffer 113216 B unacceptable; ~416 B per column plus bounded state, actual stack/heap/linked checks. UI lifecycle rule: no focus/context before attach. Keypad: selected key filled with high contrast inverse text; all labels centered using actual font metrics; digit and action areas visibly separated by horizontal divider and independent palette; keep index/key/touch semantics consistent, prefill with current value, CANCEL no changes. Use existing font/Color APIs only after audit. Do not change protected CORE/M4, global flags, stock or calibration math. No new capture semantics.",
+  "placement_review": "F4-F3 M0 reserve3988 B is linked allocation, not available heap. Budget candidate M0 <=32768, aim retain at least F7-F3 reserve1160 B. Qualify each new import and relocation, static stack, data layout; no placement exceptions. Check exact existing source-local flags/cache. Prior exact source guards protect historical F4-F3; new F5 guards must check protected measurement semantics and lifecycle rather than require immutable renderer source. Historical workflows and rollback artifacts immutable; no merge. Stage source/host checks, ARM compile/import/placement, full link and final gates. Measure actual code and data; if budget conflict, optimize sharing and layout, not silently reduce functions.",
+  "test_plan": "1. Host settings roundtrip, invalid/truncated/version mismatch/range values, power-loss recovery, defaults. 2. Keypad exact prefill 0, 1 Hz, 100 MHz, 7.1 GHz; 15 key map boundaries incl gap, Select/Cancel, exact grid and touch/encoder parity. 3. Main versus SET ownership: disjoint field identities union all22, exact order and range/gain/marker regressions; center/span invariant, no old data after retune, recording guard. 4. Renderer synthetic raster comparison against baseline valid segments, grid and markers, no stale pixels after resize/SET/keypad exposure, no full-area clear on steady state, text cache, latency/stack budget. 5. Existing all host/UBSan and ARM/stock/ABI/placement/link gates. 6. Hardware smoke14/14 again then persistent cold boot, quick edits paused and running, keypad readability, flicker/video and update rate, full measurement/calibration/profile/CSV/RANGE regression. No hardware PASS before actual operator tests. Final F5 CI reruns all historical host/UBSan and new tests, compares renderer raster with F4 trace walker including sparse/mixed-generation gaps and layer precedence. Historical F4 source exact guards replaced only for new approved UI code with protected RF/callback/measurement source invariants; old workflows immutable. All ARM/placement/budget/stock/ABI/combined gates retained.",
+  "rollback": "F4-F3 bcd417b2f05db6d72a8d1d4d23d70aa88869de93 STATIC and operator smoke14/14, artifact15833576704; F7-F3 d51286a8056d064b92606024ef27b9e99b9fff3b full HW18/18 artifact15747063809. Work only draft PR1 work/neptun-spectrum, no merge, flash or external dependency install.",
   "files": [
     {
       "candidate": "neptun_hackrf_sdk/a05_spectrum/main.cpp",
       "reference": "neptun_hackrf_sdk/a05_spectrum/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/keypad_entry.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/keypad_entry.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_controls.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/test_controls.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/prepare.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/prepare.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/settings_codec.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/plot_columns.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5_settings.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5_keypad.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5_quick.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5_plot.cpp",
+      "reference": null
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "0a4484cd408ae90863ad7f984c54a3a02fda0e6431173995612900aa4f7457b5": "Existing destructor virtual slot; shutdown RF before flushing pending app-owned settings, no focus during destruction.",
+    "f83f2d8fef03af1e86c33f748c9b4569df0e74a46d60a4ec52dec65f510b2f97": "Native on_show virtual hook resets render validity on visibility transitions; no hardware, context or focus side effects.",
+    "3753279d984cc3988a6fd04378a11d5a574a06effab3453f5da6ddc56da9a6e5": "Native on_focus hook only marks plot dirty, no recursive focus or allocation.",
+    "9b808f9a76e14b9f792243fa80235e48ba03e1158a07de31267c53d6cc4dfeba": "Native on_blur hook only marks plot dirty, no recursive focus or allocation."
+  }
 }
