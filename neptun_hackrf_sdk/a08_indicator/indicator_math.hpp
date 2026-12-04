@@ -29,7 +29,7 @@ inline bool valid(const Moments& m) {
     const double mean=double(m.sum_power)/double(m.count);
     const double a=m.sum_envelope/double(m.count);
     // Cauchy-Schwarz and peak bounds; tolerance only for floating roundoff.
-    const double tol=1e-9*std::max(1.0,mean);
+    const double tol=1e-9*std::max<double>(1.0,mean);
     return mean<=double(m.peak_power) && a*a<=mean+tol &&
         (mean==0 ? a==0 : a>0 && mean<=a*std::sqrt(double(m.peak_power))+tol);
 }
@@ -72,7 +72,7 @@ inline bool stats(const Moments& m, Stats& out) {
     if (!valid(m)) return false;
     const double p=double(m.sum_power)/double(m.count);
     const double a=m.sum_envelope/double(m.count);
-    out={p,std::sqrt(p),a,std::sqrt(std::max(0.0,p-a*a)),double(m.peak_power),m.rail_count!=0};
+    out={p,std::sqrt(p),a,std::sqrt(std::max<double>(0.0,p-a*a)),double(m.peak_power),m.rail_count!=0};
     return true;
 }
 struct Response { double attack{},release{}; };
@@ -166,7 +166,7 @@ inline bool valid(Scale s) {
 struct Bar { bool valid{}; uint32_t lit{}; };
 inline Bar led(Level l,Scale s,Bar previous={}) {
     if (!l.valid||std::isnan(l.db)||l.db==std::numeric_limits<double>::infinity()||!valid(s)) return {};
-    const double x=std::clamp((l.db-s.low)/s.step,0.0,double(s.segments));
+    const double x=std::clamp<double>((l.db-s.low)/s.step,0.0,double(s.segments));
     if (!previous.valid||previous.lit>s.segments)
         return {true,uint32_t(std::floor(x+0.5))};
     // Full hysteresis width h in LED units centered on each half-step.
@@ -183,7 +183,7 @@ inline Tone tone(Level l,ToneConfig c) {
         c.high<=c.low||!std::isfinite(c.high-c.low)||!std::isfinite(c.min_hz)||
         !std::isfinite(c.max_hz)||c.min_hz<=0||c.max_hz<c.min_hz||
         !std::isfinite(c.squelch)||l.db<c.squelch) return {};
-    const double x=std::clamp((l.db-c.low)/(c.high-c.low),0.0,1.0);
+    const double x=std::clamp<double>((l.db-c.low)/(c.high-c.low),0.0,1.0);
     return {true,std::exp((1-x)*std::log(c.min_hz)+x*std::log(c.max_hz))};
 }
 } // namespace neptun_indicator
