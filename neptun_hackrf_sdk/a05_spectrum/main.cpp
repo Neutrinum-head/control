@@ -517,7 +517,7 @@ void M4LabView::visibility(){
     const bool keypad=plot.keypad_active();
     const bool show_setup=setup_&&!keypad;
     preview_header.hidden(config||live_mode_||setup_);
-    frame_line.hidden(keypad||(config||live_mode_)&&!setup_);
+    frame_line.hidden(keypad||((config||live_mode_)&&!setup_));
     plot.hidden(!keypad&&(config||setup_));
     status.hidden(config||setup_);note.hidden(config||setup_);sync_run_button();
     detail_button.hidden(config||!offline_);next_detail_button.hidden(config||!offline_);

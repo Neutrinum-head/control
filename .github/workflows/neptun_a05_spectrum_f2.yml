@@ -1,12 +1,11 @@
 name: NEPTUN A05-F2 SPECTRUM footprint optimization
 on:
-  push:
-    branches: [work/neptun-spectrum]
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
     paths:
       - '.github/workflows/neptun_a05_spectrum_f2.yml'
       - 'neptun_hackrf_sdk/a05_spectrum/**'
-      - 'neptun_hackrf_sdk/neptun_core/**'
-  workflow_dispatch:
 permissions:
   contents: read
   actions: read
@@ -15,6 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ui-lab:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/neptun-spectrum' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
