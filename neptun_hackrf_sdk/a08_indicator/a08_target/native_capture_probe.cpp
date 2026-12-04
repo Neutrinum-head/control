@@ -25,3 +25,16 @@ bool serve_native_lab(neptun_ipc::IndicatorProducer& producer,ch::State& channel
     return serve(producer,channel,sequence,context,acquire,clock);
 }
 }
+
+#include "message.hpp"
+namespace neptun_indicator::bench_transaction {
+// Called by the sole M4 image's serialized EventDispatcher callback.
+// The existing SDK acknowledges the message only after this call returns.
+bool dispatch_native_lab(const Message* msg,neptun_ipc::IndicatorProducer& producer,
+    ch::State& channel,uint64_t& sequence,Context context,Stamp (*clock)()){
+    if(!msg || msg->id!=Message::ID::SpectrumStreamingConfig)return false;
+    const auto* request=static_cast<const SpectrumStreamingConfigMessage*>(msg);
+    if(request->mode!=SpectrumStreamingConfigMessage::Mode::Running)return false;
+    return serve_native_lab(producer,channel,sequence,context,clock);
+}
+}
