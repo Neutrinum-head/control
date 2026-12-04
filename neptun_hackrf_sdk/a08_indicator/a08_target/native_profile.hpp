@@ -28,6 +28,8 @@ private:
     static void character_selected(void*,LocalButton&);
     static void character_rotated(void*,LocalButton&,int32_t);
     void load();
+    void gain_labels();
+    void keypad(uint8_t target);
     bool store();
     void status(const char* msg);
     std::string& entry_field();
@@ -38,6 +40,7 @@ private:
     void entry_rotate(int32_t delta);
     void entry_add();
     void entry_delete();
+    NavigationView& nav_;
     pe::Editor& editor_;
     pe::Profile& active_;
     ProfileActions actions_;
@@ -45,6 +48,7 @@ private:
     bool loaded_{},enabled_{},sound_{};
     pe::c::Mode mode_{pe::c::Mode::Manual};
     std::string profile_name_{},channel_name_{},start_{},stop_{};
+    uint8_t lna_{16},vga_{16};
     uint8_t entry_target_{},entry_char_{};
     size_t cursor_{};
     Style field_style_{font::fixed_5x8,Color::black(),Color::cyan()};
@@ -56,6 +60,7 @@ private:
                       start_field_{{4,90,232,18},""},stop_field_{{4,126,232,18},""};
     LocalButton prev_{{0,0,0,0},""},next_{{0,0,0,0},""},mode_button_{{0,0,0,0},""},enable_{{0,0,0,0},""},sound_button_{{0,0,0,0},""},apply_{{0,0,0,0},""},cancel_{{0,0,0,0},""};
     LocalButton field_button_{{0,0,0,0},""},char_prev_{{0,0,0,0},""},char_next_{{0,0,0,0},""},char_delete_{{0,0,0,0},""},add_channel_{{0,0,0,0},""},remove_channel_{{0,0,0,0},""};
+    LocalButton lna_button_{{0,0,0,0},""},vga_button_{{0,0,0,0},""};
     LocalButton char_add_{{0,0,0,0},""};
 };
 }
