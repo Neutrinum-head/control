@@ -12,13 +12,23 @@ struct Received {
     uint64_t remote_ticks{};
     uint32_t remote_rate{};
 };
+// GCC 9.2.1 can emit anonymous aggregate initialization data outside the
+// external application's region. Keep the exact reset value in the app's
+// existing section namespace, using the same source-local pattern as ViewRecord.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.empty_received"),used))
+static const Received empty_received_value{};
+static __attribute__((noipa)) const Received& empty_received(){return empty_received_value;}
+#else
+inline const Received& empty_received(){static const Received value{};return value;}
+#endif
 // A common-clock conversion is supplied by the eventual qualified controller.
 // Never derive measurement age by subtracting unrelated clock domains.
 struct Timing { bool qualified{}; uint64_t end_us{}; };
 inline Outcome map(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,
     uint64_t profile,uint64_t channel,uint64_t epoch,uint64_t previous_sequence,
     Timing timing,Received& out){
-    out={};
+    out=empty_received();
     if(!transaction_ok||status!=wire::Status::Complete)return Outcome::Unavailable;
     if(!profile||!channel||!epoch||!wire::result_valid(r)||r.profile!=profile||
        r.channel!=channel||r.sequence<=previous_sequence||!timing.qualified||
