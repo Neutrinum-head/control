@@ -3,14 +3,20 @@ on:
   push:
     branches: [work/neptun-core]
     paths: ['neptun_hackrf_sdk/core_01b/**', '.github/workflows/neptun_core_01b.yml']
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths: ['neptun_hackrf_sdk/core_01b/**', '.github/workflows/neptun_core_01b.yml']
 permissions:
   contents: read
 jobs:
   diagnostic:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-core')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: PRE-CODE plan and immutable production source guard
@@ -38,14 +44,14 @@ jobs:
             /tmp/core01b | tee -a evidence/host.log
           done
       - name: Restore exact qualified image (no fallback)
-        if: steps.probe.outputs.present == 'true'
+        if: steps.probe.outputs.present == 'true' && github.event_name == 'pull_request'
         id: image_cache
         uses: actions/cache/restore@v4
         with:
           path: .neptun-toolchain
           key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
       - name: Verify image and compile isolated Cortex-M0 objects
-        if: steps.probe.outputs.present == 'true'
+        if: steps.probe.outputs.present == 'true' && github.event_name == 'pull_request'
         env:
           CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
         run: |
