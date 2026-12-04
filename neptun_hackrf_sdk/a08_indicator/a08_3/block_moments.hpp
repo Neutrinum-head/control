@@ -61,8 +61,8 @@ inline bool valid(const Block& b) {
     if((b.sum_power==0)!=(b.sum_q4==0))return false;
     return uint64_t(b.count)*b.sum_q4_squared>=uint64_t(b.sum_q4)*b.sum_q4;
 }
-template<Path path> inline bool collect(const IQ8* src,size_t count,Block& out) {
-    if(!src||!count||count>max_count)return false;
+template<Path path,class Reader> inline bool collect_read(Reader read,size_t count,Block& out) {
+    if(!count||count>max_count)return false;
     Block b{};
     b.count=uint32_t(count);
     // The chunk bound permits a 32-bit sum of Q4 squares in the
@@ -71,7 +71,7 @@ template<Path path> inline bool collect(const IQ8* src,size_t count,Block& out) 
         const size_t stop=pos+std::min(size_t(chunk_count),count-pos);
         uint32_t local_q4_squared=0;
         for(;pos<stop;++pos){
-            const auto s=src[pos];
+            const IQ8 s=read(pos);
             const uint32_t p=neptun_indicator::power(s);
             const uint32_t q=detail::envelope<path>(p);
             b.sum_power+=p;
@@ -84,6 +84,10 @@ template<Path path> inline bool collect(const IQ8* src,size_t count,Block& out) 
     }
     if(!valid(b))return false;
     out=b;return true;
+}
+template<Path path> inline bool collect(const IQ8* src,size_t count,Block& out) {
+    if(!src)return false;
+    return collect_read<path>([src](size_t i){return src[i];},count,out);
 }
 inline bool merge(const Block& a,const Block& b,Block& out) {
     if(!valid(a)||!valid(b)||a.count>max_count-b.count)return false;
