@@ -9,7 +9,7 @@
 namespace ui::external_app::neptun_indicator {
 namespace model=::neptun_indicator::screen;
 namespace geom=::neptun_indicator::layout;
-enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Volume };
+enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Volume, Page };
 struct Actions {
     void* context{};
     void (*request)(void*,Command,unsigned){};
@@ -24,7 +24,7 @@ private:
     model::Readout values_{};
     bool available_{};
 };
-class NativeView final:public View {
+class NativeView:public View {
 public:
     explicit NativeView(Actions actions);
     std::string title() const override;
@@ -46,7 +46,7 @@ private:
     Actions actions_{};
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
-    Text profile_{};
+    Button profile_{};
     Row rows_[geom::visible_rows];
     Button run_{},settings_{},profiles_{},volume_{};
     bool running_{};

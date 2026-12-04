@@ -40,8 +40,7 @@ void Meter::paint(Painter& p){
 }
 NativeView::NativeView(Actions actions):actions_{actions}{
     set_style(&small_);
-    profile_.set_parent_rect(rect(geom::profile));profile_.set_style(&heading_);
-    add_child(&profile_);
+    bind(profile_,geom::profile,22);profile_.set_style(&heading_);
     for(unsigned i=0;i<geom::visible_rows;++i){
         auto& row=rows_[i];
         bind(row.name,geom::name(i),int16_t(i*3));
@@ -57,7 +56,7 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     bind(settings_,geom::button(1),19);settings_.set_text("SET");
     bind(profiles_,geom::button(2),20);profiles_.set_text("PROFILE");
     bind(volume_,geom::button(3),21);volume_.set_text("VOL");
-    profile_.set("NO PROFILE");
+    profile_.set_text("NO PROFILE");
 }
 void NativeView::bind(Button& button,geom::Region r,int16_t id){
     button.set_parent_rect(rect(r));button.set_style(&small_);button.id=id;
@@ -65,7 +64,7 @@ void NativeView::bind(Button& button,geom::Region r,int16_t id){
     add_child(&button);
 }
 void NativeView::dispatch(Button& b){
-    if(!actions_.request||b.id<0||b.id>21)return;
+    if(!actions_.request||b.id<0||b.id>22)return;
     const unsigned id=unsigned(b.id);
     if(id<18){
         const unsigned slot=id/3;
@@ -74,13 +73,13 @@ void NativeView::dispatch(Button& b){
         actions_.request(actions_.context,key==0?Command::Select:key==1?Command::Audio:Command::Enable,slot);
         return;
     }
-    const Command cmd=id==18?Command::Run:id==19?Command::Settings:id==20?Command::Profiles:Command::Volume;
+    const Command cmd=id==18?Command::Run:id==19?Command::Settings:id==20?Command::Profiles:id==21?Command::Volume:Command::Page;
     actions_.request(actions_.context,cmd,0);
 }
 std::string NativeView::title() const{return "NEPTUN INDICATOR";}
 void NativeView::focus(){run_.focus();}
 void NativeView::set_profile(std::string_view name,bool running){
-    char line[48]{};label(line,sizeof line,name);profile_.set(std::string_view{line});
+    char line[48]{};label(line,sizeof line,name);profile_.set_text(line);
     if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
 }
 void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record){

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_profile.hpp"
 namespace ui::external_app::neptun_indicator {
-NativeProfile::NativeProfile(pe::Editor& editor,pe::Profile& active,ProfileActions actions)
-    :editor_{editor},active_{active},actions_{actions}{
+NativeProfile::NativeProfile(NavigationView&,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t initial)
+    :editor_{editor},active_{active},actions_{actions},index_{initial}{
     set_style(&small_);
     profile_field_.set_style(&field_style_);channel_field_.set_style(&field_style_);
     start_field_.set_style(&field_style_);stop_field_.set_style(&field_style_);
@@ -13,6 +13,8 @@ NativeProfile::NativeProfile(pe::Editor& editor,pe::Profile& active,ProfileActio
     bind(mode_button_,{4,195,76,22},2,"MANUAL");
     bind(enable_,{84,195,72,22},3,"OFF");
     bind(sound_button_,{160,195,76,22},4,"MUT");
+    bind(add_channel_,{4,219,112,18},11,"ADD CHANNEL");
+    bind(remove_channel_,{124,219,112,18},12,"REMOVE");
     bind(field_button_,{100,147,136,17},7,"FIELD");
     bind(char_prev_,{4,250,40,21},8,"-");
     bind(char_next_,{148,250,36,21},9,"+");
@@ -113,6 +115,30 @@ void NativeProfile::dispatch(Button& b){
         if(!store())return;
         if(editor_.commit(active_,true)!=pe::Result::Ok){status("Commit rejected");return;}
         status("Applied");if(actions_.finished)actions_.finished(actions_.context,true);return;
+    }
+    if(b.id==11){
+        if(!store())return;
+        const auto* draft=editor_.draft();
+        if(!draft)return;
+        uint64_t id=1;
+        for(size_t i=0;i<draft->count;++i){
+            if(draft->entries[i].settings.id>=id){
+                if(draft->entries[i].settings.id==UINT64_MAX){status("ID exhausted");return;}
+                id=draft->entries[i].settings.id+1;
+            }
+        }
+        pe::Entry item{};
+        item.name.assign("LAB");item.settings.profile_generation=draft->generation;
+        item.settings.id=id;item.settings.max_age_us=1000000;
+        item.settings.range={99900000,100100000};item.enabled=false;
+        if(editor_.append(item)!=pe::Result::Ok){status("Cannot add");return;}
+        index_=draft->count-1;load();return;
+    }
+    if(b.id==12){
+        if(!loaded_||editor_.remove(index_)!=pe::Result::Ok){status("Cannot remove");return;}
+        const auto* draft=editor_.draft();
+        if(draft&&index_>=draft->count)index_=draft->count?draft->count-1:0;
+        load();return;
     }
     if(!loaded_)return;
     if(b.id==0||b.id==1){
