@@ -27,10 +27,15 @@ jobs:
           if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp ]; then echo PLAN_ONLY; exit 0; fi
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
           python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py
+          mkdir -p /tmp/a08-core-pin
+          for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp test_transaction.cpp; do
+            git show 8e7aca7a5a0a58a70aebf44c78e45704c8b42253:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/"$f"
+          done
+          sha256sum /tmp/a08-core-pin/*
           r=neptun_hackrf_sdk/a08_indicator
-          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp" "$r/a08_5/test_presentation_adapter.cpp" "$r/a08_live/test_native_samples.cpp" "$r/a08_target/test_profile_editor.cpp" "$r/a08_target/test_profile_text.cpp" "$r/a08_target/test_audio_service.cpp"; do
+          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp" "$r/a08_5/test_presentation_adapter.cpp" "$r/a08_live/test_native_samples.cpp" "$r/a08_target/test_profile_editor.cpp" "$r/a08_target/test_profile_text.cpp" "$r/a08_target/test_audio_service.cpp" "$r/a08_target/test_ipc_display.cpp" /tmp/a08-core-pin/test_transaction.cpp; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-              g++ -std=c++17 -Wall -Wextra -Werror $flags "$src" -o /tmp/a08_target
+              g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin $flags "$src" -o /tmp/a08_target
               /tmp/a08_target
             done
           done
@@ -43,6 +48,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/cache/restore@v4
         id: image_cache
@@ -76,8 +82,13 @@ jobs:
           test -z "$(git -C mayhem status --porcelain)"
           git -C mayhem submodule status --recursive
           if git -C mayhem submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
+          mkdir -p /tmp/a08-core-pin
+          for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp test_transaction.cpp; do
+            git show 8e7aca7a5a0a58a70aebf44c78e45704c8b42253:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/"$f"
+          done
+          sha256sum /tmp/a08-core-pin/*
           mkdir -p evidence
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/compile_native.py'
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/compile_native.py'
           git -C mayhem diff --exit-code
           echo NATIVE_COMPONENT_COMPILE_ONLY_NO_PPMA
       - uses: actions/upload-artifact@v4
