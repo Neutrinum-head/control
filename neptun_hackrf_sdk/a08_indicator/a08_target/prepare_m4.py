@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Register the actual INDICATOR M4 as an external-only image."""
+from pathlib import Path
+import subprocess
+r=Path("mayhem")
+p=r/"firmware/baseband/CMakeLists.txt"
+s=p.read_text()
+assert "NIN1" not in s and "neptun_indicator" not in s
+assert "'N','I','N','1'" not in (r/"firmware/common/spi_image.hpp").read_text().replace(" ","")
+anchor="DeclareTargets(PSAN spec_an)"
+assert s.count(anchor)==1
+target=p.parent/"proc_neptun_indicator.cpp"
+assert not target.exists()
+target.write_text('#include "/sdk/a08_indicator/a08_target/native_processor.cpp"\n')
+block="""
+# NEPTUN INDICATOR external-only
+set(NEPTUN_A08_SAVED_ADD_TO_FIRMWARE ${add_to_firmware})
+set(NEPTUN_A08_SAVED_MODE_CPPSRC ${MODE_CPPSRC})
+set(NEPTUN_A08_SAVED_MODE_FLAGS "${MODE_FLAGS}")
+set(add_to_firmware FALSE)
+set(MODE_CPPSRC proc_neptun_indicator.cpp)
+set(MODE_FLAGS "-O3 -I/core_pin")
+DeclareTargets(NIN1 neptun_indicator)
+set(MODE_FLAGS "${NEPTUN_A08_SAVED_MODE_FLAGS}")
+set(MODE_CPPSRC ${NEPTUN_A08_SAVED_MODE_CPPSRC})
+set(add_to_firmware ${NEPTUN_A08_SAVED_ADD_TO_FIRMWARE})
+"""
+p.write_text(s.replace(anchor,anchor+"\n"+block))
+Path("evidence/m4_registration.diff").write_text(subprocess.check_output(
+    ["git","-C",str(r),"diff","--","firmware/baseband/CMakeLists.txt"],text=True))
+print("A08_EXTERNAL_ONLY_M4_REGISTERED")
