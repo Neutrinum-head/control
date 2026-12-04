@@ -29,12 +29,12 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
           python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py
           mkdir -p /tmp/a08-core-pin
-          for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp test_transaction.cpp; do
-            git show 8e7aca7a5a0a58a70aebf44c78e45704c8b42253:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/"$f"
+          for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp mayhem_ipc_adapter.hpp test_transaction.cpp; do
+            git show 8ef295ce422ba1d7eed1572024042e575396b7f6:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/"$f"
           done
           sha256sum /tmp/a08-core-pin/*
           r=neptun_hackrf_sdk/a08_indicator
-          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp" "$r/a08_5/test_presentation_adapter.cpp" "$r/a08_live/test_native_samples.cpp" "$r/a08_target/test_profile_editor.cpp" "$r/a08_target/test_profile_text.cpp" "$r/a08_target/test_audio_service.cpp" "$r/a08_target/test_ipc_display.cpp" "$r/a08_target/test_draft_input.cpp" "$r/a08_target/test_local_format.cpp" "$r/a08_target/test_session_gate.cpp" "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_controller_audio.cpp" "$r/a08_target/test_profile_setup_wire.cpp" /tmp/a08-core-pin/test_transaction.cpp; do
+          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp" "$r/a08_5/test_presentation_adapter.cpp" "$r/a08_live/test_native_samples.cpp" "$r/a08_target/test_profile_editor.cpp" "$r/a08_target/test_profile_text.cpp" "$r/a08_target/test_audio_service.cpp" "$r/a08_target/test_ipc_display.cpp" "$r/a08_target/test_draft_input.cpp" "$r/a08_target/test_local_format.cpp" "$r/a08_target/test_session_gate.cpp" "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_controller_audio.cpp" "$r/a08_target/test_profile_setup_wire.cpp" "$r/a08_target/test_audio_ack.cpp" "$r/a08_target/test_band_moments.cpp" /tmp/a08-core-pin/test_transaction.cpp; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
               g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin $flags "$src" -o /tmp/a08_target
               /tmp/a08_target
@@ -84,13 +84,13 @@ jobs:
           git -C mayhem submodule status --recursive
           if git -C mayhem submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
           mkdir -p /tmp/a08-core-pin
-          for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp test_transaction.cpp; do
-            git show 8e7aca7a5a0a58a70aebf44c78e45704c8b42253:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/"$f"
+          for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp mayhem_ipc_adapter.hpp test_transaction.cpp; do
+            git show 8ef295ce422ba1d7eed1572024042e575396b7f6:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/"$f"
           done
           sha256sum /tmp/a08-core-pin/*
           mkdir -p /tmp/a08-core-pin/core_audio
-          for f in audio_service.hpp audio_samples.hpp; do
-            git show b15498460a82fdad8b81557be254c84d1e328c79:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/core_audio/"$f"
+          for f in audio_service.hpp audio_samples.hpp audio_client.hpp; do
+            git show 8ef295ce422ba1d7eed1572024042e575396b7f6:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/core_audio/"$f"
           done
           sha256sum /tmp/a08-core-pin/core_audio/*
           mkdir -p evidence
@@ -104,6 +104,13 @@ jobs:
           run-id: 46186100682
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: reference
+      - name: Obtain qualified E4B-F2 ABI evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4BF2_ABI_EVIDENCE
+          run-id: 46450940370
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: abi_reference
       - name: Obtain F1 section baseline
         uses: actions/download-artifact@v4
         with:
@@ -150,12 +157,19 @@ jobs:
               print(key, json.dumps(sample, indent=2))
           PY
           # Diagnostic only; the original mandatory P04/P05 acceptance gates below remain unchanged.
-      - name: Unchanged P04 M0 static and P05 stock firmware gates
+      - name: P05 stock firmware gate
+        run: python3 neptun_hackrf_sdk/p05/firmware_qa.py A08_root_firmware_qa.json
+      - name: Reproduce qualified common ABI and actual candidate TU ABI
         run: |
           set -euo pipefail
-          python3 neptun_hackrf_sdk/p04/validate_m0.py reference/mayhem/build/firmware/application/application.elf mayhem/build/firmware/application/application.elf neptun_indicator mayhem/build/firmware/application/neptun_indicator.ppma | tee evidence/root_m0_static.json
-          python3 neptun_hackrf_sdk/p05/firmware_qa.py A08_root_firmware_qa.json
-          echo INTERNAL_M0_BASELINE_ONLY_NO_DEPLOYABLE_RC1
+          mkdir -p evidence/abi_common evidence/abi_candidate
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/sdk:ro -v "$PWD/evidence/abi_common":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/abi_probe.py'
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro -v "$PWD/evidence/abi_candidate":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/a08_indicator/a08_target/candidate_abi.py'
+      - name: Combined P04 main/import/regression and independent PPMA gate
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
+          echo COMBINED_STATIC_ONLY_HARDWARE_NOT_TESTED_NO_RELEASE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
