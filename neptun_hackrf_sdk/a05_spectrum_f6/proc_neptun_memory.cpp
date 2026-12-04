@@ -14,6 +14,12 @@
 #include "config_wire.hpp"
 #include "windowed_spectrum.hpp"
 #include "target_dsp.hpp"
+#include "channel_config.hpp"
+#include "neptun_core/trace_tools.hpp"
+#include "plot_columns.hpp"
+#include "csv_view.hpp"
+#include "csv_wire.hpp"
+#include "csv_service.hpp"
 #include <memory>
 namespace {
 static_assert(!CH_NO_IDLE_THREAD&&CH_DBG_THREADS_PROFILING,"idle profiling");
@@ -31,6 +37,7 @@ bool wire_owned=false;
 neptun_target::Workspace target_work{};
 uint8_t target_bins[2048]{};
 neptun_config_wire::Cursor pages{};
+neptun_csv_wire::Service csv_service{};
 }
 extern "C" void __real_update_performance_counters();
 extern "C" void __wrap_update_performance_counters(){
@@ -58,6 +65,18 @@ public:
         // All capture and FFT work is serialized by EventDispatcher (not ISR).
         if(msg->id==Message::ID::SpectrumStreamingConfig){
             const auto* request=static_cast<const SpectrumStreamingConfigMessage*>(msg);
+            if(shared_memory.bb_data.data[neptun_csv_wire::tag]==neptun_csv_wire::discriminator){
+                using namespace neptun_csv_wire;
+                // Refuse malformed/stale commands without falling through into RF.
+                if(request->mode!=SpectrumStreamingConfigMessage::Mode::Running||!wire_owned||
+                   shared_memory.request_m4_performance_counter!=0||!physical_lifecycle.exit_allowed())return;
+                physical_attempted=true;active=false;
+                Packet q{},r{};
+                if(!read(shared_memory.bb_data.data,q,false)||!csv_service.execute(q,r))return;
+                shared_memory.bb_data.data[tag]=0;
+                neptun_spectrum::barrier();write(shared_memory.bb_data.data,r,true);
+                return;
+            }
             if(request->mode==SpectrumStreamingConfigMessage::Mode::Running &&
                wire_owned && shared_memory.request_m4_performance_counter==0){
                 physical_attempted=true;

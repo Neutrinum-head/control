@@ -39,7 +39,11 @@ namespace ui::external_app::neptun_ui_lab {
 #include "setup_controls.hpp"
 #include "plot_columns.hpp"
 #include "stream_export.hpp"
+#define NEPTUN_CSV_CLIENT
 #include "csv_view.hpp"
+#include "csv_wire.hpp"
+#include "csv_service.hpp"
+#undef NEPTUN_CSV_CLIENT
 // Actual live receiver states; historical P06 lab remains in its original source.
 enum class LabState { Cold, Live, Error, Stopped };
 // Explicit pointer + length prevents out-of-section string_view constructors.
@@ -452,7 +456,7 @@ private:
     bool owned_{false};
     uint32_t seq_{0},gaps_{0};
     bool live_running_{false},live_quiet_{false},rx_enabled_{false};
-    uint32_t live_request_{0};
+    uint32_t live_request_{0},csv_request_{0};
     rf::Frequency saved_center_{0};
     uint32_t saved_rate_{0},saved_bandwidth_{0};
     ReceiverModel::Mode saved_mode_{ReceiverModel::Mode::SpectrumAnalysis};
@@ -485,6 +489,7 @@ private:
     bool view_active_{false};neptun_a05::SavedTrace saved_trace_{};
     void edit_csv(unsigned id,int d,bool select,int64_t number);
     void open_csv(bool compare);
+    bool csv_rpc(neptun_csv_wire::Packet& packet,unsigned op,const uint8_t* data=nullptr,unsigned length=0);
     bool cal_clear_{false};
     void setup_open();
     void setup_refresh();
@@ -923,6 +928,19 @@ __attribute__((noipa)) void M4LabView::edit_csv(unsigned id,int d,bool select,in
     if(id==26||id==27)open_csv(id==27);
     else if(id==28){plot.reference_trace(nullptr);text_literal(setup_result,"COMPARE CLEARED");}
 }
+// Invoke the existing synchronous message only while RF is disabled. A valid
+// response acknowledges quiescence even when the parser rejects its input.
+__attribute__((noipa)) bool M4LabView::csv_rpc(neptun_csv_wire::Packet& p,unsigned op,const uint8_t* data,unsigned length){
+    if(!owned_||!live_quiet_||rx_enabled_||live_running_||record_open_||csv_request_==UINT32_MAX||length>neptun_csv_wire::capacity||live_block_reason())return false;
+    p.seq=++csv_request_;p.op=uint8_t(op);p.n=uint8_t(length);
+    for(unsigned i=0;i<length;++i)p.data[i]=data[i];
+    if(!neptun_csv_wire::write(shared_memory.bb_data.data,p,false))return false;
+    live_quiet_=false;baseband::spectrum_streaming_start();
+    live_quiet_=shared_memory.baseband_ready&&shared_memory.baseband_message==nullptr&&
+        !shared_memory.m4_panic_msg[0]&&shared_memory.bb_data.data[neptun_csv_wire::tag]==0&&
+        neptun_csv_wire::read(shared_memory.bb_data.data,p,true)&&p.seq==csv_request_&&p.op==op&&p.n&&p.data[0]<=1;
+    return live_quiet_&&p.data[0]==1;
+}
 __attribute__((noipa)) void M4LabView::open_csv(bool compare){
     if(live_running_||rx_enabled_||record_open_||(owned_&&!live_quiet_)||state_==LabState::Error)return;
     if(compare&&(view_active_||!captured_valid_)){text_literal(setup_result,"LIVE FRAME FIRST");return;}
@@ -930,14 +948,29 @@ __attribute__((noipa)) void M4LabView::open_csv(bool compare){
     plot.reference_trace(nullptr);
     FIL file{};char16_t path[]=u"/NEPTUN/MEASUREMENTS/F7_0000.csv";csv_filename(path,csv_file_no_);
     if(f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK){text_literal(setup_result,"CSV OPEN ERROR");return;}
-    bool ok=f_size(&file)>0&&f_size(&file)<=4194304u;
-    neptun_a05::CsvDecoder decoder(saved_trace_);char buffer[256];
-    while(ok){UINT n=0;const auto rc=f_read(&file,buffer,sizeof buffer,&n);if(rc!=FR_OK){ok=false;break;}
-        if(!n)break;
-        ok=decoder.feed(buffer,n);
+    using namespace neptun_csv_wire;
+    bool ok=f_size(&file)>0&&f_size(&file)<=4194304u&&!live_block_reason();
+    if(ok&&!owned_){
+        baseband::run_image(portapack::spi_flash::image_tag_t{'N','M','E','2'});
+        owned_=true;live_quiet_=true;csv_request_=0;
+    }
+    Packet packet{};uint8_t buffer[capacity];
+    if(ok)ok=csv_rpc(packet,Begin);
+    while(ok){UINT n=0;const auto rc=f_read(&file,buffer,sizeof buffer,&n);
+        if(rc!=FR_OK){ok=false;break;}if(!n)break;
+        ok=csv_rpc(packet,Feed,buffer,n);
     }
     const auto closed=f_close(&file);
-    if(!ok||closed!=FR_OK||!decoder.finish()){text_literal(setup_result,"CSV INVALID / INCOMPLETE");return;}
+    saved_trace_.reset();
+    if(ok&&closed==FR_OK)ok=csv_rpc(packet,Finish)&&csv_rpc(packet,Meta)&&decode_meta(saved_trace_,packet);
+    else ok=false;
+    for(uint8_t page=0;ok&&page_size(page);++page)
+        ok=csv_rpc(packet,Page,&page,1)&&decode_page(saved_trace_,packet,page);
+    if(owned_&&!live_quiet_){live_fault();return;}
+    if(owned_&&csv_request_&&!csv_rpc(packet,Abort))ok=false;
+    if(owned_&&!live_quiet_){live_fault();return;}
+    if(!ok){text_literal(setup_result,"CSV INVALID / INCOMPLETE");return;}
+    saved_trace_.valid=true;
     if(compare){
         if(!saved_trace_.compatible(channel_,live_fs())){text_literal(setup_result,"CSV SETTINGS MISMATCH");return;}
         plot.reference_trace(&saved_trace_);

@@ -26,6 +26,7 @@ struct SavedTrace {
         if(level[x]==255||v>level[x]){level[x]=v;key[x]=tile*2048u+bin;}
     }
 };
+#ifndef NEPTUN_CSV_CLIENT
 __attribute__((noipa)) inline bool csv_equal(const char* a,const char* b){while(*a&&*a==*b){++a;++b;}return *a==*b;}
 __attribute__((noipa)) inline bool csv_int(const char* p,int64_t& out){
     bool neg=*p=='-';if(neg)++p;if(!*p)return false;
@@ -42,7 +43,8 @@ __attribute__((noipa)) inline bool csv_khz(char* p,uint32_t& v){
 }
 class CsvDecoder {
 public:
-    explicit CsvDecoder(SavedTrace& t):trace_(t){trace_.reset();}
+    explicit CsvDecoder(SavedTrace& t):trace_(t){restart();}
+    void restart(){trace_.reset();tile_={};first_seq_=last_seq_=tick_=rows_=0;len_=version_=fields_=headers_=tiles_=tile_id_=bin_=footer_=0;peak_hz_=0;peak_level_=0;data_=done_=failed_=false;}
     bool feed(const char* p,unsigned n){
         for(unsigned i=0;i<n;++i){
             if(done_||failed_)return fail();
@@ -177,6 +179,7 @@ private:
     bool data_{false},done_{false},failed_{false};
     char line_[128]{};
 };
+#endif
 __attribute__((noipa)) inline bool read_saved_column(const void* source,unsigned x,neptun_module::Column& out){
     const auto& saved=*static_cast<const SavedTrace*>(source);
     if(saved.level[x]==255)return false;
