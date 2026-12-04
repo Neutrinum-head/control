@@ -33,12 +33,24 @@ inline bool valid_request(const Channel& c){
 inline bool wide(const Channel& c){return c.stop_khz>c.start_khz&&c.stop_khz-c.start_khz>max_span;}
 inline int64_t center(const Channel& c){return int64_t(c.start_khz+c.stop_khz)*500;}
 inline unsigned fft_size(const Channel& c){return 256u<<c.fft_shift;}
+// Pinned PRALINE ClockManager uses the stock FPGA FIR decimator (up to x32).
+// Restrict output rates to >=1.25 MS/s so the AFE remains at 40 MS/s.
+// For narrow requests use at most half the complex output bandwidth.
+inline unsigned rate_shift(const Channel& c){
+    if(c.stop_khz<=c.start_khz)return 0;
+    const unsigned span=c.stop_khz-c.start_khz;
+    unsigned shift=0;
+    while(shift<4&&span<=(5000u>>shift))++shift;
+    return shift;
+}
+inline uint32_t sample_rate(const Channel& c){return 20000000u>>rate_shift(c);}
+inline uint32_t bin_millihz(const Channel& c){return 78125000u>>(c.fft_shift+rate_shift(c));}
 inline int32_t offset_hz(const Channel& c,unsigned i){
-    return int32_t(i*156250u+78125u-(10000000u>> (8u+c.fft_shift)))-10000000;
+    return int32_t((i*156250u+78125u-(10000000u>>(8u+c.fft_shift)))>>rate_shift(c))-int32_t(sample_rate(c)/2);
 }
 inline int32_t bin_offset(const Channel& c,unsigned k){
     const int32_t d=int32_t(k)-int32_t(fft_size(c)/2);
-    const uint64_t magnitude=uint64_t(d<0?-d:d)*20000000u+fft_size(c)/2u;
+    const uint64_t magnitude=uint64_t(d<0?-d:d)*sample_rate(c)+fft_size(c)/2u;
     const int32_t hz=int32_t(magnitude>>(8u+c.fft_shift));
     return d<0?-hz:hz;
 }
@@ -71,7 +83,7 @@ inline uint32_t peak_tenth_mhz(const Channel& c,unsigned i){
 }
 inline uint32_t enbw_millihz(const Channel& c){
     const uint32_t base=c.hann==0?78125000u:c.hann==1?117187500u:294550469u;
-    return base>>c.fft_shift;
+    return base>>(c.fft_shift+rate_shift(c));
 }
 inline unsigned adjust(unsigned n,int d,unsigned step,unsigned lo,unsigned hi){
     if(d>0)return step>hi-n?hi:n+step;

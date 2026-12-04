@@ -134,7 +134,7 @@ inline bool span_step(neptun_config::Channel& c,int sign){
     const int64_t width=span+int64_t(sign)*c.step_khz;
     if(width<neptun_config::min_span||width>neptun_config::max_request_span)return false;
     const int64_t twice=int64_t(c.start_khz)+c.stop_khz;
-    int64_t lo=(twice-width)/2;
+    int64_t lo=(twice-width+(twice&1))/2;
     if(lo<0)lo=0;
     if(lo+width>neptun_config::max_khz)lo=neptun_config::max_khz-width;
     auto next=c;next.start_khz=uint32_t(lo);next.stop_khz=uint32_t(lo+width);

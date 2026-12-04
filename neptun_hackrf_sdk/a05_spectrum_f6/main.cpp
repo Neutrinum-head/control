@@ -35,6 +35,7 @@ namespace ui::external_app::neptun_ui_lab {
 #include "spectrum_controls.hpp"
 #include "keypad_entry.hpp"
 #include "settings_codec.hpp"
+#include "calibration_record.hpp"
 #include "setup_controls.hpp"
 #include "plot_columns.hpp"
 #include "stream_export.hpp"
@@ -273,7 +274,7 @@ public:
         neptun_module::Peak peak{},first{},second{};
         const int64_t lo=int64_t(channel_.start_khz)*1000,hi=int64_t(channel_.stop_khz)*1000;
         const unsigned a=neptun_a05::marker_column(lo,hi,markers_.a_hz),b=neptun_a05::marker_column(lo,hi,markers_.b_hz);
-        const neptun_module::Frequency step=160000000u>>channel_.fft_shift;
+        const neptun_module::Frequency step=160000000u>>(channel_.fft_shift+neptun_config::rate_shift(channel_));
         const bool have_ap=(markers_.mode&1)&&trace_.peak(peak);
         const bool have_first=(markers_.mode&2)&&neptun_a05::marker_sample(columns_,a,markers_.a_hz*neptun_module::units,step,first);
         const bool have_second=(markers_.mode&4)&&neptun_a05::marker_sample(columns_,b,markers_.b_hz*neptun_module::units,step,second);
@@ -433,7 +434,7 @@ private:
     void capture_live();
     void disable_live_radio();
     void live_fault();
-    static constexpr uint32_t live_fs=20000000u;
+    uint32_t live_fs()const{return neptun_config::sample_rate(channel_);}
     neptun_config::Channel channel_{},captured_config_{};
     neptun_spectrum::Frame captured_{};
     uint8_t captured_bins_[2048]{};
@@ -494,6 +495,8 @@ private:
     void button_selected(Button& b);
     neptun_a05::SettingsRecord saved_settings_{};
     unsigned settings_slot_{1};
+    unsigned cal_slot_{1};uint32_t cal_generation_{0};
+    void load_calibration();bool save_calibration();
     void load_settings();
     bool save_settings();
 };
@@ -506,7 +509,7 @@ M4LabView::M4LabView(NavigationView& nav){
     bind_button(start_button);
     bind_button(stop_button);
     bind_exit(nav);
-    load_settings();
+    load_settings();load_calibration();
     neptun_a05::keep_markers_visible(channel_,markers_);
     plot.set_channel(channel_);plot.set_markers(markers_);
     if(const auto* why=live_block_reason())set_status(why);
@@ -544,12 +547,39 @@ static __attribute__((noipa)) bool read_exact_close(FIL& file,void* data,UINT le
     const auto closed=f_close(&file);
     return result==FR_OK&&count==length&&closed==FR_OK;
 }
-static __attribute__((noipa)) unsigned read_settings_slot(FIL& file,unsigned slot,neptun_a05::SettingsRecord& data){
-    const char16_t* path=slot?u"/NEPTUN/NSPECTR1.CFG":u"/NEPTUN/NSPECTR0.CFG";
+static __attribute__((noipa)) unsigned read_record(FIL& file,const char16_t* path,void* data,UINT size){
     const auto opened=f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_READ);
     if(opened!=FR_OK)return opened==FR_NO_FILE||opened==FR_NO_PATH?0:2;
-    if(f_size(&file)!=neptun_a05::SettingsRecord::size){f_close(&file);return 2;}
-    return read_exact_close(file,data.bytes,neptun_a05::SettingsRecord::size)?1:2;
+    if(f_size(&file)!=size){f_close(&file);return 2;}
+    return read_exact_close(file,data,size)?1:2;
+}
+static const char16_t* record_path(unsigned slot,bool cal){return cal?(slot?u"/NEPTUN/NSCAL1.CFG":u"/NEPTUN/NSCAL0.CFG"):(slot?u"/NEPTUN/NSPECTR1.CFG":u"/NEPTUN/NSPECTR0.CFG");}
+static unsigned read_settings_slot(FIL& file,unsigned slot,neptun_a05::SettingsRecord& data){return read_record(file,record_path(slot,false),data.bytes,data.size);}
+static __attribute__((noipa)) bool write_record(const char16_t* path,const void* data,UINT size,void* check){
+    const auto dir=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN"));
+    if(dir!=FR_OK&&dir!=FR_EXIST)return false;
+    FIL file{};if(f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
+    UINT written=0;const bool complete=f_write(&file,data,size,&written)==FR_OK&&written==size;
+    const auto synced=f_sync(&file),closed=f_close(&file);
+    return complete&&synced==FR_OK&&closed==FR_OK&&read_record(file,path,check,size)==1&&std::memcmp(data,check,size)==0;
+}
+__attribute__((noipa)) void M4LabView::load_calibration(){
+    FIL file{};neptun_a05::CalibrationRecord r;bool found=false,bad=false;
+    for(unsigned slot=0;slot<2;++slot){
+        const unsigned code=read_record(file,record_path(slot,true),r.bytes,r.size);
+        if(!code)continue;
+        neptun_cal::Calibration candidate;
+        if(code!=1||!neptun_a05::decode_calibration(r,candidate)){bad=true;continue;}
+        const auto gen=neptun_a05::get32(r.bytes+4);
+        if(!found||neptun_a05::newer_generation(gen,cal_generation_)){found=true;cal_generation_=gen;cal_slot_=slot;calibration_=candidate;}
+    }
+    if(!found&&bad)set_note("CAL FILE INVALID");
+}
+__attribute__((noipa)) bool M4LabView::save_calibration(){
+    if(state_==LabState::Error||live_running_||rx_enabled_||record_open_||(owned_&&!live_quiet_))return false;
+    neptun_a05::CalibrationRecord r,check;const unsigned slot=cal_slot_^1u;
+    if(!neptun_a05::encode_calibration(r,cal_generation_+1u,calibration_)||!write_record(record_path(slot,true),r.bytes,r.size,check.bytes))return false;
+    cal_slot_=slot;++cal_generation_;return true;
 }
 __attribute__((noipa)) void M4LabView::load_settings(){
     neptun_a05::encode_settings(saved_settings_,0,channel_,reference_,markers_);
@@ -573,21 +603,8 @@ __attribute__((noipa)) bool M4LabView::save_settings(){
     neptun_a05::SettingsRecord next;
     if(!neptun_a05::encode_settings(next,neptun_a05::get32(saved_settings_.bytes+4)+1u,channel_,reference_,markers_))return false;
     if(neptun_a05::same_payload(next,saved_settings_))return true;
-    const auto dir=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN"));
-    if(dir!=FR_OK&&dir!=FR_EXIST)return false;
-    const unsigned slot=settings_slot_^1u;
-    const char16_t* path=slot?u"/NEPTUN/NSPECTR1.CFG":u"/NEPTUN/NSPECTR0.CFG";
-    FIL file{};
-    if(f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
-    UINT written=0;
-    const bool complete=f_write(&file,next.bytes,neptun_a05::SettingsRecord::size,&written)==FR_OK&&written==neptun_a05::SettingsRecord::size;
-    const auto synced=f_sync(&file);
-    const auto closed=f_close(&file);
-    if(!complete||synced!=FR_OK||closed!=FR_OK)return false;
-    // Verify the freshly written alternate slot before advancing the generation.
-    neptun_a05::SettingsRecord check;
-    if(read_settings_slot(file,slot,check)!=1)return false;
-    for(unsigned i=0;i<neptun_a05::SettingsRecord::size;++i)if(check.bytes[i]!=next.bytes[i])return false;
+    const unsigned slot=settings_slot_^1u;neptun_a05::SettingsRecord check;
+    if(!write_record(record_path(slot,false),next.bytes,next.size,check.bytes))return false;
     saved_settings_=next;settings_slot_=slot;return true;
 }
 const char* M4LabView::live_block_reason() const {
@@ -616,7 +633,7 @@ bool M4LabView::close_record(){
 bool M4LabView::prepare_grid(){
     const bool wide=neptun_config::wide(channel_);
     if(!grid_.configure(int64_t(channel_.start_khz)*1000,int64_t(channel_.stop_khz)*1000,
-        int64_t(neptun_config::max_khz)*1000,live_fs,neptun_config::fft_size(channel_),wide?10000000u:live_fs))return false;
+        int64_t(neptun_config::max_khz)*1000,live_fs(),neptun_config::fft_size(channel_),wide?10000000u:live_fs()))return false;
     tile_index_=0;tile_ready_=false;settling_=false;
     return plot.configure_trace(grid_);
 }
@@ -637,7 +654,7 @@ bool M4LabView::prepare_tile(){
 bool M4LabView::tune_checked(int64_t center){
     // ReceiverModel is the sole RF tuning owner. This is model readback only.
     auto& rx=portapack::receiver_model;
-    if(rx.target_frequency()!=center||rx.sampling_rate()!=live_fs)return false;
+    if(rx.target_frequency()!=center||rx.sampling_rate()!=live_fs())return false;
     applied_rate_=rx.sampling_rate();
     return true;
 }
@@ -673,7 +690,7 @@ void M4LabView::measure_live(){
         owned_=true;live_quiet_=true;
     }
     rx.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
-    rx.set_sampling_rate(live_fs);rx.set_baseband_bandwidth(12000000u);
+    rx.set_sampling_rate(live_fs());rx.set_baseband_bandwidth(12000000u);
     rx.set_rf_amp(channel_.amp!=0);rx.set_lna(channel_.lna);rx.set_vga(channel_.vga);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;
     if(!tune_checked(center)){
@@ -829,13 +846,13 @@ __attribute__((noipa)) void M4LabView::edit_setup(int d,bool select,int64_t numb
         if(!plot.cal_page()){if(select){plot.calibration_page(true);setup_refresh();}return;}
         if(d)cal_clear_=d<0;
         if(select){
-            if(cal_clear_){calibration_.clear();cal_clear_=false;text_literal(setup_result,"CAL CLEARED");}
+            if(cal_clear_){calibration_.clear();cal_clear_=false;text_literal(setup_result,save_calibration()?"CAL CLEARED / SAVED":"CAL CLEAR SD ERROR");}
             else if(neptun_config::wide(channel_))text_literal(setup_result,"CAL SPAN <=20MHz");
             else if(!reference_.enabled)text_literal(setup_result,"CAL MODE ON FIRST");
             else if(!captured_valid_)text_literal(setup_result,"CAL START / STOP FIRST");
             else if(!neptun_cal::near_reference(captured_config_,captured_diag_))text_literal(setup_result,"CAL REF FREQ/LEVEL ERROR");
             else if(calibration_.count==2)text_literal(setup_result,"CAL FULL / CLEAR");
-            else if(calibration_.add(captured_config_,captured_diag_))text_literal(setup_result,"CAL POINT ACCEPTED");
+            else if(calibration_.add(captured_config_,captured_diag_))text_literal(setup_result,calibration_.count<2?"CAL POINT 1 ACCEPTED":save_calibration()?"CAL 2 POINTS SAVED":"CAL VALID / SD ERROR");
             else text_literal(setup_result,"CAL CHECK 10dB / SAME BIN");
         }
         setup_refresh();return;

@@ -640,6 +640,8 @@ jobs:
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp -o /tmp/f6_controls
             /tmp/f6_controls | tee -a evidence/F6_controls.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 -Ineptun_hackrf_sdk/a04_f7 neptun_hackrf_sdk/a05_spectrum_f6/test_dsp_f6.cpp -o /tmp/f6_dsp
+            /tmp/f6_dsp | tee -a evidence/F6_dsp.log
           done
           python3 neptun_hackrf_sdk/a05_spectrum_f6/prepare.py
       - name: Apply source-local IPA options
@@ -851,10 +853,10 @@ jobs:
           git diff --exit-code 332133a3b0f429415c2b0941bb1b63974f70439e -- neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_range .github/workflows/neptun_a04_f7_target.yml
           git diff --exit-code d51286a8056d064b92606024ef27b9e99b9fff3b -- neptun_hackrf_sdk/a04_f7_f3 .github/workflows/neptun_a04_f7_f3.yml neptun_hackrf_sdk/spectrum_module
           git diff --exit-code 61737ec0f0356acc54701a18c80daa39fdc53078 -- neptun_hackrf_sdk/neptun_core
-          for n in measurement_export.hpp stream_export.hpp keypad_entry.hpp plot_columns.hpp; do
+          for n in keypad_entry.hpp plot_columns.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
-          for n in main.cpp spectrum_controls.hpp setup_controls.hpp settings_codec.hpp channel_config.hpp config_wire.hpp; do
+          for n in main.cpp spectrum_controls.hpp setup_controls.hpp settings_codec.hpp channel_config.hpp config_wire.hpp calibration.hpp calibration_record.hpp measurement_export.hpp stream_export.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
           for n in trace_tools.hpp frequency_range.hpp; do
@@ -862,7 +864,7 @@ jobs:
           done
           cmp neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module/spectrum_module.hpp
           cmp neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module.hpp
-          for n in measurement.hpp calibration.hpp range_export.hpp; do
+          for n in measurement.hpp range_export.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
           for n in proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp; do
