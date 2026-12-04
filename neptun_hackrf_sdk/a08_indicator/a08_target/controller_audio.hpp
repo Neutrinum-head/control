@@ -39,14 +39,14 @@ public:
         if(audio_requested&&!audio_.apply)return false;
         const uint8_t mask=gate::Image|gate::Transport|(audio_requested?gate::Audio:0);
         if(!gate_.begin(mask))return false;
-        received_={};sequence_=0;tone_=0;pending_=false;
+        received_=ipc_display::empty_received();sequence_=0;tone_=0;pending_=false;
         sound_=false;last_now_=0;
         if(!client_.open(epoch())){gate_.fault();return false;}
         return true;
     }
     bool observe(gate::Report report){
         const bool ok=gate_.observe(report);
-        if(!ok&&state()==gate::State::Fault){received_={};silence();}
+        if(!ok&&state()==gate::State::Fault){received_=ipc_display::empty_received();silence();}
         return ok;
     }
     bool submit(const wire::IndicatorRequest& request){
@@ -104,7 +104,7 @@ public:
     }
 private:
     bool silence(){return command(0);}
-    bool invalidate(){received_={};return silence();}
+    bool invalidate(){received_=ipc_display::empty_received();return silence();}
     bool update_sound(){
         const auto& v=received_.view;
         const uint16_t hz=sound_&&v.quality==channel::Quality::Fresh&&
@@ -114,7 +114,7 @@ private:
     bool command(uint16_t hz){
         if(hz==tone_)return true;
         if(!audio_.apply||!audio_.apply(audio_.context,hz)){
-            gate_.fault();received_={};return false;
+            gate_.fault();received_=ipc_display::empty_received();return false;
         }
         tone_=hz;return true;
     }
@@ -122,7 +122,7 @@ private:
     AudioPort audio_;
     gate::Gate gate_;
     wire::IndicatorRequest request_{};
-    ipc_display::Received received_{};
+    ipc_display::Received received_{ipc_display::empty_received()};
     uint64_t sequence_{},last_now_{};
     uint16_t tone_{};
     bool pending_{},sound_{};
