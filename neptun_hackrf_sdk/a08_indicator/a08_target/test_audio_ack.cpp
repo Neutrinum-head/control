@@ -25,5 +25,19 @@ int main(){
     r.sequence=2;assert(producer.complete(Status::Complete,&r,true)&&client.collect(true,r,status));
     assert(a::publish(shared,sizeof shared,client.identity(),900,false));
     assert(!a::collect(shared,sizeof shared,client.identity(),900));
+    assert(client.submit(request)&&producer.accept(got));
+    id=client.identity();
+    assert(producer.complete(Status::NoData,nullptr,true));
+    assert(!a::publish(shared,sizeof shared,id,30,true,false));
+    assert(a::publish(shared,sizeof shared,id,30,true,true));
+    assert(client.collect(true,r,status)&&status==Status::NoData);
+    assert(a::overload_count(shared,sizeof shared,id)==30);
+    assert(!a::overload_count(shared,sizeof shared,{9,id.transaction+1}));
+    assert(!a::collect(shared,sizeof shared,id,30));
+    for(size_t i=0;i<a::size;++i){shared[256+i]^=1;assert(!a::overload_count(shared,sizeof shared,id));shared[256+i]^=1;}
+    assert(client.submit(request)&&producer.accept(got));
+    assert(!a::overload_count(shared,sizeof shared,client.identity()));
+    r.sequence=3;assert(producer.complete(Status::Complete,&r,true)&&client.collect(true,r,status));
+    assert(!a::publish(shared,sizeof shared,client.identity(),12,true,true));
     std::puts("A08_AUDIO_ACK_HOST_PASS");
 }
