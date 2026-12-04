@@ -32,6 +32,17 @@ struct Markers {
     uint8_t mode;
     __attribute__((always_inline)) Markers(){volatile Markers* self=this;self->a_hz=99000000;self->b_hz=100000000;self->level=-40;self->mode=0;}
 };
+// Requested cursors are constrained to the half-open visible interval.
+// Preserve an in-band request; re-home out-of-band cursors independently.
+inline bool marker_in_range(const neptun_config::Channel& c,int64_t hz){
+    return hz>=int64_t(c.start_khz)*1000&&hz<int64_t(c.stop_khz)*1000;
+}
+inline void keep_markers_visible(const neptun_config::Channel& c,Markers& m){
+    if(c.stop_khz<=c.start_khz)return;
+    const int64_t lo=int64_t(c.start_khz)*1000,span=int64_t(c.stop_khz-c.start_khz)*1000;
+    if(!marker_in_range(c,m.a_hz))m.a_hz=lo+span/3;
+    if(!marker_in_range(c,m.b_hz))m.b_hz=lo+2*span/3;
+}
 enum class NumberResult { Ok, Grid, Invalid };
 // Explicit adapter: accepted F7-F3 Channel/Reference/CSV are kHz-based.
 // No rounding. Start/stop drafts may be edited independently.
@@ -97,6 +108,8 @@ inline NumberResult apply_quick_number(neptun_config::Channel& c,Markers& m,unsi
         if(r!=NumberResult::Ok)return r;
     }
     if(!neptun_config::valid_request(next))return NumberResult::Invalid;
+    if((id==17&&!marker_in_range(next,mark.a_hz))||(id==18&&!marker_in_range(next,mark.b_hz)))return NumberResult::Invalid;
+    keep_markers_visible(next,mark);
     c=next;m=mark;return NumberResult::Ok;
 }
 // Apply bounded encoder deltas to a temporary copy. Span changes move both
@@ -116,6 +129,7 @@ inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int de
             next=candidate;
         }
     }
+    keep_markers_visible(next,mark);
     c=next;m=mark;return true;
 }
 }

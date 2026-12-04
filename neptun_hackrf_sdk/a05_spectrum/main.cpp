@@ -112,7 +112,7 @@ public:
         keypad_db_=kind;
         entry_.prefill(hz);key_index_=0;key_touch_.reset();keypad_=true;set_focusable(true);set_dirty();
     }
-    void keypad_end(){keypad_=false;set_dirty();}
+    void keypad_end(){key_touch_.reset();keypad_=false;set_dirty();}
     bool keypad_active() const{return keypad_;}
     unsigned keypad_action() const{return entry_.action;}
     int64_t keypad_hz() const{return entry_.hz();}
@@ -499,6 +499,7 @@ M4LabView::M4LabView(NavigationView& nav){
     bind_button(stop_button);
     bind_exit(nav);
     load_settings();
+    neptun_a05::keep_markers_visible(channel_,markers_);
     plot.set_channel(channel_);plot.set_markers(markers_);
     if(const auto* why=live_block_reason())set_status(why);
     visibility();

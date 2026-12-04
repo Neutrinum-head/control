@@ -25,11 +25,22 @@ int main(){
     assert(apply_quick_number(c,m,2,25000000)==NumberResult::Invalid&&c.lna==24);
     assert(apply_quick_number(c,m,3,63000000)==NumberResult::Invalid);
     assert(apply_quick_number(c,m,7,60000000)==NumberResult::Ok&&c.depth==60);
-    assert(apply_quick_number(c,m,17,123456789)==NumberResult::Ok&&m.a_hz==123456789);
-    assert(adjust_quick(c,m,17,2)&&m.a_hz==123656789);
+    assert(apply_quick_number(c,m,17,123456789)==NumberResult::Invalid);
+    assert(apply_quick_number(c,m,17,103456789)==NumberResult::Ok&&m.a_hz==103456789);
+    assert(adjust_quick(c,m,17,2)&&m.a_hz==103656789);
+    assert(apply_quick_number(c,m,17,int64_t(c.stop_khz)*1000)==NumberResult::Invalid);
     assert(apply_quick_number(c,m,4,0)==NumberResult::Invalid);
     c.start_khz=0;c.stop_khz=10;c.step_khz=1000;
     assert(adjust_quick(c,m,0,1)&&c.start_khz==0&&c.stop_khz==10);
     assert(adjust_quick(c,m,8,-3)&&c.start_khz==0&&c.stop_khz==10);
-    std::cout<<"F5_QUICK_MATH_HOST_PASS\n";
+    assert(marker_in_range(c,m.a_hz)&&marker_in_range(c,m.b_hz));
+    c.start_khz=246000;c.stop_khz=296000;
+    keep_markers_visible(c,m);
+    assert(marker_in_range(c,m.a_hz)&&marker_in_range(c,m.b_hz)&&m.a_hz<m.b_hz);
+    const auto a=m.a_hz,b=m.b_hz;keep_markers_visible(c,m);assert(m.a_hz==a&&m.b_hz==b);
+    assert(apply_quick_number(c,m,8,6100000000LL)==NumberResult::Ok);
+    assert(marker_in_range(c,m.a_hz)&&marker_in_range(c,m.b_hz));
+    c.start_khz=7099999;c.stop_khz=7100000;
+    keep_markers_visible(c,m);assert(marker_in_range(c,m.a_hz)&&marker_in_range(c,m.b_hz)&&m.a_hz<m.b_hz);
+    std::cout<<"F5F5_MARKER_RANGE_HOST_PASS\n";
 }

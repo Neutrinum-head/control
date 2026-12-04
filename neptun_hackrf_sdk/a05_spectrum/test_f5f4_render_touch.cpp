@@ -38,10 +38,15 @@ int main(){
     d=dirty_rows(a,a,176,false,false,false,no_row,no_row,no_row,no_row);assert(d.lo==no_row);
     KeypadTouch t;
     t.start(4);t.start(4);assert(t.end()==4&&t.end()==15);
-    t.start(4);t.move(153,90);assert(t.end()==4); // gutter
-    t.start(4);t.move(160,90);assert(t.end()==15); // neighbour
-    t.start(13);t.move(200,60);assert(t.end()==15); // cancel dragged OK
+    t.start(4);t.move(153,90);assert(t.end()==4); // gutter drift
+    t.start(4);t.move(160,90);assert(t.end()==4); // never reassign
+    t.start(4);t.move(-100,-100);t.start(13);assert(t.end()==4); // bad Move / duplicate Start
+    t.start(13);t.move(200,60);assert(t.end()==13); // explicit OK press, native release semantics
     t.start(14);assert(t.end()==14);
-    t.start(15);assert(t.end()==15);
+    t.start(15);t.start(4);assert(t.end()==15); // gutter cannot arm on duplicate
+    t.start(4);t.reset();assert(t.end()==15);
+    KeypadEntry e;e.prefill(100000000);
+    for(unsigned i=0;i<2;++i){t.start(4);t.start(4);t.move(-1,-1);e.key(t.end());e.key(t.end());}
+    assert(e.length==2&&e.hz()==55000000);
     std::cout<<"F5F4_PARTIAL_RASTER_TOUCH_HOST_PASS pixels "<<partial<<"/"<<total<<"\n";
 }
