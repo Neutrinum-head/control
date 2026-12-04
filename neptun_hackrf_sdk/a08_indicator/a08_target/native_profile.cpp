@@ -2,6 +2,8 @@
 #include "native_profile.hpp"
 #include "ui_receiver.hpp"
 namespace ui::external_app::neptun_indicator {
+// Single app-owned navigation transfer implemented in native_root.cpp.
+void show_owned(NavigationView& nav,View* v);
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.default_entry"),used))
 static const pe::Entry default_entry_value{};
 static __attribute__((noipa)) const pe::Entry& default_entry(){return default_entry_value;}
@@ -123,7 +125,7 @@ void NativeProfile::keypad(uint8_t target){
         field=pe::format_hz(hz).data;
         choose_field(target);
     };
-    nav_.push_view(std::unique_ptr<View>(view));
+    show_owned(nav_,view);
 }
 void NativeProfile::choose_field(uint8_t target){
     if(target&&!loaded_)return;
