@@ -299,8 +299,9 @@ public:
             cached_line(p,6,ox+1,oy+48,231,yellow,std::string_view{l.data,l.len},full);
         }
         int message_y=oy+(markers_.mode>=2?64:48);
+        unsigned message_slot=0;
         for(unsigned i=0;i<2;++i)if(messages_[i][0]){
-            cached_line(p,i,ox+1,message_y,231,yellow,std::string_view{messages_[i]},full);message_y+=16;
+            cached_line(p,message_slot++,ox+1,message_y,231,yellow,std::string_view{messages_[i]},full);message_y+=16;
         }
         const neptun_module::Frequency step=160000000u>>channel_.fft_shift;
         const bool dense=uint64_t(channel_.stop_khz-channel_.start_khz)*2048000u>=uint64_t(step)*live_width;
