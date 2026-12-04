@@ -113,6 +113,14 @@
     "98d1caff6950e6d8bc8d27358a040f46f2a6843ed678dc1df4f87df0db487cea": "Native View title matches SDK signature; static title only, no acquisition or context use. Final import and placement still required.",
     "1b1a031a755a948fc400d5ac55bca1dd691d68dde2e423f53456e6d60d6aa460": "Native focus override selects CANCEL after attach via stock navigation. No constructor focus and no global key interception. Hardware lifecycle tests required.",
     "2fe943a990b9634527c75d17ed8d0dabdcc5c6fc209c38f2e170aa93e8204dfa": "Native reattach focus cancels any uncommitted draft, refreshes configuration, then delegates to stock START focus after attach. No global handlers or nested View.",
-    "6f326e44a6f39ea2460dd1ecfe1a0cc1997138ed8aff2fd8dd7310a54f2d7f64": "Standard external application metadata C linkage, unique section and symbol; M4 tag currently zero because physical backend is absent. Internal compilation only, never publish as RC1. Verify final application metadata and relocation before release."
+    "6f326e44a6f39ea2460dd1ecfe1a0cc1997138ed8aff2fd8dd7310a54f2d7f64": "Standard external application metadata C linkage, unique section and symbol; M4 tag currently zero because physical backend is absent. Internal compilation only, never publish as RC1. Verify final application metadata and relocation before release.",
+    "278b72e859006194fa4c916afeac42491277f04d8b747d7ef48e5a9c72b0be19": "App-owned native Widget paint renders bounded local label using existing Painter and fixed font, with focus feedback and no hardware side effects. P01 imports and actual placement remain mandatory.",
+    "f48f6fefa04985855941dd3212ee0435617eaac2eaff400a1e3ea07126d6a22a": "Native Select dispatches only configured focusable local widget action; directional keys return false to normal SDK navigation. No global key interception.",
+    "8948dc5e7cd241f6287ecfef8b9f4b9d868cc86892b578bfd67fb0eff1350a80": "Stock keyboard Enter/Space semantics dispatch the same local action; other keys return false. No global handler or hardware access.",
+    "df7dcf578ecbe6b9705dfa948f3f8f3a7ae4a005d4efdbe38d8efc1dbd6d45f5": "Native encoder routes signed delta only for a focusable widget with a local rotate callback; otherwise leaves event unconsumed. Draft cursor and character bounds retained.",
+    "170076f2086f5346963c11b807fa50dc661dfc46ac30cef472a3bc7f9570f4b8": "Touch uses bounded hit testing, Start latch and Move arming; clears local state before invoking End callback that may navigate. No access to destroyed widget after callback. Physical gesture acceptance pending.",
+    "ca676177cf7c595d46196168406785d50c560463543db833c412f41dfc52fe5e": "Native focus only invalidates paint for visual feedback; no constructor focus or hardware action.",
+    "997adcb7700488e10923712ff2ea5d72fab99b2188a3eea7956e697b9eb7f626": "Native blur clears pending touch state and invalidates paint, preventing stale action after navigation.",
+    "f6a54be5f028790cabf652fcada25f96f6dfab8c75a7ebd490f34349975c74c7": "Native hide resets pending touch latch and invalidates paint. No resource or global event changes."
   }
 }
