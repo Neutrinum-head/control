@@ -3,7 +3,7 @@
 // INDICATOR-private setup proposal: only before opening the pinned CORE session.
 // Never read or write this record during a pending CORE transaction.
 #include "../a08_4/channel_state.hpp"
-#include "ipc_wire.hpp"
+#include "ipc_shared.hpp"
 #include <cstring>
 namespace neptun_indicator::profile_setup {
 namespace c=neptun_indicator::channel;
@@ -21,7 +21,7 @@ inline double get_double(const uint8_t* p){
 }
 inline bool encode(uint8_t (&p)[bytes],Identity id,const c::Settings& s,
                    neptun_core::Hz lo,neptun_core::Hz hi){
-    if(!valid(id)||!c::valid(s,lo,hi)||s.avg_scale.segments!=60||s.act_scale.segments!=60)return false;
+    if(!valid(id)||!c::valid(s,lo,hi))return false;
     for(size_t i=0;i<bytes;++i)p[i]=0;
     p[1]='N';p[2]='C';p[3]=1;
     w::put32(p+4,id.index);w::put32(p+8,id.count);w::put64(p+12,id.epoch);
@@ -57,7 +57,63 @@ inline bool decode(const uint8_t (&p)[bytes],Identity expected,c::Settings& out,
     s.avg_scale={v[10],v[11],v[12],w::get32(p+232)};
     s.act_scale={v[13],v[14],v[15],w::get32(p+236)};
     s.tone_scale={v[16],v[17],v[18],v[19],v[20]};
-    if(!c::valid(s,lo,hi)||s.avg_scale.segments!=60||s.act_scale.segments!=60)return false;
+    if(!c::valid(s,lo,hi))return false;
     out=s;return true;
 }
+
+// All setup access occurs under the exclusive image lease, before the first
+// CORE request. Acknowledgement is distinct from an accepted configuration.
+constexpr uint8_t acknowledged=0xa7;
+inline Identity identity(const uint8_t (&p)[bytes]){
+    return {w::get64(p+12),w::get32(p+4),w::get32(p+8)};
+}
+inline void ack(uint8_t (&p)[bytes],Identity id,bool ok){
+    for(size_t i=0;i<bytes;++i)p[i]=0;
+    p[1]='N';p[2]='A';p[3]=1;
+    w::put32(p+4,id.index);w::put32(p+8,id.count);w::put64(p+12,id.epoch);
+    p[20]=ok?1:2;w::put32(p+252,w::checksum(p+1,251));p[0]=acknowledged;
+}
+inline bool accept_ack(const uint8_t (&p)[bytes],Identity id){
+    if(!valid(id)||p[0]!=acknowledged||p[1]!='N'||p[2]!='A'||p[3]!=1||
+       w::get32(p+4)!=id.index||w::get32(p+8)!=id.count||w::get64(p+12)!=id.epoch||
+       p[20]!=1||w::get32(p+252)!=w::checksum(p+1,251))return false;
+    for(size_t i=21;i<252;++i)if(p[i])return false;
+    return true;
+}
+class Window {
+public:
+    explicit Window(volatile uint8_t* data,size_t extent):data_(extent==512?data:nullptr){}
+    bool empty() const {
+        if(!data_)return false;
+        w::shared_barrier();
+        for(size_t i=256;i<512;++i)if(data_[i])return false;
+        return true;
+    }
+    bool publish(const uint8_t (&p)[bytes],uint8_t prior){
+        if(!data_)return false;
+        auto* dst=data_+256;
+        if(prior==0?!empty():dst[0]!=prior)return false;
+        dst[0]=0;w::shared_barrier();
+        for(size_t i=1;i<bytes;++i)dst[i]=p[i];
+        w::shared_barrier();dst[0]=p[0];w::shared_barrier();return true;
+    }
+    bool snapshot(uint8_t (&p)[bytes],uint8_t marker)const{
+        if(!data_)return false;
+        const auto* src=data_+256;
+        if(src[0]!=marker)return false;
+        w::shared_barrier();
+        for(size_t i=0;i<bytes;++i)p[i]=src[i];
+        w::shared_barrier();
+        for(size_t i=0;i<bytes;++i)if(src[i]!=p[i])return false;
+        return p[0]==marker;
+    }
+    bool clear_ack(){
+        if(!data_||data_[256]!=acknowledged)return false;
+        data_[256]=0;w::shared_barrier();
+        for(size_t i=257;i<512;++i)data_[i]=0;
+        w::shared_barrier();return empty();
+    }
+private:
+    volatile uint8_t* data_;
+};
 }
