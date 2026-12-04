@@ -29,7 +29,8 @@ struct Name {
     }
     std::string_view text() const{return valid()?std::string_view(bytes,length):std::string_view{};}
 };
-struct Entry {Name name{};c::Settings settings{};bool enabled{};};
+struct Entry {Name name{};c::Settings settings{};bool enabled{};uint8_t lna{16},vga{16};};
+inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0;}
 struct Profile {
     Name name{};
     uint64_t generation{},revision{};
@@ -53,7 +54,7 @@ inline bool valid(const Profile& p,neptun_core::Hz lo,neptun_core::Hz hi){
        p.count>p.capacity||!buffer_ok(p.entries,p.capacity))return false;
     for(size_t i=0;i<p.count;++i){
         const auto& e=p.entries[i];
-        if(!e.name.valid()||e.settings.profile_generation!=p.generation||!c::valid(e.settings,lo,hi))return false;
+        if(!valid_gain(e)||!e.name.valid()||e.settings.profile_generation!=p.generation||!c::valid(e.settings,lo,hi))return false;
         for(size_t j=0;j<i;++j)if(p.entries[j].settings.id==e.settings.id)return false;
     }
     return true;
@@ -115,7 +116,7 @@ public:
     void cancel(){open_=false;draft_={};original_=nullptr;original_capacity_=0;}
 private:
     bool acceptable(const Entry& e)const{
-        return e.name.valid()&&e.settings.profile_generation==draft_.generation&&c::valid(e.settings,lo_,hi_);
+        return valid_gain(e)&&e.name.valid()&&e.settings.profile_generation==draft_.generation&&c::valid(e.settings,lo_,hi_);
     }
     Profile draft_{};
     Entry* original_{};
