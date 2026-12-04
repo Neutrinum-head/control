@@ -35,6 +35,7 @@ namespace ui::external_app::neptun_ui_lab {
 #include "neptun_core/frequency_range.hpp"
 #include "spectrum_controls.hpp"
 #include "keypad_entry.hpp"
+#include "settings_codec.hpp"
 #include "stream_export.hpp"
 // Actual live receiver states; historical P06 lab remains in its original source.
 enum class LabState { Cold, Live, Error, Stopped };
@@ -338,6 +339,10 @@ private:
     void bind_exit(NavigationView& nav);
     void button_selected(Button& b);
     void load_profile();
+    neptun_a05::SettingsRecord saved_settings_{};
+    unsigned settings_slot_{1};
+    void load_settings();
+    bool save_settings();
 };
 M4LabView::M4LabView(NavigationView& nav){
     add_children({&frame_line,&plot,&status,&note,&start_button,&stop_button,&exit_button,
@@ -353,7 +358,8 @@ M4LabView::M4LabView(NavigationView& nav){
     bind_button(start_button);
     bind_button(stop_button);
     bind_exit(nav);
-    plot.set_channel(channel_);
+    load_settings();
+    plot.set_channel(channel_);plot.set_markers(markers_);
     if(const auto* why=live_block_reason())status.set(why);
     visibility();
 }
@@ -387,6 +393,52 @@ void M4LabView::visibility(){
     setup_next.hidden(!show_setup);setup_step.hidden(!show_setup);setup_cancel.hidden(!show_setup);
     setup_minus.hidden(!show_setup);setup_plus.hidden(!show_setup);setup_done.hidden(!show_setup);setup_save.hidden(!show_setup);
     set_dirty();
+}
+static __attribute__((noipa)) unsigned read_settings_slot(unsigned slot,neptun_a05::SettingsRecord& data){
+    const char16_t* path=slot?u"/NEPTUN/NSPECTR1.CFG":u"/NEPTUN/NSPECTR0.CFG";
+    File file;
+    if(file.open(std::filesystem::path{path}))return 0;
+    if(file.size()!=neptun_a05::SettingsRecord::size)return 2;
+    const auto n=file.read(data.bytes,neptun_a05::SettingsRecord::size);
+    return n&&*n==neptun_a05::SettingsRecord::size?1:2;
+}
+__attribute__((noipa)) void M4LabView::load_settings(){
+    neptun_a05::encode_settings(saved_settings_,0,channel_,reference_,markers_);
+    bool found=false,bad=false;
+    neptun_a05::SettingsRecord candidate;
+    for(unsigned slot=0;slot<2;++slot){
+        const unsigned r=read_settings_slot(slot,candidate);
+        if(!r)continue;
+        if(r!=1){bad=true;continue;}
+        neptun_config::Channel c;neptun_cal::Reference ref;neptun_a05::Markers m;
+        if(!neptun_a05::decode_settings(candidate,c,ref,m)){bad=true;continue;}
+        if(!found||neptun_a05::newer_generation(neptun_a05::get32(candidate.bytes+4),neptun_a05::get32(saved_settings_.bytes+4))){
+            found=true;settings_slot_=slot;saved_settings_=candidate;channel_=c;reference_=ref;markers_=m;
+        }
+    }
+    if(!found&&bad)text_literal(status,"SETTINGS DEFAULT / RF OFF");
+}
+__attribute__((noipa)) bool M4LabView::save_settings(){
+    if(state_==LabState::Error||live_running_||rx_enabled_||record_open_||(owned_&&!live_quiet_))return false;
+    neptun_a05::SettingsRecord next;
+    if(!neptun_a05::encode_settings(next,neptun_a05::get32(saved_settings_.bytes+4)+1u,channel_,reference_,markers_))return false;
+    if(neptun_a05::same_payload(next,saved_settings_))return true;
+    const auto dir=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN"));
+    if(dir!=FR_OK&&dir!=FR_EXIST)return false;
+    const unsigned slot=settings_slot_^1u;
+    const char16_t* path=slot?u"/NEPTUN/NSPECTR1.CFG":u"/NEPTUN/NSPECTR0.CFG";
+    FIL file{};
+    if(f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
+    UINT written=0;
+    const bool complete=f_write(&file,next.bytes,neptun_a05::SettingsRecord::size,&written)==FR_OK&&written==neptun_a05::SettingsRecord::size;
+    const auto synced=f_sync(&file);
+    const auto closed=f_close(&file);
+    if(!complete||synced!=FR_OK||closed!=FR_OK)return false;
+    // Verify the freshly written alternate slot before advancing the generation.
+    neptun_a05::SettingsRecord check;
+    if(read_settings_slot(slot,check)!=1)return false;
+    for(unsigned i=0;i<neptun_a05::SettingsRecord::size;++i)if(check.bytes[i]!=next.bytes[i])return false;
+    saved_settings_=next;settings_slot_=slot;return true;
 }
 __attribute__((noipa)) void M4LabView::load_profile(){
     if(!setup_||live_running_||plot.keypad_active())return;
@@ -758,6 +810,7 @@ void M4LabView::setup_close(){
     if(changed){captured_valid_=false;plot.set_channel(channel_);}
     setup_=false;
     if(!captured_valid_)text_literal(frame_line,"NO CURRENT FRAME");
+    if(!save_settings())text_literal(note,"SETTINGS SAVE ERROR");
     visibility();start_button.focus();
 }
 void M4LabView::cancel_setup(){

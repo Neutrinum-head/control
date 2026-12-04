@@ -7,7 +7,7 @@ m0=Path("mayhem/firmware/application/external/neptun_ui_lab")
 for name in ("main.cpp","measurement_export.hpp","stream_export.hpp"):
     assert (m0/name).read_bytes()==(root/"a04_f7_f3"/name).read_bytes(),name
     shutil.copyfile(sdk/name,m0/name)
-for name in ("spectrum_controls.hpp","keypad_entry.hpp"):
+for name in ("spectrum_controls.hpp","keypad_entry.hpp","settings_codec.hpp"):
     shutil.copyfile(sdk/name,m0/name)
 for folder,names in (("neptun_core",("trace_tools.hpp","frequency_range.hpp")),("spectrum_module",("spectrum_module.hpp",))):
     (m0/folder).mkdir(exist_ok=True)
