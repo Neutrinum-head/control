@@ -18,19 +18,24 @@ static void label(char* out,size_t cap,std::string_view s){
     out[n]=0;
 }
 void Meter::present(const model::ViewRecord& v){
-    model::Readout next;
+    // No default-initialized aggregate temporary: GCC9 emitted a 24-byte
+    // anonymous zero template for Readout. Every scalar/byte is assigned.
+    char primary[8],secondary[8];
     const auto& r=v.record.row;
     bool good=v.quality==model::c::Quality::Fresh&&(r.flags&pv::Fresh);
-    next.primary_count=good&&(r.flags&pv::PrimaryBar)?r.primary_count:0u;
-    next.secondary_count=good&&(r.flags&pv::SecondaryBar)?r.secondary_count:0u;
-    if(next.primary_count>geom::segments||next.secondary_count>geom::segments){
-        good=false;next.primary_count=next.secondary_count=0;
+    uint32_t primary_count=good&&(r.flags&pv::PrimaryBar)?r.primary_count:0u;
+    uint32_t secondary_count=good&&(r.flags&pv::SecondaryBar)?r.secondary_count:0u;
+    if(primary_count>geom::segments||secondary_count>geom::segments){
+        good=false;primary_count=secondary_count=0;
     }
-    neptun_indicator::local_format::decimal(good?r.primary:pv::unavailable,next.primary.data);
-    neptun_indicator::local_format::decimal(good?r.secondary:pv::unavailable,next.secondary.data);
-    if(available_==good&&values_.primary_count==next.primary_count&&values_.secondary_count==next.secondary_count&&
-       std::strcmp(values_.primary.data,next.primary.data)==0&&std::strcmp(values_.secondary.data,next.secondary.data)==0)return;
-    values_=next;available_=good;set_dirty();
+    neptun_indicator::local_format::decimal(good?r.primary:pv::unavailable,primary);
+    neptun_indicator::local_format::decimal(good?r.secondary:pv::unavailable,secondary);
+    if(available_==good&&values_.primary_count==primary_count&&values_.secondary_count==secondary_count&&
+       std::strcmp(values_.primary.data,primary)==0&&std::strcmp(values_.secondary.data,secondary)==0)return;
+    std::memcpy(values_.primary.data,primary,sizeof primary);
+    std::memcpy(values_.secondary.data,secondary,sizeof secondary);
+    values_.primary_count=primary_count;values_.secondary_count=secondary_count;
+    available_=good;set_dirty();
 }
 void Meter::paint(Painter& p){
     const auto r=screen_rect();
