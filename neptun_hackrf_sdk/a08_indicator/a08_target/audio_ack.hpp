@@ -23,18 +23,19 @@ inline bool valid(const uint8_t (&p)[size],w::Identity id,uint32_t hz){
     for(size_t i=24;i<60;++i)if(p[i])return false;
     return true;
 }
-inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz,bool ok){
+inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz,bool ok,bool overload=false){
     if(!b||extent!=512||!id.epoch||!id.transaction)return false;
     w::SharedWindow wire(b,extent);
     uint8_t old[64],done[32];
     if(!wire.snapshot(w::Kind::Request,id,old,sizeof old)||
        !wire.snapshot(w::Kind::Completion,id,done,sizeof done)||
-       done[24]!=uint8_t(w::Status::Complete))return false;
+       done[24]!=uint8_t(overload?w::Status::NoData:w::Status::Complete))return false;
     uint8_t p[size];encode(p,id,hz,ok);
+    if(overload){if(!hz||hz>2048)return false;p[2]='O';w::put32(p+60,w::checksum(p+1,59));p[0]=0xa9;}
     auto* dst=b+w::window_offset+w::request_offset;
     dst[0]=0;w::shared_barrier();
     for(size_t i=1;i<size;++i)dst[i]=p[i];
-    w::shared_barrier();dst[0]=committed;w::shared_barrier();return true;
+    w::shared_barrier();dst[0]=p[0];w::shared_barrier();return true;
 }
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz){
     if(!b||extent!=512)return false;
@@ -45,5 +46,18 @@ inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz
     w::shared_barrier();
     for(size_t i=0;i<size;++i)if(src[i]!=p[i])return false;
     return valid(p,id,hz);
+}
+inline uint16_t overload_count(volatile uint8_t* b,size_t extent,w::Identity id){
+    if(!b||extent!=512||!id.epoch||!id.transaction)return 0;
+    const auto* src=b+w::window_offset+w::request_offset;
+    if(src[0]!=0xa9)return 0;
+    uint8_t p[size];w::shared_barrier();
+    for(size_t i=0;i<size;++i)p[i]=src[i];
+    w::shared_barrier();
+    for(size_t i=0;i<size;++i)if(src[i]!=p[i])return 0;
+    const uint32_t count=w::get32(p+20);
+    if(!count||count>2048||p[1]!='N'||p[2]!='O'||p[3]!=1||p[4]!=1||w::get32(p+8)!=id.transaction||w::get64(p+12)!=id.epoch||w::get32(p+60)!=w::checksum(p+1,59))return 0;
+    w::SharedWindow wire(b,extent);uint8_t done[32];
+    return wire.snapshot(w::Kind::Completion,id,done,sizeof done)&&done[24]==uint8_t(w::Status::NoData)?uint16_t(count):0;
 }
 }
