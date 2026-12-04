@@ -30,3 +30,32 @@ bool submit_controlled(controller_audio::Controller& controller,const neptun_ipc
     return controller.submit(request);
 }
 }
+
+#if defined(__ARM_ARCH_6M__)
+#include "baseband_api.hpp"
+namespace neptun_indicator::native_ipc {
+static bool native_transport_idle(){
+    neptun_ipc::shared_barrier();
+    return shared_memory.baseband_ready &&
+        shared_memory.baseband_message==nullptr &&
+        !shared_memory.m4_panic_msg[0] &&
+        shared_memory.request_m4_performance_counter==0;
+}
+// Only the serialized owner of the INDICATOR image can invoke this.
+// True acknowledges SDK transport completion, not a valid measurement.
+// The owner must subsequently collect with independently qualified timing.
+bool dispatch_controlled(controller_audio::Controller& controller,
+    const neptun_ipc::IndicatorRequest& request,bool image_owned){
+    if(!image_owned || controller.state()!=session_gate::State::Ready ||
+       !native_transport_idle())return false;
+    if(!controller.submit(request))return false;
+    neptun_ipc::shared_barrier();
+    baseband::spectrum_streaming_start();
+    if(!native_transport_idle()){
+        controller.collect(false,{},0,0);
+        return false;
+    }
+    return true;
+}
+}
+#endif
