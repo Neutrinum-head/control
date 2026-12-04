@@ -58,3 +58,28 @@ for tool,flags,name in [('arm-none-eabi-size',['-A'],'sections'),('arm-none-eabi
     (out/('m4_'+name+'.txt')).write_text(data)
     if name!='disassembly':print(data)
 print('NATIVE_CAPTURE_ARM_OBJECT_PASS',hashlib.sha256(obj.read_bytes()).hexdigest())
+
+# Compile the native configuration screen with the same pinned M0 SDK flags.
+src=pathlib.Path('/sdk/a08_indicator/a08_target/native_profile.cpp')
+suffix='/firmware/application/external/metronome/ui_metronome.cpp'
+matches=[r for r in rows if r['file'].endswith(suffix)]
+assert len(matches)==1
+row=matches[0]
+args=row.get('arguments') or shlex.split(row['command'])
+cwd=pathlib.Path(row['directory'])
+old=(cwd/pathlib.Path(row['file'])).resolve()
+assert str(old)=='/havoc'+suffix and args.count('-o')==1 and args.count('-c')==1
+assert '-mcpu=cortex-m0' in args and '-DPRALINE' in args
+indices=[i for i,a in enumerate(args) if not a.startswith('-') and (cwd/pathlib.Path(a)).resolve()==old]
+assert len(indices)==1
+args[indices[0]]=str(src)
+obj=out/'native_profile.o'
+args[args.index('-o')+1]=str(obj)
+args+=['-fstack-usage']
+(out/'profile_compile.json').write_text(json.dumps({'reference':row,'command':args,'source_sha256':hashlib.sha256(src.read_bytes()).hexdigest()},indent=2))
+subprocess.run(args,cwd=cwd,check=True)
+for tool,flags,name in [('arm-none-eabi-size',['-A'],'sections'),('arm-none-eabi-nm',['-u'],'imports'),('arm-none-eabi-readelf',['-A'],'attributes'),('arm-none-eabi-objdump',['-dr'],'disassembly')]:
+    data=subprocess.check_output([tool,*flags,str(obj)],text=True)
+    (out/('profile_'+name+'.txt')).write_text(data)
+    if name!='disassembly':print(data)
+print('NATIVE_PROFILE_ARM_OBJECT_PASS',hashlib.sha256(obj.read_bytes()).hexdigest())
