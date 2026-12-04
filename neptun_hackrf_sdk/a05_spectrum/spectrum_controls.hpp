@@ -31,4 +31,16 @@ inline NumberResult apply_number(neptun_config::Channel& c,uint32_t& ref,Markers
     c.start_khz=uint32_t(range.start/1000);c.stop_khz=uint32_t(range.stop/1000);
     return NumberResult::Ok;
 }
+// Import one existing JSON band atomically; no silent Hz-to-kHz rounding.
+inline NumberResult apply_profile_range(neptun_config::Channel& c,uint64_t start,uint64_t stop){
+    constexpr uint64_t max_hz=uint64_t(neptun_config::max_khz)*1000u;
+    if(start>=stop||stop>max_hz)return NumberResult::Invalid;
+    auto next=c;uint32_t unused_ref=0;Markers unused_markers{};
+    auto result=apply_number(next,unused_ref,unused_markers,0,int64_t(start));
+    if(result!=NumberResult::Ok)return result;
+    result=apply_number(next,unused_ref,unused_markers,1,int64_t(stop));
+    if(result!=NumberResult::Ok)return result;
+    if(!neptun_config::valid_request(next))return NumberResult::Invalid;
+    c=next;return NumberResult::Ok;
+}
 }
