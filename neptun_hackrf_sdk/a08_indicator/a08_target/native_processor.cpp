@@ -106,6 +106,7 @@ private:
         ch::State* selected=nullptr;
         for(uint32_t i=0;i<count_;++i)if(states_[i].settings().id==request.channel){selected=&states_[i];break;}
         if(!selected){fault_=true;return;}
+        uint32_t rails=0;
         auto acquire=[&](neptun_indicator::bounded::Block& b){
             const auto width=request.stop_hz-request.start_hz;
             if(!neptun_indicator::band_moments::supported(width))return bt::Capture::NoData;
@@ -115,12 +116,13 @@ private:
             if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
             const bool ok=neptun_indicator::band_moments::measure(band_,[](unsigned i){
                 const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
-            },width,b);
+            },width,b,neptun_indicator::band_plan::shift(request.start_hz,request.stop_hz),&rails);
             return ok?bt::Capture::Complete:bt::Capture::NoData;
         };
         if(!bt::serve(producer_,*selected,sequence_,{true,false,20000000},acquire,stamp)){
             fault_=true;return;
         }
+        if(rails&&!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,next,rails,true,true)){fault_=true;return;}
         ++transaction_;
     }
     neptun_indicator::band_moments::Workspace band_{};
