@@ -1,0 +1,29 @@
+name: NEPTUN CORE-02B IPC host qualification
+on:
+  push:
+    branches: [work/neptun-core]
+    paths: ['neptun_hackrf_sdk/core_02b/**', '.github/workflows/neptun_core_02b.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE and immutable source guard
+        run: |
+          set -euo pipefail
+          git diff --exit-code 19418d561246472b2494d7301794595afeb31d56 -- . ':!neptun_hackrf_sdk/core_02b/**' ':!.github/workflows/neptun_core_02b.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/core_02b/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/core_02b/PRE_CODE_PLAN.json
+      - name: Host and UBSan
+        run: |
+          set -euo pipefail
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_ipc.cpp -o /tmp/core02b
+            /tmp/core02b
+          done
+          echo HOST_ONLY_NOT_TARGET_ABI
