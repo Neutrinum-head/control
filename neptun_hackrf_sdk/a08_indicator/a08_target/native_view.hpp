@@ -34,6 +34,7 @@ public:
     void clear(unsigned slot);
 private:
     struct Row {
+        Row() {}
         Button name{},audio{},enable{};
         Text frequency{};
         Meter meter{};
@@ -46,7 +47,7 @@ private:
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
     Text profile_{};
-    Row rows_[geom::visible_rows]{};
+    Row rows_[geom::visible_rows];
     Button run_{},settings_{},profiles_{},volume_{};
     bool running_{};
 };
