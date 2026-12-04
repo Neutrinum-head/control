@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "native_view.hpp"
+#include <cstring>
+namespace ui::external_app::neptun_indicator {
+namespace pv=::neptun_indicator::presentation;
+namespace nu=::neptun_indicator::numeric;
+static Rect rect(geom::Region r){return {Coord(r.x),Coord(r.y),Dim(r.w),Dim(r.h)};}
+static void label(char* out,size_t cap,std::string_view s){
+    if(!cap)return;
+    std::memset(out,0,cap);
+    const size_t n=s.size()<cap-1?s.size():cap-1;
+    for(size_t i=0;i<n;++i){const unsigned c=static_cast<unsigned char>(s[i]);out[i]=c>=32&&c<=126?char(c):'?';}
+    if(s.size()>n&&n>=3){out[n-3]='.';out[n-2]='.';out[n-1]='.';}
+    out[n]=0;
+}
+void Meter::present(const model::ViewRecord& v){
+    auto next=model::readout(v);
+    bool good=v.quality==model::c::Quality::Fresh&&(v.record.row.flags&pv::Fresh);
+    if(next.primary_count>geom::segments||next.secondary_count>geom::segments){
+        good=false;next={nu::format(pv::unavailable),nu::format(pv::unavailable),0,0};
+    }
+    if(available_==good&&values_.primary_count==next.primary_count&&values_.secondary_count==next.secondary_count&&
+       std::strcmp(values_.primary.data,next.primary.data)==0&&std::strcmp(values_.secondary.data,next.secondary.data)==0)return;
+    values_=next;available_=good;set_dirty();
+}
+void Meter::paint(Painter& p){
+    const auto r=screen_rect();
+    if(r.width()!=240||r.height()!=30)return;
+    p.fill_rectangle(r,Color::black());
+    for(unsigned j=0;j<2;++j){
+        const unsigned count=j?values_.secondary_count:values_.primary_count;
+        const Color lit=j?Color::yellow():Color::green();
+        const Color dim=available_?(j?Color::RGB(0x39331b):Color::RGB(0x193826)):Color::dark_grey();
+        for(unsigned k=0;k<geom::segments;++k)
+            p.fill_rectangle(Rect{Coord(r.left()+4+3*k),Coord(r.top()+3+13*j),2,10},available_&&k<count?lit:dim);
+        const auto text=j?values_.secondary:values_.primary;
+        const Style s{font::fixed_5x8,Color::black(),available_?lit:Color::grey()};
+        p.draw_string(Point{Coord(r.left()+186),Coord(r.top()+4+13*j)},s,std::string_view{text.data});
+    }
+}
+NativeView::NativeView(Actions actions):actions_{actions}{
+    set_style(&small_);
+    profile_.set_parent_rect(rect(geom::profile));profile_.set_style(&heading_);
+    add_child(&profile_);
+    for(unsigned i=0;i<geom::visible_rows;++i){
+        auto& row=rows_[i];
+        bind(row.name,geom::name(i),int16_t(i*3));
+        row.name.set_style(&heading_);
+        row.frequency.set_parent_rect(rect(geom::frequency(i)));row.frequency.set_style(&heading_);add_child(&row.frequency);
+        bind(row.audio,geom::audio(i),int16_t(i*3+1));
+        bind(row.enable,geom::enable(i),int16_t(i*3+2));
+        const auto area=geom::row(i);
+        row.meter.set_parent_rect(Rect{0,Coord(area.y+14),240,30});add_child(&row.meter);
+        clear(i);
+    }
+    bind(run_,geom::button(0),18);run_.set_text("START");
+    bind(settings_,geom::button(1),19);settings_.set_text("SET");
+    bind(profiles_,geom::button(2),20);profiles_.set_text("PROFILE");
+    bind(volume_,geom::button(3),21);volume_.set_text("VOL");
+    profile_.set("NO PROFILE");
+}
+void NativeView::bind(Button& button,geom::Region r,int16_t id){
+    button.set_parent_rect(rect(r));button.set_style(&small_);button.id=id;
+    button.on_select=[this](Button& b){dispatch(b);};
+    add_child(&button);
+}
+void NativeView::dispatch(Button& b){
+    if(!actions_.request||b.id<0||b.id>21)return;
+    const unsigned id=unsigned(b.id);
+    if(id<18){
+        const unsigned slot=id/3;
+        if(!rows_[slot].initialized)return;
+        const unsigned key=id%3;
+        actions_.request(actions_.context,key==0?Command::Select:key==1?Command::Audio:Command::Enable,slot);
+        return;
+    }
+    const Command cmd=id==18?Command::Run:id==19?Command::Settings:id==20?Command::Profiles:Command::Volume;
+    actions_.request(actions_.context,cmd,0);
+}
+std::string NativeView::title() const{return "NEPTUN INDICATOR";}
+void NativeView::focus(){run_.focus();}
+void NativeView::set_profile(std::string_view name,bool running){
+    char line[48]{};label(line,sizeof line,name);profile_.set(std::string_view{line});
+    if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
+}
+void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record){
+    if(slot>=geom::visible_rows)return;
+    auto& row=rows_[slot];char nm[16]{},fq[21]{};label(nm,sizeof nm,name);label(fq,sizeof fq,range);
+    if(!row.initialized||std::strcmp(nm,row.name_cache)){row.name.set_text(nm);std::memcpy(row.name_cache,nm,sizeof nm);}
+    if(!row.initialized||std::strcmp(fq,row.range_cache)){row.frequency.set(std::string_view{fq});std::memcpy(row.range_cache,fq,sizeof fq);}
+    if(!row.initialized||row.enabled!=enabled){row.enabled=enabled;row.enable.set_text(enabled?"ON":"OFF");}
+    if(!row.initialized||row.sound!=audio){row.sound=audio;row.audio.set_text(audio?"SND":"MUT");}
+    row.initialized=true;
+    row.name.set_focusable(true);row.audio.set_focusable(true);row.enable.set_focusable(true);
+    row.meter.present(enabled?record:model::ViewRecord{});
+}
+void NativeView::clear(unsigned slot){
+    if(slot>=geom::visible_rows)return;
+    auto& row=rows_[slot];row.initialized=false;row.enabled=false;row.sound=false;
+    row.name_cache[0]=0;row.range_cache[0]=0;row.name.set_text("---");row.frequency.set("");
+    row.audio.set_text("---");row.enable.set_text("OFF");
+    row.name.set_focusable(false);row.audio.set_focusable(false);row.enable.set_focusable(false);
+    row.meter.present(model::ViewRecord{});
+}
+}

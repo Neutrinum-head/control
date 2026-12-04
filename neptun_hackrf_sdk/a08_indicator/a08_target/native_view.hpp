@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "ui_widget.hpp"
+#include "ui_painter.hpp"
+#include "../a08_5/layout.hpp"
+#include "../a08_5/presentation_adapter.hpp"
+#include <string_view>
+
+namespace ui::external_app::neptun_indicator {
+namespace model=::neptun_indicator::screen;
+namespace geom=::neptun_indicator::layout;
+enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Volume };
+struct Actions {
+    void* context{};
+    void (*request)(void*,Command,unsigned){};
+};
+// Controller owns resources and authoritative state. This component sends
+// requests only, and renders acknowledged values without a synthetic fallback.
+class Meter final:public Widget {
+public:
+    void present(const model::ViewRecord& v);
+    void paint(Painter& p) override;
+private:
+    model::Readout values_{};
+    bool available_{};
+};
+class NativeView final:public View {
+public:
+    explicit NativeView(Actions actions);
+    std::string title() const override;
+    void focus() override;
+    void set_profile(std::string_view name,bool running);
+    void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record);
+    void clear(unsigned slot);
+private:
+    struct Row {
+        Button name{},audio{},enable{};
+        Text frequency{};
+        Meter meter{};
+        char name_cache[16]{},range_cache[21]{};
+        bool initialized{},enabled{},sound{};
+    };
+    void bind(Button& button,geom::Region r,int16_t id);
+    void dispatch(Button& button);
+    Actions actions_{};
+    Style small_{font::fixed_5x8,Color::black(),Color::white()};
+    Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
+    Text profile_{};
+    Row rows_[geom::visible_rows]{};
+    Button run_{},settings_{},profiles_{},volume_{};
+    bool running_{};
+};
+}
