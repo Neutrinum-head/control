@@ -41,10 +41,13 @@ __attribute__((noipa)) bool write_bin_line(Sink& sink,Line& l,uint8_t value){
 // Shared acquisition metadata; identical key/value encoding for both paths.
 template<class Sink>
 __attribute__((noipa)) bool acquisition(Sink& sink,const neptun_config::Channel& c){
-    return kv(sink,"fft_size",neptun_config::fft_size(c))&&
-       kv(sink,"fft_bin_millihz",neptun_config::bin_millihz(c))&&kv(sink,"enbw_millihz",neptun_config::enbw_millihz(c))&&
-       kv(sink,"window_code",c.hann)&&kv(sink,"average_blocks",c.average)&&kv(sink,"lna_db",c.lna)&&
-       kv(sink,"vga_db",c.vga)&&kv(sink,"rf_amp",c.amp);
+    static const char keys[8][18]={
+        "fft_size","fft_bin_millihz","enbw_millihz","window_code","average_blocks","lna_db","vga_db","rf_amp"
+    };
+    const uint32_t values[]={neptun_config::fft_size(c),neptun_config::bin_millihz(c),
+        neptun_config::enbw_millihz(c),c.hann,c.average,c.lna,c.vga,c.amp};
+    for(unsigned i=0;i<8;++i)if(!kv(sink,keys[i],values[i]))return false;
+    return true;
 }
 template<class Sink>
 __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr){

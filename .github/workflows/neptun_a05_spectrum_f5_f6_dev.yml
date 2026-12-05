@@ -938,8 +938,31 @@ jobs:
           set -euo pipefail
           stat -c '%s bytes' mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_package_size.txt
           sha256sum mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_internal_package_sha256.txt
-      - name: Development gate — no installable artifact until all F6 requirements are implemented
-        run: echo "F6 DEVELOPMENT ONLY / NO RELEASE" | tee evidence/F6_release_status.txt
+      - name: Preserve static-qualified F6 hardware audit candidate
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, struct, hashlib
+          root=pathlib.Path("evidence")
+          report=json.loads((root/"E4C2_report.json").read_text())
+          assert report["status"]=="E4C2_COMBINED_STATIC_PASS"
+          p=pathlib.Path("mayhem/build/firmware/application/neptun_ui_lab.ppma")
+          b=p.read_bytes()
+          assert 4<len(b)<=65540 and len(b)%4==0
+          assert sum(x[0] for x in struct.iter_unpack("<I",b))%2**32==0
+          release=pathlib.Path("release")
+          release.mkdir(exist_ok=True)
+          name="neptun_a05_spectrum_f5_f6.ppma"
+          (release/name).write_bytes(b)
+          (release/"SHA256SUMS.txt").write_text(hashlib.sha256(b).hexdigest()+"  "+name+"\n")
+          (release/"STATUS.txt").write_text("STATIC PASS / HARDWARE NOT TESTED\nFor controlled hardware audit only. Keep F5-F5 for rollback.\n")
+          PY
+      - name: Upload F6 PPMA for hardware audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_A05F5F6_SPECTRUM_HW_AUDIT_STATIC_PASS
+          path: release/
+          if-no-files-found: error
       - name: Compare stock-link regression after failed QA (read-only)
         if: ${{ failure() && steps.stock_qa.conclusion == 'failure' }}
         timeout-minutes: 20

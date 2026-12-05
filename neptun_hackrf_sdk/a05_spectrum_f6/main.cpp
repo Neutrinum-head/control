@@ -52,22 +52,6 @@ enum class LabState { Cold, Live, Error, Stopped };
 static __attribute__((noipa)) std::string_view local_view(const char* s){
     return {s,std::strlen(s)};
 }
-static __attribute__((noipa)) bool routine_message(std::string_view v){
-    static const struct {const char* text;unsigned length;} messages[]={
-        {"RX RUNNING",10u},
-        {"SWEEP / NOMINAL",15u},
-        {"SWEEP / MIXED AGE",17u},
-        {"PAUSED / RF OFF",15u},
-        {"BENCH / RF OFF",14u},
-        {"NOMINAL / UNCAL",15u},
-        {"START / SET / EXIT",18u},
-        {"STOP / EXIT",11u},
-        {"RF OFF / START",14u},
-        {"RF OFF / EXIT",13u}
-    };
-    for(const auto& e:messages)if(v.size()==e.length&&!std::memcmp(v.data(),e.text,e.length))return true;
-    return false;
-}
 // One shared literal-to-view conversion rather than repeated call-site code.
 static __attribute__((noipa)) void text_literal(Text& t,const char* s){
     t.set(local_view(s));
@@ -122,7 +106,6 @@ public:
     void message(bool note,std::string_view v){
         // Routine status is not a permanent screen row. Actual faults, CSV
         // progress and calibrated reference values remain visible.
-        if(routine_message(v))v={};
         char* p=messages_[note?1:0];const unsigned n=v.size()>29?29:unsigned(v.size());
         bool changed=p[n]!=0;for(unsigned i=0;i<n;++i)if(p[i]!=v[i])changed=true;
         if(!changed)return;
@@ -413,10 +396,7 @@ private:
     SetupEditButton setup_edit{setup_delta_};
     Button setup_prev{{4,156,112,36},"PREV",false};
     Button setup_next{{124,156,112,36},"NEXT",false};
-    Button setup_minus{{4,196,55,20},"-",false};
-    Button setup_plus{{181,196,55,20},"+",false};
     Text setup_result{{4,260,232,16},""};
-    Button setup_cancel{{4,278,112,26},"EXIT",false};
     Button setup_save{{124,278,112,26},"CSV",false};
     Button setup_button{{63,278,55,26},"SET",false};
     const char* live_block_reason() const;
@@ -435,7 +415,7 @@ private:
     void sample();
     void shutdown_owned();
     Button start_button{{4,278,55,26},"START",false};
-    bool run_label_stop_{false};
+    unsigned run_label_{0};
     Button exit_button{{181,278,55,26},"EXIT",false};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
     NavigationView& nav_;
@@ -446,7 +426,6 @@ private:
     void quick_apply(const neptun_config::Channel& c,const neptun_a05::Markers& m,bool resume);
     void flush_settings();
     void bind_button(Button& b);
-    void bind_exit(NavigationView& nav);
     void button_selected(Button& b);
     neptun_a05::SettingsRecord saved_settings_{};
     unsigned settings_slot_{1};
@@ -458,15 +437,14 @@ private:
 };
 M4LabView::M4LabView(NavigationView& nav):nav_{nav}{
     add_children({&frame_line,&plot,&start_button,&exit_button,
-                  &setup_result,&setup_cancel,&setup_save,&setup_button,
-                  &setup_header,&setup_name,&setup_value_text,&setup_info,&setup_edit,&setup_prev,&setup_next,&setup_minus,&setup_plus});
+                  &setup_result,&setup_save,&setup_button,
+                  &setup_header,&setup_name,&setup_value_text,&setup_info,&setup_edit,&setup_prev,&setup_next});
     bind_button(setup_edit);
-    bind_button(setup_prev);bind_button(setup_next);bind_button(setup_minus);bind_button(setup_plus);
+    bind_button(setup_prev);bind_button(setup_next);
     bind_button(setup_button);
-    bind_button(setup_cancel);
     bind_button(setup_save);
     bind_button(start_button);
-    bind_exit(nav);
+    bind_button(exit_button);
     load_settings();load_calibration();
     neptun_a05::keep_markers_visible(channel_,markers_);
     plot.set_channel(channel_);plot.set_markers(markers_);
@@ -476,23 +454,18 @@ M4LabView::M4LabView(NavigationView& nav):nav_{nav}{
 __attribute__((noipa,flatten)) void M4LabView::bind_button(Button& b){
     b.on_select=[this](Button& button){button_selected(button);};
 }
-__attribute__((noipa,flatten)) void M4LabView::bind_exit(NavigationView& nav){
-    exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
-}
 __attribute__((noipa)) void M4LabView::button_selected(Button& b){
     if(&b==&setup_edit){if(setup_&&!plot.keypad_active())setup_select_=true;}
     else if(&b==&setup_prev){setup_step(-1);}
     else if(&b==&setup_next){setup_step(1);}
-    else if(&b==&setup_minus){setup_queue(-1);}
-    else if(&b==&setup_plus){setup_queue(1);}
-    else if(&b==&setup_button){setup_open();}
-    else if(&b==&setup_cancel){setup_close();}
+    else if(&b==&setup_button){if(setup_)setup_queue(1);else setup_open();}
+    else if(&b==&exit_button){if(setup_)setup_close();else if(state_!=LabState::Error)nav_.pop();}
     else if(&b==&setup_save){
         if(setup_){setup_page(neptun_a05::SetupPage::Csv);return;}
         if(live_running_){if(record_open_){set_note("CSV BUSY");return;}stop_live();}
         save_measurement();
     }
-    else if(&b==&start_button){if(live_running_)stop();else start();}
+    else if(&b==&start_button){if(setup_)setup_queue(-1);else if(live_running_)stop();else start();}
 }
 void M4LabView::visibility(){
     const bool keypad=plot.keypad_active();
@@ -501,9 +474,12 @@ void M4LabView::visibility(){
     frame_line.hidden(!show_setup);
     plot.hidden(show_setup);
     sync_run_button();
-    exit_button.hidden(setup_||keypad);setup_button.hidden(setup_||keypad);
-    setup_result.hidden(!show_setup);setup_cancel.hidden(!show_setup);
-    Widget* const aux[]={&setup_header,&setup_name,&setup_value_text,&setup_info,&setup_edit,&setup_prev,&setup_next,&setup_minus,&setup_plus};
+    exit_button.set_parent_rect(show_setup?Rect{4,278,112,26}:Rect{181,278,55,26});
+    setup_button.set_parent_rect(show_setup?Rect{181,196,55,20}:Rect{63,278,55,26});
+    setup_button.set_text(show_setup?"+":"SET");
+    exit_button.hidden(keypad);setup_button.hidden(keypad);
+    setup_result.hidden(!show_setup);
+    Widget* const aux[]={&setup_header,&setup_name,&setup_value_text,&setup_info,&setup_edit,&setup_prev,&setup_next};
     for(auto* widget:aux)widget->hidden(!show_setup);
     setup_save.set_parent_rect(show_setup?Rect{124,278,112,26}:Rect{122,278,55,26});setup_save.hidden(keypad||(show_setup&&setup_cursor_.page==neptun_a05::SetupPage::Csv));
     set_dirty();
@@ -591,12 +567,13 @@ const char* M4LabView::live_block_reason() const {
     return nullptr;
 }
 void M4LabView::sync_run_button(){
-    const bool hide=setup_||plot.keypad_active();
-    if(run_label_stop_!=live_running_){
-        run_label_stop_=live_running_;
-        start_button.set_text(live_running_?"STOP":"START");
+    const unsigned mode=setup_?2u:unsigned(live_running_);
+    if(run_label_!=mode){
+        run_label_=mode;
+        start_button.set_text(mode==2?"-":mode==1?"STOP":"START");
+        start_button.set_parent_rect(mode==2?Rect{4,196,55,20}:Rect{4,278,55,26});
     }
-    start_button.hidden(hide);
+    start_button.hidden(plot.keypad_active());
 }
 bool M4LabView::close_record(){
     if(!record_open_)return true;
@@ -636,7 +613,7 @@ bool M4LabView::tune_checked(int64_t center){
 void M4LabView::measure_live(){
     if(live_running_||setup_||state_==LabState::Error||!neptun_config::valid_request(channel_))return;
     if(const auto* why=live_block_reason()){
-        set_status(why);set_note("RF OFF / EXIT");return;
+        set_status(why);set_note("");return;
     }
     if(view_active_){view_active_=false;plot.set_channel(channel_);}
     captured_valid_=false;plot.clear();
@@ -659,7 +636,7 @@ void M4LabView::measure_live(){
     rx.set_target_frequency(center);
     if(rx.target_frequency()!=center){
         rx.set_target_frequency(saved_center_);
-        set_status("RX TUNE SET ERROR");set_note("RF OFF / EXIT");return;
+        set_status("RX TUNE SET ERROR");set_note("");return;
     }
     if(!owned_){
         baseband::run_image(portapack::spi_flash::image_tag_t{'N','M','E','2'});
@@ -670,10 +647,10 @@ void M4LabView::measure_live(){
     rx.set_rf_amp(channel_.amp!=0);rx.set_lna(channel_.lna);rx.set_vga(channel_.vga);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;
     if(!tune_checked(center)){
-        disable_live_radio();set_status("RX MODEL ERROR");set_note("RF OFF / START");return;
+        disable_live_radio();set_status("RX MODEL ERROR");set_note("");return;
     }
     live_running_=true;state_=LabState::Live;tile_ready_=true;settling_=true;
-    set_status(record_open_?"CSV CAPTURE / RX":"RX RUNNING");set_note("NOMINAL / UNCAL");
+    set_status(record_open_?"CSV CAPTURE / RX":"");set_note("");
     last_=chTimeNow();sync_run_button();start_button.focus();
 }
 void M4LabView::disable_live_radio(){
@@ -745,7 +722,7 @@ void M4LabView::capture_live(){
                 if(seq_!=UINT32_MAX)++seq_;
                 show_frame(captured_.fft_ticks);
                 set_status(ended&&closed?"CSV COMPLETE / RF OFF":"CSV INCOMPLETE");
-                set_note("START / SET / EXIT");start_button.focus();return;
+                set_note("");start_button.focus();return;
             }
         }
         ++tile_index_;
@@ -755,8 +732,8 @@ void M4LabView::capture_live(){
                 if(seq_!=UINT32_MAX)++seq_;
                 show_frame(captured_.fft_ticks);
             }
-            set_status(record_open_?"CSV CAPTURE / RX":plot.trace().complete()?"SWEEP / NOMINAL":"SWEEP / MIXED AGE");
-            set_note("NOMINAL / UNCAL");return;
+            set_status(record_open_?"CSV CAPTURE / RX":"");
+            set_note("");return;
         }
     }
     if(complete){
@@ -770,19 +747,19 @@ void M4LabView::capture_live(){
         captured_diag_.dbfs=int16_t(int(level)-80);captured_diag_.peak_valid=level!=0;
         if(seq_!=UINT32_MAX)++seq_;
         show_frame(captured_.fft_ticks);
-        set_status("RX RUNNING");
+        set_status("");
         int dbm10=0;
         if(calibration_.estimate10(channel_,captured_diag_,dbm10)){
             char line[]="CAL -000.0 dBm";
             neptun_cal::format_dbm10(dbm10,line);set_note(line);
         }else if(reference_.enabled){
             set_note(neptun_cal::near_reference(channel_,captured_diag_)?"REF MATCH / UNCAL":"REF FREQ/LEVEL ERROR");
-        }else set_note("STOP / EXIT");
+        }else set_note("");
         return;
     }
     if(gaps_!=UINT32_MAX)++gaps_;
     disable_live_radio();plot.clear();text_literal(frame_line,"NO VALID FRAME");
-    state_=LabState::Stopped;set_note("RF OFF / START");
+    state_=LabState::Stopped;set_note("");
     if(result==neptun_rx_result::Status::NoData)set_status("RX NO DATA");
     else if(result==neptun_rx_result::Status::DmaError)set_status("RX DMA ERROR");
     else set_status("RX FRAME INVALID");
@@ -791,8 +768,8 @@ void M4LabView::stop_live(){
     if(state_==LabState::Error)return;
     const bool recording=record_open_;
     disable_live_radio();state_=LabState::Stopped;
-    set_status("PAUSED / RF OFF");
-    set_note(recording?"CSV INCOMPLETE":"START / SET / EXIT");
+    set_status("");
+    set_note(recording?"CSV INCOMPLETE":"");
     start_button.focus();
 }
 
