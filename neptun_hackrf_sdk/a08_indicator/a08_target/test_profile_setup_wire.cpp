@@ -14,11 +14,13 @@ int main(){
     s.background={2.3,0.61};s.comparison={7.3,1.1};s.peak={0.081,0.14};
     s.avg_scale={-92.1,1.5,0.25,60};s.act_scale={-83.7,0.5,0.75,60};
     s.tone_scale={-75,4,320,2210,-68};
-    const cfg::Identity id{0x123456789ULL,5,12};
+    const cfg::Identity id{0x123456789ULL,5,12,false,{2,2,3}};
     uint8_t packet[cfg::bytes],copy[cfg::bytes];
     assert(cfg::encode(packet,id,s,0,7000000000LL));
     channel::Settings decoded{};
     assert(cfg::decode(packet,id,decoded,0,7000000000LL));
+    const auto got=cfg::identity(packet);assert(got.rf.rate==2&&got.rf.dc==2&&got.rf.average==3);
+    assert(!cfg::decode(packet,{id.epoch,id.index,id.count,false,{1,2,3}},decoded,0,7000000000LL));
     assert(cfg::encode(copy,id,decoded,0,7000000000LL));
     assert(std::memcmp(packet,copy,sizeof packet)==0);
     for(size_t i=0;i<sizeof packet;++i){
@@ -43,7 +45,8 @@ int main(){
     assert(window.snapshot(copy,cfg::ready)&&std::memcmp(copy,packet,sizeof packet)==0);
     cfg::ack(copy,id,true);assert(window.publish(copy,cfg::ready));
     assert(window.snapshot(packet,cfg::acknowledged)&&cfg::accept_ack(packet,id));
-    assert(!cfg::accept_ack(packet,{id.epoch+1,id.index,id.count}));
+    assert(!cfg::accept_ack(packet,{id.epoch+1,id.index,id.count,false,id.rf}));
+    assert(!cfg::accept_ack(packet,{id.epoch,id.index,id.count,false,{2,2,2}}));
     assert(window.clear_ack()&&window.empty()&&shared[0]==0x5a);
     cfg::ack(packet,id,false);assert(!cfg::accept_ack(packet,id));
     std::puts("A08_PROFILE_SETUP_WIRE_HOST_PASS");
