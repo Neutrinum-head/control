@@ -642,6 +642,8 @@ jobs:
             /tmp/f6_controls | tee -a evidence/F6_controls.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 -Ineptun_hackrf_sdk/a04_f7 neptun_hackrf_sdk/a05_spectrum_f6/test_dsp_f6.cpp -o /tmp/f6_dsp
             /tmp/f6_dsp | tee -a evidence/F6_dsp.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a05_spectrum_f6/test_hann_compact.cpp -o /tmp/f6_hann
+            /tmp/f6_hann | tee -a evidence/F6_hann.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/a05_spectrum -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a05_spectrum_f6/test_csv_f6.cpp -o /tmp/f6_csv
             /tmp/f6_csv | tee -a evidence/F6_csv.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp -o /tmp/f6_csv_rpc
@@ -835,6 +837,20 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --network none -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake --build build --target baseband_neptun_memory.elf -j2' 2>&1 | tee ../evidence/F6_M4_first_link.log
+      - name: Verify release M4 has no legacy synthetic publisher and report linked symbols
+        run: |
+          set -euo pipefail
+          readelf -sW mayhem/build/firmware/baseband/baseband_neptun_memory.elf > evidence/F6_M4_symbols.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          m=Path("neptun_hackrf_sdk/a05_spectrum_f6/main.cpp").read_text()
+          refs=[x for x in m.splitlines() if "request_m4_performance_counter" in x]
+          assert len(refs)==2 and any("!=0" in x for x in refs) and any("=0;" in x for x in refs)
+          p=Path("neptun_hackrf_sdk/a05_spectrum_f6/proc_neptun_memory.cpp").read_text()
+          assert "synthetic_spectrum(" not in p and "EVT_MASK_SPECTRUM" not in p
+          assert "synthetic_spectrum" not in Path("evidence/F6_M4_symbols.txt").read_text()
+          print("F6 PHYSICAL RX AND CSV ONLY / LAB PRODUCER ABSENT")
+          PY
       - name: Build F7 internal target with qualified image and no container network
         id: arm_build
         if: ${{ success() && steps.placement_gate.outcome == 'success' && steps.trace_scope.outcome == 'success' && steps.trace_arm.outcome == 'success' }}
@@ -914,7 +930,8 @@ jobs:
           for n in proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp channel_config.hpp plot_columns.hpp csv_view.hpp csv_wire.hpp csv_service.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/baseband/$n
           done
-          cmp neptun_hackrf_sdk/a04_f6/windowed_spectrum.hpp mayhem/firmware/baseband/windowed_spectrum.hpp
+          cmp neptun_hackrf_sdk/a05_spectrum_f6/windowed_spectrum_f6.hpp mayhem/firmware/baseband/windowed_spectrum.hpp
+          cmp neptun_hackrf_sdk/a05_spectrum_f6/windowed_spectrum_f6.hpp mayhem/firmware/baseband/windowed_spectrum_f6.hpp
           cmp neptun_hackrf_sdk/a04_f7/measurement_core.hpp mayhem/firmware/baseband/measurement_core.hpp
           cmp neptun_hackrf_sdk/a04_f7/measurement_core.hpp mayhem/firmware/application/external/neptun_ui_lab/measurement_core.hpp
           cmp neptun_hackrf_sdk/a04_f7_range/range_capture.hpp mayhem/firmware/application/external/neptun_ui_lab/range_capture.hpp

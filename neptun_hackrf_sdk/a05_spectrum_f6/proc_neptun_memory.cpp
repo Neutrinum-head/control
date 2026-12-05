@@ -5,14 +5,12 @@
 #include "performance_counter.hpp"
 #include "debug.hpp"
 #include "ch.h"
-#include "idle_cpu.hpp"
 #include "native_fft.hpp"
 #include "spectrum_wire.hpp"
 #include "rx_result.hpp"
 #include "rx_lifecycle.hpp"
 #include "rx_m4_adapter.hpp"
 #include "config_wire.hpp"
-#include "windowed_spectrum.hpp"
 #include "target_dsp.hpp"
 #include "channel_config.hpp"
 #include "neptun_core/trace_tools.hpp"
@@ -28,14 +26,11 @@ namespace {
 static_assert(!CH_NO_IDLE_THREAD&&CH_DBG_THREADS_PROFILING,"idle profiling");
 static_assert(sizeof(systime_t)==4&&sizeof(SharedMemory)==6728&&sizeof(shared_memory.bb_data.data)==512,"pinned ABI");
 static_assert(8+sizeof(struct extctx)<=neptun_spectrum::offset,"panic overlap");
-neptun_idle::CpuMeter cpu_meter{};
 volatile bool active=false;
-uint32_t last_request=0,last_stats=0,seq=0;
 neptun_dsp::Block work{};
 neptun_dsp::Power power{};
 neptun_spectrum::Frame frame{};
 neptun_rx::Lifecycle physical_lifecycle{neptun_rx::Restart::Qualified};
-bool physical_attempted=false;
 bool wire_owned=false;
 neptun_target::Workspace target_work{};
 uint8_t target_bins[2048]{};
@@ -48,22 +43,10 @@ static_assert(sizeof(neptun_csv_wire::Packet)==136,"bounded CSV packet workspace
 }
 extern "C" void __real_update_performance_counters();
 extern "C" void __wrap_update_performance_counters(){
-    if(!active){if(shared_memory.request_m4_performance_counter==0)__real_update_performance_counters();return;}
-    if(!shared_memory.baseband_ready||shared_memory.request_m4_performance_counter!=1)return;
-    const auto now=chTimeNow();
-    if(now-last_request>=MS2ST(250)){
-        last_request=now;
-        EventDispatcher::events_flag_isr(EVT_MASK_SPECTRUM);
-    }
-    if(now-last_stats<MS2ST(1000))return;
-    uint32_t idle=0,cpu=0;
-    const auto* expected=reinterpret_cast<const Thread*>(_idle_thread_wa);
-    if(!neptun_idle::sample(expected,chThdSelf(),rlist.r_queue.p_prev,IDLEPRIO,THD_STATE_CURRENT,THD_STATE_READY,idle))return;
-    last_stats=now;
-    if(!cpu_meter.sample(now,idle,cpu))return;
-    shared_memory.m4_performance_counter=cpu;
-    shared_memory.m4_stack_usage=static_cast<uint32_t>(get_free_stack_space());
-    shared_memory.m4_heap_usage=chCoreStatus();
+    // Release F6 has no synthetic/performance-counter mode. Keep the pinned
+    // wrapper and stock mode-0 behavior; do not publish a laboratory frame.
+    if(!active&&shared_memory.request_m4_performance_counter==0)
+        __real_update_performance_counters();
 }
 class NeptunSpectrumProcessor final:public BasebandProcessor {
 public:
@@ -77,7 +60,7 @@ public:
                 // Refuse malformed/stale commands without falling through into RF.
                 if(request->mode!=SpectrumStreamingConfigMessage::Mode::Running||!wire_owned||
                    shared_memory.request_m4_performance_counter!=0||!physical_lifecycle.exit_allowed())return;
-                physical_attempted=true;active=false;
+                active=false;
                 if(!read(shared_memory.bb_data.data,csv_request_packet,false)||
                    !csv_service.execute(csv_request_packet,csv_response_packet))return;
                 shared_memory.bb_data.data[tag]=0;
@@ -86,7 +69,6 @@ public:
             }
             if(request->mode==SpectrumStreamingConfigMessage::Mode::Running &&
                wire_owned && shared_memory.request_m4_performance_counter==0){
-                physical_attempted=true;
                 active=false; // Never publish a synthetic frame in a physical session.
                 const uint32_t id=physical_lifecycle.session()+1u;
                 if(!physical_lifecycle.start(id)){
@@ -148,15 +130,7 @@ public:
             }
             return;
         }
-        if(physical_attempted)return;
-        if(msg->id!=Message::ID::UpdateSpectrum||!active||shared_memory.request_m4_performance_counter!=1)return;
-        if(++seq==0)++seq;
-        const auto before=chTimeNow();
-        neptun_dsp::synthetic_spectrum(work,power,(seq&1u)==0);
-        frame.fft_ticks=chTimeNow()-before;
-        neptun_dsp::reduce(power,frame.bars);
-        frame.seq=seq;frame.tick=chTimeNow();
-        if(shared_memory.request_m4_performance_counter==1)neptun_spectrum::publish(shared_memory.bb_data.data,frame);
+        // All other messages are ignored: no laboratory spectrum publisher.
     }
 };
 int main(){

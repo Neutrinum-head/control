@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "measurement_core.hpp"
-#include "windowed_spectrum.hpp"
+#include "windowed_spectrum_f6.hpp"
 namespace neptun_target {
 using namespace neptun_measure_core;
 struct Workspace { Complex work[max_fft]; float power[max_fft]; };

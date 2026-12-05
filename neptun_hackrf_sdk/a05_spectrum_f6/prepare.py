@@ -16,4 +16,6 @@ for target in (m0,m4):
     shutil.copyfile(sdk/"spectrum_module_f6.hpp",target/"spectrum_module"/"spectrum_module.hpp")
 # Both include spellings are used by the pinned target; keep them identical.
 shutil.copyfile(sdk/"spectrum_module_f6.hpp",m0/"spectrum_module.hpp")
+shutil.copyfile(sdk/"windowed_spectrum_f6.hpp",m4/"windowed_spectrum.hpp")
+shutil.copyfile(sdk/"windowed_spectrum_f6.hpp",m4/"windowed_spectrum_f6.hpp")
 print("F6 DEV overlay installed")
