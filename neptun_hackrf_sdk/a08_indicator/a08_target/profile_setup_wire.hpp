@@ -2,7 +2,7 @@
 #pragma once
 // INDICATOR-private setup proposal: only before opening the pinned CORE session.
 // Never read or write this record during a pending CORE transaction.
-#include "../a08_4/channel_state.hpp"
+#include "settings_validation.hpp"
 #include "ipc_shared.hpp"
 #include "band_plan.hpp"
 #include <cstring>
@@ -22,7 +22,7 @@ inline double get_double(const uint8_t* p){
 }
 inline bool encode(uint8_t (&p)[bytes],Identity id,const c::Settings& s,
                    neptun_core::Hz lo,neptun_core::Hz hi){
-    if(!valid(id)||!c::valid(s,lo,hi))return false;
+    if(!valid(id)||!settings_validation::valid(s,lo,hi))return false;
     for(size_t i=0;i<bytes;++i)p[i]=0;
     p[1]='N';p[2]='C';p[3]=1;
     w::put32(p+4,id.index);w::put32(p+8,id.count);w::put64(p+12,id.epoch);
@@ -59,7 +59,7 @@ inline bool decode(const uint8_t (&p)[bytes],Identity expected,c::Settings& out,
     s.avg_scale={v[10],v[11],v[12],w::get32(p+232)};
     s.act_scale={v[13],v[14],v[15],w::get32(p+236)};
     s.tone_scale={v[16],v[17],v[18],v[19],v[20]};
-    if(!c::valid(s,lo,hi))return false;
+    if(!settings_validation::valid(s,lo,hi))return false;
     out=s;return true;
 }
 
