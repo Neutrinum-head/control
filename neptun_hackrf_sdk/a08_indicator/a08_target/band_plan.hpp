@@ -13,7 +13,7 @@ inline unsigned blocks(Config c){return 1u<<c.average;}
 inline bool supported(uint64_t width,Config c){
     if(!valid(c))return false;
     const auto fs=sample_rate(c);
-    return width>=(fs+2047)/2048&&width<=(c.dc==2?fs/5:fs/2);
+    return width>=(fs+255)/256&&width<=(c.dc==2?fs/5:fs/2);
 }
 inline int32_t shift(uint64_t start,uint64_t stop,Config c={}){
     if(c.dc!=2||start>=stop||stop>max_hz||!supported(stop-start,c))return 0;
