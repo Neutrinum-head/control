@@ -52,8 +52,21 @@ enum class LabState { Cold, Live, Error, Stopped };
 static __attribute__((noipa)) std::string_view local_view(const char* s){
     return {s,std::strlen(s)};
 }
-static __attribute__((noipa)) bool same_literal(std::string_view v,const char* s,unsigned n){
-    return v.size()==n&&std::memcmp(v.data(),s,n)==0;
+static __attribute__((noipa)) bool routine_message(std::string_view v){
+    static const struct {const char* text;unsigned length;} messages[]={
+        {"RX RUNNING",10u},
+        {"SWEEP / NOMINAL",15u},
+        {"SWEEP / MIXED AGE",17u},
+        {"PAUSED / RF OFF",15u},
+        {"BENCH / RF OFF",14u},
+        {"NOMINAL / UNCAL",15u},
+        {"START / SET / EXIT",18u},
+        {"STOP / EXIT",11u},
+        {"RF OFF / START",14u},
+        {"RF OFF / EXIT",13u}
+    };
+    for(const auto& e:messages)if(v.size()==e.length&&!std::memcmp(v.data(),e.text,e.length))return true;
+    return false;
 }
 // One shared literal-to-view conversion rather than repeated call-site code.
 static __attribute__((noipa)) void text_literal(Text& t,const char* s){
@@ -109,16 +122,7 @@ public:
     void message(bool note,std::string_view v){
         // Routine status is not a permanent screen row. Actual faults, CSV
         // progress and calibrated reference values remain visible.
-        if(same_literal(v,"RX RUNNING",10u)||
-           same_literal(v,"SWEEP / NOMINAL",15u)||
-           same_literal(v,"SWEEP / MIXED AGE",17u)||
-           same_literal(v,"PAUSED / RF OFF",15u)||
-           same_literal(v,"BENCH / RF OFF",14u)||
-           same_literal(v,"NOMINAL / UNCAL",15u)||
-           same_literal(v,"START / SET / EXIT",18u)||
-           same_literal(v,"STOP / EXIT",11u)||
-           same_literal(v,"RF OFF / START",14u)||
-           same_literal(v,"RF OFF / EXIT",13u))v={};
+        if(routine_message(v))v={};
         char* p=messages_[note?1:0];const unsigned n=v.size()>29?29:unsigned(v.size());
         bool changed=p[n]!=0;for(unsigned i=0;i<n;++i)if(p[i]!=v[i])changed=true;
         if(!changed)return;
@@ -349,7 +353,7 @@ public:
     M4LabView& operator=(const M4LabView&)=delete;
     ~M4LabView() override {shutdown_owned();if(settings_pending_)save_settings();}
     std::string title() const override {return "n-SPECTR";}
-    void focus() override {if(setup_)setup_edit.focus();else if(live_running_)stop_button.focus();else start_button.focus();}
+    void focus() override {if(setup_)setup_edit.focus();else start_button.focus();}
 private:
     LabState state_{LabState::Cold};
     bool owned_{false};
@@ -431,7 +435,7 @@ private:
     void sample();
     void shutdown_owned();
     Button start_button{{4,278,55,26},"START",false};
-    Button stop_button{{4,278,55,26},"STOP",false};
+    bool run_label_stop_{false};
     Button exit_button{{181,278,55,26},"EXIT",false};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
     NavigationView& nav_;
@@ -447,12 +451,13 @@ private:
     neptun_a05::SettingsRecord saved_settings_{};
     unsigned settings_slot_{1};
     unsigned cal_slot_{1};uint32_t cal_generation_{0};
+    bool storage_idle()const;
     void load_calibration();bool save_calibration();
     void load_settings();
     bool save_settings();
 };
 M4LabView::M4LabView(NavigationView& nav):nav_{nav}{
-    add_children({&frame_line,&plot,&start_button,&stop_button,&exit_button,
+    add_children({&frame_line,&plot,&start_button,&exit_button,
                   &setup_result,&setup_cancel,&setup_save,&setup_button,
                   &setup_header,&setup_name,&setup_value_text,&setup_info,&setup_edit,&setup_prev,&setup_next,&setup_minus,&setup_plus});
     bind_button(setup_edit);
@@ -461,7 +466,6 @@ M4LabView::M4LabView(NavigationView& nav):nav_{nav}{
     bind_button(setup_cancel);
     bind_button(setup_save);
     bind_button(start_button);
-    bind_button(stop_button);
     bind_exit(nav);
     load_settings();load_calibration();
     neptun_a05::keep_markers_visible(channel_,markers_);
@@ -488,8 +492,7 @@ __attribute__((noipa)) void M4LabView::button_selected(Button& b){
         if(live_running_){if(record_open_){set_note("CSV BUSY");return;}stop_live();}
         save_measurement();
     }
-    else if(&b==&start_button){start();}
-    else if(&b==&stop_button){stop();}
+    else if(&b==&start_button){if(live_running_)stop();else start();}
 }
 void M4LabView::visibility(){
     const bool keypad=plot.keypad_active();
@@ -540,8 +543,11 @@ __attribute__((noipa)) void M4LabView::load_calibration(){
     }
     if(!found&&bad)set_note("CAL FILE INVALID");
 }
+__attribute__((noipa)) bool M4LabView::storage_idle()const{
+    return state_!=LabState::Error&&!live_running_&&!rx_enabled_&&!record_open_&&(!owned_||live_quiet_);
+}
 __attribute__((noipa)) bool M4LabView::save_calibration(){
-    if(state_==LabState::Error||live_running_||rx_enabled_||record_open_||(owned_&&!live_quiet_))return false;
+    if(!storage_idle())return false;
     neptun_a05::CalibrationRecord r,check;const unsigned slot=cal_slot_^1u;
     if(!neptun_a05::encode_calibration(r,cal_generation_+1u,calibration_)||!write_record(record_path(slot,true),r.bytes,r.size,check.bytes))return false;
     cal_slot_=slot;++cal_generation_;return true;
@@ -565,7 +571,7 @@ __attribute__((noipa)) void M4LabView::load_settings(){
     if(!found&&bad)set_status("SETTINGS DEFAULT / RF OFF");
 }
 __attribute__((noipa)) bool M4LabView::save_settings(){
-    if(state_==LabState::Error||live_running_||rx_enabled_||record_open_||(owned_&&!live_quiet_))return false;
+    if(!storage_idle())return false;
     neptun_a05::SettingsRecord next;
     if(!neptun_a05::encode_settings(next,neptun_a05::get32(saved_settings_.bytes+4)+1u,channel_,reference_,markers_))return false;
     if(neptun_a05::same_payload(next,saved_settings_))return true;
@@ -586,8 +592,11 @@ const char* M4LabView::live_block_reason() const {
 }
 void M4LabView::sync_run_button(){
     const bool hide=setup_||plot.keypad_active();
-    start_button.hidden(hide||live_running_);
-    stop_button.hidden(hide||!live_running_);
+    if(run_label_stop_!=live_running_){
+        run_label_stop_=live_running_;
+        start_button.set_text(live_running_?"STOP":"START");
+    }
+    start_button.hidden(hide);
 }
 bool M4LabView::close_record(){
     if(!record_open_)return true;
@@ -665,7 +674,7 @@ void M4LabView::measure_live(){
     }
     live_running_=true;state_=LabState::Live;tile_ready_=true;settling_=true;
     set_status(record_open_?"CSV CAPTURE / RX":"RX RUNNING");set_note("NOMINAL / UNCAL");
-    last_=chTimeNow();sync_run_button();stop_button.focus();
+    last_=chTimeNow();sync_run_button();start_button.focus();
 }
 void M4LabView::disable_live_radio(){
     live_running_=false;tile_ready_=false;settling_=false;plot.trace().freeze();sync_run_button();

@@ -8,7 +8,7 @@ inline uint32_t calibration_checksum(const CalibrationRecord& r){
     for(unsigned i=0;i<92;++i){h^=r.bytes[i];h*=16777619u;}
     return h;
 }
-inline bool encode_calibration(CalibrationRecord& r,uint32_t gen,const neptun_cal::Calibration& c){
+__attribute__((noipa)) inline bool encode_calibration(CalibrationRecord& r,uint32_t gen,const neptun_cal::Calibration& c){
     if(c.count!=0&&c.count!=2)return false;
     auto* p=r.bytes;for(unsigned i=0;i<r.size;++i)p[i]=0;
     p[0]='N';p[1]='C';p[2]='A';p[3]='1';put32(p+4,gen);p[84]=c.count;
@@ -23,7 +23,7 @@ inline bool encode_calibration(CalibrationRecord& r,uint32_t gen,const neptun_ca
     }
     put32(p+92,calibration_checksum(r));return true;
 }
-inline bool decode_calibration(const CalibrationRecord& r,neptun_cal::Calibration& c){
+__attribute__((noipa)) inline bool decode_calibration(const CalibrationRecord& r,neptun_cal::Calibration& c){
     const auto* p=r.bytes;
     if(p[0]!='N'||p[1]!='C'||p[2]!='A'||p[3]!='1'||get32(p+92)!=calibration_checksum(r)||(p[84]!=0&&p[84]!=2))return false;
     for(unsigned i=85;i<92;++i)if(p[i])return false;

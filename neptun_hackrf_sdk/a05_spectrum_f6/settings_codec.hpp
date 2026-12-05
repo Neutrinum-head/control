@@ -14,13 +14,13 @@ inline uint32_t settings_checksum(const SettingsRecord& r){
     for(unsigned i=0;i<52;++i){h^=r.bytes[i];h*=16777619u;}
     return h;
 }
-inline bool settings_valid(const neptun_config::Channel& c,const neptun_cal::Reference& ref,const Markers& m){
+__attribute__((noipa)) inline bool settings_valid(const neptun_config::Channel& c,const neptun_cal::Reference& ref,const Markers& m){
     constexpr int64_t max_hz=int64_t(neptun_config::max_khz)*1000;
     return neptun_config::valid_request(c)&&ref.khz<=neptun_config::max_khz&&ref.input_dbm>=-120&&ref.input_dbm<=-20&&
         (!ref.enabled||(!neptun_config::wide(c)&&neptun_cal::valid(ref,c)))&&
         m.mode<=31&&m.level>=-80&&m.level<=0&&m.level2>=-80&&m.level2<=0&&m.a_hz>=0&&m.a_hz<=max_hz&&m.b_hz>=0&&m.b_hz<=max_hz;
 }
-inline bool encode_settings(SettingsRecord& r,uint32_t gen,const neptun_config::Channel& c,const neptun_cal::Reference& ref,const Markers& m){
+__attribute__((noipa)) inline bool encode_settings(SettingsRecord& r,uint32_t gen,const neptun_config::Channel& c,const neptun_cal::Reference& ref,const Markers& m){
     if(!settings_valid(c,ref,m))return false;
     auto* p=r.bytes;
     p[0]='N';p[1]='S';p[2]='P';p[3]='2';
@@ -30,7 +30,7 @@ inline bool encode_settings(SettingsRecord& r,uint32_t gen,const neptun_config::
     put32(p+32,ref.khz);put64(p+36,uint64_t(m.a_hz));put64(p+44,uint64_t(m.b_hz));
     put32(p+52,settings_checksum(r));return true;
 }
-inline bool decode_settings(const SettingsRecord& r,neptun_config::Channel& c,neptun_cal::Reference& ref,Markers& m){
+__attribute__((noipa)) inline bool decode_settings(const SettingsRecord& r,neptun_config::Channel& c,neptun_cal::Reference& ref,Markers& m){
     const auto* p=r.bytes;
     const bool legacy=p[3]=='1';
     if(p[0]!='N'||p[1]!='S'||p[2]!='P'||(!legacy&&p[3]!='2')||(legacy?(p[31]||p[27]>3):p[31]>80)||p[28]>80||p[29]>1||p[30]>100||

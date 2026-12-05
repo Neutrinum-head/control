@@ -16,27 +16,25 @@ struct Channel {
 inline bool valid_step(uint32_t n){
     return n==1||n==10||n==100||n==1000||n==10000||n==100000||n==1000000;
 }
-inline bool valid(const Channel& c){
-    return c.stop_khz<=max_khz&&c.stop_khz>c.start_khz&&
-        c.stop_khz-c.start_khz>=min_span&&c.stop_khz-c.start_khz<=max_span&&valid_step(c.step_khz)&&
+__attribute__((noipa)) inline bool valid_controls(const Channel& c){
+    return valid_step(c.step_khz)&&
         c.lna<=40&&c.lna%8==0&&c.vga<=62&&c.vga%2==0&&c.amp<=1&&c.hann<=2&&c.fft_shift<=3&&c.average<=8u&&
         (c.average==1||c.average==2||c.average==4||c.average==8)&&
         (c.depth==40||c.depth==60||c.depth==80);
 }
 constexpr uint32_t max_request_span=max_khz;
-inline bool valid_request(const Channel& c){
-    if(c.stop_khz>max_khz||c.stop_khz<=c.start_khz||
-       c.stop_khz-c.start_khz<min_span||c.stop_khz-c.start_khz>max_request_span)return false;
-    Channel controls=c;controls.start_khz=0;controls.stop_khz=min_span;
-    return valid(controls);
+__attribute__((noipa)) inline bool valid_request(const Channel& c){
+    return c.stop_khz<=max_khz&&c.stop_khz>c.start_khz&&
+        c.stop_khz-c.start_khz>=min_span&&c.stop_khz-c.start_khz<=max_request_span&&valid_controls(c);
 }
+inline bool valid(const Channel& c){return valid_request(c)&&c.stop_khz-c.start_khz<=max_span;}
 inline bool wide(const Channel& c){return c.stop_khz>c.start_khz&&c.stop_khz-c.start_khz>max_span;}
 inline int64_t center(const Channel& c){return int64_t(c.start_khz+c.stop_khz)*500;}
 inline unsigned fft_size(const Channel& c){return 256u<<c.fft_shift;}
 // Pinned PRALINE ClockManager uses the stock FPGA FIR decimator (up to x32).
 // Restrict output rates to >=1.25 MS/s so the AFE remains at 40 MS/s.
 // For narrow requests use at most half the complex output bandwidth.
-inline unsigned rate_shift(const Channel& c){
+__attribute__((noipa)) inline unsigned rate_shift(const Channel& c){
     if(c.stop_khz<=c.start_khz)return 0;
     const unsigned span=c.stop_khz-c.start_khz;
     unsigned shift=0;
@@ -48,7 +46,7 @@ inline uint32_t bin_millihz(const Channel& c){return 78125000u>>(c.fft_shift+rat
 inline int32_t offset_hz(const Channel& c,unsigned i){
     return int32_t((i*156250u+78125u-(10000000u>>(8u+c.fft_shift)))>>rate_shift(c))-int32_t(sample_rate(c)/2);
 }
-inline int32_t bin_offset(const Channel& c,unsigned k){
+__attribute__((noipa)) inline int32_t bin_offset(const Channel& c,unsigned k){
     const int32_t d=int32_t(k)-int32_t(fft_size(c)/2);
     const uint64_t magnitude=uint64_t(d<0?-d:d)*sample_rate(c)+fft_size(c)/2u;
     const int32_t hz=int32_t(magnitude>>(8u+c.fft_shift));
@@ -58,7 +56,7 @@ inline int64_t bin_hz(const Channel& c,unsigned k){return center(c)+bin_offset(c
 inline int32_t bin_relative(const Channel& c,unsigned k){
     return int32_t((c.stop_khz-c.start_khz)*500u)+bin_offset(c,k);
 }
-inline bool bin_included(const Channel& c,unsigned k){
+__attribute__((noipa)) inline bool bin_included(const Channel& c,unsigned k){
     const int32_t d=bin_relative(c,k);
     return k<fft_size(c)&&d>=0&&uint32_t(d)<(c.stop_khz-c.start_khz)*1000u;
 }
@@ -89,7 +87,7 @@ inline unsigned adjust(unsigned n,int d,unsigned step,unsigned lo,unsigned hi){
     if(d>0)return step>hi-n?hi:n+step;
     return step>n-lo?lo:n-step;
 }
-inline void edit(Channel& c,unsigned field,int d){
+__attribute__((noipa)) inline void edit(Channel& c,unsigned field,int d){
     if(!valid(c))return;
     if(field==0){
         const uint32_t lo=c.stop_khz>max_span?c.stop_khz-max_span:0;
@@ -115,7 +113,7 @@ inline void edit(Channel& c,unsigned field,int d){
     }
 }
 // Draft endpoints are independent. Only valid() authorizes APPLY/START.
-inline void edit_draft(Channel& c,unsigned field,int d){
+__attribute__((noipa)) inline void edit_draft(Channel& c,unsigned field,int d){
     if(field==0)c.start_khz=adjust(c.start_khz,d,c.step_khz,0,max_khz);
     else if(field==1)c.stop_khz=adjust(c.stop_khz,d,c.step_khz,0,max_khz);
     else if(field==8){
@@ -132,7 +130,7 @@ inline void edit_draft(Channel& c,unsigned field,int d){
         c=controls;
     }
 }
-inline bool same_settings(const Channel& a,const Channel& b){
+__attribute__((noipa)) inline bool same_settings(const Channel& a,const Channel& b){
     return a.start_khz==b.start_khz&&a.stop_khz==b.stop_khz&&
         a.lna==b.lna&&a.vga==b.vga&&a.amp==b.amp&&a.hann==b.hann&&
         a.average==b.average&&a.depth==b.depth&&a.fft_shift==b.fft_shift;

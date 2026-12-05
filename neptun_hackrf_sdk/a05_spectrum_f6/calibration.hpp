@@ -25,7 +25,7 @@ struct Diagnostic {
     bool model_ok{false},peak_valid{false};
 };
 inline int64_t residual(const Diagnostic& d){return d.peak_hz-int64_t(d.ref.khz)*1000;}
-inline bool near_reference(const neptun_config::Channel& c,const Diagnostic& d){
+__attribute__((noipa)) inline bool near_reference(const neptun_config::Channel& c,const Diagnostic& d){
     if(!neptun_config::valid(c)||!d.ref.enabled||!valid(d.ref,c)||!d.model_ok||!d.peak_valid||!d.seq||
        d.rate!=neptun_config::sample_rate(c)||d.dbfs<=-80||d.dbfs>=0)return false;
     const int64_t err=residual(d);
@@ -43,11 +43,11 @@ struct Calibration {
     Point a{},b{};
     uint8_t count{0};
     void clear(){count=0;}
-    bool compatible(const neptun_config::Channel& c,const Diagnostic& d)const{
+    __attribute__((noipa)) bool compatible(const neptun_config::Channel& c,const Diagnostic& d)const{
         return count&&neptun_config::same_settings(settings,c)&&
                a.ref_khz==d.ref.khz&&a.bin_hz==d.peak_hz;
     }
-    bool add(const neptun_config::Channel& c,const Diagnostic& d){
+    __attribute__((noipa)) bool add(const neptun_config::Channel& c,const Diagnostic& d){
         if(count>=2||!near_reference(c,d))return false;
         Point p{};
         p.seq=d.seq;p.ref_khz=d.ref.khz;p.bin_hz=d.peak_hz;
@@ -59,7 +59,7 @@ struct Calibration {
         if((delta>-10&&delta<10)||error>20||error< -20)return false;
         b=p;count=2;return true;
     }
-    bool estimate10(const neptun_config::Channel& c,const Diagnostic& d,int& dbm10)const{
+    __attribute__((noipa)) bool estimate10(const neptun_config::Channel& c,const Diagnostic& d,int& dbm10)const{
         if(count!=2||!near_reference(c,d)||!compatible(c,d))return false;
         const int lo=a.raw_dbfs<b.raw_dbfs?a.raw_dbfs:b.raw_dbfs;
         const int hi=a.raw_dbfs>b.raw_dbfs?a.raw_dbfs:b.raw_dbfs;

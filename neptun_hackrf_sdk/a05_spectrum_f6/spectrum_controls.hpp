@@ -37,7 +37,7 @@ struct Markers {
 inline bool marker_in_range(const neptun_config::Channel& c,int64_t hz){
     return hz>=int64_t(c.start_khz)*1000&&hz<int64_t(c.stop_khz)*1000;
 }
-inline void keep_markers_visible(const neptun_config::Channel& c,Markers& m){
+__attribute__((noipa)) inline void keep_markers_visible(const neptun_config::Channel& c,Markers& m){
     if(c.stop_khz<=c.start_khz)return;
     const int64_t lo=int64_t(c.start_khz)*1000,span=int64_t(c.stop_khz-c.start_khz)*1000;
     if(!marker_in_range(c,m.a_hz))m.a_hz=lo+span/3;
@@ -57,7 +57,7 @@ constexpr unsigned settings_row(bool cal,unsigned i){
 enum class NumberResult { Ok, Grid, Invalid };
 // Explicit adapter: accepted F7-F3 Channel/Reference/CSV are kHz-based.
 // No rounding. Start/stop drafts may be edited independently.
-inline NumberResult apply_number(neptun_config::Channel& c,uint32_t& ref,Markers& markers,unsigned field,int64_t hz){
+__attribute__((noipa)) inline NumberResult apply_number(neptun_config::Channel& c,uint32_t& ref,Markers& markers,unsigned field,int64_t hz){
     constexpr int64_t max_hz=int64_t(neptun_config::max_khz)*1000;
     if(hz<0||hz>max_hz)return NumberResult::Invalid;
     if(field==17||field==18){(field==17?markers.a_hz:markers.b_hz)=hz;return NumberResult::Ok;}
@@ -104,7 +104,7 @@ inline int64_t quick_value(const neptun_config::Channel& c,const Markers& m,unsi
     return int64_t(id==2?c.lna:id==3?c.vga:c.depth)*1000000;
 }
 inline bool quick_db(unsigned id){return id==2||id==3||id==7;}
-inline NumberResult apply_quick_number(neptun_config::Channel& c,Markers& m,unsigned id,int64_t value){
+__attribute__((noipa)) inline NumberResult apply_quick_number(neptun_config::Channel& c,Markers& m,unsigned id,int64_t value){
     if(id>=field_count||!quick_field(id)||value<0)return NumberResult::Invalid;
     auto next=c;auto mark=m;uint32_t unused=0;
     if(id==19||id==24){
@@ -141,7 +141,7 @@ inline bool span_step(neptun_config::Channel& c,int sign){
     if(!neptun_config::valid_request(next))return false;
     c=next;return true;
 }
-inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int delta){
+__attribute__((noipa)) inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int delta){
     if(id>=field_count||!quick_field(id)||!neptun_config::valid_request(c)||!delta)return false;
     if(delta>32)delta=32;else if(delta< -32)delta=-32;
     const int sign=delta>0?1:-1;

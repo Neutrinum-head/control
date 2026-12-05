@@ -652,6 +652,8 @@ jobs:
             /tmp/f6_setup_cursor | tee -a evidence/F6_setup_cursor.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_shared_raster.cpp -o /tmp/f6_raster
             /tmp/f6_raster | tee -a evidence/F6_raster.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp -o /tmp/f6_equiv
+            /tmp/f6_equiv | tee -a evidence/F6_equiv.log
           done
           python3 neptun_hackrf_sdk/a05_spectrum_f6/prepare.py
       - name: Apply source-local IPA options
@@ -897,8 +899,8 @@ jobs:
           for n in trace_tools.hpp frequency_range.hpp; do
             cmp neptun_hackrf_sdk/neptun_core/$n mayhem/firmware/application/external/neptun_ui_lab/neptun_core/$n
           done
-          cmp neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module/spectrum_module.hpp
-          cmp neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module.hpp
+          cmp neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module/spectrum_module.hpp
+          cmp neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module.hpp
           for n in measurement.hpp range_export.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done

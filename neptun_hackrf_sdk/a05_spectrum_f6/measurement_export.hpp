@@ -33,16 +33,21 @@ template<class Sink>
 __attribute__((noipa)) bool kv(Sink& sink,const char* key,int64_t v){Line l;l.str(key);l.ch(',');l.s64(v);l.end();return l.ok&&sink(l.data,l.len);}
 template<class Sink>
 __attribute__((noipa)) bool literal(Sink& sink,const char* s){unsigned n=0;while(s[n])++n;return sink(s,n);}
+template<class Sink>
+__attribute__((noipa)) bool write_bin_line(Sink& sink,Line& l,uint8_t value){
+    l.str(value==0?"FLOOR":value==80?"CEILING":"NONE");l.end();
+    return l.ok&&sink(l.data,l.len);
+}
 // Shared acquisition metadata; identical key/value encoding for both paths.
 template<class Sink>
-__attribute__((noinline)) bool acquisition(Sink& sink,const neptun_config::Channel& c){
+__attribute__((noipa)) bool acquisition(Sink& sink,const neptun_config::Channel& c){
     return kv(sink,"fft_size",neptun_config::fft_size(c))&&
        kv(sink,"fft_bin_millihz",neptun_config::bin_millihz(c))&&kv(sink,"enbw_millihz",neptun_config::enbw_millihz(c))&&
        kv(sink,"window_code",c.hann)&&kv(sink,"average_blocks",c.average)&&kv(sink,"lna_db",c.lna)&&
        kv(sink,"vga_db",c.vga)&&kv(sink,"rf_amp",c.amp);
 }
 template<class Sink>
-bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr){
+__attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr){
     if(!neptun_config::valid(c)||!f.seq)return false;
     if(!bins)return false;
     const unsigned n=neptun_config::fft_size(c);
@@ -77,8 +82,7 @@ bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Fr
     for(unsigned i=0;i<n;++i){
         Line l;l.u32(i);l.ch(',');l.s64(neptun_config::bin_hz(c,i));l.ch(',');
         l.power(bins[i]);l.ch(',');l.u32(neptun_config::bin_included(c,i)?1:0);l.ch(',');
-        l.str(bins[i]==0?"FLOOR":bins[i]==80?"CEILING":"NONE");l.end();
-        if(!l.ok||!sink(l.data,l.len))return false;
+        if(!write_bin_line(sink,l,bins[i]))return false;
     }
     return kv(sink,"END",n);
 }

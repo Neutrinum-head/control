@@ -11,4 +11,7 @@ for n in ("config_wire.hpp","target_dsp.hpp","proc_neptun_memory.cpp","channel_c
 for folder,name in (("neptun_core","trace_tools.hpp"),("spectrum_module","spectrum_module.hpp")):
     (m4/folder).mkdir(exist_ok=True)
     shutil.copyfile(sdk.parent/folder/name,m4/folder/name)
+for target in (m0,m4):
+    (target/"spectrum_module").mkdir(exist_ok=True)
+    shutil.copyfile(sdk/"spectrum_module_f6.hpp",target/"spectrum_module"/"spectrum_module.hpp")
 print("F6 DEV overlay installed")
