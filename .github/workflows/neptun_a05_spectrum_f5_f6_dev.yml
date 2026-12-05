@@ -660,6 +660,7 @@ jobs:
             /tmp/f6_export_equiv | tee -a evidence/F6_export_equiv.log
           done
           python3 neptun_hackrf_sdk/a05_spectrum_f6/prepare.py
+          python3 neptun_hackrf_sdk/a05_spectrum_f6/virtual_layout.py prepare
       - name: Apply source-local IPA options
         run: python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py prepare
       - name: Restore exact qualified image (no fallback download)
@@ -702,6 +703,8 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/F6_size_configure.log
+      - name: Verify F6-only virtual link geometry and M4 size profile
+        run: python3 neptun_hackrf_sdk/a05_spectrum_f6/virtual_layout.py verify
       - name: Verify direct M4 buffer users and isolated linker flag
         id: trace_scope
         run: |
@@ -865,7 +868,7 @@ jobs:
       - name: Combined candidate gate
         run: |
           set -euo pipefail
-          python3 neptun_hackrf_sdk/p06e4c2/validate_candidate.py | tee evidence/E4C2_gate.log
+          python3 neptun_hackrf_sdk/a05_spectrum_f6/validate_virtual_candidate.py | tee evidence/E4C2_gate.log
       - name: Final immutable source guard
         run: |
           git diff --exit-code 13c5562028bf037c209e4b584f1b2e1bbe8b181d -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p06e4c1 neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06a_f3 neptun_hackrf_sdk/p06d_f2
@@ -952,7 +955,10 @@ jobs:
           assert report["status"]=="E4C2_COMBINED_STATIC_PASS"
           p=pathlib.Path("mayhem/build/firmware/application/neptun_ui_lab.ppma")
           b=p.read_bytes()
-          assert 4<len(b)<=65540 and len(b)%4==0
+          assert 4<len(b)<=65536 and len(b)%4==0
+          assert report['virtual_m0_limit']==40960 and report['physical_combined_limit']==65536
+          assert report['combined']['m0_bytes']<=40960
+          assert report['combined']['m0_bytes']+report['combined']['m4_bytes']+4==len(b)
           assert sum(x[0] for x in struct.iter_unpack("<I",b))%2**32==0
           release=pathlib.Path("release")
           release.mkdir(exist_ok=True)
