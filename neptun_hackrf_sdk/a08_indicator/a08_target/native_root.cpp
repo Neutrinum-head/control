@@ -219,13 +219,17 @@ private:
         }
         if(chTimeNow()-settle_tick_<MS2ST(entries_[tuned_index_].settle_ms)){refresh();return;}
         const auto j=tuned_index_;
-        next_=j+1;if(next_==active_.count)next_=0;tuned_=false;
+        next_=j+1;if(next_==active_.count)next_=0;
+        // No artificial RF settling when returning to the same enabled channel.
+        size_t next_enabled=next_;
+        for(size_t k=0;k<active_.count&&!entries_[next_enabled].enabled;++k){if(++next_enabled==active_.count)next_enabled=0;}
+        tuned_=next_enabled==j&&entries_[j].enabled;
         if(!entries_[j].enabled){records_[j]=empty_record();rails_[j]=0;refresh();return;}
         const auto& s=entries_[j].settings;
         const auto center=bp::tune(s.range.start,s.range.stop,entries_[j].rf);
         const auto rate=bp::sample_rate(entries_[j].rf);
         auto& rx=portapack::receiver_model;
-        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate||!controller_.sound(false)){
+        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate||rx.rf_amp()!=entries_[j].amp||rx.lna()!=entries_[j].lna||rx.vga()!=entries_[j].vga||!controller_.sound(false)){
             fail_live();return;
         }
         const auto begin=now;
