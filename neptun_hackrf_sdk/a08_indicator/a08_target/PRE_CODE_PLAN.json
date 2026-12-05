@@ -196,6 +196,10 @@
     {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_diag.hpp",
       "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/settings_validation.hpp",
+      "reference": null
     }
   ],
   "reviews": {
