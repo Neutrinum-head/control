@@ -38,9 +38,18 @@ struct Name {
 };
 struct Entry {Name name{};c::Settings settings{};bool enabled{};uint8_t lna{16},vga{16};bool amp{};uint16_t settle_ms{20};band_plan::Config rf{};
 #if defined(__ARM_ARCH_6M__)
-    constexpr __attribute__((noipa)) Entry() {}
+    struct DefaultTag {};
+    constexpr explicit Entry(DefaultTag) {}
+    __attribute__((noipa)) Entry();
 #endif
 };
+#if defined(__ARM_ARCH_6M__)
+// Constant initialization only. Keep the single source template within PPMA.
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.default_entry"),used))
+static constexpr Entry entry_template{Entry::DefaultTag{}};
+static __attribute__((noipa)) const Entry& entry_defaults(){return entry_template;}
+inline __attribute__((noipa)) Entry::Entry():Entry(entry_defaults()) {}
+#endif
 NEPTUN_EDIT_SHARED inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&e.settle_ms>=5&&e.settle_ms<=200&&band_plan::valid(e.rf);}
 struct Profile {
     Name name{};
