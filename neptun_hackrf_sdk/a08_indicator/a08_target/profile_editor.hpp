@@ -3,6 +3,7 @@
 // Transactional configuration model. No RF, IPC, audio output, filesystem,
 // runtime state or allocation. Caller owns separate arrays and serializes edits.
 #include "../a08_4/channel_state.hpp"
+#include "band_plan.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -29,8 +30,8 @@ struct Name {
     }
     std::string_view text() const{return valid()?std::string_view(bytes,length):std::string_view{};}
 };
-struct Entry {Name name{};c::Settings settings{};bool enabled{};uint8_t lna{16},vga{16};};
-inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0;}
+struct Entry {Name name{};c::Settings settings{};bool enabled{};uint8_t lna{16},vga{16};bool amp{};uint16_t settle_ms{20};band_plan::Config rf{};};
+inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&e.settle_ms>=5&&e.settle_ms<=200&&band_plan::valid(e.rf);}
 struct Profile {
     Name name{};
     uint64_t generation{},revision{};
