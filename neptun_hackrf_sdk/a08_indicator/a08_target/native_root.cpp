@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Combined RC1 integration candidate; no deployment until all target gates and features pass.
+#include "ui.hpp"
+#include "ui_widget.hpp"
+#include "ui_navigation.hpp"
+#include "external_app.hpp"
+#include "event_m0.hpp"
+#include "baseband_api.hpp"
+#include "portapack_shared_memory.hpp"
+#include "portapack.hpp"
+#include "radio.hpp"
+#include "portapack_persistent_memory.hpp"
+#include "audio.hpp"
+#include "ch.h"
+#include "lpc43xx_cpp.hpp"
+#include "portapack_dma.hpp"
+#include <cstring>
+#include <cstdint>
+#include <cstddef>
+#include <memory>
+#include <limits>
+#include <cmath>
+#include <algorithm>
+#include "local_button.cpp"
+#include "native_view.cpp"
+#include "native_profile.cpp"
+namespace ui::external_app::neptun_indicator {
+#include "/sdk/a08_indicator/a08_target/native_ipc.cpp"
+#include "/sdk/a08_indicator/a08_target/audio_ack.hpp"
+#include "/sdk/a08_indicator/a08_target/band_plan.hpp"
+#include "/sdk/a08_indicator/a08_target/rf_diag.hpp"
+#include "/core_pin/core_audio/audio_client.hpp"
+namespace ctl=neptun_indicator::controller_audio;
+namespace gate=neptun_indicator::session_gate;
+namespace ps=neptun_indicator::profile_setup;
+namespace ni=neptun_indicator::native_ipc;
+namespace aa=neptun_indicator::audio_ack;
+// One ownership transfer, using the pinned native push_view API.
+__attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
+    nav.push_view(std::unique_ptr<View>(v));
+}
+}
+#include "/sdk/a08_indicator/a08_target/rf_menu.hpp"
+namespace ui::external_app::neptun_indicator {
+class ControllerView final:public NativeView {
+public:
+    __attribute__((noipa)) explicit ControllerView(NavigationView& nav)
+        :NativeView(Actions{this,request}),nav_(nav){
+        active_.name.assign("LAB PROFILE");
+        active_.generation=1;active_.revision=1;
+        active_.entries=entries_;active_.capacity=capacity;
+        refresh();
+    }
+    ~ControllerView() {stop_live();}
+    void focus() override {
+        // Returning from editor by system Back cancels uncommitted draft.
+        editor_.cancel();
+        refresh();NativeView::focus();
+    }
+private:
+    // Internal integration storage bound only. Product capacity and heap
+    // acceptance must be established separately.
+    static constexpr size_t capacity=8;
+    static constexpr int64_t lo=0,hi=7000000000LL;
+    NavigationView& nav_;
+    pe::Entry entries_[capacity]{},draft_[capacity]{};
+    pe::Profile active_{};
+    pe::Editor editor_{};
+    size_t page_{},next_{},tuned_index_{};
+    bool owned_{},running_{},rx_enabled_{},tuned_{},audio_ready_{};
+    uint32_t saved_rate_{},saved_bandwidth_{};
+    int64_t saved_center_{};
+    ReceiverModel::Mode saved_mode_{ReceiverModel::Mode::SpectrumAnalysis};
+    unsigned saved_lna_{},saved_vga_{};
+    bool saved_amp_{};
+    systime_t settle_tick_{},last_tick_{chTimeNow()};
+    uint64_t local_us_{};
+    model::ViewRecord records_[capacity]{};
+    uint16_t rails_[capacity]{};
+    rd::Stats diagnostics_[capacity]{};
+    int16_t last_band_[capacity]{};
+    neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
+    neptun_audio::AudioClient audio_;
+    ctl::Controller controller_{wire_,{this,audio_command}};
+    MessageHandlerRegistration frame_handler_{Message::ID::DisplayFrameSync,[this](Message* const){sample();}};
+    static constexpr uint8_t resources=gate::Image|gate::Transport|gate::Audio;
+    static bool audio_command(void* p,uint16_t hz){
+        auto& self=*static_cast<ControllerView*>(p);
+        if(!hz)return self.audio_ready_; // previous finite burst must already be drained
+        if(!self.audio_ready_||!self.audio_.tone(hz)||
+           !aa::collect(shared_memory.bb_data.data,512,self.controller_.transaction_identity(),hz)){
+            self.audio_.mute_fault();return false;
+        }
+        return true;
+    }
+    bool clock_now(uint64_t& value){
+        static_assert(CH_FREQUENCY==1000,"M0 millisecond clock");
+        const auto tick=chTimeNow();
+        const uint32_t delta=tick-last_tick_;
+        if(delta>0x7fffffffu||local_us_>UINT64_MAX-uint64_t(delta)*1000u)return false;
+        local_us_+=uint64_t(delta)*1000u;last_tick_=tick;value=local_us_;return true;
+    }
+    bool prepare_audio(){
+        // Readback of the exact divider programmed by pinned ClockManager.
+        const uint32_t divider=LPC_CGU->IDIVD_CTRL.word;
+        const uint32_t common=(1u<<11)|(8u<<24);
+        audio::Rate prior=audio::Rate::Hz_48000;
+        if(divider==common)prior=audio::Rate::Hz_48000;
+        else if(divider==(common|4u))prior=audio::Rate::Hz_24000;
+        else if(divider==(common|12u))prior=audio::Rate::Hz_12000;
+        else return false;
+        const bool stopped=(LPC_I2S0->DAO&(1u<<3))&&
+            !(LPC_GPDMA->CH[portapack::i2s0_tx_gpdma_channel_number].CONFIG&((1u<<0)|(1u<<17)))&&
+            !(LPC_GPDMA->CH[portapack::i2s0_rx_gpdma_channel_number].CONFIG&((1u<<0)|(1u<<17)));
+        audio_ready_=audio_.acquire(prior,stopped);return audio_ready_;
+    }
+    bool image_idle()const{
+        return shared_memory.baseband_ready==owned_&&shared_memory.baseband_message==nullptr&&
+            !shared_memory.m4_panic_msg[0]&&!shared_memory.request_m4_performance_counter;
+    }
+    void fail_live(){
+        if(rx_enabled_){portapack::receiver_model.disable();rx_enabled_=false;}
+        audio_.mute_fault();running_=false;
+        chDbgPanic("NEPTUN A08 OWNER");
+    }
+    void start_live(){
+        if(running_||owned_||!active_.count||!controller_.editable()||
+           !image_idle()||!ps::Window(shared_memory.bb_data.data,512).empty()||
+           portapack::get_antenna_bias()||portapack::persistent_memory::config_converter()||
+           portapack::persistent_memory::config_freq_rx_correction()!=0){
+            set_profile("RX START BLOCKED",false);return;
+        }
+        bool any=false;
+        for(size_t j=0;j<active_.count;++j){
+            if(!entries_[j].enabled)continue;
+            const auto& range=entries_[j].settings.range;
+            const auto width=range.stop-range.start;
+            if(!bp::supported(width,entries_[j].rf)){set_profile("CHANGE RATE/DC OR BAND",false);return;}
+            any=true;
+        }
+        if(!any){set_profile("ENABLE CHANNEL",false);return;}
+        auto& rx=portapack::receiver_model;
+        saved_rate_=rx.sampling_rate();saved_bandwidth_=rx.baseband_bandwidth();
+        saved_mode_=rx.modulation();saved_center_=rx.target_frequency();
+        saved_lna_=rx.lna();saved_vga_=rx.vga();saved_amp_=rx.rf_amp();
+        baseband::run_image(portapack::spi_flash::image_tag_t{'N','I','N','1'});
+        owned_=true;
+        if(!image_idle()||!prepare_audio()){fail_live();return;}
+        for(size_t j=0;j<active_.count;++j){
+            auto settings=entries_[j].settings;
+            // Generate tone metrics independently from the user output switch.
+            // Only M0 enables the physically acknowledged audio command.
+            settings.audio=true;
+            if(!ni::setup_controlled(controller_,{controller_.epoch()+1,uint32_t(j),uint32_t(active_.count),true,entries_[j].rf},settings,owned_)){
+                fail_live();return;
+            }
+        }
+        if(!controller_.begin(true)||
+           !controller_.observe({controller_.epoch(),resources,resources,0,0})){
+            fail_live();return;
+        }
+        rx.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
+        rx.set_sampling_rate(20000000);rx.set_baseband_bandwidth(12000000);
+        rx.set_rf_amp(false);rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);rx.set_hidden_offset(0);
+        rx.enable();rx_enabled_=true;
+        running_=true;tuned_=false;next_=0;
+        clear_diagnostics();
+        for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;}
+        refresh();
+    }
+    void stop_live(){
+        if(!owned_)return;
+        running_=false;tuned_=false;
+        if(!controller_.stop()){fail_live();return;}
+        auto& rx=portapack::receiver_model;
+        if(rx_enabled_){
+            rx.disable();rx_enabled_=false;
+            rx.set_target_frequency(saved_center_);rx.set_modulation(saved_mode_);
+            rx.set_sampling_rate(saved_rate_);rx.set_baseband_bandwidth(saved_bandwidth_);
+            rx.set_rf_amp(saved_amp_);rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
+        }
+        baseband::shutdown();
+        neptun_ipc::shared_barrier();
+        const bool retired=!shared_memory.baseband_ready&&!shared_memory.baseband_message&&
+            !shared_memory.m4_panic_msg[0]&&ps::Window(shared_memory.bb_data.data,512).empty();
+        if(!audio_.release(retired)||!retired||
+           !controller_.observe({controller_.epoch(),resources,0,resources,resources})||!controller_.close()){
+            fail_live();return;
+        }
+        owned_=false;audio_ready_=false;
+        for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;}
+        refresh();
+    }
+    __attribute__((noipa)) size_t enabled_from(size_t j)const{
+        for(size_t k=0;k<active_.count&&!entries_[j].enabled;++k){if(++j==active_.count)j=0;}
+        return j;
+    }
+    void sample(){
+        if(!running_)return;
+        uint64_t now=0;
+        if(!clock_now(now)||!image_idle()){fail_live();return;}
+        for(size_t j=0;j<active_.count;++j){
+            auto& v=records_[j];
+            if((v.quality==model::c::Quality::Fresh||rails_[j])&&
+               (now<v.record.identity.end_us||now-v.record.identity.end_us>entries_[j].settings.max_age_us))
+                {v=empty_record();rails_[j]=0;}
+        }
+        if(!tuned_){
+            const size_t j=enabled_from(next_);
+            if(!entries_[j].enabled){stop_live();return;}
+            const auto& range=entries_[j].settings.range;
+            const auto center=bp::tune(range.start,range.stop,entries_[j].rf);
+            const auto rate=bp::sample_rate(entries_[j].rf);
+            auto& rx=portapack::receiver_model;
+            if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
+            if(rx.rf_amp()!=entries_[j].amp)rx.set_rf_amp(entries_[j].amp);
+            if(rx.lna()!=entries_[j].lna)rx.set_lna(entries_[j].lna);
+            if(rx.vga()!=entries_[j].vga)rx.set_vga(entries_[j].vga);
+            if(uint64_t(rx.target_frequency())!=center)rx.set_target_frequency(center);
+            if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate){fail_live();return;}
+            tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();refresh();return;
+        }
+        if(chTimeNow()-settle_tick_<MS2ST(entries_[tuned_index_].settle_ms)){refresh();return;}
+        const auto j=tuned_index_;
+        next_=j+1;if(next_==active_.count)next_=0;
+        // No artificial RF settling when returning to the same enabled channel.
+        tuned_=enabled_from(next_)==j&&entries_[j].enabled;
+        if(!entries_[j].enabled){records_[j]=empty_record();rails_[j]=0;refresh();return;}
+        const auto& s=entries_[j].settings;
+        const auto center=bp::tune(s.range.start,s.range.stop,entries_[j].rf);
+        const auto rate=bp::sample_rate(entries_[j].rf);
+        auto& rx=portapack::receiver_model;
+        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate||rx.rf_amp()!=entries_[j].amp||rx.lna()!=entries_[j].lna||rx.vga()!=entries_[j].vga||!controller_.sound(false)){
+            fail_live();return;
+        }
+        const auto begin=now;
+        if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,uint64_t(s.range.start),uint64_t(s.range.stop)},owned_)||
+           !clock_now(now)||!controller_.sound(s.audio)){
+            fail_live();return;
+        }
+        // Completion is synchronous, so capture lies within this local
+        // bracket. Use the conservative oldest bound for freshness only.
+        const bool fresh=controller_.collect(true,{true,begin},now,s.max_age_us);
+        if(controller_.state()==gate::State::Fault){fail_live();return;}
+        records_[j]=fresh?controller_.view():empty_record();
+        rails_[j]=fresh?0:aa::overload_count(shared_memory.bb_data.data,512,controller_.transaction_identity());
+        if(rails_[j])records_[j].record.identity.end_us=begin;
+        diagnostics_[j].rate=0;
+        last_band_[j]=fresh?records_[j].record.row.absolute:neptun_indicator::presentation::unavailable;
+        // CORE result and any audio drain ACK are already collected. Only now
+        // request the private diagnostic snapshot in the retired request slot.
+        baseband::spectrum_streaming_stop();
+        if(!image_idle()){fail_live();return;}
+        if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),diagnostics_[j])||diagnostics_[j].rate!=rate)diagnostics_[j].rate=0;
+        refresh();
+    }
+    static void request(void* p,Command c,unsigned slot){
+        static_cast<ControllerView*>(p)->dispatch_request(c,slot);
+    }
+    static bool stopped(void* p){return !static_cast<ControllerView*>(p)->owned_;}
+    void clear_diagnostics(){for(size_t j=0;j<capacity;++j)diagnostics_[j].rate=0;}
+    static void finished(void* p,bool applied){
+        auto& self=*static_cast<ControllerView*>(p);
+        if(applied)self.clear_diagnostics();
+        self.nav_.pop();
+    }
+    void refresh(){
+        if(page_>=active_.count)page_=0;
+        set_profile(active_.name.text(),running_);
+        for(unsigned i=0;i<geom::visible_rows;++i){
+            const size_t j=page_+i;
+            if(j>=active_.count){clear(i);continue;}
+            const auto& e=entries_[j];
+            const auto a=pe::format_hz(e.settings.range.start);
+            const auto b=pe::format_hz(e.settings.range.stop);
+            char range[42]{};size_t n=0;
+            for(const char* x=a.data;*x&&n<19;++x)range[n++]=*x;
+            range[n++]='-';
+            for(const char* x=b.data;*x&&n<39;++x)range[n++]=*x;
+            present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,records_[j],rails_[j]);
+        }
+    }
+    void edit(size_t index,bool settings=false){
+        if(owned_){if(settings)set_profile("STOP BEFORE SET",running_);return;}
+        if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
+        const ProfileActions actions{this,stopped,finished};
+        if(settings&&active_.count)
+            show_owned(nav_,new RfMenu(editor_,active_,actions,index,diagnostics_,last_band_));
+        else show_owned(nav_,new NativeProfile(nav_,editor_,active_,actions,index));
+    }
+    void dispatch_request(Command c,unsigned slot){
+        const size_t j=page_+slot;
+        if(c==Command::Run){if(running_)stop_live();else start_live();return;}
+        if(c==Command::Volume){set_profile("USE SYSTEM VOLUME",running_);return;}
+        if(c==Command::Page){
+            page_+=geom::visible_rows;if(page_>=active_.count)page_=0;refresh();return;
+        }
+        if(c==Command::Profiles){edit(0);return;}
+        if(c==Command::Settings){edit(page_,true);return;}
+        if(j>=active_.count)return;
+        if(c==Command::Select){edit(j);return;}
+        if(active_.revision==UINT64_MAX)return;
+        if(c==Command::Enable)entries_[j].enabled=!entries_[j].enabled;
+        else if(c==Command::Audio)entries_[j].settings.audio=!entries_[j].settings.audio;
+        else return;
+        ++active_.revision;refresh();
+    }
+};
+void initialize_app(NavigationView& nav){show_owned(nav,new ControllerView(nav));}
+}
+extern "C" {
+__attribute__((section(".external_app.app_neptun_indicator.application_information"),used))
+application_information_t _application_information_neptun_indicator={
+    (uint8_t*)0,ui::external_app::neptun_indicator::initialize_app,
+    CURRENT_HEADER_VERSION,VERSION_MD5,"n-INDICATOR",
+    {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
+     0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},
+    ui::Color::cyan().v,app_location_t::UTILITIES,-1,{'N','I','N','1'},0
+};
+}

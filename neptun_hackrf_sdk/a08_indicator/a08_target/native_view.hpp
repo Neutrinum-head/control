@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "ui_widget.hpp"
+#include "ui_painter.hpp"
+#include "target_model.hpp"
+#include "local_button.hpp"
+#include <string_view>
+
+namespace ui::external_app::neptun_indicator {
+namespace model=neptun_indicator::screen;
+namespace geom=neptun_indicator::layout;
+enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Volume, Page };
+struct Actions {
+    void* context{};
+    void (*request)(void*,Command,unsigned){};
+};
+// Controller owns resources and authoritative state. This component sends
+// requests only, and renders acknowledged values without a synthetic fallback.
+class Meter final:public Widget {
+public:
+    Meter():Widget(Rect{0,0,0,0}){}
+    void present(const model::ViewRecord& v,uint16_t rails=0);
+    void paint(Painter& p) override;
+private:
+    model::Readout values_{};
+    bool available_{};
+    uint16_t rails_{};
+};
+class NativeView:public LocalRoot {
+public:
+    explicit NativeView(Actions actions);
+    std::string title() const override;
+    void focus() override;
+    void set_profile(std::string_view name,bool running);
+    void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails=0);
+    void clear(unsigned slot);
+private:
+    struct Row {
+        Row() {}
+        LocalButton name{{0,0,0,0},""},audio{{0,0,0,0},""},enable{{0,0,0,0},""};
+        LocalButton frequency{{0,0,0,0},""};
+        Meter meter{};
+        char name_cache[16]{},range_cache[21]{};
+        bool initialized{},enabled{},sound{};
+    };
+    void bind(LocalButton& button,geom::Region r,int16_t id);
+    void dispatch(LocalButton& button);
+    static void selected(void* owner,LocalButton& button);
+    Actions actions_{};
+    Style small_{font::fixed_5x8,Color::black(),Color::white()};
+    Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
+    LocalButton profile_{{0,0,0,0},""};
+    Row rows_[geom::visible_rows];
+    LocalButton run_{{0,0,0,0},""},settings_{{0,0,0,0},""},profiles_{{0,0,0,0},""},volume_{{0,0,0,0},""};
+    bool running_{};
+};
+}

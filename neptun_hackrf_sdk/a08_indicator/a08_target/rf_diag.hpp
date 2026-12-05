@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "ipc_shared.hpp"
+namespace neptun_indicator::rf_diag {
+namespace w=neptun_ipc;
+// Last single 2048-sample raw block; values in ADC counts, not dBm.
+struct Stats {
+    int32_t sum_i{},sum_q{};
+    uint32_t sum_power{},peak_power{},rails{},rate{},capture_ms{},dsp_ms{};
+};
+inline bool valid(const Stats& s){
+    return s.sum_i>=-262144&&s.sum_i<=260096&&s.sum_q>=-262144&&s.sum_q<=260096&&
+        s.peak_power<=32768&&s.sum_power<=2048u*s.peak_power&&s.rails<=2048&&
+        (s.rate==5000000||s.rate==10000000||s.rate==20000000);
+}
+inline bool completion(const w::SharedWindow& wire,w::Identity id){
+    uint8_t done[32];
+    return wire.snapshot(w::Kind::Completion,id,done,sizeof done)&&
+        (done[24]==uint8_t(w::Status::Complete)||done[24]==uint8_t(w::Status::NoData));
+}
+inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats& s){
+    if(!b||extent!=512||!valid(s))return false;
+    w::SharedWindow wire(b,extent);
+    if(!completion(wire,id))return false;
+    uint8_t p[64];for(unsigned i=0;i<64;++i)p[i]=0;
+    p[1]='N';p[2]='D';p[3]=1;
+    w::put32(p+8,id.transaction);w::put64(p+12,id.epoch);
+    w::put32(p+20,uint32_t(s.sum_i));w::put32(p+24,uint32_t(s.sum_q));
+    w::put32(p+28,s.sum_power);w::put32(p+32,s.peak_power);
+    w::put32(p+36,s.rails);w::put32(p+40,s.rate);
+    w::put32(p+44,s.capture_ms);w::put32(p+48,s.dsp_ms);
+    w::put32(p+60,w::checksum(p+1,59));
+    auto* dst=b+w::window_offset+w::request_offset;
+    dst[0]=0;w::shared_barrier();
+    for(unsigned i=1;i<64;++i)dst[i]=p[i];
+    w::shared_barrier();dst[0]=0xaa;w::shared_barrier();return true;
+}
+inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){
+    if(!b||extent!=512)return false;
+    w::SharedWindow wire(b,extent);
+    if(!completion(wire,id))return false;
+    const auto* src=b+w::window_offset+w::request_offset;
+    if(src[0]!=0xaa)return false;
+    uint8_t p[64];w::shared_barrier();
+    for(unsigned i=0;i<64;++i)p[i]=src[i];
+    w::shared_barrier();
+    for(unsigned i=0;i<64;++i)if(src[i]!=p[i])return false;
+    if(p[0]!=0xaa||p[1]!='N'||p[2]!='D'||p[3]!=1||
+       w::get32(p+8)!=id.transaction||w::get64(p+12)!=id.epoch||
+       w::get32(p+60)!=w::checksum(p+1,59))return false;
+    const uint32_t a=w::get32(p+20),q=w::get32(p+24);
+    // Decode bounded two's-complement without implementation-defined casts.
+    if((a>260096&&a<0xfffc0000u)||(q>260096&&q<0xfffc0000u))return false;
+    s.sum_i=a<=260096?int32_t(a):-int32_t(0u-a);
+    s.sum_q=q<=260096?int32_t(q):-int32_t(0u-q);
+    s.sum_power=w::get32(p+28);s.peak_power=w::get32(p+32);
+    s.rails=w::get32(p+36);s.rate=w::get32(p+40);
+    s.capture_ms=w::get32(p+44);s.dsp_ms=w::get32(p+48);
+    return valid(s);
+}
+}

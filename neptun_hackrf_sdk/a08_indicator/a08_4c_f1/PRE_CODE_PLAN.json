@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "A08.4C-F1 compact generic presentation formatting, scalar single-precision arithmetic and audio settings representation, synthetic-only",
+  "baseline": "611eeb0e9c2f843a7096284cd1e845350beb2347",
+  "sdk_toolchain": "Existing HOST C++17 and exact prior GCC9.2.1 cached image, Mayhem pin 834076356ef40c1cd5160a920ce6d912e83db427, standalone M0/M4 flag subsets. No SDK copy, fallback or dependency install.",
+  "api_evidence": "Read A08.4C compact_view.hpp and A08.4B checkpoint. ARM Cortex-M4 FPv4-SP supports float not double; ARM TRM and GCC ARM/optimization docs. Generic scalar float dB conversion and exponential interpolation on finite nonnegative scalar observations; compare double reference using float inputs. Integer-only UI formatter and compact user audio settings (frequency in whole Hz, volume percentage, enabled), explicit range/invalid rather than silent clipping. No audio output, RF acquisition, IPC, hardware registers, scheduling or autonomous decision logic. Exact existing frequency, identity/time semantics unchanged. Display quantization is not measurement accuracy.",
+  "memory_lifecycle": "Fixed caller-owned values, no allocation. 8-char numeric text including NUL; all int16 display codes covered. Generic compact audio options store validated integer values only, no arbitrary product limit; reject unrepresentable values rather than truncating. No changes to accepted reference state.",
+  "placement_review": "New files in isolated stage only. M0 probe formatter/audio settings only; M4 probe generic float scalar math and decimal conversion. Check nm and disassembly: no double helper calls in float probe and no float helpers in M0 UI probe; report external library functions and sizes, no linked/runtime claim.",
+  "test_plan": "PRE-CODE plan first; immutable scope and source scan; reference normal/UBSan regressions plus exhaustive int16 formatting against independent string reference, invalid and extreme audio settings, float scalar comparisons against double over synthetic values/time ratios, explicit decimal boundary tolerance. Normal PR restore exact existing toolchain cache with SHA256/image ID/GCC verified; standalone compile/size/nm/stack/attributes, strict helper checks. No actual device cycles or PPMA.",
+  "rollback": "Separate stage branch, prior A08.4C and CORE unchanged, close PR unmerged. No hardware or new dependencies.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_4c_f1/compact_numeric.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_4c_f1/test_compact_numeric.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_4c_f1/numeric_probe.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "ipc_transaction.hpp"
+#include "../a08_5/presentation_adapter.hpp"
+namespace neptun_indicator::ipc_display {
+namespace wire=neptun_ipc;
+namespace screen=neptun_indicator::screen;
+namespace pv=neptun_indicator::presentation;
+enum class Outcome:uint8_t { Unavailable, Invalid, Partial, Ready };
+struct Received {
+    screen::ViewRecord view{};
+    uint64_t remote_ticks{};
+    uint32_t remote_rate{};
+};
+// GCC 9.2.1 can emit anonymous aggregate initialization data outside the
+// external application's region. Keep the exact reset value in the app's
+// existing section namespace, using the same source-local pattern as ViewRecord.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.empty_received"),used))
+static const Received empty_received_value{};
+static __attribute__((noipa)) const Received& empty_received(){return empty_received_value;}
+#else
+inline const Received& empty_received(){static const Received value{};return value;}
+#endif
+// A common-clock conversion is supplied by the eventual qualified controller.
+// Never derive measurement age by subtracting unrelated clock domains.
+struct Timing { bool qualified{}; uint64_t end_us{}; };
+inline Outcome map(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,
+    uint64_t profile,uint64_t channel,uint64_t epoch,uint64_t previous_sequence,
+    Timing timing,Received& out){
+    out=empty_received();
+    if(!transaction_ok||status!=wire::Status::Complete)return Outcome::Unavailable;
+    if(!profile||!channel||!epoch||!wire::result_valid(r)||r.profile!=profile||
+       r.channel!=channel||r.sequence<=previous_sequence||!timing.qualified||
+       (r.unit!=1&&r.unit!=3)||((r.valid_mask&16u)&&r.primary_count>60u)||
+       ((r.valid_mask&32u)&&r.secondary_count>60u))return Outcome::Invalid;
+    if(r.quality!=1)return Outcome::Partial;
+    // CORE's current signed dB10 contract does not define special sentinel
+    // values. Do not interpret them as zero-power or overflow implicitly.
+    const int16_t levels[]={r.primary_db10,r.secondary_db10,r.absolute_db10,r.comparison_db10};
+    for(unsigned i=0;i<4;++i)if((r.valid_mask&(1u<<i))&&!pv::finite(levels[i]))return Outcome::Invalid;
+    if(((r.valid_mask&16u)&&!(r.valid_mask&1u))||
+       ((r.valid_mask&32u)&&!(r.valid_mask&2u))||
+       ((r.valid_mask&64u)&&!r.tone_hz))return Outcome::Invalid;
+    auto& v=out.view;
+    v.record.identity={profile,channel,epoch,r.sequence,timing.end_us};
+    v.quality=screen::c::Quality::Fresh;
+    v.primary_unit=r.unit==1?screen::Unit::Dbfs:screen::Unit::RelativeDb;
+    auto& row=v.record.row;
+    row.flags=pv::Fresh;
+    if(r.valid_mask&1u)row.primary=r.primary_db10;
+    if(r.valid_mask&2u)row.secondary=r.secondary_db10;
+    if(r.valid_mask&4u)row.absolute=r.absolute_db10;
+    if(r.valid_mask&8u){v.comparison=r.comparison_db10;v.extra|=screen::ComparisonValid;}
+    if(r.valid_mask&16u){row.primary_count=r.primary_count;row.flags|=pv::PrimaryBar;}
+    if(r.valid_mask&32u){row.secondary_count=r.secondary_count;row.flags|=pv::SecondaryBar;}
+    if(r.valid_mask&64u){v.tone_hz=r.tone_hz;v.extra|=screen::ToneValid;}
+    out.remote_ticks=r.end_ticks;out.remote_rate=r.ticks_per_second;
+    // Wire has no guard-outside/frozen/background/continuity flags.
+    // Do not invent them; controller must not infer events from this record.
+    return Outcome::Ready;
+}
+}

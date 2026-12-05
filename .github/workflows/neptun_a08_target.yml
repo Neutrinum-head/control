@@ -1,0 +1,216 @@
+name: NEPTUN A08 integrated native UI qualification
+on:
+  push:
+    branches: [work/neptun-indicator-a08-integration]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_target/**', '.github/workflows/neptun_a08_target.yml']
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_target/**', '.github/workflows/neptun_a08_target.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE and immutable scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code 829d5acd731e2dcf3679517c8591005a16c5cb82 -- . ':!neptun_hackrf_sdk/a08_indicator/a08_target/**' ':!.github/workflows/neptun_a08_target.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
+          if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp ]; then echo PLAN_ONLY; exit 0; fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
+          python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py
+          mkdir -p /tmp/a08-core-pin
+          for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp mayhem_ipc_adapter.hpp test_transaction.cpp; do
+            git show 8ef295ce422ba1d7eed1572024042e575396b7f6:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/"$f"
+          done
+          sha256sum /tmp/a08-core-pin/*
+          r=neptun_hackrf_sdk/a08_indicator
+          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp" "$r/a08_5/test_presentation_adapter.cpp" "$r/a08_live/test_native_samples.cpp" "$r/a08_target/test_profile_editor.cpp" "$r/a08_target/test_profile_text.cpp" "$r/a08_target/test_audio_service.cpp" "$r/a08_target/test_ipc_display.cpp" "$r/a08_target/test_draft_input.cpp" "$r/a08_target/test_local_format.cpp" "$r/a08_target/test_session_gate.cpp" "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_controller_audio.cpp" "$r/a08_target/test_profile_setup_wire.cpp" "$r/a08_target/test_audio_ack.cpp" "$r/a08_target/test_band_moments.cpp" /tmp/a08-core-pin/test_transaction.cpp; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin $flags "$src" -o /tmp/a08_target
+              /tmp/a08_target
+            done
+          done
+  native:
+    needs: source
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        id: image_cache
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify existing qualified image
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$CACHE_HIT" = true
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          image=neptun-toolchain:infra01
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker run --rm --network none --entrypoint /bin/sh "$image" -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1; arm-none-eabi-gcc --version'
+      - name: Checkout existing pinned SDK source
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Exact SDK configure and native component compile
+        run: |
+          set -euo pipefail
+          test "$(git -C mayhem rev-parse HEAD)" = 834076356ef40c1cd5160a920ce6d912e83db427
+          test -z "$(git -C mayhem status --porcelain)"
+          git -C mayhem submodule status --recursive
+          if git -C mayhem submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
+          mkdir -p /tmp/a08-core-pin
+          for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp mayhem_ipc_adapter.hpp test_transaction.cpp; do
+            git show 8ef295ce422ba1d7eed1572024042e575396b7f6:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/"$f"
+          done
+          sha256sum /tmp/a08-core-pin/*
+          mkdir -p /tmp/a08-core-pin/core_audio
+          for f in audio_service.hpp audio_samples.hpp audio_client.hpp; do
+            git show 8ef295ce422ba1d7eed1572024042e575396b7f6:neptun_hackrf_sdk/core_02b/"$f" > /tmp/a08-core-pin/core_audio/"$f"
+          done
+          sha256sum /tmp/a08-core-pin/core_audio/*
+          mkdir -p evidence
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/compile_native.py'
+          git -C mayhem diff --exit-code
+          echo NATIVE_COMPONENT_COMPILE_ONLY_NO_PPMA
+      - name: Obtain verified P01 evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Obtain qualified E4B-F2 ABI evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4BF2_ABI_EVIDENCE
+          run-id: 46450940370
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: abi_reference
+      - name: Obtain F1 section baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4C2F1_EVIDENCE
+          run-id: 46459816604
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f1_reference
+      - name: Obtain F2 placement negative control
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4C2F2_EVIDENCE
+          run-id: 46468067658
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f2_reference
+      - name: Register exact root and compile prelink
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_root.py
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_m4.py
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
+      - name: Full link of PRELINK-qualified internal M0 root
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
+      - name: Read-only main ELF layout attribution (diagnostic only)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'neptun_hackrf_sdk/p04')
+          from compare_main_elf import load, compare
+          ref = Path('reference/mayhem/build/firmware/application/application.elf')
+          candidate = Path('mayhem/build/firmware/application/application.elf')
+          report = compare(load('readelf', ref), load('readelf', candidate))
+          Path('evidence/main_layout_attribution.json').write_text(json.dumps(report, indent=2) + '\n')
+          print(json.dumps({k: report[k] for k in ('status', 'symbol_counts', 'section_differences', 'watch_symbols')}, indent=2))
+          for key in ('changed_symbols', 'missing_symbols', 'added_symbols'):
+              value = report[key]
+              sample = dict(list(value.items())[:30]) if isinstance(value, dict) else value[:30]
+              print(key, json.dumps(sample, indent=2))
+          PY
+          # Diagnostic only; the original mandatory P04/P05 acceptance gates below remain unchanged.
+      - name: P05 stock firmware gate
+        run: python3 neptun_hackrf_sdk/p05/firmware_qa.py A08_root_firmware_qa.json
+      - name: Reproduce qualified common ABI and actual candidate TU ABI
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/abi_common evidence/abi_candidate
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/sdk:ro -v "$PWD/evidence/abi_common":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/abi_probe.py'
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro -v "$PWD/evidence/abi_candidate":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/a08_indicator/a08_target/candidate_abi.py'
+      - name: Combined P04 main/import/regression and independent PPMA gate
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
+          echo COMBINED_STATIC_ONLY_HARDWARE_NOT_TESTED_NO_RELEASE
+      - name: Preserve exact static-qualified combined hardware audit candidate
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, shutil
+          from pathlib import Path
+          report = json.loads(Path("evidence/A08_combined_report.json").read_text())
+          assert report["status"] == "A08_COMBINED_STATIC_PASS"
+          src = Path("mayhem/build/firmware/application/neptun_indicator.ppma")
+          blob = src.read_bytes()
+          digest = hashlib.sha256(blob).hexdigest()
+          assert digest == report["combined"]["sha256"]
+          assert len(blob) == report["combined"]["ppma_bytes"] <= 65536
+          out = Path("hardware_audit")
+          out.mkdir()
+          name = "neptun_indicator_a08_rc1_f5.ppma"
+          (out/name).write_bytes(blob)
+          (out/"SHA256SUMS.txt").write_text(digest+"  "+name+"\n")
+          shutil.copyfile("evidence/A08_combined_report.json", out/"A08_combined_report.json")
+          (out/"READ_ME.txt").write_text(
+            "NEPTUN INDICATOR A08-RC1 F5 — combined bench candidate only\n"
+            "Exact F5 binary from current static-qualified build, digest above.\n"
+            "Mayhem PRALINE n_261104 only. HARDWARE NOT TESTED. Not a final release.\n"
+            "Copy only PPMA to /APPS with device powered off; preserve old apps.\n"
+            "Cable-fed generator, external 30 dB attenuation, Bias-T OFF, no antenna.\n"
+            "PROFILE > ADD CHANNEL > MANUAL > ON > MUT > APPLY; default 99.9-100.1 MHz.\n"
+            "Direct IIR LP4, finite 2048-sample blocks, filter warmup excluded; short pulses outside valid capture may be missed. SET: RF/DSP/SCALE/LAST DIAG/TIMING; changes while stopped; compare 50-ohm terminator, 5/10/20 MS/s, gains, DC AUTO/OFF/OFFSET, averaging, OVL recovery, START/STOP and sound.\n"
+            "Stop immediately on panic, hang, unexpected tone, or failure to retire.\n"
+            "Known gaps: AUTO/GUARD learning, wide/narrow tiling, persistent profile library, continuous DMA, parallel channel filters, narrow-band longer capture, manual LPF, complete timing/threshold/audio modes; LAST DIAG is stopped snapshot only.\n"
+            "Do not report these missing functions as PASS.\n")
+          print("A08_F5_STATIC_PACKAGE",len(blob),digest)
+          PY
+      - name: Upload combined hardware audit package (not production release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_A08_RC1_F5
+          path: hardware_audit/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a08-native-component-evidence
+          path: evidence/
+          if-no-files-found: ignore

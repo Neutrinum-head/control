@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+// Direct complex channel selection; finite independent DMA blocks.
+// Two Butterworth biquads, nominal -3 dB at half the requested width.
+// No FFT, IFFT, circular convolution or filter state carried across gaps.
+#include "../a08_3/block_moments.hpp"
+#include "band_plan.hpp"
+#include "rf_diag.hpp"
+namespace neptun_indicator::band_moments {
+namespace bm=neptun_indicator::bounded;
+constexpr unsigned n=2048;
+constexpr uint32_t fs=20000000,nominal_width=10000000;
+struct Section {
+    float b{},a1{},a2{},i1{},i2{},q1{},q2{};
+    void setup(float k,float damping){
+        const float k2=k*k, norm=1/(1+damping*k+k2);
+        b=k2*norm;a1=2*(k2-1)*norm;a2=(1-damping*k+k2)*norm;
+        i1=i2=q1=q2=0;
+    }
+    inline float step(float x,float& z1,float& z2)const{
+        const float t=b*x,y=t+z1;
+        z1=2*t-a1*y+z2;z2=t-a2*y;return y;
+    }
+    void apply(float& i,float& q){i=step(i,i1,i2);q=step(q,q1,q2);}
+};
+struct Workspace {Section first,second;};
+static_assert(sizeof(Workspace)==56,"bounded direct filter workspace");
+inline unsigned warmup(uint64_t width,uint32_t rate){
+    return width?unsigned((uint64_t(6)*rate+width-1)/width):n;
+}
+inline bool supported(uint64_t width){return band_plan::supported(width,{});}
+template<class Reader>
+bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr){
+    if(rail_count)*rail_count=0;
+    if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>rate/2||
+       (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
+    const unsigned skip=warmup(width,rate);
+    if(skip>1536)return false;
+    const float k=std::tan(1.57079632679f*float(width)/float(rate));
+    ws.first.setup(k,1.847759065f);
+    ws.second.setup(k,0.765366865f);
+    uint32_t rails=0;
+    bm::Block block{};
+    for(unsigned pos=0;pos<n;++pos){
+        const auto v=read(pos);
+        if(v.i==-128||v.i==127||v.q==-128||v.q==127)++rails;
+        if(diag){const uint32_t p=uint32_t(int(v.i)*v.i+int(v.q)*v.q);
+            diag->sum_i+=v.i;diag->sum_q+=v.q;diag->sum_power+=p;
+            if(p>diag->peak_power)diag->peak_power=p;}
+        float i=v.i,q=v.q;
+        if(center_bin){
+            // Exact Fs/8 mixer, 8 phases; no oscillator drift or table.
+            const unsigned phase=(center_bin>0?pos:0u-pos)&7u;
+            if(phase&1){const float x=(i+q)*0.70710678118f;q=(q-i)*0.70710678118f;i=x;}
+            if(phase&2){const float x=i;i=q;q=-x;}
+            if(phase&4){i=-i;q=-q;}
+        }
+        ws.first.apply(i,q);ws.second.apply(i,q);
+        if(pos<skip)continue;
+        const float p=i*i+q*q;
+        // A filter transient beyond the moment representation is invalid,
+        // not an invented ADC rail. Continue raw diagnostics to block end.
+        if(!std::isfinite(p)||p>bm::max_power){block.count=n;continue;}
+        if(block.count>=n)continue;
+        const uint32_t power=uint32_t(p+0.5f);
+        const uint32_t env=bm::detail::envelope<bm::Path::FloatCorrected>(power);
+        ++block.count;block.sum_power+=power;block.sum_q4+=env;
+        block.sum_q4_squared+=uint64_t(env)*env;
+        if(power>block.peak_power)block.peak_power=power;
+    }
+    if(rail_count)*rail_count=rails;
+    if(diag){diag->rails=rails;diag->rate=rate;}
+    if(rails||block.count!=n-skip||!bm::valid(block))return false;
+    out=block;return true;
+}
+}

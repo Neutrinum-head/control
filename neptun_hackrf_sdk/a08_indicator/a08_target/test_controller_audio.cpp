@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "controller_audio.hpp"
+#include "bench_transaction.hpp"
+#include <cassert>
+#include <cstdio>
+using namespace neptun_indicator;
+namespace ca=controller_audio;
+namespace au=audio_service;
+namespace sg=session_gate;
+namespace bt=bench_transaction;
+struct Mock{
+    bool accept=true;unsigned tones{},silences{};
+    bool begin(){return true;}
+    bool tone(uint32_t hz,uint32_t rate){assert(au::valid_tone(hz,rate));++tones;return accept;}
+    bool silence(){++silences;return accept;}
+    bool stop(){return true;}
+    bool release(){return true;}
+};
+struct Owner{
+    Mock backend;au::Service<Mock> service{backend};
+    au::Lease lease{true,true,true,true};
+    static bool apply(void* p,uint16_t hz){
+        auto& o=*static_cast<Owner*>(p);
+        return ca::apply_tone(o.service,o.lease,hz);
+    }
+};
+int main(){
+    uint8_t shared[512]{};
+    neptun_ipc::SharedWindow window(shared,sizeof shared);
+    neptun_ipc::IndicatorProducer producer(window);
+    Owner owner;
+    assert(owner.service.begin(owner.lease,48000)==au::Result::Ok);
+    ca::Controller controller(window,{&owner,Owner::apply});
+    assert(controller.begin(true)&&producer.open(controller.epoch()));
+    constexpr uint8_t all=sg::Image|sg::Transport|sg::Audio;
+    const auto e=controller.epoch();
+    assert(controller.observe({e,all,all,0,0}));
+    assert(controller.sound(true));
+    channel::Settings cfg{};
+    cfg.profile_generation=7;cfg.id=9;cfg.range={99900000,100100000};cfg.max_age_us=1000000;cfg.audio=true;
+    channel::State state;assert(state.configure(cfg,0,7000000000LL)&&state.set_running(true));
+    const neptun_ipc::IndicatorRequest req{7,9,99900000,100100000};
+    IQ8 samples[4]={{32,0},{64,0},{32,0},{64,0}};
+    auto acquire=[&](bounded::Block& b){return bounded::collect<bounded::Path::FloatCorrected>(samples,4,b)?bt::Capture::Complete:bt::Capture::Fault;};
+    uint64_t seq=0,t=1000;
+    auto clock=[&](){return bt::Stamp{true,t/1000,t,1000};};
+    auto transaction=[&](){assert(controller.submit(req));assert(bt::serve(producer,state,seq,{true,false,20000000},acquire,clock));};
+    transaction();
+    assert(controller.collect(true,{true,t},t,1000000));
+    assert(controller.view().quality==channel::Quality::Fresh&&controller.acknowledged_tone()>0&&owner.backend.tones==1);
+    assert(controller.sound(false)&&controller.acknowledged_tone()==0&&owner.backend.silences==1);
+    assert(controller.sound(true)&&controller.acknowledged_tone()>0);
+    assert(controller.expire(t+1000001,1000000)&&controller.acknowledged_tone()==0);
+    assert(controller.view().quality!=channel::Quality::Fresh);
+    t+=2000000;transaction();
+    assert(!controller.collect(true,{true,t},t+1000001,1000000));
+    assert(!controller.acknowledged_tone());
+    t+=2000000;transaction();
+    assert(controller.collect(true,{true,t},t,1000000)&&controller.acknowledged_tone()>0);
+    assert(controller.stop()&&!controller.acknowledged_tone()&&!controller.close());
+    assert(owner.service.stop(owner.lease)==au::Result::Ok);
+    assert(!controller.close());
+    assert(owner.service.release(owner.lease,true)==au::Result::Ok);
+    assert(producer.close(true));
+    assert(controller.observe({e,all,0,all,all})&&controller.close());
+    assert(controller.editable()&&controller.begin(false)&&producer.open(controller.epoch()));
+    constexpr uint8_t core=sg::Image|sg::Transport;
+    assert(controller.observe({controller.epoch(),core,core,0,0}));
+    assert(!controller.sound(true));
+    t+=2000000;transaction();
+    assert(controller.collect(true,{true,t},t,1000000)&&!controller.acknowledged_tone());
+    assert(controller.stop()&&producer.close(true));
+    assert(controller.observe({controller.epoch(),core,0,core,core})&&controller.close());
+    assert(owner.service.begin(owner.lease,48000)==au::Result::Ok);
+    assert(controller.begin(true)&&producer.open(controller.epoch()));
+    assert(controller.observe({controller.epoch(),all,all,0,0})&&controller.sound(true));
+    owner.backend.accept=false;
+    t+=2000000;transaction();
+    assert(!controller.collect(true,{true,t},t,1000000)&&controller.state()==sg::State::Fault);
+    assert(controller.view().quality!=channel::Quality::Fresh);
+    assert(!controller.begin(false));
+    std::puts("A08_CONTROLLER_AUDIO_HOST_PASS MOCK_AUDIO");
+}
