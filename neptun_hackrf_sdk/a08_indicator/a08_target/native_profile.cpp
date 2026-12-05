@@ -4,6 +4,17 @@
 namespace ui::external_app::neptun_indicator {
 // Single app-owned navigation transfer implemented in native_root.cpp.
 void show_owned(NavigationView& nav,View* v);
+// Shared transaction completion. No use of the view after finished() pops it.
+static __attribute__((noipa)) pe::Result finish_edit(pe::Editor& editor,pe::Profile& active,
+                                                    ProfileActions actions,bool apply){
+    if(apply){
+        if(!actions.stopped||!actions.stopped(actions.context))return pe::Result::Running;
+        const auto result=editor.commit(active,true);
+        if(result!=pe::Result::Ok)return result;
+    }else editor.cancel();
+    if(actions.finished)actions.finished(actions.context,apply);
+    return pe::Result::Ok;
+}
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.default_entry"),used))
 static const pe::Entry default_entry_value{};
 static __attribute__((noipa)) const pe::Entry& default_entry(){return default_entry_value;}
@@ -173,12 +184,12 @@ void NativeProfile::dispatch(LocalButton& b){
     if(b.id==8){entry_rotate(-1);return;}
     if(b.id==9){entry_rotate(1);return;}
     if(b.id==10){entry_delete();return;}
-    if(b.id==6){editor_.cancel();if(actions_.finished)actions_.finished(actions_.context,false);return;}
+    if(b.id==6){finish_edit(editor_,active_,actions_,false);return;}
     if(b.id==5){
         if(!actions_.stopped||!actions_.stopped(actions_.context)){status("STOP required");return;}
         if(!store())return;
-        if(editor_.commit(active_,true)!=pe::Result::Ok){status("Commit rejected");return;}
-        status("Applied");if(actions_.finished)actions_.finished(actions_.context,true);return;
+        if(finish_edit(editor_,active_,actions_,true)!=pe::Result::Ok)status("Commit rejected");
+        return;
     }
     if(b.id==11){
         if(!store())return;
