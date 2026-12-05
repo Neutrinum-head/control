@@ -279,16 +279,13 @@ private:
             present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,records_[j],rails_[j]);
         }
     }
-    void edit(size_t index){
-        if(owned_)return;
+    void edit(size_t index,bool settings=false){
+        if(owned_){if(settings)set_profile("STOP BEFORE SET",running_);return;}
         if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
-        show_owned(nav_,new NativeProfile(nav_,editor_,active_,ProfileActions{this,stopped,finished},index));
-    }
-    void rf_settings(size_t index){
-        if(owned_){set_profile("STOP BEFORE SET",running_);return;}
-        if(!active_.count){edit(0);return;}
-        if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
-        show_owned(nav_,new RfMenu(editor_,active_,ProfileActions{this,stopped,finished},index,diagnostics_,last_band_));
+        const ProfileActions actions{this,stopped,finished};
+        if(settings&&active_.count)
+            show_owned(nav_,new RfMenu(editor_,active_,actions,index,diagnostics_,last_band_));
+        else show_owned(nav_,new NativeProfile(nav_,editor_,active_,actions,index));
     }
     void dispatch_request(Command c,unsigned slot){
         const size_t j=page_+slot;
@@ -298,7 +295,7 @@ private:
             page_+=geom::visible_rows;if(page_>=active_.count)page_=0;refresh();return;
         }
         if(c==Command::Profiles){edit(0);return;}
-        if(c==Command::Settings){rf_settings(page_);return;}
+        if(c==Command::Settings){edit(page_,true);return;}
         if(j>=active_.count)return;
         if(c==Command::Select){edit(j);return;}
         if(active_.revision==UINT64_MAX)return;
