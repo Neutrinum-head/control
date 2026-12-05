@@ -16,9 +16,6 @@ static __attribute__((noipa)) pe::Result finish_edit(pe::Editor& editor,pe::Prof
     if(actions.finished)actions.finished(actions.context,apply);
     return pe::Result::Ok;
 }
-__attribute__((section(".rodata.ui.external_app.neptun_indicator.default_entry"),used))
-static const pe::Entry default_entry_value{};
-static __attribute__((noipa)) const pe::Entry& default_entry(){return default_entry_value;}
 static __attribute__((noipa)) void set_range(pe::Entry& item,int64_t lo,int64_t hi){
     item.settings.range.start=lo;item.settings.range.stop=hi;
 }
@@ -143,7 +140,7 @@ void NativeProfile::dispatch(LocalButton& b){
                 id=draft->entries[i].settings.id+1;
             }
         }
-        pe::Entry item=default_entry();
+        pe::Entry item{};
         item.name.assign("LAB");item.settings.profile_generation=draft->generation;
         item.settings.id=id;item.settings.max_age_us=1000000;
         set_range(item,99900000,100100000);item.enabled=false;
