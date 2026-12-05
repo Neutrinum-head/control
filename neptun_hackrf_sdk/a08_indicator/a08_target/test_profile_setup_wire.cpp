@@ -49,5 +49,26 @@ int main(){
     assert(!cfg::accept_ack(packet,{id.epoch,id.index,id.count,false,{2,2,2}}));
     assert(window.clear_ack()&&window.empty()&&shared[0]==0x5a);
     cfg::ack(packet,id,false);assert(!cfg::accept_ack(packet,id));
+    // Differential validation, including values that are never valid UI input.
+    double* fields[]={&s.response.avg.attack,&s.response.avg.release,&s.response.act.attack,&s.response.act.release,
+        &s.background.rise,&s.background.fall,&s.comparison.threshold_db,&s.comparison.hysteresis_db,
+        &s.peak.hold,&s.peak.release,&s.avg_scale.low,&s.avg_scale.step,&s.avg_scale.hysteresis,
+        &s.act_scale.low,&s.act_scale.step,&s.act_scale.hysteresis,&s.tone_scale.low,&s.tone_scale.high,
+        &s.tone_scale.min_hz,&s.tone_scale.max_hz,&s.tone_scale.squelch};
+    const double probes[]={-std::numeric_limits<double>::infinity(),-std::numeric_limits<double>::max(),-100,-1,-0.0,0.0,
+        std::numeric_limits<double>::denorm_min(),0.1,0.5,1,10,100,std::numeric_limits<double>::max(),
+        std::numeric_limits<double>::infinity(),std::numeric_limits<double>::quiet_NaN()};
+    unsigned compared=0;
+    for(auto* field:fields){
+        const double saved=*field;
+        for(double probe:probes){*field=probe;
+            assert(settings_validation::compact(s,0,7000000000LL)==channel::valid(s,0,7000000000LL));++compared;}
+        *field=saved;
+    }
+    for(auto segments:{0u,1u,60u,UINT32_MAX}){
+        s.avg_scale.segments=segments;
+        assert(settings_validation::compact(s,0,7000000000LL)==channel::valid(s,0,7000000000LL));++compared;
+    }
+    std::printf("A08_COMPACT_VALIDATOR_EQUIVALENCE_PASS %u\n",compared);
     std::puts("A08_PROFILE_SETUP_WIRE_HOST_PASS");
 }
