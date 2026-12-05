@@ -26,6 +26,10 @@ def prepare():
     s=generator.read_text()
     require("STEP = 0x10000" in s and "LEN_K = 32" in s,"unexpected region geometry")
     s=replace_once(s,"len = {LEN_K}k\\n","len = {40 if n == 'neptun_ui_lab' else LEN_K}k\\n")
+    # A combined PPMA records the M4 offset before padding in the exporter.
+    # Align only F6's actual ELF output section end so M4 starts on a word.
+    s=replace_once(s,'            f"        {pat}\\n"\n            f"    }} > ram_external_app_{n}\\n"',
+        '            f"        {pat}\\n"\n            + ("        . = ALIGN(4);\\n" if n == "neptun_ui_lab" else "")\n            + f"    }} > ram_external_app_{n}\\n"')
     generator.write_text(s)
     s=exporter.read_text()
     require("total <= m4_code_size" in s and "check_fits(external_image_prefix, app_image_len, len(m4_image), chunk_tag)" in s,"stock combined bound absent")
@@ -47,6 +51,11 @@ def verify():
     for i,(a,k,n) in enumerate(ordered):
         require(k==(VIRTUAL if n==TARGET else 32768),"wrong link window "+n)
         if i+1<len(ordered):require(a+k<ordered[i+1][0],"overlapping virtual regions")
+    # The extra end alignment must occur exactly once, inside F6's section.
+    text=ld.read_text()
+    blocks=re.findall(r"\.external_app_(\w+)\s*:[^{]*\{([^}]*)\}\s*>\s*ram_external_app_\w+",text,re.S)
+    require(len(blocks)==len(regions),"unexpected external section geometry")
+    require([n for n,body in blocks if ". = ALIGN(4);" in body]==[TARGET],"wrong F6 end alignment scope")
     rows=json.loads((ROOT/"build/compile_commands.json").read_text())
     r=[x for x in rows if x["file"].endswith("/firmware/baseband/proc_neptun_memory.cpp")]
     require(len(r)==1,"M4 compile command")

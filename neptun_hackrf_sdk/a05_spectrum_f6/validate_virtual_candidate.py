@@ -100,7 +100,15 @@ def run():
     cand=candroot/"application/application.elf"
     req(c.sha(ref.read_bytes())==m0.REF_SHA,"reference ELF")
     a,b=arm.ELF(ref),arm.ELF(cand)
-    main=m0.main_layout(a,b,ref,cand)
+    try:
+        main=m0.main_layout(a,b,ref,cand)
+    except ValueError:
+        # Preserve the exact strict rejection and collect full evidence, including
+        # ELF visibility, rather than guessing from a generic error message.
+        delta=m0.compare(m0.load("readelf",ref),m0.load("readelf",cand))
+        (ev/"F6_main_layout_delta.json").write_text(json.dumps(delta,indent=2)+"\n")
+        print(json.dumps({k:delta[k] for k in ("symbol_counts","changed_symbols","missing_symbols","added_symbols")},indent=2))
+        raise
     regress=[arm.compare(a,b,".external_app_"+n) for n in m0.APPS]
     req(all(x["pass"] for x in regress),"M0 regression")
     p=candroot/"baseband/baseband_neptun_memory.elf"

@@ -22,6 +22,21 @@
 #include <cmath>
 #include <complex>
 #include <limits>
+// Preserve the eight exact Button imports' ELF visibility from qualified P01.
+// The local derived controls otherwise emit DEFAULT references; CI 47568572100
+// found only these eight HIDDEN -> DEFAULT differences (same address/size/code).
+// GNU assembler marks imports, not new definitions; the original strict gate
+// still verifies all main symbols, bytes, branches and reference relocations.
+asm(
+    ".hidden _ZN2ui6Button11on_keyboardEh\n"
+    ".hidden _ZN2ui6Button13getWidgetNameERNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE\n"
+    ".hidden _ZN2ui6Button20getAccessibilityTextERNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE\n"
+    ".hidden _ZN2ui6Button5paintERNS_7PainterE\n"
+    ".hidden _ZN2ui6Button6on_keyENS_8KeyEventE\n"
+    ".hidden _ZN2ui6Button8on_focusEv\n"
+    ".hidden _ZN2ui6Button8on_touchENS_10TouchEventE\n"
+    ".hidden _ZN2ui6ButtonC2ENS_4RectENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEb\n"
+);
 static_assert(CH_DBG_ENABLED,"fail-stop must not compile out");
 namespace ui::external_app::neptun_ui_lab {
 #include "spectrum_wire.hpp"
