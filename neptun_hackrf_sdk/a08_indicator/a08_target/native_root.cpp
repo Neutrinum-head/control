@@ -28,6 +28,7 @@ namespace ui::external_app::neptun_indicator {
 #include "/sdk/a08_indicator/a08_target/native_ipc.cpp"
 #include "/sdk/a08_indicator/a08_target/audio_ack.hpp"
 #include "/sdk/a08_indicator/a08_target/band_plan.hpp"
+#include "/sdk/a08_indicator/a08_target/rf_diag.hpp"
 #include "/core_pin/core_audio/audio_client.hpp"
 namespace ctl=neptun_indicator::controller_audio;
 namespace gate=neptun_indicator::session_gate;
@@ -38,6 +39,9 @@ namespace aa=neptun_indicator::audio_ack;
 __attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
     nav.push_view(std::unique_ptr<View>(v));
 }
+}
+#include "/sdk/a08_indicator/a08_target/rf_menu.hpp"
+namespace ui::external_app::neptun_indicator {
 class ControllerView final:public NativeView {
 public:
     explicit ControllerView(NavigationView& nav)
@@ -73,6 +77,8 @@ private:
     uint64_t local_us_{};
     model::ViewRecord records_[capacity]{};
     uint16_t rails_[capacity]{};
+    rd::Stats diagnostics_[capacity]{};
+    int16_t last_band_[capacity]{};
     neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
     neptun_audio::AudioClient audio_;
     ctl::Controller controller_{wire_,{this,audio_command}};
@@ -129,7 +135,7 @@ private:
             if(!entries_[j].enabled)continue;
             const auto& range=entries_[j].settings.range;
             const auto width=range.stop-range.start;
-            if(width<9766||width>10000000){set_profile("BAND NEEDS TILING",false);return;}
+            if(!bp::supported(width,entries_[j].rf)){set_profile("CHANGE RATE/DC OR BAND",false);return;}
             any=true;
         }
         if(!any){set_profile("ENABLE CHANNEL",false);return;}
@@ -145,7 +151,7 @@ private:
             // Generate tone metrics independently from the user output switch.
             // Only M0 enables the physically acknowledged audio command.
             settings.audio=true;
-            if(!ni::setup_controlled(controller_,{controller_.epoch()+1,uint32_t(j),uint32_t(active_.count),true},settings,owned_)){
+            if(!ni::setup_controlled(controller_,{controller_.epoch()+1,uint32_t(j),uint32_t(active_.count),true,entries_[j].rf},settings,owned_)){
                 fail_live();return;
             }
         }
@@ -158,6 +164,7 @@ private:
         rx.set_rf_amp(false);rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);rx.set_hidden_offset(0);
         rx.enable();rx_enabled_=true;
         running_=true;tuned_=false;next_=0;
+        clear_diagnostics();
         for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;}
         refresh();
     }
@@ -199,21 +206,26 @@ private:
             for(size_t k=0;k<active_.count&&!entries_[j].enabled;++k){if(++j==active_.count)j=0;}
             if(!entries_[j].enabled){stop_live();return;}
             const auto& range=entries_[j].settings.range;
-            const auto center=neptun_indicator::band_plan::tune(range.start,range.stop);
+            const auto center=bp::tune(range.start,range.stop,entries_[j].rf);
+            const auto rate=bp::sample_rate(entries_[j].rf);
             auto& rx=portapack::receiver_model;
-            rx.set_lna(entries_[j].lna);rx.set_vga(entries_[j].vga);
+            if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
+            if(rx.rf_amp()!=entries_[j].amp)rx.set_rf_amp(entries_[j].amp);
+            if(rx.lna()!=entries_[j].lna)rx.set_lna(entries_[j].lna);
+            if(rx.vga()!=entries_[j].vga)rx.set_vga(entries_[j].vga);
             if(uint64_t(rx.target_frequency())!=center)rx.set_target_frequency(center);
-            if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=20000000){fail_live();return;}
+            if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate){fail_live();return;}
             tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();refresh();return;
         }
-        if(chTimeNow()-settle_tick_<MS2ST(20)){refresh();return;}
+        if(chTimeNow()-settle_tick_<MS2ST(entries_[tuned_index_].settle_ms)){refresh();return;}
         const auto j=tuned_index_;
         next_=j+1;if(next_==active_.count)next_=0;tuned_=false;
         if(!entries_[j].enabled){records_[j]=empty_record();rails_[j]=0;refresh();return;}
         const auto& s=entries_[j].settings;
-        const auto center=neptun_indicator::band_plan::tune(s.range.start,s.range.stop);
+        const auto center=bp::tune(s.range.start,s.range.stop,entries_[j].rf);
+        const auto rate=bp::sample_rate(entries_[j].rf);
         auto& rx=portapack::receiver_model;
-        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=20000000||!controller_.sound(false)){
+        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate||!controller_.sound(false)){
             fail_live();return;
         }
         const auto begin=now;
@@ -228,14 +240,23 @@ private:
         records_[j]=fresh?controller_.view():empty_record();
         rails_[j]=fresh?0:aa::overload_count(shared_memory.bb_data.data,512,controller_.transaction_identity());
         if(rails_[j])records_[j].record.identity.end_us=begin;
+        diagnostics_[j].rate=0;
+        last_band_[j]=fresh?records_[j].record.row.absolute:neptun_indicator::presentation::unavailable;
+        // CORE result and any audio drain ACK are already collected. Only now
+        // request the private diagnostic snapshot in the retired request slot.
+        baseband::spectrum_streaming_stop();
+        if(!image_idle()){fail_live();return;}
+        if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),diagnostics_[j])||diagnostics_[j].rate!=rate)diagnostics_[j].rate=0;
         refresh();
     }
     static void request(void* p,Command c,unsigned slot){
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
     }
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->owned_;}
-    static void finished(void* p,bool){
+    void clear_diagnostics(){for(size_t j=0;j<capacity;++j)diagnostics_[j].rate=0;}
+    static void finished(void* p,bool applied){
         auto& self=*static_cast<ControllerView*>(p);
+        if(applied)self.clear_diagnostics();
         self.nav_.pop();
     }
     void refresh(){
@@ -259,6 +280,12 @@ private:
         if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
         show_owned(nav_,new NativeProfile(nav_,editor_,active_,ProfileActions{this,stopped,finished},index));
     }
+    void rf_settings(size_t index){
+        if(owned_){set_profile("STOP BEFORE SET",running_);return;}
+        if(!active_.count){edit(0);return;}
+        if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
+        show_owned(nav_,new RfMenu(editor_,active_,ProfileActions{this,stopped,finished},index,diagnostics_,last_band_));
+    }
     void dispatch_request(Command c,unsigned slot){
         const size_t j=page_+slot;
         if(c==Command::Run){if(running_)stop_live();else start_live();return;}
@@ -267,7 +294,7 @@ private:
             page_+=geom::visible_rows;if(page_>=active_.count)page_=0;refresh();return;
         }
         if(c==Command::Profiles){edit(0);return;}
-        if(c==Command::Settings){edit(page_);return;}
+        if(c==Command::Settings){rf_settings(page_);return;}
         if(j>=active_.count)return;
         if(c==Command::Select){edit(j);return;}
         if(active_.revision==UINT64_MAX)return;
