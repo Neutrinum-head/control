@@ -31,6 +31,10 @@ def compile_root():
     Path("/evidence/root_registered_command.json").write_text(json.dumps({"reference":row,"command":args},indent=2))
     subprocess.run(args,cwd=row["directory"],check=True)
     obj=Path("/evidence/registered_root.o")
+    ranked=subprocess.check_output(["arm-none-eabi-nm","-S","--size-sort","--radix=d","-C",str(obj)],text=True)
+    Path("/evidence/root_ranked_symbols.txt").write_text(ranked)
+    print("A08 M0 registered-root largest symbols (decimal bytes):")
+    print("\n".join(ranked.splitlines()[-60:]))
     dump=subprocess.check_output(["arm-none-eabi-objdump","-r",str(obj)],text=True)
     Path("/evidence/root_registered_relocations.txt").write_text(dump)
     current=""
