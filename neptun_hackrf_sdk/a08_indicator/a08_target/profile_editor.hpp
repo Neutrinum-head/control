@@ -36,7 +36,11 @@ struct Name {
     }
     std::string_view text() const{return valid()?std::string_view(bytes,length):std::string_view{};}
 };
-struct Entry {Name name{};c::Settings settings{};bool enabled{};uint8_t lna{16},vga{16};bool amp{};uint16_t settle_ms{20};band_plan::Config rf{};};
+struct Entry {Name name{};c::Settings settings{};bool enabled{};uint8_t lna{16},vga{16};bool amp{};uint16_t settle_ms{20};band_plan::Config rf{};
+#if defined(__ARM_ARCH_6M__)
+    constexpr __attribute__((noipa)) Entry() {}
+#endif
+};
 NEPTUN_EDIT_SHARED inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&e.settle_ms>=5&&e.settle_ms<=200&&band_plan::valid(e.rf);}
 struct Profile {
     Name name{};
