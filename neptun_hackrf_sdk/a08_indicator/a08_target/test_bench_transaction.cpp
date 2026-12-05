@@ -42,5 +42,17 @@ int main(){
     assert(client.submit({7,9,99800000,100100000}));
     assert(!bt::serve(producer,state,sequence,{true,false,20000000},acquire,clock));
     assert(calls==1&&!client.collect(true,result,status)&&producer.state()==neptun_ipc::State::Fault);
+    bt::PulseMemory memory;
+    bounded::Block quiet{},burst{};
+    IQ8 constant[256]{},impulse[256]{};
+    for(unsigned i=0;i<256;++i){constant[i]={32,0};impulse[i]={int8_t(i==128?96:0),0};}
+    assert(bounded::collect<bounded::Path::FloatCorrected>(constant,256,quiet));
+    assert(bounded::collect<bounded::Path::FloatCorrected>(impulse,256,burst));
+    assert(memory.update(quiet,1000,cfg)<0.01);
+    const auto p=memory.update(burst,2000,cfg);assert(p>95&&p<=96);
+    assert(memory.update(quiet,22000,cfg)==p);
+    assert(memory.update(quiet,152000,cfg)<p);
+    assert(memory.update(quiet,2000000,cfg)<0.01);
+    memory.reset();assert(!memory.valid);
     std::puts("A08_BENCH_TRANSACTION_HOST_PASS");
 }
