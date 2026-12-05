@@ -34,7 +34,6 @@ namespace ui::external_app::neptun_ui_lab {
 #include "neptun_core/trace_tools.hpp"
 #include "neptun_core/frequency_range.hpp"
 #include "spectrum_controls.hpp"
-#include "keypad_entry.hpp"
 #include "native_number.hpp"
 #include "settings_codec.hpp"
 #include "calibration_record.hpp"
@@ -79,6 +78,11 @@ static uint32_t marker_khz(uint64_t hz){
         if(r>=1000u){r-=1000u;if(bit<32)q|=uint32_t(1u)<<bit;}
     }
     return q;
+}
+static __attribute__((noipa)) unsigned format_number(int64_t value,char* out){
+    if(value<0||value>9999999999LL)return 0;
+    neptun_export::Line l;l.s64(value);
+    return neptun_a05::decimal_to_mhz(l.data,l.len,out);
 }
 class SpectrumPlot final:public Widget {
 public:
@@ -204,8 +208,8 @@ public:
         p.fill_rectangle(Rect{x,y,116,16},bg);
         const auto title=local_view(name);p.draw_string(Point{x,y},label,title);
         const int end=x+int(title.size())*style().font.char_width();
-        neptun_a05::KeypadEntry n;n.prefill(hz);
-        p.draw_string(Point{end,y},value,std::string_view{n.chars,n.length});
+        char digits[11];const unsigned n=format_number(hz,digits);
+        p.draw_string(Point{end,y},value,std::string_view{digits,n});
     }
     void paint_live(Painter& p,const Rect& r){
         const int ox=r.left(),oy=r.top();
@@ -325,6 +329,19 @@ private:
     unsigned last_ap_{255},last_horizontal2_{255},last_m1_{255},last_m2_{255},last_peak_col_{255},last_peak_top_{255},last_horizontal_{255},last_depth_{0};
     int last_top_{0},last_x_{0},last_h_{0};bool render_valid_{false};
 };
+class SetupEditButton final:public Button {
+public:
+    explicit SetupEditButton(int& pending):Button{{4,104,232,44},"EDIT / ROTATE",false},pending_{pending}{}
+    ~SetupEditButton() override {}
+    bool on_encoder(const EncoderEvent e) override {
+        const int d=e>32?32:e< -32?-32:int(e);
+        pending_+=d;
+        if(pending_>32)pending_=32;else if(pending_< -32)pending_=-32;
+        return true;
+    }
+private:
+    int& pending_;
+};
 class M4LabView final : public View {
 public:
     explicit M4LabView(NavigationView& nav);
@@ -378,7 +395,6 @@ private:
     void setup_page(neptun_a05::SetupPage page);
     void setup_step(int d);
     void setup_queue(int d);
-    void bind_setup_edit();
     void setup_open();
     void setup_refresh();
     void setup_close();
@@ -390,7 +406,7 @@ private:
     Text setup_name{{4,48,232,16},""};
     Text setup_value_text{{4,76,232,16},""};
     Text setup_info{{4,216,232,16},""};
-    ButtonWithEncoder setup_edit{{4,104,232,44},"EDIT / ROTATE",false};
+    SetupEditButton setup_edit{setup_delta_};
     Button setup_prev{{4,156,112,36},"PREV",false};
     Button setup_next{{124,156,112,36},"NEXT",false};
     Button setup_minus{{4,196,55,20},"-",false};
@@ -439,7 +455,7 @@ M4LabView::M4LabView(NavigationView& nav):nav_{nav}{
     add_children({&frame_line,&plot,&start_button,&stop_button,&exit_button,
                   &setup_result,&setup_cancel,&setup_save,&setup_button,
                   &setup_header,&setup_name,&setup_value_text,&setup_info,&setup_edit,&setup_prev,&setup_next,&setup_minus,&setup_plus});
-    bind_setup_edit();
+    bind_button(setup_edit);
     bind_button(setup_prev);bind_button(setup_next);bind_button(setup_minus);bind_button(setup_plus);
     bind_button(setup_button);
     bind_button(setup_cancel);
@@ -460,7 +476,8 @@ __attribute__((noipa,flatten)) void M4LabView::bind_exit(NavigationView& nav){
     exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
 }
 __attribute__((noipa)) void M4LabView::button_selected(Button& b){
-    if(&b==&setup_prev){setup_step(-1);}
+    if(&b==&setup_edit){if(setup_&&!plot.keypad_active())setup_select_=true;}
+    else if(&b==&setup_prev){setup_step(-1);}
     else if(&b==&setup_next){setup_step(1);}
     else if(&b==&setup_minus){setup_queue(-1);}
     else if(&b==&setup_plus){setup_queue(1);}
@@ -774,9 +791,9 @@ void M4LabView::stop_live(){
 // retains its backing string until the child is popped. Apply only on a later
 // display event, never from a child callback while NavigationView is popping.
 __attribute__((noipa,flatten)) void M4LabView::open_keypad(int64_t value){
-    neptun_a05::KeypadEntry entry;
-    if(!entry.prefill(value)){set_note("INVALID NUMBER");return;}
-    number_text_.assign(entry.chars,entry.length);
+    char digits[11];const unsigned n=format_number(value,digits);
+    if(!n){set_note("INVALID NUMBER");return;}
+    number_text_.assign(digits,n);
     plot.keypad_begin();
     text_prompt(nav_,number_text_,11,ENTER_KEYBOARD_MODE_DIGITS,[this](std::string& s){
         const auto hz=neptun_a05::parse_native_number(s.data(),unsigned(s.size()));
@@ -793,12 +810,6 @@ __attribute__((noipa,flatten)) void M4LabView::open_keypad(int64_t value){
 }
 // Native controls own hit testing, painting and focus. Only the active
 // field is formatted; the live plot contains no auxiliary UI machinery.
-__attribute__((noipa,flatten)) void M4LabView::bind_setup_edit(){
-    setup_edit.on_change=[this](){
-        const int d=setup_edit.get_encoder_delta();setup_edit.set_encoder_delta(0);setup_queue(d);
-    };
-    setup_edit.on_select=[this](ButtonWithEncoder&){if(setup_&&!plot.keypad_active())setup_select_=true;};
-}
 void M4LabView::setup_queue(int d){
     if(!setup_||plot.keypad_active())return;
     d=d>32?32:d< -32?-32:d;setup_delta_+=d;
@@ -835,7 +846,7 @@ __attribute__((noipa)) void M4LabView::setup_refresh(){
     else if(id==6){l.u32(channel_.average);l.str("/8");}
     else if(id==10)l.u32(neptun_config::fft_size(channel_));
     else if(id==11)l.str(reference_.enabled?"ON":"OFF");
-    else if(id==12){neptun_a05::KeypadEntry n;n.prefill(int64_t(reference_.khz)*1000);for(unsigned j=0;j<n.length;++j)l.ch(n.chars[j]);}
+    else if(id==12){char digits[11];const auto n=format_number(int64_t(reference_.khz)*1000,digits);for(unsigned j=0;j<n;++j)l.ch(digits[j]);}
     else if(id==13)l.s64(reference_.input_dbm);
     else if(id==14){l.u32(calibration_.count);l.str(!cal?"/2 OPEN":cal_clear_?"/2 CLEAR":"/2 ADD");}
     else if(neptun_a05::marker_bit(id))l.str(markers_.mode&neptun_a05::marker_bit(id)?"ON":"OFF");

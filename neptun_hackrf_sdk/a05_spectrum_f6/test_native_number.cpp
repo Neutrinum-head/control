@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstring>
 #include <iostream>
+#include <string>
 #include "native_number.hpp"
 #include "../a05_spectrum/keypad_entry.hpp"
 int main(){
@@ -14,5 +15,17 @@ int main(){
     assert(parse_native_number(s,unsigned(std::strlen(s)))==-1);
  assert(parse_native_number(".000001",7)==1);
  assert(parse_native_number("2048",4)==2048000000LL);
- std::cout<<"F6 NATIVE NUMBER EXACT HOST PASS\n";
+ // Differential test against the legacy formatter, including the entire
+ // sub-MHz range on a deterministic stride and GHz/marker boundaries.
+ uint64_t state=1234567;
+ for(unsigned i=0;i<20000;++i){
+    state=(state*1664525u+1013904223u)%10000000000ULL;
+    const auto v=i<1000?uint64_t(i):state;
+    const auto dec=std::to_string(v);char out[11];
+    const unsigned len=decimal_to_mhz(dec.data(),unsigned(dec.size()),out);
+    KeypadEntry e;assert(e.prefill(int64_t(v)));
+    assert(len==e.length&&!std::memcmp(out,e.chars,len));
+    assert(parse_native_number(out,len)==int64_t(v));
+ }
+ std::cout<<"F6 NATIVE NUMBER EXACT AND FORMAT EQUIVALENCE HOST PASS\n";
 }

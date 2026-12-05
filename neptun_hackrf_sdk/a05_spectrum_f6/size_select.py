@@ -53,6 +53,7 @@ def choose():
             legacy=[n for n in s["inside"] if n.endswith((".fsm_text",".diag_text"))]
             missing=sorted(imp-allowed)
             row.update(raw_bytes=sum(x["size"] for x in s["inside"].values()),
+                largest_sections=sorted([dict(name=k,bytes=v["size"]) for k,v in s["inside"].items()],key=lambda x:-x["bytes"])[:20],
                 align_bound=sum(max(0,x["align"]-1) for x in s["inside"].values()),
                 sha256=s["sha256"],outside_rejected=leaks,missing_imports=missing,legacy=legacy,
                 eligible=not leaks and not missing and not legacy and BAD not in imp and RUN in imp and STOP in imp
