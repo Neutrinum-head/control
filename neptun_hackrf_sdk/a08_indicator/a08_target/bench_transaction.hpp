@@ -25,13 +25,13 @@ struct PulseMemory {
     double update(const bm::Block& b,uint64_t now,const ch::Settings& cfg){
         const double mean=double(b.sum_q4)/(16.0*b.count);
         const double peak=std::sqrt(double(b.peak_power));
-        const double excess=std::max(0.0,peak-mean);
+        const double excess=std::max<double>(0.0,peak-mean);
         if(!valid||now<last_us||now-last_us>cfg.max_age_us||excess>=held){
             held=excess;peak_us=now;
         }else{
             const double age=double(now-peak_us)*1e-6;
             const double dt=double(now-last_us)*1e-6;
-            const double release=std::min(dt,std::max(0.0,age-cfg.peak.hold));
+            const double release=std::min(dt,std::max<double>(0.0,age-cfg.peak.hold));
             held=excess+(held-excess)*std::exp(-release/cfg.peak.release);
         }
         last_us=now;valid=true;return held;
