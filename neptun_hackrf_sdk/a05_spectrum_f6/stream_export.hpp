@@ -29,8 +29,8 @@ public:
         for(unsigned k=t.first;k<t.end;++k){
             const auto hz=int64_t((uint64_t(grid_->bin(t,k))+1024u)>>11u);
             const uint8_t v=bins[k];
-            Line l;l.u32(uint32_t(index));l.ch(',');l.u32(k);l.ch(',');l.s64(t.center_hz);l.ch(',');
-            l.s64(hz);l.ch(',');l.power(v);l.ch(',');l.u32(first);l.ch(',');l.u32(last);l.ch(',');l.u32(tick);l.ch(',');
+            Line l;l.field(index);l.field(k);l.field(t.center_hz);
+            l.field(hz);l.field(int(v)-80);l.field(first);l.field(last);l.field(tick);
             if(!write_bin_line(sink,l,v))return fail();
             if(!rows_||v>peak_level_){peak_level_=v;peak_hz_=hz;}
             ++rows_;

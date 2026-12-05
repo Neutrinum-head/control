@@ -88,6 +88,32 @@ inline void raster_columns(const neptun_module::Column* columns,ColumnRun* runs,
                            neptun_module::Frequency step,bool dense){
     raster_read(columns,read_live_column,runs,depth,h,step,dense);
 }
+
+// Palette IDs: background, grid, reference, live, peak/AP, H1, M2, M1, H2.
+// The old per-pixel precedence is preserved exactly, including crossings.
+enum PlotInk:unsigned { Background,GridInk,ReferenceInk,LiveInk,PeakInk,H1Ink,M2Ink,M1Ink,H2Ink };
+template<class Pixel>
+__attribute__((noipa)) void fill_span(Pixel* out,const Pixel& value,unsigned lo,unsigned hi,const ColumnRun& dirty){
+    if(lo<dirty.lo)lo=dirty.lo;
+    if(hi>dirty.hi)hi=dirty.hi;
+    for(unsigned y=lo;y<=hi;++y)out[y]=value;
+}
+template<class Pixel>
+__attribute__((noipa)) void paint_column(Pixel* out,const Pixel* ink,const ColumnRun& dirty,
+    const ColumnRun& live,const ColumnRun* ref,unsigned h,bool vgrid,unsigned vertical,
+    unsigned horizontal,unsigned horizontal2,unsigned tick){
+    if(dirty.lo==no_row||dirty.hi>=h)return;
+    if(vertical){fill_span(out,ink[vertical==3?PeakInk:vertical==1?M1Ink:M2Ink],dirty.lo,dirty.hi,dirty);return;}
+    fill_span(out,ink[vgrid?GridInk:Background],dirty.lo,dirty.hi,dirty);
+    if(!vgrid)for(unsigned q=1;q<4;++q){
+        const unsigned y=q*(h-1)/4u;fill_span(out,ink[GridInk],y,y,dirty);
+    }
+    if(ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
+    if(live.lo!=no_row)fill_span(out,ink[LiveInk],live.lo,live.hi,dirty);
+    if(tick!=no_row)fill_span(out,ink[PeakInk],tick,tick+5,dirty);
+    if(horizontal2<h)fill_span(out,ink[H2Ink],horizontal2,horizontal2,dirty);
+    if(horizontal<h)fill_span(out,ink[H1Ink],horizontal,horizontal,dirty);
+}
 // Precedence exactly matches F4 painter: grid, full markers/horizontal,
 // trace, peak tick. Outer border is rendered separately on layout change.
 inline unsigned pixel_layer(const ColumnRun& r,unsigned x,unsigned y,unsigned h,

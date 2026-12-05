@@ -652,6 +652,8 @@ jobs:
             /tmp/f6_setup_cursor | tee -a evidence/F6_setup_cursor.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_shared_raster.cpp -o /tmp/f6_raster
             /tmp/f6_raster | tee -a evidence/F6_raster.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_span_painter.cpp -o /tmp/f6_span_painter
+            /tmp/f6_span_painter | tee -a evidence/F6_span_painter.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp -o /tmp/f6_equiv
             /tmp/f6_equiv | tee -a evidence/F6_equiv.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp -o /tmp/f6_export_equiv

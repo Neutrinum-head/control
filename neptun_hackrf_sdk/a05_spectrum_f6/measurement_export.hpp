@@ -11,7 +11,7 @@ static constexpr char keys_measurement_4[] __attribute__((section(".rodata.ui.ex
 static constexpr char keys_stream_5[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv.keys_stream_5")))="start_hz\0stop_hz\0sample_rate_hz\0tiles";
 struct Line {
     char data[96];unsigned len{0};bool ok{true};
-    void ch(char c){if(len<sizeof data)data[len++]=c;else ok=false;}
+    __attribute__((noipa)) void ch(char c){if(len<sizeof data)data[len++]=c;else ok=false;}
     __attribute__((noipa)) void str(const char* s){while(*s)ch(*s++);}
     __attribute__((noipa)) void u32(uint32_t v){
         char digits[10];unsigned n=0;
@@ -29,8 +29,9 @@ struct Line {
         uint32_t divisor=100000000u;
         for(unsigned i=0;i<9;++i){ch(char('0'+rest/divisor));rest%=divisor;divisor/=10u;}
     }
-    void power(uint8_t v){if(v<80)ch('-');u32(80u-v);}
-    void end(){ch('\r');ch('\n');}
+    __attribute__((noipa)) void power(uint8_t v){if(v<80)ch('-');u32(80u-v);}
+    __attribute__((noipa)) void end(){ch('\r');ch('\n');}
+    __attribute__((noipa)) void field(int64_t v){s64(v);ch(',');}
 };
 template<class Sink>
 __attribute__((noipa)) bool kv(Sink& sink,const char* key,int64_t v){Line l;l.str(key);l.ch(',');l.s64(v);l.end();return l.ok&&sink(l.data,l.len);}
@@ -90,8 +91,8 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
     }
     if(!literal(sink,"bin,nominal_hz,dbfs,in_requested,limit\r\n"))return false;
     for(unsigned i=0;i<n;++i){
-        Line l;l.u32(i);l.ch(',');l.s64(neptun_config::bin_hz(c,i));l.ch(',');
-        l.power(bins[i]);l.ch(',');l.u32(neptun_config::bin_included(c,i)?1:0);l.ch(',');
+        Line l;l.field(i);l.field(neptun_config::bin_hz(c,i));
+        l.field(int(bins[i])-80);l.field(neptun_config::bin_included(c,i)?1:0);
         if(!write_bin_line(sink,l,bins[i]))return false;
     }
     return kv(sink,"END",n);

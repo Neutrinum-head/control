@@ -269,6 +269,8 @@ public:
         const unsigned peak_col=found?unsigned(peak.column):neptun_a05::no_row;
         const unsigned py=found?neptun_a05::plot_y(peak.sample.level,depth,unsigned(h)):0;
         const unsigned peak_top=py>6?py-6:0;
+        static const Color ink[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.plot_ink")))={Color::black(),Color::grey(),Color::white(),Color::cyan(),Color::yellow(),
+            Color::green(),Color::magenta(),Color::dark_orange(),Color::white()};
         for(unsigned col=0;col<live_width;++col){
             const unsigned vertical=col==m2?2u:col==m1?1u:col==ap?3u:0u;
             const unsigned prior_vertical=col==last_m2_?2u:col==last_m1_?1u:col==last_ap_?3u:0u;
@@ -277,13 +279,8 @@ public:
             const auto dirty=neptun_a05::dirty_rows(old_runs_[col],next_runs_[col],unsigned(h),full||last_horizontal2_!=horizontal2,
                 prior_vertical,vertical,last_horizontal_,horizontal,prior_tick,tick);
             if(dirty.lo==neptun_a05::no_row)continue;
-            const bool vgrid=col==51||col==102||col==153;
-            const unsigned q1=unsigned(h-1)/4u,q2=2u*unsigned(h-1)/4u,q3=3u*unsigned(h-1)/4u;
-            for(unsigned row=dirty.lo;row<=dirty.hi;++row){
-                const unsigned layer=neptun_a05::overlay_layer(next_runs_[col],row,vertical,horizontal,tick);
-                column_buf_[row]=vertical==3?Color::yellow():vertical==1?Color::dark_orange():layer==4?Color::magenta():layer==5?Color::green():row==horizontal2?Color::white():layer==3?Color::yellow():layer==2?Color::cyan():ref_trace_&&ref_runs_[col].contains(row)?Color::white():
-                    vgrid||row==q1||row==q2||row==q3?Color::grey():Color::black();
-            }
+            neptun_a05::paint_column(column_buf_,ink,dirty,next_runs_[col],ref_trace_?&ref_runs_[col]:nullptr,
+                unsigned(h),col==51||col==102||col==153,vertical,horizontal,horizontal2,tick);
             const unsigned count=unsigned(dirty.hi)-dirty.lo+1u;
             portapack::display.start_pixels(Rect{x+int(col),top+int(dirty.lo),1,int(count)});
             portapack::display.stream_pixels(column_buf_+dirty.lo,count);
@@ -313,9 +310,14 @@ private:
     unsigned last_ap_{255},last_horizontal2_{255},last_m1_{255},last_m2_{255},last_peak_col_{255},last_peak_top_{255},last_horizontal_{255},last_depth_{0};
     int last_top_{0},last_x_{0},last_h_{0};bool render_valid_{false};
 };
-class SetupEditButton final:public Button {
+class CompactButton:public Button {
 public:
-    explicit SetupEditButton(int& pending):Button{{4,104,232,44},"EDIT / ROTATE",false},pending_{pending}{}
+    __attribute__((noipa)) CompactButton(Rect r,const char* title):Button{r,title,false}{}
+    __attribute__((noipa)) ~CompactButton() override {}
+};
+class SetupEditButton final:public CompactButton {
+public:
+    explicit SetupEditButton(int& pending):CompactButton{{4,104,232,44},"EDIT / ROTATE"},pending_{pending}{}
     ~SetupEditButton() override {}
     bool on_encoder(const EncoderEvent e) override {
         const int d=e>32?32:e< -32?-32:int(e);
@@ -391,11 +393,11 @@ private:
     Text setup_value_text{{4,76,232,16}};
     Text setup_info{{4,216,232,16}};
     SetupEditButton setup_edit{setup_delta_};
-    Button setup_prev{{4,156,112,36},"PREV",false};
-    Button setup_next{{124,156,112,36},"NEXT",false};
+    CompactButton setup_prev{{4,156,112,36},"PREV"};
+    CompactButton setup_next{{124,156,112,36},"NEXT"};
     Text setup_result{{4,260,232,16}};
-    Button setup_save{{124,278,112,26},"CSV",false};
-    Button setup_button{{63,278,55,26},"SET",false};
+    CompactButton setup_save{{124,278,112,26},"CSV"};
+    CompactButton setup_button{{63,278,55,26},"SET"};
     const char* live_block_reason() const;
     void measure_live();
     void stop_live();
@@ -412,9 +414,9 @@ private:
     void stop();
     void sample();
     void shutdown_owned();
-    Button start_button{{4,278,55,26},"START",false};
+    CompactButton start_button{{4,278,55,26},"START"};
     unsigned run_label_{0};
-    Button exit_button{{181,278,55,26},"EXIT",false};
+    CompactButton exit_button{{181,278,55,26},"EXIT"};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
     NavigationView& nav_;
     std::string number_text_{};
@@ -991,7 +993,7 @@ static __attribute__((noipa)) void six_digits(char* d,uint32_t n){
 bool M4LabView::channel_empty() const {
     return neptun_spectrum::empty(shared_memory.bb_data.data);
 }
-void M4LabView::show_frame(uint32_t fft_ticks){
+__attribute__((noipa)) void M4LabView::show_frame(uint32_t fft_ticks){
     char label[]="F000000 T000000 G000000";
     six_digits(label+1,seq_);six_digits(label+9,fft_ticks);six_digits(label+17,gaps_);
     frame_line.set(std::string_view{label,sizeof(label)-1});
