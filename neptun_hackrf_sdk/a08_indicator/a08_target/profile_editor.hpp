@@ -10,11 +10,17 @@
 #include <limits>
 namespace neptun_indicator::profiles {
 namespace c=neptun_indicator::channel;
+// One implementation on M0; portable tests remain ordinary inline code.
+#if defined(__ARM_ARCH_6M__)
+#define NEPTUN_EDIT_SHARED __attribute__((noipa))
+#else
+#define NEPTUN_EDIT_SHARED
+#endif
 struct Name {
     // Representation bound, not a UI or product channel limit.
     char bytes[32]{};
     uint8_t length{};
-    bool assign(std::string_view value){
+    NEPTUN_EDIT_SHARED bool assign(std::string_view value){
         if(value.empty()||value.size()>=sizeof bytes)return false;
         for(char x:value)if(static_cast<unsigned char>(x)<32u)return false;
         Name t{};
@@ -22,7 +28,7 @@ struct Name {
         t.length=static_cast<uint8_t>(value.size());
         *this=t;return true;
     }
-    bool valid() const{
+    NEPTUN_EDIT_SHARED bool valid() const{
         if(!length||length>=sizeof bytes)return false;
         for(size_t i=0;i<length;++i)if(static_cast<unsigned char>(bytes[i])<32u)return false;
         for(size_t i=length;i<sizeof bytes;++i)if(bytes[i])return false;
@@ -31,26 +37,26 @@ struct Name {
     std::string_view text() const{return valid()?std::string_view(bytes,length):std::string_view{};}
 };
 struct Entry {Name name{};c::Settings settings{};bool enabled{};uint8_t lna{16},vga{16};bool amp{};uint16_t settle_ms{20};band_plan::Config rf{};};
-inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&e.settle_ms>=5&&e.settle_ms<=200&&band_plan::valid(e.rf);}
+NEPTUN_EDIT_SHARED inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&e.settle_ms>=5&&e.settle_ms<=200&&band_plan::valid(e.rf);}
 struct Profile {
     Name name{};
     uint64_t generation{},revision{};
     Entry* entries{};
     size_t count{},capacity{};
 };
-inline bool buffer_ok(const Entry* p,size_t cap){
+NEPTUN_EDIT_SHARED inline bool buffer_ok(const Entry* p,size_t cap){
     if(!cap)return p==nullptr;
     if(!p||cap>std::numeric_limits<size_t>::max()/sizeof(Entry))return false;
     const auto start=reinterpret_cast<uintptr_t>(p);
     return cap*sizeof(Entry)<=std::numeric_limits<uintptr_t>::max()-start;
 }
-inline bool separate(const Entry* a,size_t an,const Entry* b,size_t bn){
+NEPTUN_EDIT_SHARED inline bool separate(const Entry* a,size_t an,const Entry* b,size_t bn){
     if(!buffer_ok(a,an)||!buffer_ok(b,bn))return false;
     if(!an||!bn)return true;
     const auto x=reinterpret_cast<uintptr_t>(a),y=reinterpret_cast<uintptr_t>(b);
     return x+an*sizeof(Entry)<=y||y+bn*sizeof(Entry)<=x;
 }
-inline bool valid(const Profile& p,neptun_core::Hz lo,neptun_core::Hz hi){
+NEPTUN_EDIT_SHARED inline bool valid(const Profile& p,neptun_core::Hz lo,neptun_core::Hz hi){
     if(!p.name.valid()||!p.generation||!p.revision||!neptun_core::valid_domain(lo,hi)||
        p.count>p.capacity||!buffer_ok(p.entries,p.capacity))return false;
     for(size_t i=0;i<p.count;++i){
@@ -66,7 +72,7 @@ public:
     Editor()=default;
     Editor(const Editor&)=delete;
     Editor& operator=(const Editor&)=delete;
-    Result begin(const Profile& active,Entry* storage,size_t capacity,neptun_core::Hz lo,neptun_core::Hz hi){
+    NEPTUN_EDIT_SHARED Result begin(const Profile& active,Entry* storage,size_t capacity,neptun_core::Hz lo,neptun_core::Hz hi){
         if(open_)return Result::Busy;
         if(!valid(active,lo,hi)||!separate(active.entries,active.capacity,storage,capacity))return Result::Invalid;
         if(active.count>capacity)return Result::Capacity;
@@ -76,31 +82,31 @@ public:
         return Result::Ok;
     }
     const Profile* draft() const{return open_?&draft_:nullptr;}
-    Result rename(std::string_view name){
+    NEPTUN_EDIT_SHARED Result rename(std::string_view name){
         if(!open_)return Result::NoDraft;
         return draft_.name.assign(name)?Result::Ok:Result::Invalid;
     }
-    Result replace(size_t index,const Entry& entry){
+    NEPTUN_EDIT_SHARED Result replace(size_t index,const Entry& entry){
         if(!open_)return Result::NoDraft;
         if(index>=draft_.count||!acceptable(entry))return Result::Invalid;
         for(size_t j=0;j<draft_.count;++j)
             if(j!=index&&draft_.entries[j].settings.id==entry.settings.id)return Result::Invalid;
         draft_.entries[index]=entry;return Result::Ok;
     }
-    Result append(const Entry& entry){
+    NEPTUN_EDIT_SHARED Result append(const Entry& entry){
         if(!open_)return Result::NoDraft;
         if(draft_.count==draft_.capacity)return Result::Capacity;
         if(!acceptable(entry))return Result::Invalid;
         for(size_t i=0;i<draft_.count;++i)if(draft_.entries[i].settings.id==entry.settings.id)return Result::Invalid;
         draft_.entries[draft_.count++]=entry;return Result::Ok;
     }
-    Result remove(size_t index){
+    NEPTUN_EDIT_SHARED Result remove(size_t index){
         if(!open_)return Result::NoDraft;
         if(index>=draft_.count)return Result::Invalid;
         for(size_t i=index+1;i<draft_.count;++i)draft_.entries[i-1]=draft_.entries[i];
         draft_.entries[--draft_.count]={};return Result::Ok;
     }
-    Result commit(Profile& active,bool stopped){
+    NEPTUN_EDIT_SHARED Result commit(Profile& active,bool stopped){
         if(!open_)return Result::NoDraft;
         if(!stopped)return Result::Running;
         if(active.generation!=draft_.generation||active.revision!=draft_.revision||
@@ -116,7 +122,7 @@ public:
     }
     void cancel(){open_=false;draft_={};original_=nullptr;original_capacity_=0;}
 private:
-    bool acceptable(const Entry& e)const{
+    NEPTUN_EDIT_SHARED bool acceptable(const Entry& e)const{
         return valid_gain(e)&&e.name.valid()&&e.settings.profile_generation==draft_.generation&&c::valid(e.settings,lo_,hi_);
     }
     Profile draft_{};
@@ -125,4 +131,5 @@ private:
     neptun_core::Hz lo_{},hi_{};
     bool open_{};
 };
+#undef NEPTUN_EDIT_SHARED
 } // namespace neptun_indicator::profiles
