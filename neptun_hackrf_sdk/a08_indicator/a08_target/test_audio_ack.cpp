@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "audio_ack.hpp"
+#include "rf_diag.hpp"
 #include "ipc_transaction.hpp"
 #include <cassert>
 #include <cstdio>
@@ -39,5 +40,18 @@ int main(){
     assert(!a::overload_count(shared,sizeof shared,client.identity()));
     r.sequence=3;assert(producer.complete(Status::Complete,&r,true)&&client.collect(true,r,status));
     assert(!a::publish(shared,sizeof shared,client.identity(),12,true,true));
+    namespace d=neptun_indicator::rf_diag;
+    d::Stats raw{-2048,4096,20480,100,0,10000000,1,2}, got_diag{};
+    id=client.identity();
+    assert(d::publish(shared,sizeof shared,id,raw)&&d::collect(shared,sizeof shared,id,got_diag));
+    assert(got_diag.sum_i==raw.sum_i&&got_diag.sum_q==raw.sum_q&&got_diag.sum_power==raw.sum_power&&got_diag.rate==raw.rate&&got_diag.capture_ms==1&&got_diag.dsp_ms==2);
+    assert(!d::collect(shared,sizeof shared,{id.epoch,id.transaction+1},got_diag));
+    for(size_t i=0;i<64;++i){shared[256+i]^=1;assert(!d::collect(shared,sizeof shared,id,got_diag));shared[256+i]^=1;}
+    assert(client.submit(request)&&producer.accept(got));
+    assert(!d::collect(shared,sizeof shared,client.identity(),got_diag));
+    assert(producer.complete(Status::NoData,nullptr,true)&&client.collect(true,r,status));
+    raw.rails=2049;assert(!d::publish(shared,sizeof shared,client.identity(),raw));
+    raw.rails=1;assert(d::publish(shared,sizeof shared,client.identity(),raw));
+    assert(d::collect(shared,sizeof shared,client.identity(),got_diag)&&got_diag.rails==1);
     std::puts("A08_AUDIO_ACK_HOST_PASS");
 }
