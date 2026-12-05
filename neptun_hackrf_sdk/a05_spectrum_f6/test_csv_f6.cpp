@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <cstdint>
+#include <cassert>
+#include <iostream>
+#include <string>
+#include "channel_config.hpp"
+#include "spectrum_wire.hpp"
+#include "measurement_export.hpp"
+#include "../neptun_core/trace_tools.hpp"
+#include "plot_columns.hpp"
+#include "stream_export.hpp"
+#include "csv_view.hpp"
+int main(){
+ using namespace neptun_a05;
+ neptun_config::Channel c;c.start_khz=100;c.stop_khz=400;c.fft_shift=3;
+ neptun_spectrum::Frame f{};f.seq=1;
+ uint8_t bins[2048]{};for(unsigned i=0;i<2048;++i)bins[i]=30;bins[1024]=70;
+ std::string data;auto sink=[&](const char* p,unsigned n){data.append(p,n);return true;};
+ assert(neptun_export::encode(sink,c,f,bins));
+ SavedTrace t;
+ {CsvDecoder d(t);for(char ch:data)assert(d.feed(&ch,1));assert(d.finish());}
+ assert(t.valid&&t.rate==1250000&&t.compatible(c,1250000)&&t.level[102]==70);
+ assert(!t.compatible(c,20000000));
+ {CsvDecoder d(t);assert(d.feed(data.data(),data.size()-1));assert(!d.finish());}
+ {CsvDecoder d(t);std::string bad=data;auto i=bad.find("END,2048");assert(i!=std::string::npos);bad.replace(i,8,"END,2047");assert(!d.feed(bad.data(),bad.size()));assert(!d.finish());}
+ {CsvDecoder d(t);std::string bad=data;auto i=bad.find("sample_rate_hz,1250000");assert(i!=std::string::npos);bad.replace(i,22,"sample_rate_hz,1000000");assert(!d.feed(bad.data(),bad.size()));}
+ c.start_khz=200000;c.stop_khz=300000;c.fft_shift=0;
+ neptun_module::Grid g;assert(g.configure(200000000,300000000,7100000000LL,20000000,256,10000000));
+ data.clear();neptun_export::StreamCapture s;assert(s.begin(sink,g,c));
+ for(unsigned i=0;i<g.count();++i)assert(s.append(sink,i,bins,256,2*i+1,2*i+2,1));
+ assert(s.finish(sink));
+ {CsvDecoder d(t);for(unsigned i=0;i<data.size();i+=17){const unsigned n=unsigned(data.size()-i)<17?unsigned(data.size()-i):17;assert(d.feed(data.data()+i,n));}assert(d.finish());}
+ assert(t.compatible(c,20000000));ColumnRun runs[plot_width];saved_runs(t,runs,80,150);
+ unsigned present=0;for(const auto& r:runs)present+=r.lo!=no_row;assert(present);
+ neptun_module::Column expanded[plot_width]{};
+ for(unsigned x=0;x<plot_width;++x)if(t.level[x]!=255){expanded[x].valid=true;expanded[x].generation=1;expanded[x].level=t.level[x];expanded[x].frequency=t.frequency(x);}
+ ColumnRun live[plot_width];raster_columns(expanded,live,80,150,t.grid.step(),true);
+ for(unsigned x=0;x<plot_width;++x)assert(live[x].same(runs[x]));
+ // Wide files above the old 16 tile cap must be readable.
+ c.start_khz=200000;c.stop_khz=400000;
+ assert(g.configure(200000000,400000000,7100000000LL,20000000,256,10000000));
+ data.clear();assert(s.begin(sink,g,c));
+ for(unsigned i=0;i<g.count();++i)assert(s.append(sink,i,bins,256,2*i+1,2*i+2,1));
+ assert(s.finish(sink));
+ {CsvDecoder d(t);assert(d.feed(data.data(),data.size()));assert(d.finish());}
+ assert(t.grid.count()==20&&t.compatible(c,20000000));
+ std::cout<<"F6 CSV VIEW / STREAM / COMPARE HOST PASS\n";
+}

@@ -1,49 +1,46 @@
 {
   "schema": 1,
-  "component": "A05 SPECTRUM integrated target: shared trace renderer, native direct frequency keypad, coupled frequency controls and visible measured markers; F1 single-root keypad placement correction after CI47203613692",
-  "baseline": "061500c575fee3108cf8a04e567c26fea60d9cfa",
-  "sdk_toolchain": "F7-F3 d51286a8056d064b92606024ef27b9e99b9fff3b CI47148710847 operator HW18/18, M0 reserve1160; shared A05 core 61737ec0 CI47198471023 HOST/UBSan PASS. Existing pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 GCC9.2.1 cached toolchain. No upgrades/downloads.",
-  "api_evidence": "Pinned ui_receiver.hpp/.cpp FrequencyKeypadView(NavigationView&, rf::Frequency), on_changed called before nav.pop; navigation push retains prior View, removes child and blurs, pop destroys keypad and reattaches prior. Use only after STOP, with draft values not ReceiverModel binding; focus restores setup after pop. Native keypad supports MHz entry with 4 decimal digits and kHz/GHz Done. Actual stock ELF imports still to qualify. Reuse shared neptun_core trace_tools.hpp and frequency_range.hpp; existing draw_vline/hline only. Nominal coverage is not a claim of calibrated physical passband. Existing Channel kHz storage retained to preserve accepted CSV/calibration/config; adapter rejects non-representable Hz/half-kHz endpoints explicitly. This is disclosed existing limitation, not a new RF span limit or silent rounding. Center/span exact edits in Hz, 1234.569 MHz works where endpoints representable. Direct marker frequency in Hz, selectable actual visible bins; independent horizontal level, signed delta and mixed-age warning. Marker settings in SET with draft/cancel.\n012C correction supersedes native nested keypad: use existing SpectrumPlot with pinned Widget virtual touch/key/encoder and set_focusable, same-root draft confirmation, no navigation allocation. Exact MHz input up to six fractional digits; reject incompatible channel kHz values. Existing native keypad save/load shortcuts not carried forward (not requested/qualified).",
-  "memory_lifecycle": "No new full-span buffer or acquisition task. Use existing columns and stack-local marker values. Native keypad transient allocation via navigation, no custom heap; verify actual target imports and lifetime. RF remains OFF throughout SET and keypad; preserve receiver lifecycle/guard, M4, profile/file, CSV/calibration. New mode target isolated, no flash/critical writes. Do not suppress validators if code exceeds 32KiB; inspect exact map and optimize without loss.\nF1 keypad is fixed 11-char buffer and state in existing plot; no nested View, heap or new std::function callbacks. RF off, existing frame event commits draft only.",
-  "placement_review": "Retain exact F7-F3 workflow controls, archive negative/positive controls, import/placement/stack/ABI/stock/immutable gates. New source and prep paths; shared header copies verified exact. Review new native nav push, callbacks and virtual focus/title against precise lines; no SDK or firmware edits. A05 code/data sizes unverified. Use target-local header for shared adapter and host tests.\nF1 restores original setup_step capture; all original ELF gates retained. Readelf section/relocation inventory added.",
-  "test_plan": "Shared A05 HOST normal/UBSan plus existing F7F3 and old regressions; adapter tests for direct Hz edits on kHz storage, no silent rounding, odd center/span, invalid draft/order/domain, wide span, marker bounds. Integrated exact ARM compile, imports, prelink, full link, stock/ABI, immutable gates. HW: 1/10/20MHz lines, 50MHz speed, >160MHz, keypad START/STOP/CENTER/SPAN including 1234.569MHz, APPLY/CANCEL, marker/delta/horizontal modes, STOP/SET/EXIT, CSV/calibration/profiles. No PPMA unless static gates pass.\nF1 keypad exact Hz, overflow, correction/cancel tests; HW touch, encoder, Select and cancellation.",
-  "rollback": "F7-F3 source, workflow and artifact15747063809 preserved. Separate A05 PPMA and workflow. No changes to working app or stock firmware.",
+  "component": "A05-F5-F5 integrated measurement controls",
+  "baseline": "4e9e716e18699810b08fce6001c6ce44dad3eac1",
+  "sdk_toolchain": "Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 and existing qualified ARM GCC 9.2.1 cache. F5-F4-F1 CI47359865682 STATIC PASS, M0 31292/32768 reserve1476. Operator 16/25 PASS, flicker and draw speed accepted, touch/marker defects, averaging/reference/calibration require work. Production CORE/M4 pins unchanged.",
+  "api_evidence": "Pinned ui_widget.cpp Button::on_touch executes on End regardless of Move coordinates. Custom KeypadTouch disarms on Move; probable cause, not event-log verified. Use first valid Start latch, ignore duplicate Start, one commit on End, ignore Move coordinates for digit keys and keep deliberate action confirmation. Inspect native touch lifecycle and test resets. AUTO currently only six-pixel tick, manual requests outside half-open display invisible; settings_valid only checks device bounds. Use measured sample for actual readout, separate visible cursor when no measured sample; normalize requested markers on band changes/load, ensure distinct initial positions, horizontal visible range and direct adjustment. Channel and wire both constrain average blocks<=8>>fft_shift; target DSP fixed 2048 IQ sample buffer. CORE request 01-20261204-017 asks for separate linear power averaging, no production wire change before qualification. REF enable rejected by wide/out-of-band constraint, CAL requires fresh matching capture and two qualified points. Consolidate REF workflow under CAL without pretending dBFS=dBm. Stage1 CI47400539968 SUCCESS exact source plus eight tests normal/UBSan. CORE ACK 00-20261204-018: independent linear-power averaging needs distinct complete captures and unchanged grid/config; production wire/DSP unchanged. Integrated candidate adds visible AUTO/M1 yellow, M2 magenta, H green, marker sampled column or bounded sparse nearest, no data explicitly indicated; cursor fallback stays in visible interval. Dirty rows compare vertical color identity; old/new overlay changes tested. H mode right-hand M2 slot becomes H magnitude, clamp to visible depth; no change to logical field schema. Compact grouped delta exact rounded Hz with G/M/k/Hz, preserves generation/limit flags. SET six rows and calibration subpage four rows, existing EXIT/CSV and keypad reused. CAL MODE/REF/INPUT/POINT, explicit rejection reasons, no change to actual calibration math or capture source, reference disabled when new range incompatible so ordinary RX can continue. AVG BLOCKS displays current/max, existing DSP unchanged. No new widgets/imports assumed. User needs actual generator reference and fresh capture for each point; calibration remains volatile as before. All hardware pending.",
+  "memory_lifecycle": "First internal stage: correct touch gesture, preserve accepted incremental renderer and keypad geometry. Next marker stage: normalize M1/M2 when pan/zoom changes; reject or clamp manual out-of-band input with explicit feedback; visible AUTO marker; H direct control; grouped signed frequency difference, actual measured samples and generation validity. Keep overlay dirty redraw correct and test no residual. Calibration stage: consolidate reference settings with understandable prerequisites, retain verified two-point math and exact input levels, no automatic calibration or silent loss. Explicit invalidation on capture/setting changes; preserve CSV and settings format unless separately versioned migration. AVG label and valid choices explain existing limit; independent linear power average not claimed until CORE review and full qualification. No shared changes, no SDK installs, no new PPMA until integrated static gate.",
+  "placement_review": "Retain all import/placement/link/stock/ABI/combined gates and exact prior RF source protections except explicitly reviewed calibration control transitions. M0 1476 B reserve; optimize shared UI if needed, no region enlargement or gate relaxation. Compare actual linked demand. One final PPMA, keep F5-F4-F1 rollback.",
+  "test_plan": "PRE-CODE before edits. Host normal/UBSan: gesture duplicate Start/End, bad Move coordinates, adjacent key, repeated same digit, action cancellation/confirmation; retain 30000 differential raster cases. Marker half-open bounds, pan/zoom, zero/multi-GHz, no measured sample, H scale, mixed generations, exact delta units; pixel equivalence for overlay transitions. Calibration narrow span/reference bounds, fresh matching capture, clear/add, rejected conditions, no false dBm, CSV and persistence. FFT/AVG legal matrix and later independent averaging math with CORE. Full ARM gates then one operator protocol, hardware status separate. New measurement host test includes marker range, sparse sample validity, H control, CAL page field ownership, legal FFT/AVG matrix, grouped delta and 30000 overlay differential scenarios. Existing host regressions preserved; exact reviewed main delta against stage1, immutable RF/capture/SD writer/CSV/CORE/M4. All original ARM gates and prior evidence comparisons retained. Independent AVG deferred as explicitly acknowledged by CORE; no claim of full independence.",
+  "rollback": "F5-F4-F1 4e9e716e18699810b08fce6001c6ce44dad3eac1 artifact15855426201 static + partial HW; F7-F3 full HW rollback. Only draft PR1 work/neptun-spectrum; no merge/flash.",
   "files": [
     {
       "candidate": "neptun_hackrf_sdk/a05_spectrum/main.cpp",
-      "reference": "neptun_hackrf_sdk/a04_f7_f3/main.cpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp",
-      "reference": null
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_controls.cpp",
-      "reference": null
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/measurement_export.hpp",
-      "reference": "neptun_hackrf_sdk/a04_f7_f3/measurement_export.hpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/stream_export.hpp",
-      "reference": "neptun_hackrf_sdk/a04_f7_f3/stream_export.hpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_stream.cpp",
-      "reference": "neptun_hackrf_sdk/a04_f7_f3/test_stream.cpp"
+      "reference": "neptun_hackrf_sdk/a05_spectrum/main.cpp"
     },
     {
       "candidate": "neptun_hackrf_sdk/a05_spectrum/keypad_entry.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/keypad_entry.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/setup_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/setup_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5f4_render_touch.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/test_f5f4_render_touch.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5_quick.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/test_f5_quick.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5f5_measurement.cpp",
       "reference": null
     }
   ],
-  "reviews": {
-    "8bf65c03cd00dc4df206726f9545d11c96bb528e70659915101bdfb606fc465a": "Pinned existing Widget virtual signature TouchEvent by value; checks active keypad, absolute hit region and Start only; input buffer mutation, no RF/SD, no new callback or allocation.",
-    "4b2bea6ad91db78c646c7f4d295ea40cfb105c5bb7c954cf0c900d557179e044": "Pinned Widget KeyEvent virtual signature; active guard, bounded 15-key selection; Select/Back only input state, no RF/SD.",
-    "55502247d4eda8d2f4e3ae920f161513ebfff12a86c62951511147d105359c26": "Pinned Widget EncoderEvent int32 signature; modulo bounded selection, active guard, no RF/SD.",
-    "4c51d80e54c3b272df4c2997b38f2f66e073ebdbe36f29df7aa0d472c86196bf": "Existing virtual title slot unchanged; candidate revision label only.",
-    "b32d511f90536007b073237c20913b4f976d6b9c601e0f0ab487f0bff05a30f5": "Existing root virtual signature unchanged; focuses existing plot only in keypad mode, otherwise existing focus routing.",
-    "23c67f242a4de4b75e5b735d7d9a4309ca70692dbb353267bc73fd232a0ee6a8": "Existing native NEXT callback cycles added fields; no acquisition, allocation or external calls added by callback itself."
-  }
+  "reviews": {}
 }
