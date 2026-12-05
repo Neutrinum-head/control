@@ -4,6 +4,9 @@
 namespace neptun_indicator::local_format {
 namespace pv=neptun_indicator::presentation;
 // Bytewise initialization prevents an anonymous aggregate constant template.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline void decimal(pv::Db10 code,char (&out)[8]){
     for(unsigned i=0;i<8;++i)static_cast<volatile char&>(out[i])=0;
     if(!pv::finite(code)){
