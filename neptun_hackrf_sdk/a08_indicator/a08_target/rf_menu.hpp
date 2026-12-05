@@ -52,7 +52,7 @@ private:
         switch(n){
         case 0:return "LNA (dB)";case 1:return "VGA (dB)";case 2:return "RF AMP";
         case 3:return "RATE (MS/s)";case 4:return "APP DC OFFSET";case 5:return "SETTLE (ms)";
-        case 6:return "FFT SIZE";case 7:return "WINDOW";case 8:return "RF FILTER";
+        case 6:return "CAPTURE SAMPLES";case 7:return "DSP FILTER";case 8:return "RF FILTER";
         case 9:return "FPGA DECIM*";case 10:return "AVERAGE BLOCKS";case 11:return "BAND FIT";
         case 12:return "AVG LOW (dB)";case 13:return "AVG dB/LED";case 14:return "ACT LOW (dB)";
         case 15:return "ACT dB/LED";case 16:return "TONE SQUELCH";case 17:return "SOUND";
@@ -74,7 +74,7 @@ private:
         case 3:number(b,bp::sample_rate(e.rf)/1000000);break;
         case 4:b.set_text(e.rf.dc==0?"AUTO":e.rf.dc==1?"OFF":"OFFSET");break;
         case 5:number(b,e.settle_ms);break;
-        case 6:b.set_text("2048 FIXED");break;case 7:b.set_text("RECT");break;
+        case 6:b.set_text("2048");break;case 7:b.set_text("IIR LP4");break;
         case 8:b.set_text("AUTO SDK");break;case 9:number(b,2u<<e.rf.rate);break;
         case 10:number(b,bp::blocks(e.rf));break;
         case 11:b.set_text(bp::supported(s.range.stop-s.range.start,e.rf)?"OK":"CHANGE RATE/DC");break;
