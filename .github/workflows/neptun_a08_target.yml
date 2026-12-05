@@ -185,13 +185,13 @@ jobs:
           assert len(blob) == report["combined"]["ppma_bytes"] <= 65536
           out = Path("hardware_audit")
           out.mkdir()
-          name = "neptun_indicator_a08_rc1_f3.ppma"
+          name = "neptun_indicator_a08_rc1_f4.ppma"
           (out/name).write_bytes(blob)
           (out/"SHA256SUMS.txt").write_text(digest+"  "+name+"\n")
           shutil.copyfile("evidence/A08_combined_report.json", out/"A08_combined_report.json")
           (out/"READ_ME.txt").write_text(
-            "NEPTUN INDICATOR A08-RC1 F3 — combined bench candidate only\n"
-            "Exact F3 binary from current static-qualified build, digest above.\n"
+            "NEPTUN INDICATOR A08-RC1 F4 — combined bench candidate only\n"
+            "Exact F4 binary from current static-qualified build, digest above.\n"
             "Mayhem PRALINE n_261104 only. HARDWARE NOT TESTED. Not a final release.\n"
             "Copy only PPMA to /APPS with device powered off; preserve old apps.\n"
             "Cable-fed generator, external 30 dB attenuation, Bias-T OFF, no antenna.\n"
@@ -200,12 +200,12 @@ jobs:
             "Stop immediately on panic, hang, unexpected tone, or failure to retire.\n"
             "Known gaps: AUTO/GUARD learning, wide/narrow tiling, persistent profile library, continuous DMA, parallel channel filters, narrow-band longer capture, manual LPF, complete timing/threshold/audio modes; LAST DIAG is stopped snapshot only.\n"
             "Do not report these missing functions as PASS.\n")
-          print("A08_F3_STATIC_PACKAGE",len(blob),digest)
+          print("A08_F4_STATIC_PACKAGE",len(blob),digest)
           PY
       - name: Upload combined hardware audit package (not production release)
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_A08_RC1_F3
+          name: NEPTUN_A08_RC1_F4
           path: hardware_audit/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
