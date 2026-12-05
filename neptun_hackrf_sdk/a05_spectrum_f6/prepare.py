@@ -14,4 +14,6 @@ for folder,name in (("neptun_core","trace_tools.hpp"),("spectrum_module","spectr
 for target in (m0,m4):
     (target/"spectrum_module").mkdir(exist_ok=True)
     shutil.copyfile(sdk/"spectrum_module_f6.hpp",target/"spectrum_module"/"spectrum_module.hpp")
+# Both include spellings are used by the pinned target; keep them identical.
+shutil.copyfile(sdk/"spectrum_module_f6.hpp",m0/"spectrum_module.hpp")
 print("F6 DEV overlay installed")
