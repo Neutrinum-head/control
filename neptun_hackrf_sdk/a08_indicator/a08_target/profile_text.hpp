@@ -5,7 +5,12 @@
 #include <string_view>
 namespace neptun_indicator::profiles {
 struct HzText {char data[20];};
-inline bool parse_hz(std::string_view text,int64_t& out){
+#if defined(__ARM_ARCH_6M__)
+#define NEPTUN_TEXT_SHARED __attribute__((noipa))
+#else
+#define NEPTUN_TEXT_SHARED
+#endif
+NEPTUN_TEXT_SHARED inline bool parse_hz(std::string_view text,int64_t& out){
     if(text.empty())return false;
     int64_t x=0;
     for(char c:text){
@@ -16,7 +21,7 @@ inline bool parse_hz(std::string_view text,int64_t& out){
     }
     out=x;return true;
 }
-inline HzText format_hz(int64_t hz){
+NEPTUN_TEXT_SHARED inline HzText format_hz(int64_t hz){
     HzText out;
     for(unsigned i=0;i<20;++i)static_cast<volatile char&>(out.data[i])=0;
     if(hz<0)return out;
@@ -26,4 +31,5 @@ inline HzText format_hz(int64_t hz){
     for(unsigned i=0;i<n;++i)out.data[i]=reverse[n-1-i];
     return out;
 }
+#undef NEPTUN_TEXT_SHARED
 }
