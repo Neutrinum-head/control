@@ -19,7 +19,7 @@ namespace ch=neptun_indicator::channel;
 namespace ipc=neptun_ipc;
 namespace bp=neptun_indicator::band_plan;
 namespace diag=neptun_indicator::rf_diag;
-struct Channel {ch::State state;bp::Config rf;};
+struct Channel {ch::State state;bp::Config rf;bt::PulseMemory pulse;};
 static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
 bt::Stamp stamp(){
     static uint32_t previous=chTimeNow();
@@ -136,7 +136,7 @@ private:
             }
             return bt::Capture::Complete;
         };
-        if(!bt::serve(producer_,selected->state,sequence_,{true,false,rate},acquire,stamp)){
+        if(!bt::serve(producer_,selected->state,sequence_,{true,false,rate,&selected->pulse},acquire,stamp)){
             fault_=true;return;
         }
         if(rails&&!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,next,rails,true,true)){fault_=true;return;}
