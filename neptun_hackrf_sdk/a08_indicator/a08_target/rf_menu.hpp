@@ -5,6 +5,40 @@
 namespace ui::external_app::neptun_indicator {
 namespace bp=neptun_indicator::band_plan;
 namespace rd=neptun_indicator::rf_diag;
+// Explicit app-owned bytes, not a compiler-generated pointer table.
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_labels"),used))
+static const char rf_labels[30][16]={
+    "LNA (dB)",
+    "VGA (dB)",
+    "RF AMP",
+    "RATE (MS/s)",
+    "APP DC OFFSET",
+    "SETTLE (ms)",
+    "CAPTURE SAMPLES",
+    "DSP FILTER",
+    "RF FILTER",
+    "FPGA DECIM*",
+    "AVERAGE BLOCKS",
+    "BAND FIT",
+    "AVG LOW (dB)",
+    "AVG dB/LED",
+    "ACT LOW (dB)",
+    "ACT dB/LED",
+    "TONE SQUELCH",
+    "SOUND",
+    "MEAN I (ADC)",
+    "MEAN Q (ADC)",
+    "RMS IQ (ADC)",
+    "PEAK IQ (ADC)",
+    "RAILS / 2048",
+    "BAND (dBFS)",
+    "LAST RATE Hz",
+    "CAPTURE (ms)",
+    "DSP (ms)",
+    "ADC SAMPLES",
+    "BLOCK SNAPSHOT",
+    "LPF POLICY"
+};
 class RfMenu final:public LocalRoot {
 public:
     RfMenu(pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
@@ -43,24 +77,18 @@ private:
         if(delta>hi-lo)delta=hi-lo;if(delta<lo-hi)delta=lo-hi;
         const int n=v+delta;return n<lo?lo:n>hi?hi:n;
     }
-    static void number(LocalButton& b,uint32_t n){b.set_text(pe::format_hz(n).data);}
-    static void decimal(LocalButton& b,int16_t x){
+    static __attribute__((noipa)) void number(LocalButton& b,uint32_t n){b.set_text(pe::format_hz(n).data);}
+    static __attribute__((noipa)) void decimal(LocalButton& b,int16_t x){
         char s[8];neptun_indicator::local_format::decimal(x,s);b.set_text(s);
     }
     pe::Entry& item(){return editor_.draft()->entries[index_];}
-    static __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion"))) const char* label(unsigned n){
-        switch(n){
-        case 0:return "LNA (dB)";case 1:return "VGA (dB)";case 2:return "RF AMP";
-        case 3:return "RATE (MS/s)";case 4:return "APP DC OFFSET";case 5:return "SETTLE (ms)";
-        case 6:return "CAPTURE SAMPLES";case 7:return "DSP FILTER";case 8:return "RF FILTER";
-        case 9:return "FPGA DECIM*";case 10:return "AVERAGE BLOCKS";case 11:return "BAND FIT";
-        case 12:return "AVG LOW (dB)";case 13:return "AVG dB/LED";case 14:return "ACT LOW (dB)";
-        case 15:return "ACT dB/LED";case 16:return "TONE SQUELCH";case 17:return "SOUND";
-        case 18:return "MEAN I (ADC)";case 19:return "MEAN Q (ADC)";case 20:return "RMS IQ (ADC)";
-        case 21:return "PEAK IQ (ADC)";case 22:return "RAILS / 2048";case 23:return "BAND (dBFS)";
-        case 24:return "LAST RATE Hz";case 25:return "CAPTURE (ms)";case 26:return "DSP (ms)";
-        case 27:return "ADC SAMPLES";case 28:return "BLOCK SNAPSHOT";default:return "LPF POLICY";
-        }
+    static const char* label(unsigned n){return rf_labels[n<30?n:29];}
+    static __attribute__((noipa)) double& scale_field(pe::c::Settings& s,unsigned n){
+        if(n==12)return s.avg_scale.low;
+        if(n==13)return s.avg_scale.step;
+        if(n==14)return s.act_scale.low;
+        if(n==15)return s.act_scale.step;
+        return s.tone_scale.squelch;
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void show_value(unsigned n,LocalButton& b){
@@ -68,6 +96,7 @@ private:
         const bool edit=n<=5||n==10||(n>=12&&n<=17);
         b.set_focusable(edit);
         if(n>=18&&!rd::valid(d)){b.set_text("---");return;}
+        if(n>=12&&n<=16){decimal(b,int16_t(scale_field(s,n)*10));return;}
         switch(n){
         case 0:number(b,e.lna);break;case 1:number(b,e.vga);break;
         case 2:b.set_text(e.amp?"ON":"OFF");break;
@@ -78,11 +107,6 @@ private:
         case 8:b.set_text("AUTO SDK");break;case 9:number(b,2u<<e.rf.rate);break;
         case 10:number(b,bp::blocks(e.rf));break;
         case 11:b.set_text(bp::supported(s.range.stop-s.range.start,e.rf)?"OK":"CHANGE RATE/DC");break;
-        case 12:decimal(b,int16_t(s.avg_scale.low*10));break;
-        case 13:decimal(b,int16_t(s.avg_scale.step*10));break;
-        case 14:decimal(b,int16_t(s.act_scale.low*10));break;
-        case 15:decimal(b,int16_t(s.act_scale.step*10));break;
-        case 16:decimal(b,int16_t(s.tone_scale.squelch*10));break;
         case 17:b.set_text(s.audio?"ON":"OFF");break;
         case 18:decimal(b,int16_t(d.sum_i*10/2048));break;
         case 19:decimal(b,int16_t(d.sum_q*10/2048));break;
@@ -114,7 +138,14 @@ private:
         if(id==6||id==7){index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
         if(id==8){page_index_=(page_index_+1)%5;refresh();return;}
         auto& e=item();auto& s=e.settings;
-        switch(6*page_index_+id){
+        const unsigned n=6*page_index_+id;
+        if(n>=12&&n<=16){
+            auto& v=scale_field(s,n);
+            if(n==13||n==15)v=0.5*wrap(int(v*2)-1,delta,4)+0.5;
+            else v=5*bounded(int(v/5),delta,-24,0);
+            refresh();return;
+        }
+        switch(n){
         case 0:e.lna=uint8_t(8*wrap(e.lna/8,delta,6));break;
         case 1:e.vga=uint8_t(2*wrap(e.vga/2,delta,32));break;
         case 2:e.amp=!e.amp;break;
@@ -122,11 +153,6 @@ private:
         case 4:e.rf.dc=uint8_t(wrap(e.rf.dc,delta,3));break;
         case 5:e.settle_ms=uint16_t(5*bounded(e.settle_ms/5,delta,1,40));break;
         case 10:e.rf.average=uint8_t(wrap(e.rf.average,delta,4));break;
-        case 12:s.avg_scale.low=5*bounded(int(s.avg_scale.low/5),delta,-24,0);break;
-        case 13:s.avg_scale.step=0.5*wrap(int(s.avg_scale.step*2)-1,delta,4)+0.5;break;
-        case 14:s.act_scale.low=5*bounded(int(s.act_scale.low/5),delta,-24,0);break;
-        case 15:s.act_scale.step=0.5*wrap(int(s.act_scale.step*2)-1,delta,4)+0.5;break;
-        case 16:s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);break;
         case 17:s.audio=!s.audio;break;
         default:return;
         }
