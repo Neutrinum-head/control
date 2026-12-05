@@ -44,7 +44,7 @@ __attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
 namespace ui::external_app::neptun_indicator {
 class ControllerView final:public NativeView {
 public:
-    explicit ControllerView(NavigationView& nav)
+    __attribute__((noipa)) explicit ControllerView(NavigationView& nav)
         :NativeView(Actions{this,request}),nav_(nav){
         active_.name.assign("LAB PROFILE");
         active_.generation=1;active_.revision=1;
@@ -191,6 +191,10 @@ private:
         for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;}
         refresh();
     }
+    __attribute__((noipa)) size_t enabled_from(size_t j)const{
+        for(size_t k=0;k<active_.count&&!entries_[j].enabled;++k){if(++j==active_.count)j=0;}
+        return j;
+    }
     void sample(){
         if(!running_)return;
         uint64_t now=0;
@@ -202,8 +206,7 @@ private:
                 {v=empty_record();rails_[j]=0;}
         }
         if(!tuned_){
-            size_t j=next_;
-            for(size_t k=0;k<active_.count&&!entries_[j].enabled;++k){if(++j==active_.count)j=0;}
+            const size_t j=enabled_from(next_);
             if(!entries_[j].enabled){stop_live();return;}
             const auto& range=entries_[j].settings.range;
             const auto center=bp::tune(range.start,range.stop,entries_[j].rf);
@@ -221,9 +224,7 @@ private:
         const auto j=tuned_index_;
         next_=j+1;if(next_==active_.count)next_=0;
         // No artificial RF settling when returning to the same enabled channel.
-        size_t next_enabled=next_;
-        for(size_t k=0;k<active_.count&&!entries_[next_enabled].enabled;++k){if(++next_enabled==active_.count)next_enabled=0;}
-        tuned_=next_enabled==j&&entries_[j].enabled;
+        tuned_=enabled_from(next_)==j&&entries_[j].enabled;
         if(!entries_[j].enabled){records_[j]=empty_record();rails_[j]=0;refresh();return;}
         const auto& s=entries_[j].settings;
         const auto center=bp::tune(s.range.start,s.range.stop,entries_[j].rf);
