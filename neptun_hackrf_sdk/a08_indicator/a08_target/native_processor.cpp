@@ -17,6 +17,9 @@ namespace cfg=neptun_indicator::profile_setup;
 namespace bt=neptun_indicator::bench_transaction;
 namespace ch=neptun_indicator::channel;
 namespace ipc=neptun_ipc;
+namespace bp=neptun_indicator::band_plan;
+namespace diag=neptun_indicator::rf_diag;
+struct Channel {ch::State state;bp::Config rf;};
 static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
 bt::Stamp stamp(){
     static uint32_t previous=chTimeNow();
@@ -37,7 +40,9 @@ public:
         if(!owns_||fault_||!msg)return;
         if(msg->id==Message::ID::SpectrumStreamingConfig){
             const auto mode=static_cast<const SpectrumStreamingConfigMessage*>(msg)->mode;
-            if(mode==SpectrumStreamingConfigMessage::Mode::Stopped){if(!configured_)configure();return;}
+            if(mode==SpectrumStreamingConfigMessage::Mode::Stopped){if(!configured_)configure();else if(transaction_&&producer_.state()==ipc::State::Ready&&diag::valid(last_diag_))
+                diag::publish(shared_memory.bb_data.data,512,{epoch_,transaction_},last_diag_);
+                return;}
             if(mode==SpectrumStreamingConfigMessage::Mode::Running){capture();return;}
         }
         if(msg->id==Message::ID::AudioBeep){
@@ -82,15 +87,15 @@ private:
         ch::Settings settings{};
         bool ok=cfg::decode(record,id,settings,0,7000000000LL)&&id.index==next_;
         if(ok&&next_==0){
-            ok=id.count<=SIZE_MAX/sizeof(ch::State);
-            if(ok)states_.reset(new(std::nothrow) ch::State[id.count]);
+            ok=id.count<=SIZE_MAX/sizeof(Channel);
+            if(ok)states_.reset(new(std::nothrow) Channel[id.count]);
             ok=ok&&bool(states_);
             if(ok){epoch_=id.epoch;count_=id.count;profile_=settings.profile_generation;audio_clock_=id.audio_clock;}
         }
         ok=ok&&states_&&id.epoch==epoch_&&id.count==count_&&
             id.audio_clock==audio_clock_&&settings.profile_generation==profile_&&next_<count_;
-        if(ok)for(uint32_t i=0;i<next_;++i)if(states_[i].settings().id==settings.id)ok=false;
-        if(ok)ok=states_[next_].configure(settings,0,7000000000LL)&&states_[next_].set_running(true);
+        if(ok)for(uint32_t i=0;i<next_;++i)if(states_[i].state.settings().id==settings.id)ok=false;
+        if(ok){states_[next_].rf=id.rf;ok=states_[next_].state.configure(settings,0,7000000000LL)&&states_[next_].state.set_running(true);}
         if(ok){++next_;configured_=next_==count_;}
         cfg::ack(record,id,ok);
         if(!setup_.publish(record,cfg::ready)||!ok)fault_=true;
@@ -103,23 +108,35 @@ private:
         if(!wire_.snapshot(ipc::Kind::Request,next,record,sizeof record)||
            !ipc::decode(record,sizeof record,ipc::Kind::Request,next,payload,sizeof payload)||
            !ipc::unpack_request(payload,request)){fault_=true;return;}
-        ch::State* selected=nullptr;
-        for(uint32_t i=0;i<count_;++i)if(states_[i].settings().id==request.channel){selected=&states_[i];break;}
+        Channel* selected=nullptr;
+        for(uint32_t i=0;i<count_;++i)if(states_[i].state.settings().id==request.channel){selected=&states_[i];break;}
         if(!selected){fault_=true;return;}
         uint32_t rails=0;
+        last_diag_={};
+        const auto rf=selected->rf;
+        const uint32_t rate=bp::sample_rate(rf);
         auto acquire=[&](neptun_indicator::bounded::Block& b){
             const auto width=request.stop_hz-request.start_hz;
-            if(!neptun_indicator::band_moments::supported(width))return bt::Capture::NoData;
+            if(!bp::supported(width,rf))return bt::Capture::NoData;
+            for(unsigned block=0;block<bp::blocks(rf);++block){
+            last_diag_={};const auto capture_start=chTimeNow();
             const auto status=neptun_rx::capture();
+            const auto dsp_start=chTimeNow();
+            last_diag_.capture_ms=uint32_t(dsp_start-capture_start);
             if(status==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
             if(status==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
             if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
+            neptun_indicator::bounded::Block one{};
             const bool ok=neptun_indicator::band_moments::measure(band_,[](unsigned i){
                 const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
-            },width,b,neptun_indicator::band_plan::shift(request.start_hz,request.stop_hz),&rails);
-            return ok?bt::Capture::Complete:bt::Capture::NoData;
+            },width,one,bp::shift(request.start_hz,request.stop_hz,rf),&rails,rate,&last_diag_);
+            last_diag_.dsp_ms=uint32_t(chTimeNow()-dsp_start);
+            if(!ok)return bt::Capture::NoData;
+            if(!block)b=one;else if(!neptun_indicator::bounded::merge(b,one,b))return bt::Capture::NoData;
+            }
+            return bt::Capture::Complete;
         };
-        if(!bt::serve(producer_,*selected,sequence_,{true,false,20000000},acquire,stamp)){
+        if(!bt::serve(producer_,selected->state,sequence_,{true,false,rate},acquire,stamp)){
             fault_=true;return;
         }
         if(rails&&!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,next,rails,true,true)){fault_=true;return;}
@@ -129,7 +146,8 @@ private:
     cfg::Window setup_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
     ipc::SharedWindow wire_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
     ipc::IndicatorProducer producer_{wire_};
-    std::unique_ptr<ch::State[]> states_{};
+    std::unique_ptr<Channel[]> states_{};
+    diag::Stats last_diag_{};
     uint64_t epoch_{},profile_{},sequence_{};
     uint32_t count_{},next_{},transaction_{};
     bool owns_{},configured_{},fault_{},audio_clock_{};
