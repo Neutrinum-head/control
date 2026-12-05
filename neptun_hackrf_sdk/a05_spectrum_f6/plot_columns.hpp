@@ -33,7 +33,7 @@ inline ColumnRun dirty_rows(const ColumnRun& old,const ColumnRun& next,unsigned 
     return d;
 }
 // Map a visible request to a cursor column without 64-bit division.
-inline unsigned marker_column(int64_t lo,int64_t hi,int64_t hz){
+__attribute__((noipa)) inline unsigned marker_column(int64_t lo,int64_t hi,int64_t hz){
     if(hz<lo||hz>=hi||hi<=lo)return no_row;
     const uint64_t scaled=uint64_t(hz-lo)*plot_width,span=uint64_t(hi-lo);
     unsigned a=0,b=plot_width;
@@ -42,7 +42,7 @@ inline unsigned marker_column(int64_t lo,int64_t hi,int64_t hz){
 }
 // Read a measured column, or a nearby genuine sparse bin within half a bin.
 // Never invent a level at an uncovered cursor.
-inline bool marker_sample(const neptun_module::Column* cols,unsigned cursor,
+__attribute__((noipa)) inline bool marker_sample(const neptun_module::Column* cols,unsigned cursor,
                           neptun_module::Frequency requested,neptun_module::Frequency step,
                           neptun_module::Peak& out){
     if(cursor>=plot_width)return false;

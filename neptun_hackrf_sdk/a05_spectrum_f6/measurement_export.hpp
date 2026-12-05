@@ -3,6 +3,12 @@
 #include <stdint.h>
 #include "calibration.hpp"
 namespace neptun_export {
+static constexpr char keys_measurement_0[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv.keys_measurement_0")))="fft_size\0fft_bin_millihz\0enbw_millihz\0window_code\0average_blocks\0lna_db\0vga_db\0rf_amp";
+static constexpr char keys_measurement_1[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv.keys_measurement_1")))="frame\0m4_tick\0start_hz\0stop_hz\0center_hz\0sample_rate_hz";
+static constexpr char keys_measurement_2[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv.keys_measurement_2")))="model_readback_ok\0model_rate_hz";
+static constexpr char keys_measurement_3[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv.keys_measurement_3")))="reference_hz\0reference_input_dbm\0reference_match";
+static constexpr char keys_measurement_4[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv.keys_measurement_4")))="cal_points\0cal_a_seq\0cal_a_input_dbm\0cal_a_raw_dbfs\0cal_b_seq\0cal_b_input_dbm\0cal_b_raw_dbfs";
+static constexpr char keys_stream_5[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv.keys_stream_5")))="start_hz\0stop_hz\0sample_rate_hz\0tiles";
 struct Line {
     char data[96];unsigned len{0};bool ok{true};
     void ch(char c){if(len<sizeof data)data[len++]=c;else ok=false;}
@@ -48,7 +54,7 @@ template<class Sink>
 __attribute__((noipa)) bool acquisition(Sink& sink,const neptun_config::Channel& c){
     const int64_t values[]={neptun_config::fft_size(c),neptun_config::bin_millihz(c),
         neptun_config::enbw_millihz(c),c.hann,c.average,c.lna,c.vga,c.amp};
-    return metadata(sink,"fft_size\0fft_bin_millihz\0enbw_millihz\0window_code\0average_blocks\0lna_db\0vga_db\0rf_amp",values,8);
+    return metadata(sink,keys_measurement_0,values,8);
 }
 template<class Sink>
 __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr){
@@ -59,23 +65,23 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
     const int64_t head[]={f.seq,f.tick,int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000,
         neptun_config::center(c),neptun_config::sample_rate(c)};
     if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,NEPTUN-A05-F5-F6-DEV\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
-       !metadata(sink,"frame\0m4_tick\0start_hz\0stop_hz\0center_hz\0sample_rate_hz",head,6)||
+       !metadata(sink,keys_measurement_1,head,6)||
        !acquisition(sink,c)||!kv(sink,"scale_depth_db",c.depth)||!literal(sink,"preconfigure_delay_ms,0\r\n"))return false;
     if(diag){
         const int64_t model[]={diag->model_ok,diag->rate};
-        if(!metadata(sink,"model_readback_ok\0model_rate_hz",model,2)||
+        if(!metadata(sink,keys_measurement_2,model,2)||
            !literal(sink,"tune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\nconverter,OFF\r\nrx_correction_hz,0\r\n")||
            !kv(sink,"ref_enabled",diag->ref.enabled)||!kv(sink,"peak_valid",diag->peak_valid))return false;
         if(diag->peak_valid&&(!kv(sink,"peak_hz",diag->peak_hz)||!kv(sink,"peak_dbfs",diag->dbfs)))return false;
         if(diag->ref.enabled){
             const int64_t values[]={int64_t(diag->ref.khz)*1000,diag->ref.input_dbm,neptun_cal::near_reference(c,*diag)};
-            if(!metadata(sink,"reference_hz\0reference_input_dbm\0reference_match",values,3))return false;
+            if(!metadata(sink,keys_measurement_3,values,3))return false;
             if(diag->peak_valid&&!kv(sink,"frequency_residual_hz",neptun_cal::residual(*diag)))return false;
         }
         if(cal&&cal->compatible(c,*diag)){
             const int64_t values[]={cal->count,cal->a.seq,cal->a.input_dbm,cal->a.raw_dbfs,
                 cal->b.seq,cal->b.input_dbm,cal->b.raw_dbfs};
-            if(!metadata(sink,"cal_points\0cal_a_seq\0cal_a_input_dbm\0cal_a_raw_dbfs\0cal_b_seq\0cal_b_input_dbm\0cal_b_raw_dbfs",values,cal->count==2?7:4))return false;
+            if(!metadata(sink,keys_measurement_4,values,cal->count==2?7:4))return false;
         }
         int dbm10=0;
         if(cal&&cal->estimate10(c,*diag,dbm10)){

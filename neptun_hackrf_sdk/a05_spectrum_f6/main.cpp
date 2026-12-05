@@ -81,7 +81,7 @@ static __attribute__((noipa)) unsigned format_number(int64_t value,char* out){
 class SpectrumPlot final:public Widget {
 public:
     SpectrumPlot(){set_parent_rect({4,0,232,244});set_focusable(true);}
-    void set_channel(const neptun_config::Channel& c){channel_=c;view_rate_=0;if(ref_trace_&&!ref_trace_->compatible(c,neptun_config::sample_rate(c))){ref_trace_=nullptr;render_valid_=false;}clear();}
+    __attribute__((noipa)) void set_channel(const neptun_config::Channel& c){channel_=c;view_rate_=0;if(ref_trace_&&!ref_trace_->compatible(c,neptun_config::sample_rate(c))){ref_trace_=nullptr;render_valid_=false;}clear();}
     void reference_trace(const neptun_a05::SavedTrace* p){ref_trace_=p;invalidate();}
     bool restore_trace(const neptun_a05::SavedTrace& saved){
         if(!saved.valid||!trace_.configure(saved.grid,columns_,live_width))return false;
@@ -98,7 +98,7 @@ public:
     void on_show() override {render_valid_=false;}
     void on_focus() override {set_dirty();}
     void on_blur() override {set_dirty();}
-    void invalidate(){render_valid_=false;set_dirty();}
+    __attribute__((noipa)) void invalidate(){render_valid_=false;set_dirty();}
     void layout(bool main){set_parent_rect({4,0,232,main?276:244});invalidate();}
     __attribute__((noipa)) void message(bool note,std::string_view v){
         // Routine status is not a permanent screen row. Actual faults, CSV
@@ -119,7 +119,7 @@ public:
     int take_delta(){const int d=quick_delta_;quick_delta_=0;return d;}
     bool take_edit(){const bool v=quick_edit_;quick_edit_=false;return v;}
     void clear_quick(){quick_delta_=0;quick_edit_=false;}
-    void set_quick_channel(const neptun_config::Channel& c){channel_=c;set_dirty();}
+    __attribute__((noipa)) void set_quick_channel(const neptun_config::Channel& c){channel_=c;set_dirty();}
     bool on_touch(const TouchEvent e) override {
         if(keypad_)return false;
         {
@@ -157,8 +157,8 @@ public:
         if(quick_delta_>32)quick_delta_=32;else if(quick_delta_< -32)quick_delta_=-32;
         return true;
     }
-    void set_markers(const neptun_a05::Markers& v){if(markers_.mode!=v.mode)render_valid_=false;markers_=v;set_dirty();}
-    void clear(){
+    __attribute__((noipa)) void set_markers(const neptun_a05::Markers& v){if(markers_.mode!=v.mode)render_valid_=false;markers_=v;set_dirty();}
+    __attribute__((noipa)) void clear(){
         trace_.freeze();
         for(auto& c:columns_)c.valid=false;
         set_dirty();

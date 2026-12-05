@@ -6,7 +6,7 @@ struct Reference {
     uint32_t khz;
     int16_t input_dbm;
     bool enabled;
-    __attribute__((always_inline)) Reference(){
+    __attribute__((noipa)) Reference(){
         volatile Reference* self=this;
         self->khz=100000;self->input_dbm=-60;self->enabled=false;
     }

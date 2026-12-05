@@ -7,7 +7,7 @@ struct Channel {
     uint32_t start_khz,stop_khz,step_khz;
     uint8_t lna,vga,amp,hann,average,depth,fft_shift;
     // Preserve F6 scalar initialization, preventing anonymous .rodata.
-    __attribute__((always_inline)) Channel(){
+    __attribute__((noipa)) Channel(){
         volatile Channel* self=this;
         self->start_khz=89000;self->stop_khz=109000;self->step_khz=1000;
         self->lna=16;self->vga=16;self->amp=0;self->hann=0;self->average=1;self->depth=80;self->fft_shift=0;
@@ -48,8 +48,10 @@ inline int32_t offset_hz(const Channel& c,unsigned i){
 }
 __attribute__((noipa)) inline int32_t bin_offset(const Channel& c,unsigned k){
     const int32_t d=int32_t(k)-int32_t(fft_size(c)/2);
-    const uint64_t magnitude=uint64_t(d<0?-d:d)*sample_rate(c)+fft_size(c)/2u;
-    const int32_t hz=int32_t(magnitude>>(8u+c.fft_shift));
+    const unsigned abs_d=unsigned(d<0?-int64_t(d):d);
+    const unsigned shift=1u+c.fft_shift+rate_shift(c);
+    const int32_t hz=abs_d<=1024u&&c.fft_shift<=3?int32_t((abs_d*156250u+(1u<<(shift-1)))>>shift):
+        int32_t((uint64_t(abs_d)*sample_rate(c)+fft_size(c)/2u)>>(8u+c.fft_shift));
     return d<0?-hz:hz;
 }
 inline int64_t bin_hz(const Channel& c,unsigned k){return center(c)+bin_offset(c,k);}
@@ -87,6 +89,21 @@ inline unsigned adjust(unsigned n,int d,unsigned step,unsigned lo,unsigned hi){
     if(d>0)return step>hi-n?hi:n+step;
     return step>n-lo?lo:n-step;
 }
+__attribute__((noipa)) inline void edit_controls(Channel& c,unsigned field,int d){
+    if(field==2)c.lna=adjust(c.lna,d,8,0,40);
+    else if(field==3)c.vga=adjust(c.vga,d,2,0,62);
+    else if(field==4)c.amp^=1u;
+    else if(field==5)c.hann=(c.hann+(d>0?1u:2u))%3u;
+    else if(field==6)c.average=d>0?(c.average<8?c.average*2:8):(c.average>1?c.average/2:1);
+    else if(field==7)c.depth=adjust(c.depth,d,20,40,80);
+    else if(field==9)c.step_khz=d>0?(c.step_khz<1000000u?c.step_khz*10u:1u):(c.step_khz>1?c.step_khz/10u:1000000u);
+    else if(field==10)c.fft_shift=(c.fft_shift+(d>0?1u:3u))%4u;
+}
+__attribute__((noipa)) inline void move_span(Channel& c,int d){
+    const uint32_t span=c.stop_khz-c.start_khz;
+    c.start_khz=adjust(c.start_khz,d,c.step_khz,0,max_khz-span);
+    c.stop_khz=c.start_khz+span;
+}
 __attribute__((noipa)) inline void edit(Channel& c,unsigned field,int d){
     if(!valid(c))return;
     if(field==0){
@@ -95,40 +112,14 @@ __attribute__((noipa)) inline void edit(Channel& c,unsigned field,int d){
     }else if(field==1){
         const uint32_t hi=c.start_khz+max_span<max_khz?c.start_khz+max_span:max_khz;
         c.stop_khz=adjust(c.stop_khz,d,c.step_khz,c.start_khz+min_span,hi);
-    }else if(field==2)c.lna=adjust(c.lna,d,8,0,40);
-    else if(field==3)c.vga=adjust(c.vga,d,2,0,62);
-    else if(field==4)c.amp^=1u;
-    else if(field==5)c.hann=(c.hann+(d>0?1u:2u))%3u;
-    else if(field==6){const unsigned max=8u;c.average=d>0?(c.average<max?c.average*2:max):(c.average>1?c.average/2:1);}
-    else if(field==7)c.depth=adjust(c.depth,d,20,40,80);
-    else if(field==8){
-        const uint32_t span=c.stop_khz-c.start_khz;
-        c.start_khz=adjust(c.start_khz,d,c.step_khz,0,max_khz-span);
-        c.stop_khz=c.start_khz+span;
-    }else if(field==9){
-        c.step_khz=d>0?(c.step_khz<1000000u?c.step_khz*10u:1u):(c.step_khz>1?c.step_khz/10u:1000000u);
-    }else if(field==10){
-        c.fft_shift=(c.fft_shift+(d>0?1u:3u))%4u;
-        if(c.average>(8u))c.average=8u;
-    }
+    }else if(field==8)move_span(c,d);
+    else edit_controls(c,field,d);
 }
-// Draft endpoints are independent. Only valid() authorizes APPLY/START.
 __attribute__((noipa)) inline void edit_draft(Channel& c,unsigned field,int d){
     if(field==0)c.start_khz=adjust(c.start_khz,d,c.step_khz,0,max_khz);
     else if(field==1)c.stop_khz=adjust(c.stop_khz,d,c.step_khz,0,max_khz);
-    else if(field==8){
-        if(valid_request(c)){
-            const uint32_t span=c.stop_khz-c.start_khz;
-            c.start_khz=adjust(c.start_khz,d,c.step_khz,0,max_khz-span);c.stop_khz=c.start_khz+span;
-        }
-    }
-    else {
-        Channel controls=c;
-        controls.start_khz=0;controls.stop_khz=min_span;
-        edit(controls,field,d);
-        controls.start_khz=c.start_khz;controls.stop_khz=c.stop_khz;
-        c=controls;
-    }
+    else if(field==8){if(valid_request(c))move_span(c,d);}
+    else if(valid_controls(c))edit_controls(c,field,d);
 }
 __attribute__((noipa)) inline bool same_settings(const Channel& a,const Channel& b){
     return a.start_khz==b.start_khz&&a.stop_khz==b.stop_khz&&

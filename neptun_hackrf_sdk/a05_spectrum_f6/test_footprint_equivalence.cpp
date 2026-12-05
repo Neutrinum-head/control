@@ -3,6 +3,9 @@
 #include <cstdint>
 #include <iostream>
 #include "channel_config.hpp"
+#define neptun_config previous_config
+#include "reference_config_f6.hpp"
+#undef neptun_config
 #include "spectrum_module_f6.hpp"
 #define neptun_module legacy_module
 #include "../spectrum_module/spectrum_module.hpp"
@@ -28,6 +31,24 @@ int main(){
         if(i%11==0)c.step_khz=rand()%1000;
         assert(old_valid(c)==neptun_config::valid_request(c));
         assert(neptun_config::valid(c)==(old_valid(c)&&c.stop_khz-c.start_khz<=20000));
+    }
+    for(unsigned span:{1u,300u,625u,626u,1250u,1251u,2500u,2501u,5000u,5001u,20000u}){
+        for(unsigned sh=0;sh<4;++sh){
+            neptun_config::Channel a;previous_config::Channel b;
+            a.start_khz=b.start_khz=100000;a.stop_khz=b.stop_khz=100000+span;a.fft_shift=b.fft_shift=sh;
+            for(unsigned k=0;k<(256u<<sh);++k)assert(neptun_config::bin_offset(a,k)==previous_config::bin_offset(b,k));
+        }
+    }
+    for(unsigned i=0;i<30000;++i){
+        neptun_config::Channel a;previous_config::Channel b;
+        a.start_khz=b.start_khz=rand()%7100001u;a.stop_khz=b.stop_khz=rand()%7100001u;
+        if(i&1){a.start_khz=b.start_khz=100000;a.stop_khz=b.stop_khz=100001+rand()%20000;}
+        if(i%7==0)a.average=b.average=rand()%10;
+        const unsigned f=rand()%11;const int d=i%2?1:-1;
+        if(i%3){neptun_config::edit_draft(a,f,d);previous_config::edit_draft(b,f,d);}
+        else{neptun_config::edit(a,f,d);previous_config::edit(b,f,d);}
+        assert(a.start_khz==b.start_khz&&a.stop_khz==b.stop_khz&&a.step_khz==b.step_khz&&
+            a.lna==b.lna&&a.vga==b.vga&&a.amp==b.amp&&a.hann==b.hann&&a.average==b.average&&a.depth==b.depth&&a.fft_shift==b.fft_shift);
     }
     for(unsigned i=0;i<80;++i){
         neptun_module::Grid a;legacy_module::Grid b;

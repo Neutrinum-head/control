@@ -10,12 +10,12 @@ struct SavedTrace {
     uint32_t key[plot_width]{};
     uint8_t level[plot_width]{};
     bool valid{false};
-    void reset(){valid=false;rate=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
-    neptun_module::Frequency frequency(unsigned x)const{
+    __attribute__((noipa)) void reset(){valid=false;rate=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
+    __attribute__((noipa)) neptun_module::Frequency frequency(unsigned x)const{
         neptun_module::Tile t{};
         return grid.tile(key[x]>>11,t)?grid.bin(t,key[x]&2047u):0;
     }
-    bool compatible(const neptun_config::Channel& c,uint32_t fs)const{
+    __attribute__((noipa)) bool compatible(const neptun_config::Channel& c,uint32_t fs)const{
         const auto& a=config;
         return valid&&rate==fs&&a.start_khz==c.start_khz&&a.stop_khz==c.stop_khz&&a.lna==c.lna&&a.vga==c.vga&&
             a.amp==c.amp&&a.hann==c.hann&&a.fft_shift==c.fft_shift&&a.average==c.average;

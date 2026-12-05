@@ -14,7 +14,7 @@ public:
         const int64_t head[]={int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000,
             neptun_config::sample_rate(c),int64_t(g.count())};
         if(!literal(sink,"NEPTUN_SPECTRUM_CSV,6\r\nbuild,NEPTUN-A05-F5-F6-DEV\r\nrecording,EXPLICIT_NEW_SWEEP\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\ntune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\n")||
-           !metadata(sink,"start_hz\0stop_hz\0sample_rate_hz\0tiles",head,4)||!acquisition(sink,c)||
+           !metadata(sink,keys_stream_5,head,4)||!acquisition(sink,c)||
            !literal(sink,"tile,bin,center_hz,nominal_hz,dbfs,first_seq,last_seq,m4_tick,limit\r\n"))return false;
         grid_=&g;active_=true;return true;
     }

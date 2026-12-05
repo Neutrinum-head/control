@@ -30,11 +30,11 @@ struct Markers {
     int64_t a_hz,b_hz;
     int8_t level,level2;
     uint8_t mode;
-    __attribute__((always_inline)) Markers(){volatile Markers* self=this;self->a_hz=99000000;self->b_hz=100000000;self->level=-40;self->level2=-60;self->mode=1;}
+    __attribute__((noipa)) Markers(){volatile Markers* self=this;self->a_hz=99000000;self->b_hz=100000000;self->level=-40;self->level2=-60;self->mode=1;}
 };
 // Requested cursors are constrained to the half-open visible interval.
 // Preserve an in-band request; re-home out-of-band cursors independently.
-inline bool marker_in_range(const neptun_config::Channel& c,int64_t hz){
+__attribute__((noipa)) inline bool marker_in_range(const neptun_config::Channel& c,int64_t hz){
     return hz>=int64_t(c.start_khz)*1000&&hz<int64_t(c.stop_khz)*1000;
 }
 __attribute__((noipa)) inline void keep_markers_visible(const neptun_config::Channel& c,Markers& m){
@@ -92,7 +92,7 @@ inline NumberResult apply_profile_range(neptun_config::Channel& c,uint64_t start
 }
 // The keypad's decimal representation is MHz for frequencies and a plain
 // integer dB for gain/scale. In both cases KeypadEntry returns units * 1e6.
-inline int64_t quick_value(const neptun_config::Channel& c,const Markers& m,unsigned id){
+__attribute__((noipa)) inline int64_t quick_value(const neptun_config::Channel& c,const Markers& m,unsigned id){
     if(id==0)return int64_t(c.start_khz)*1000;
     if(id==1)return int64_t(c.stop_khz)*1000;
     if(id==8)return neptun_config::center(c);
@@ -129,7 +129,7 @@ __attribute__((noipa)) inline NumberResult apply_quick_number(neptun_config::Cha
 }
 // Span changes by one step. Odd-kHz widths use the nearest representable
 // symmetric interval (center displacement at most 0.5 kHz per operation).
-inline bool span_step(neptun_config::Channel& c,int sign){
+__attribute__((noipa)) inline bool span_step(neptun_config::Channel& c,int sign){
     const int64_t span=int64_t(c.stop_khz)-c.start_khz;
     const int64_t width=span+int64_t(sign)*c.step_khz;
     if(width<neptun_config::min_span||width>neptun_config::max_request_span)return false;

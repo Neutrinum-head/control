@@ -50,6 +50,16 @@ def choose():
         try:
             p=ev/(name+".o");s=inspect(p);imp=imports(p)
             leaks=diff(a["outside"],s["outside"])
+            if name=="stock" and leaks:
+                for section in leaks:
+                    result=subprocess.run(["readelf","-x",section,str(p)],capture_output=True,text=True)
+                    print("REJECTED SECTION",section,result.stdout[:4096])
+                reloc=subprocess.check_output(["readelf","-rW",str(p)],text=True)
+                (ev/"stock_relocations.txt").write_text(reloc)
+                group=""
+                for line in reloc.splitlines():
+                    if line.startswith("Relocation section"):group=line
+                    elif any((" "+section+" ") in line for section in leaks):print(group,line)
             legacy=[n for n in s["inside"] if n.endswith((".fsm_text",".diag_text"))]
             missing=sorted(imp-allowed)
             row.update(raw_bytes=sum(x["size"] for x in s["inside"].values()),
