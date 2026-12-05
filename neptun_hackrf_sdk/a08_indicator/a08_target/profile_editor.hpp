@@ -2,7 +2,7 @@
 #pragma once
 // Transactional configuration model. No RF, IPC, audio output, filesystem,
 // runtime state or allocation. Caller owns separate arrays and serializes edits.
-#include "../a08_4/channel_state.hpp"
+#include "settings_validation.hpp"
 #include "band_plan.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -61,7 +61,7 @@ NEPTUN_EDIT_SHARED inline bool valid(const Profile& p,neptun_core::Hz lo,neptun_
        p.count>p.capacity||!buffer_ok(p.entries,p.capacity))return false;
     for(size_t i=0;i<p.count;++i){
         const auto& e=p.entries[i];
-        if(!valid_gain(e)||!e.name.valid()||e.settings.profile_generation!=p.generation||!c::valid(e.settings,lo,hi))return false;
+        if(!valid_gain(e)||!e.name.valid()||e.settings.profile_generation!=p.generation||!settings_validation::valid(e.settings,lo,hi))return false;
         for(size_t j=0;j<i;++j)if(p.entries[j].settings.id==e.settings.id)return false;
     }
     return true;
@@ -123,7 +123,7 @@ public:
     void cancel(){open_=false;draft_={};original_=nullptr;original_capacity_=0;}
 private:
     NEPTUN_EDIT_SHARED bool acceptable(const Entry& e)const{
-        return valid_gain(e)&&e.name.valid()&&e.settings.profile_generation==draft_.generation&&c::valid(e.settings,lo_,hi_);
+        return valid_gain(e)&&e.name.valid()&&e.settings.profile_generation==draft_.generation&&settings_validation::valid(e.settings,lo_,hi_);
     }
     Profile draft_{};
     Entry* original_{};
