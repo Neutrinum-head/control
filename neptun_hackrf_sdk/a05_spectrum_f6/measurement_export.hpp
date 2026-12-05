@@ -14,17 +14,14 @@ struct Line {
     }
     __attribute__((noipa)) void s64(int64_t v){
         if(v<0){ch('-');v=-v;}
-        // Bounded RF domain <=7.11GHz, decimal shift/add avoids 64-bit divide.
-        uint8_t digits[10]{};
-        for(int bit=33;bit>=0;--bit){
-            unsigned carry=unsigned((uint64_t(v)>>bit)&1u);
-            for(int j=9;j>=0;--j){
-                unsigned n=digits[j]*2u+carry;
-                carry=n>=10u?1u:0u;digits[j]=uint8_t(n-carry*10u);
-            }
-        }
-        unsigned i=0;while(i<9&&digits[i]==0)++i;
-        for(;i<10;++i)ch(char('0'+digits[i]));
+        uint64_t mag=uint64_t(v);
+        unsigned billions=0;
+        while(mag>=1000000000u){mag-=1000000000u;++billions;}
+        if(!billions){u32(uint32_t(mag));return;}
+        u32(billions);
+        uint32_t rest=uint32_t(mag);
+        uint32_t divisor=100000000u;
+        for(unsigned i=0;i<9;++i){ch(char('0'+rest/divisor));rest%=divisor;divisor/=10u;}
     }
     void power(uint8_t v){if(v<80)ch('-');u32(80u-v);}
     void end(){ch('\r');ch('\n');}
@@ -38,16 +35,20 @@ __attribute__((noipa)) bool write_bin_line(Sink& sink,Line& l,uint8_t value){
     l.str(value==0?"FLOOR":value==80?"CEILING":"NONE");l.end();
     return l.ok&&sink(l.data,l.len);
 }
+template<class Sink>
+__attribute__((noipa)) bool metadata(Sink& sink,const char* keys,const int64_t* values,unsigned count){
+    for(unsigned i=0;i<count;++i){
+        if(!kv(sink,keys,values[i]))return false;
+        while(*keys++){}
+    }
+    return true;
+}
 // Shared acquisition metadata; identical key/value encoding for both paths.
 template<class Sink>
 __attribute__((noipa)) bool acquisition(Sink& sink,const neptun_config::Channel& c){
-    static const char keys[8][18]={
-        "fft_size","fft_bin_millihz","enbw_millihz","window_code","average_blocks","lna_db","vga_db","rf_amp"
-    };
-    const uint32_t values[]={neptun_config::fft_size(c),neptun_config::bin_millihz(c),
+    const int64_t values[]={neptun_config::fft_size(c),neptun_config::bin_millihz(c),
         neptun_config::enbw_millihz(c),c.hann,c.average,c.lna,c.vga,c.amp};
-    for(unsigned i=0;i<8;++i)if(!kv(sink,keys[i],values[i]))return false;
-    return true;
+    return metadata(sink,"fft_size\0fft_bin_millihz\0enbw_millihz\0window_code\0average_blocks\0lna_db\0vga_db\0rf_amp",values,8);
 }
 template<class Sink>
 __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr){
@@ -55,26 +56,26 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
     if(!bins)return false;
     const unsigned n=neptun_config::fft_size(c);
     for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
+    const int64_t head[]={f.seq,f.tick,int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000,
+        neptun_config::center(c),neptun_config::sample_rate(c)};
     if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,NEPTUN-A05-F5-F6-DEV\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
-       !kv(sink,"frame",f.seq)||!kv(sink,"m4_tick",f.tick)||!kv(sink,"start_hz",int64_t(c.start_khz)*1000)||
-       !kv(sink,"stop_hz",int64_t(c.stop_khz)*1000)||!kv(sink,"center_hz",neptun_config::center(c))||
-       !kv(sink,"sample_rate_hz",neptun_config::sample_rate(c))||!acquisition(sink,c)||
-       !kv(sink,"scale_depth_db",c.depth)||!kv(sink,"preconfigure_delay_ms",0))return false;
+       !metadata(sink,"frame\0m4_tick\0start_hz\0stop_hz\0center_hz\0sample_rate_hz",head,6)||
+       !acquisition(sink,c)||!kv(sink,"scale_depth_db",c.depth)||!literal(sink,"preconfigure_delay_ms,0\r\n"))return false;
     if(diag){
-        if(!kv(sink,"model_readback_ok",diag->model_ok)||!kv(sink,"model_rate_hz",diag->rate)||
+        const int64_t model[]={diag->model_ok,diag->rate};
+        if(!metadata(sink,"model_readback_ok\0model_rate_hz",model,2)||
            !literal(sink,"tune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\nconverter,OFF\r\nrx_correction_hz,0\r\n")||
            !kv(sink,"ref_enabled",diag->ref.enabled)||!kv(sink,"peak_valid",diag->peak_valid))return false;
         if(diag->peak_valid&&(!kv(sink,"peak_hz",diag->peak_hz)||!kv(sink,"peak_dbfs",diag->dbfs)))return false;
         if(diag->ref.enabled){
-            if(!kv(sink,"reference_hz",int64_t(diag->ref.khz)*1000)||!kv(sink,"reference_input_dbm",diag->ref.input_dbm)||
-               !kv(sink,"reference_match",neptun_cal::near_reference(c,*diag)))return false;
+            const int64_t values[]={int64_t(diag->ref.khz)*1000,diag->ref.input_dbm,neptun_cal::near_reference(c,*diag)};
+            if(!metadata(sink,"reference_hz\0reference_input_dbm\0reference_match",values,3))return false;
             if(diag->peak_valid&&!kv(sink,"frequency_residual_hz",neptun_cal::residual(*diag)))return false;
         }
         if(cal&&cal->compatible(c,*diag)){
-            if(!kv(sink,"cal_points",cal->count)||!kv(sink,"cal_a_seq",cal->a.seq)||
-               !kv(sink,"cal_a_input_dbm",cal->a.input_dbm)||!kv(sink,"cal_a_raw_dbfs",cal->a.raw_dbfs))return false;
-            if(cal->count==2&&(!kv(sink,"cal_b_seq",cal->b.seq)||!kv(sink,"cal_b_input_dbm",cal->b.input_dbm)||
-               !kv(sink,"cal_b_raw_dbfs",cal->b.raw_dbfs)))return false;
+            const int64_t values[]={cal->count,cal->a.seq,cal->a.input_dbm,cal->a.raw_dbfs,
+                cal->b.seq,cal->b.input_dbm,cal->b.raw_dbfs};
+            if(!metadata(sink,"cal_points\0cal_a_seq\0cal_a_input_dbm\0cal_a_raw_dbfs\0cal_b_seq\0cal_b_input_dbm\0cal_b_raw_dbfs",values,cal->count==2?7:4))return false;
         }
         int dbm10=0;
         if(cal&&cal->estimate10(c,*diag,dbm10)){

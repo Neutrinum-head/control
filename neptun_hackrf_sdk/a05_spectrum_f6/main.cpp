@@ -69,12 +69,9 @@ struct FileSink {
 };
 // Bounded Hz-to-kHz rounding without a new 64-bit division import.
 static uint32_t marker_khz(uint64_t hz){
-    hz+=500;uint32_t q=0,r=0;
-    for(int bit=33;bit>=0;--bit){
-        r=(r<<1u)|unsigned((hz>>bit)&1u);
-        if(r>=1000u){r-=1000u;if(bit<32)q|=uint32_t(1u)<<bit;}
-    }
-    return q;
+    hz+=500u;
+    if(hz>=4000000000ULL)return 4000000u+uint32_t(hz-4000000000ULL)/1000u;
+    return uint32_t(hz)/1000u;
 }
 static __attribute__((noipa)) unsigned format_number(int64_t value,char* out){
     if(value<0||value>9999999999LL)return 0;
@@ -103,7 +100,7 @@ public:
     void on_blur() override {set_dirty();}
     void invalidate(){render_valid_=false;set_dirty();}
     void layout(bool main){set_parent_rect({4,0,232,main?276:244});invalidate();}
-    void message(bool note,std::string_view v){
+    __attribute__((noipa)) void message(bool note,std::string_view v){
         // Routine status is not a permanent screen row. Actual faults, CSV
         // progress and calibrated reference values remain visible.
         char* p=messages_[note?1:0];const unsigned n=v.size()>29?29:unsigned(v.size());
@@ -388,15 +385,15 @@ private:
     void edit_setup(int d,bool select,int64_t number=-1);
     neptun_a05::Markers markers_{};
     void save_measurement();
-    void csv_status(const char* s){if(setup_)text_literal(setup_result,s);else set_note(s);}
-    Text setup_header{{4,8,232,16},"SET / RF OFF"};
-    Text setup_name{{4,48,232,16},""};
-    Text setup_value_text{{4,76,232,16},""};
-    Text setup_info{{4,216,232,16},""};
+    __attribute__((noipa)) void csv_status(const char* s){if(setup_)text_literal(setup_result,s);else set_note(s);}
+    Text setup_header{{4,8,232,16}};
+    Text setup_name{{4,48,232,16}};
+    Text setup_value_text{{4,76,232,16}};
+    Text setup_info{{4,216,232,16}};
     SetupEditButton setup_edit{setup_delta_};
     Button setup_prev{{4,156,112,36},"PREV",false};
     Button setup_next{{124,156,112,36},"NEXT",false};
-    Text setup_result{{4,260,232,16},""};
+    Text setup_result{{4,260,232,16}};
     Button setup_save{{124,278,112,26},"CSV",false};
     Button setup_button{{63,278,55,26},"SET",false};
     const char* live_block_reason() const;
@@ -405,8 +402,9 @@ private:
     SpectrumPlot plot{};
     Text frame_line{{4,244,232,16},"NO FRAME"};
     void visibility();
-    void set_status(const char* v){plot.message(false,local_view(v));}
-    void set_note(const char* v){plot.message(true,local_view(v));}
+    __attribute__((noipa)) void message(bool note,const char* v){plot.message(note,local_view(v));}
+    void set_status(const char* v){message(false,v);}
+    void set_note(const char* v){message(true,v);}
     bool channel_empty() const;
     void show_frame(uint32_t fft_ticks);
     uint32_t last_{0};

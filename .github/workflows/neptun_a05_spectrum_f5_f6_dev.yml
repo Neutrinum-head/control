@@ -654,6 +654,8 @@ jobs:
             /tmp/f6_raster | tee -a evidence/F6_raster.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp -o /tmp/f6_equiv
             /tmp/f6_equiv | tee -a evidence/F6_equiv.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp -o /tmp/f6_export_equiv
+            /tmp/f6_export_equiv | tee -a evidence/F6_export_equiv.log
           done
           python3 neptun_hackrf_sdk/a05_spectrum_f6/prepare.py
       - name: Apply source-local IPA options
