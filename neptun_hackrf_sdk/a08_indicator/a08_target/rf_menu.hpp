@@ -129,10 +129,9 @@ private:
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void action(int id,int delta){
         const auto* draft=editor_.draft();if(!draft||!draft->count)return;
-        if(id==10){editor_.cancel();actions_.finished(actions_.context,false);return;}
+        if(id==10){finish_edit(editor_,active_,actions_,false);return;}
         if(id==9){
-            if(actions_.stopped(actions_.context)&&editor_.commit(active_,true)==pe::Result::Ok)actions_.finished(actions_.context,true);
-            else header_.set_text("INVALID SETTINGS");
+            if(finish_edit(editor_,active_,actions_,true)!=pe::Result::Ok)header_.set_text("INVALID SETTINGS");
             return;
         }
         if(id==6||id==7){index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
