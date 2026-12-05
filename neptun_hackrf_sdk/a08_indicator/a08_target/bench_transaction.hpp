@@ -15,10 +15,33 @@ struct Stamp {
     uint64_t end_ticks{},end_us{};
     uint32_t ticks_per_second{};
 };
+// Peak excess above the mean envelope, not raw CW power. Keep only
+// qualified observations; elapsed wall time ages the display, not RF samples.
+struct PulseMemory {
+    double held{};
+    uint64_t peak_us{},last_us{};
+    bool valid{};
+    void reset(){valid=false;held=0;peak_us=last_us=0;}
+    double update(const bm::Block& b,uint64_t now,const ch::Settings& cfg){
+        const double mean=double(b.sum_q4)/(16.0*b.count);
+        const double peak=std::sqrt(double(b.peak_power));
+        const double excess=std::max(0.0,peak-mean);
+        if(!valid||now<last_us||now-last_us>cfg.max_age_us||excess>=held){
+            held=excess;peak_us=now;
+        }else{
+            const double age=double(now-peak_us)*1e-6;
+            const double dt=double(now-last_us)*1e-6;
+            const double release=std::min(dt,std::max(0.0,age-cfg.peak.hold));
+            held=excess+(held-excess)*std::exp(-release/cfg.peak.release);
+        }
+        last_us=now;valid=true;return held;
+    }
+};
 struct Context {
     bool owned_and_authorized{};
     bool qualified_background{};
     uint32_t applied_sample_rate{};
+    PulseMemory* pulse{};
 };
 // Transcode only finite levels supported by the pinned CORE wire. In
 // particular zero-power (-infinity) is NOT an invented finite level.
@@ -72,8 +95,10 @@ bool serve(wire::IndicatorProducer& producer,ch::State& channel,uint64_t& sequen
     bm::Block block{};
     const auto status=acquire(block);
     if(status==Capture::Fault)return producer.complete(wire::Status::Fault,nullptr,false);
-    if(status==Capture::NoData||status==Capture::DmaError)
+    if(status==Capture::NoData||status==Capture::DmaError){
+        if(context.pulse)context.pulse->reset();
         return producer.complete(status==Capture::NoData?wire::Status::NoData:wire::Status::DmaError,nullptr,true);
+    }
     if(status!=Capture::Complete)return producer.complete(wire::Status::Fault,nullptr,false);
     const auto stamp=clock();
     if(!stamp.qualified||!stamp.ticks_per_second)
@@ -86,9 +111,19 @@ bool serve(wire::IndicatorProducer& producer,ch::State& channel,uint64_t& sequen
     measurement.contiguous=false; // finite F7 captures are separated by gaps
     measurement.qualified_background=context.qualified_background;
     measurement.moments=block;
-    if(channel.accept(measurement)!=ch::Publish::Accepted)
+    if(channel.accept(measurement)!=ch::Publish::Accepted){
+        if(context.pulse)context.pulse->reset();
         return producer.complete(wire::Status::NoData,nullptr,true);
-    const auto view=sc::adapt(channel.snapshot(stamp.end_us),
+    }
+    auto snapshot=channel.snapshot(stamp.end_us);
+    if(context.pulse&&snapshot.quality==ch::Quality::Fresh){
+        const double peak=context.pulse->update(block,stamp.end_us,cfg);
+        const auto level=neptun_indicator::dbfs(peak*peak);
+        if(level.valid&&(!snapshot.act.valid||level.db>snapshot.act.db)){
+            snapshot.act=level;snapshot.act_bar=neptun_indicator::led(level,cfg.act_scale);
+        }
+    }
+    const auto view=sc::adapt(snapshot,
         {ticket.profile_generation,ticket.id,ticket.epoch,sequence,stamp.end_us},cfg.mode);
     wire::IndicatorResult result{};
     if(!project(view,stamp,result))return producer.complete(wire::Status::NoData,nullptr,true);
