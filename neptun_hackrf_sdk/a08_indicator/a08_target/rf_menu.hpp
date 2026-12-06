@@ -67,7 +67,7 @@ public:
     void focus() override {cancel_.focus();}
 private:
     pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
-    size_t index_{};unsigned page_index_{};
+    size_t index_{};unsigned page_index_{};uint32_t calibrated_{};
     const rd::Stats* diag_;const int16_t* band_;const cal::Noise* noise_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
@@ -88,6 +88,13 @@ private:
         char s[8];neptun_indicator::local_format::decimal(x,s);b.set_text(s);
     }
     pe::Entry& item(){return editor_.draft()->entries[index_];}
+    bool same_measurement(size_t j)const{
+        const auto& a=active_.entries[j];const auto& b=editor_.draft()->entries[j];
+        return a.settings.id==b.settings.id&&a.settings.mode==b.settings.mode&&
+            a.settings.range.start==b.settings.range.start&&a.settings.range.stop==b.settings.range.stop&&
+            a.lna==b.lna&&a.vga==b.vga&&a.amp==b.amp&&a.settle_ms==b.settle_ms&&
+            a.rf.rate==b.rf.rate&&a.rf.dc==b.rf.dc&&a.rf.average==b.rf.average;
+    }
     static const char* label(unsigned n){return rf_labels[n<36?n:35];}
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void show_value(unsigned n,LocalButton& b){
@@ -97,7 +104,7 @@ private:
         if(n>=30){const auto& z=noise_[index_];
             if(n==30||n==31){decimal(b,z.count?(n==30?z.avg:z.act):neptun_indicator::presentation::unavailable);}
             else if(n==32)number(b,z.count);
-            else if(n==33)b.set_text(z.ready()?"APPLY ZERO":"NEED 32 BLOCKS");
+            else if(n==33)b.set_text(!same_measurement(index_)?"RF CHANGED":z.ready()?"APPLY ZERO":"NEED 32 BLOCKS");
             else if(n==34)b.set_text("50 OHM / STOP");else b.set_text("+1.0 dB");return;
         }
         if(n>=18&&!rd::valid(d)){b.set_text("---");return;}
@@ -141,6 +148,7 @@ private:
         const auto* draft=editor_.draft();if(!draft||!draft->count)return;
         if(id==10){finish_edit(editor_,active_,actions_,false);return;}
         if(id==9){
+            for(size_t j=0;j<draft->count;++j)if((calibrated_&(1u<<j))&&!same_measurement(j)){header_.set_text("CAL RF CHANGED");return;}
             if(finish_edit(editor_,active_,actions_,true)!=pe::Result::Ok)header_.set_text("INVALID SETTINGS");
             return;
         }
@@ -156,7 +164,7 @@ private:
             refresh();return;
         }
         if(n==16){s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);refresh();return;}
-        if(n==33){if(!noise_[index_].apply(s))header_.set_text("CAL NOT READY");else refresh();return;}
+        if(n==33){if(index_>=32||!same_measurement(index_)||!noise_[index_].apply(s))header_.set_text("CAL NOT READY");else{calibrated_|=1u<<index_;refresh();}return;}
         switch(n){
         case 0:e.lna=uint8_t(8*wrap(e.lna/8,delta,6));break;
         case 1:e.vga=uint8_t(2*wrap(e.vga/2,delta,32));break;
