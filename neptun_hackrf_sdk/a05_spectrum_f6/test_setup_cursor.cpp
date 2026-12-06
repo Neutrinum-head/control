@@ -38,5 +38,26 @@ int main(){
  assert(SetupCursor::hit(0,-1)==SetupCursor::count);
  assert(SetupCursor::hit(0,240)==SetupCursor::count);
  assert(!c.select(SetupCursor::count)&&c.index==17);
- std::cout<<"F6 DIRECT SET GRID HOST PASS: 18 fields / 55680 hit points\n";
+ using namespace neptun_a05;
+ assert(csv_index(u"F7_0000.csv")==0&&csv_index(u"f7_9999.CSV")==9999);
+ for(auto name:{u"",u"F7_",u"F7_012.csv",u"F7_01234.csv",u"F7_012x.csv",u"F7_1234.txt",u"F7_1234.csvx"})assert(csv_index(name)==csv_none);
+ for(int direction:{-1,1}){
+     for(unsigned anchor=0;anchor<10000;++anchor){
+         for(bool include:{false,true}){
+             CsvChoice c{anchor,direction,include};
+             const unsigned files[]={9234,0,500,100,9999};
+             unsigned expect=csv_none;
+             for(unsigned step=include?0u:1u;step<=10000;++step){
+                 unsigned n=(anchor+10000u+(direction>0?step:10000u-step))%10000u;
+                 bool found=false;for(auto f:files)if(f==n){found=true;break;}
+                 if(found){expect=n;break;}
+             }
+             for(auto f:files)c.add(f);
+             c.add(csv_none);
+             assert(c.result()==expect);
+         }
+     }
+ }
+ CsvChoice empty{0,1,true};assert(empty.result()==csv_none);
+ std::cout<<"F6 DIRECT SET GRID HOST PASS: 18 fields / 55680 hit points; CSV navigation 40000 cases\n";
 }

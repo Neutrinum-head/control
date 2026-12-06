@@ -33,4 +33,28 @@ static constexpr uint8_t setup_label_offsets[] __attribute__((section(".rodata.u
 static_assert(sizeof(setup_label_offsets)==SetupCursor::count);
 static_assert(sizeof(setup_labels)<=256);
 inline const char* setup_label(unsigned index){return setup_labels+setup_label_offsets[index<SetupCursor::count?index:0];}
+// CSV indices follow F7_0000.csv ... F7_9999.csv. No dependence on FAT order.
+constexpr unsigned csv_none=10000;
+template<class C> unsigned csv_index(const C* p){
+    if((p[0]|32)!='f'||p[1]!='7'||p[2]!='_')return csv_none;
+    unsigned n=0;
+    for(unsigned i=3;i<7;++i){if(p[i]<'0'||p[i]>'9')return csv_none;n=n*10+unsigned(p[i]-'0');}
+    if(p[7]!='.'||(p[8]|32)!='c'||(p[9]|32)!='s'||(p[10]|32)!='v'||p[11])return csv_none;
+    return n;
+}
+struct CsvChoice {
+    unsigned anchor;
+    int direction;
+    bool include;
+    unsigned nearest{csv_none},wrap{csv_none};
+    void add(unsigned n){
+        if(n>=csv_none)return;
+        const bool forward=direction>0;
+        if(wrap==csv_none||(forward?n<wrap:n>wrap))wrap=n;
+        if((forward?n>anchor:n<anchor)||(include&&n==anchor)){
+            if(nearest==csv_none||(forward?n<nearest:n>nearest))nearest=n;
+        }
+    }
+    unsigned result()const{return nearest==csv_none?wrap:nearest;}
+};
 }
