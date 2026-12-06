@@ -7,44 +7,45 @@ namespace bp=neptun_indicator::band_plan;
 namespace rd=neptun_indicator::rf_diag;
 // Explicit app-owned bytes, not a compiler-generated pointer table.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_labels"),used))
-static const char rf_labels[36][16]={
-    "LNA (dB)",
-    "VGA (dB)",
-    "RF AMP",
-    "RATE (MS/s)",
-    "APP DC OFFSET",
-    "SETTLE (ms)",
-    "CAPTURE SAMPLES",
-    "DSP FILTER",
-    "RF FILTER",
-    "FPGA DECIM*",
-    "AVERAGE BLOCKS",
-    "BAND FIT",
-    "AVG LOW (dB)",
-    "AVG HIGH (dB)",
-    "ACT LOW (dB)",
-    "ACT HIGH (dB)",
-    "TONE SQUELCH",
-    "SOUND",
-    "MEAN I (ADC)",
-    "MEAN Q (ADC)",
-    "RMS IQ (ADC)",
-    "PEAK IQ (ADC)",
-    "RAILS / 2048",
-    "BAND (dBFS)",
-    "LAST RATE Hz",
-    "CAPTURE (ms)",
-    "DSP (ms)",
-    "ADC SAMPLES",
-    "BLOCK SNAPSHOT",
-    "LPF POLICY",
-    "AVG BASE (dB)",
-    "ACT BASE (dB)",
-    "VALID BLOCKS",
-    "CAL ZERO CH",
-    "CAL METHOD",
-    "CAL MARGIN"
-};
+static const char rf_labels[]=
+    "LNA (dB)\0"
+    "VGA (dB)\0"
+    "RF AMP\0"
+    "RATE (MS/s)\0"
+    "APP DC OFFSET\0"
+    "SETTLE (ms)\0"
+    "CAPTURE SAMPLES\0"
+    "DSP FILTER\0"
+    "RF FILTER\0"
+    "FPGA DECIM*\0"
+    "AVERAGE BLOCKS\0"
+    "BAND FIT\0"
+    "AVG LOW (dB)\0"
+    "AVG HIGH (dB)\0"
+    "ACT LOW (dB)\0"
+    "ACT HIGH (dB)\0"
+    "TONE SQUELCH\0"
+    "SOUND\0"
+    "MEAN I (ADC)\0"
+    "MEAN Q (ADC)\0"
+    "RMS IQ (ADC)\0"
+    "PEAK IQ (ADC)\0"
+    "RAILS / 2048\0"
+    "BAND (dBFS)\0"
+    "LAST RATE Hz\0"
+    "CAPTURE (ms)\0"
+    "DSP (ms)\0"
+    "ADC SAMPLES\0"
+    "BLOCK SNAPSHOT\0"
+    "LPF POLICY\0"
+    "AVG BASE (dB)\0"
+    "ACT BASE (dB)\0"
+    "VALID BLOCKS\0"
+    "CAL ZERO CH\0"
+    "CAL METHOD\0"
+    "CAL MARGIN\0";
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
+static constexpr uint16_t rf_label_offsets[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,374,388,401,413,424};
 class RfMenu final:public LocalRoot {
 public:
     RfMenu(pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
@@ -95,7 +96,7 @@ private:
             a.lna==b.lna&&a.vga==b.vga&&a.amp==b.amp&&a.settle_ms==b.settle_ms&&
             a.rf.rate==b.rf.rate&&a.rf.dc==b.rf.dc&&a.rf.average==b.rf.average;
     }
-    static const char* label(unsigned n){return rf_labels[n<36?n:35];}
+    static const char* label(unsigned n){return rf_labels+rf_label_offsets[n<36?n:35];}
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void show_value(unsigned n,LocalButton& b){
         auto& e=item();auto& s=e.settings;const auto& d=diag_[index_];
