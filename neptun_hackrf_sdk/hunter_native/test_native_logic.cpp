@@ -41,5 +41,17 @@ int main(){
     assert(!csv_row({1,0,81,1,Shape::Unknown,1,p},[](const char*,size_t){return true;}));
     char d[20];Line l(d,sizeof d);assert(l.decimal(UINT64_MAX));
     assert(std::string(d,l.size())=="18446744073709551615"&&!l.add('x'));
+    char cell[5];assert(padded_cell("AB",2,cell,5)&&std::string(cell,5)=="AB   ");
+    assert(padded_cell("",0,cell,5)&&std::string(cell,5)=="     ");
+    assert(!padded_cell("123456",6,cell,5));
+    for(unsigned a=0;a<=86;++a)for(unsigned b=0;b<=86;++b)for(bool recolor:{false,true}){
+        const auto d=bar_delta(a,b,recolor);
+        bool pixels[86]{};for(unsigned y=0;y<a;++y)pixels[y]=true;
+        assert(!d.erase_count||d.erase_from+d.erase_count<=86);
+        assert(!d.draw_count||d.draw_from+d.draw_count<=86);
+        for(unsigned y=d.erase_from;y<d.erase_from+d.erase_count;++y)pixels[y]=false;
+        for(unsigned y=d.draw_from;y<d.draw_from+d.draw_count;++y)pixels[y]=true;
+        for(unsigned y=0;y<86;++y)assert(pixels[y]==(y<b));
+    }
     std::cout<<"HUNTER_NATIVE_LOGIC_HOST_PASS\n";
 }

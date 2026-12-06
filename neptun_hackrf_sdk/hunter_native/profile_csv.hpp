@@ -92,6 +92,19 @@ inline const char* shape_name(Shape s){
     if(s==Shape::Broad)return "BROAD";
     return "UNKNOWN";
 }
+// Fixed-width display cells and incremental bar update geometry.
+// All lengths count pixels upward from the plot's bottom row.
+inline bool padded_cell(const char* input,size_t length,char* output,size_t width){
+    if(!output||(!input&&length)||length>width)return false;
+    for(size_t i=0;i<width;++i)output[i]=i<length?input[i]:' ';
+    return true;
+}
+struct BarDelta { unsigned erase_from,erase_count,draw_from,draw_count; };
+inline BarDelta bar_delta(unsigned before,unsigned after,bool recolor){
+    const unsigned erase=before>after?before-after:0;
+    const unsigned draw=recolor?after:(after>before?after-before:0);
+    return {after,erase,recolor?0u:before,draw};
+}
 // UI rows are bounded; no inferred modulation or coverage claim.
 inline bool row(const Event& e,char* out,size_t n){
     if(e.hz>7100000000ULL||e.level>80||!out)return false;
