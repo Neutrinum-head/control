@@ -95,7 +95,7 @@ static __attribute__((noipa)) unsigned format_number(int64_t value,char* out){
 }
 class SpectrumPlot final:public Widget {
 public:
-    SpectrumPlot(){set_parent_rect({4,0,232,244});set_focusable(true);}
+    SpectrumPlot(){set_parent_rect({4,0,232,276});set_focusable(true);}
     __attribute__((noipa)) void set_channel(const neptun_config::Channel& c){channel_=c;view_rate_=0;if(ref_trace_&&!ref_trace_->compatible(c,neptun_config::sample_rate(c))){ref_trace_=nullptr;render_valid_=false;}clear();}
     void reference_trace(const neptun_a05::SavedTrace* p){ref_trace_=p;invalidate();}
     bool restore_trace(const neptun_a05::SavedTrace& saved){
@@ -114,7 +114,6 @@ public:
     void on_focus() override {set_dirty();}
     void on_blur() override {set_dirty();}
     __attribute__((noipa)) void invalidate(){render_valid_=false;set_dirty();}
-    void layout(bool main){set_parent_rect({4,0,232,main?276:244});invalidate();}
     __attribute__((noipa)) void message(bool note,std::string_view v){
         // Routine status is not a permanent screen row. Actual faults, CSV
         // progress and calibrated reference values remain visible.
@@ -325,18 +324,18 @@ private:
     unsigned last_ap_{255},last_horizontal2_{255},last_m1_{255},last_m2_{255},last_peak_col_{255},last_peak_top_{255},last_horizontal_{255},last_depth_{0};
     int last_top_{0},last_x_{0},last_h_{0};bool render_valid_{false};
 };
-class CompactButton:public Button {
+// Single button implementation; only CSV handles encoder events.
+class CompactButton final:public Button {
 public:
-    __attribute__((noipa)) CompactButton(Rect r,const char* title):Button{r,title,false}{}
+    __attribute__((noipa)) CompactButton(Rect r,const char* title,int* direction=nullptr):Button{r,title,false},direction_{direction}{}
     __attribute__((noipa)) ~CompactButton() override {}
-};
-class CsvButton final:public CompactButton {
-public:
-    explicit CsvButton(int& direction):CompactButton{{122,278,55,26},"CSV"},direction_{direction}{}
-    ~CsvButton() override {}
-    bool on_encoder(const EncoderEvent e) override {if(e)direction_=e>0?1:-1;return true;}
+    bool on_encoder(const EncoderEvent e) override {
+        if(!direction_)return false;
+        if(e)*direction_=e>0?1:-1;
+        return true;
+    }
 private:
-    int& direction_;
+    int* direction_;
 };
 class M4LabView;
 class SetupGrid final:public Widget {
@@ -405,6 +404,7 @@ private:
     void edit_csv(unsigned id,int d,bool select,int64_t number);
     void open_csv(bool compare,int direction=0);
     void browse_csv(int direction);
+    void csv_file_note(const char16_t* path,bool saved);
     bool csv_rpc(neptun_csv_wire::Packet& packet,unsigned op,const uint8_t* data=nullptr,unsigned length=0);
     bool cal_clear_{false};
     neptun_a05::SetupCursor setup_cursor_{};
@@ -419,17 +419,19 @@ private:
     __attribute__((noipa)) void csv_status(const char* s){if(setup_)text_literal(setup_result,s);else set_note(s);}
     SetupGrid setup_grid{*this};
     Text setup_result{{4,272,232,16}};
-    CsvButton setup_save{csv_direction_};
+    CompactButton setup_save{{122,278,55,26},"CSV",&csv_direction_};
     CompactButton setup_button{{63,278,55,26},"SET"};
     const char* live_block_reason() const;
     void measure_live();
     void stop_live();
     SpectrumPlot plot{};
-    Text frame_line{{4,244,232,16},"NO FRAME"};
+    Text frame_line{{4,256,232,16},"NO FRAME"};
     void visibility();
     __attribute__((noipa)) void message(bool note,const char* v){plot.message(note,local_view(v));}
     void set_status(const char* v){message(false,v);}
     void set_note(const char* v){message(true,v);}
+    __attribute__((noipa)) void set_messages(const char* status,const char* note){set_status(status);set_note(note);}
+    __attribute__((noipa)) void stop_error(const char* status){disable_live_radio();state_=LabState::Stopped;set_status(status);}
     bool channel_empty() const;
     void show_frame(uint32_t fft_ticks);
     uint32_t last_{0};
@@ -486,9 +488,8 @@ __attribute__((noipa)) void M4LabView::button_selected(Button& b){
 }
 void M4LabView::visibility(){
     const bool keypad=plot.keypad_active();
-    plot.layout(true);
+    plot.invalidate();
     const bool show_setup=setup_&&!keypad;
-    frame_line.set_parent_rect({4,256,232,16});
     frame_line.hidden(!show_setup);
     plot.hidden(show_setup||keypad);
     sync_run_button();
@@ -496,7 +497,6 @@ void M4LabView::visibility(){
     exit_button.set_text(show_setup?"BACK":"EXIT");
     exit_button.hidden(keypad);
     setup_button.hidden(setup_||keypad);
-    setup_save.set_parent_rect({122,278,55,26});
     setup_save.hidden(setup_||keypad);
     setup_result.hidden(!show_setup);
     setup_grid.hidden(!show_setup);
@@ -637,14 +637,14 @@ bool M4LabView::tune_checked(int64_t center){
 void M4LabView::measure_live(){
     if(live_running_||setup_||state_==LabState::Error||!neptun_config::valid_request(channel_))return;
     if(const auto* why=live_block_reason()){
-        set_status(why);set_note("");return;
+        set_messages(why,"");return;
     }
     if(view_active_){view_active_=false;plot.set_channel(channel_);}
     captured_valid_=false;plot.clear();
     const bool wide=neptun_config::wide(channel_);
     neptun_module::Tile first_tile{};
     if((wide&&reference_.enabled)||!prepare_grid()||!grid_.tile(0,first_tile)){
-        set_status("RANGE SETUP ERROR");set_note("REF OFF / RETRY");return;
+        set_messages("RANGE SETUP ERROR","REF OFF / RETRY");return;
     }
     if(record_open_){
         FileSink sink{&record_file_};
@@ -660,7 +660,7 @@ void M4LabView::measure_live(){
     rx.set_target_frequency(center);
     if(rx.target_frequency()!=center){
         rx.set_target_frequency(saved_center_);
-        set_status("RX TUNE SET ERROR");set_note("");return;
+        set_messages("RX TUNE SET ERROR","");return;
     }
     if(!owned_){
         baseband::run_image(portapack::spi_flash::image_tag_t{'N','M','E','2'});
@@ -671,10 +671,10 @@ void M4LabView::measure_live(){
     rx.set_rf_amp(channel_.amp!=0);rx.set_lna(channel_.lna);rx.set_vga(channel_.vga);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;
     if(!tune_checked(center)){
-        disable_live_radio();set_status("RX MODEL ERROR");set_note("");return;
+        disable_live_radio();set_messages("RX MODEL ERROR","");return;
     }
     live_running_=true;state_=LabState::Live;tile_ready_=true;settling_=true;
-    set_status(record_open_?"CSV CAPTURE / RX":"");set_note("");
+    set_messages(record_open_?"CSV CAPTURE / RX":"","");
     last_=chTimeNow();sync_run_button();start_button.focus();
 }
 void M4LabView::disable_live_radio(){
@@ -691,7 +691,7 @@ void M4LabView::disable_live_radio(){
 void M4LabView::live_fault(){
     disable_live_radio();
     live_quiet_=false;state_=LabState::Error;
-    set_status("RX OWNERSHIP FAULT");set_note("POWER OFF");
+    set_messages("RX OWNERSHIP FAULT","POWER OFF");
     chDbgPanic("NEPTUN RX OWNERSHIP");
 }
 void M4LabView::capture_live(){
@@ -705,7 +705,7 @@ void M4LabView::capture_live(){
     const bool wide=neptun_config::wide(channel_);
     neptun_module::Tile tile{};
     if(!tile_ready_||!grid_.tile(tile_index_,tile)||!tune_checked(tile.center_hz)){
-        disable_live_radio();state_=LabState::Stopped;set_status("RX PLAN / MODEL ERROR");return;
+        stop_error("RX PLAN / MODEL ERROR");return;
     }
     tile_ready_=false;
     neptun_spectrum::Frame page{};
@@ -737,7 +737,7 @@ void M4LabView::capture_live(){
         if(record_open_){
             FileSink sink{&record_file_};
             if(!recording_.append(sink,tile_index_,captured_bins_,n,first,live_request_,captured_.tick)){
-                disable_live_radio();state_=LabState::Stopped;set_status("CSV WRITE ERROR");set_note("INCOMPLETE / RF OFF");return;
+                stop_error("CSV WRITE ERROR");set_note("INCOMPLETE / RF OFF");return;
             }
             if(plot.trace().complete()){
                 const bool ended=recording_.finish(sink);
@@ -745,8 +745,7 @@ void M4LabView::capture_live(){
                 disable_live_radio();state_=LabState::Stopped;
                 if(seq_!=UINT32_MAX)++seq_;
                 show_frame(captured_.fft_ticks);
-                set_status(ended&&closed?"CSV COMPLETE / RF OFF":"CSV INCOMPLETE");
-                set_note("");start_button.focus();return;
+                set_messages(ended&&closed?"CSV COMPLETE / RF OFF":"CSV INCOMPLETE","");start_button.focus();return;
             }
         }
         ++tile_index_;
@@ -756,11 +755,10 @@ void M4LabView::capture_live(){
                 if(seq_!=UINT32_MAX)++seq_;
                 show_frame(captured_.fft_ticks);
             }
-            set_status(record_open_?"CSV CAPTURE / RX":"");
-            set_note("");
+            set_messages(record_open_?"CSV CAPTURE / RX":"","");
             // Prepare the next slice now rather than waste an entire display event.
             // The finite DMA transaction has already returned quiescent.
-            if(!prepare_tile()){disable_live_radio();state_=LabState::Stopped;set_status("RX PLAN / TUNE ERROR");}
+            if(!prepare_tile()){stop_error("RX PLAN / TUNE ERROR");}
             return;
         }
     }
@@ -796,8 +794,7 @@ void M4LabView::stop_live(){
     if(state_==LabState::Error)return;
     const bool recording=record_open_;
     disable_live_radio();state_=LabState::Stopped;
-    set_status("");
-    set_note(recording?"CSV INCOMPLETE":"");
+    set_messages("",recording?"CSV INCOMPLETE":"");
     start_button.focus();
 }
 
@@ -955,7 +952,12 @@ __attribute__((noipa)) void M4LabView::edit_setup(int d,bool select,int64_t numb
     settings_pending_=true;settings_changed_=chTimeNow();
     text_literal(setup_result,"RF OFF / EDIT");setup_refresh();
 }
-static void csv_filename(char16_t* path,unsigned n){for(int i=27;i>=24;--i){path[i]=char16_t(u'0'+n%10u);n/=10u;}}
+// Share the exact filename template and formatting between save and browse.
+static constexpr char16_t csv_path_template[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv_path"),used))=u"/NEPTUN/MEASUREMENTS/F7_0000.csv";
+static __attribute__((noipa)) void csv_filename(char16_t* path,unsigned n){
+    std::memcpy(path,csv_path_template,sizeof(csv_path_template));
+    for(int i=27;i>=24;--i){path[i]=char16_t(u'0'+n%10u);n/=10u;}
+}
 __attribute__((noipa)) void M4LabView::edit_csv(unsigned id,int d,bool select,int64_t number){
     if(id==25){
         if(select){open_keypad(int64_t(csv_file_no_)*1000000);return;}
@@ -1008,7 +1010,7 @@ __attribute__((noipa)) void M4LabView::open_csv(bool compare,int direction){
         if(n==neptun_a05::csv_none){csv_status("NO CSV FILES");return;}
         csv_file_no_=n;csv_browsing_=true;
     }
-    FIL file{};char16_t path[]=u"/NEPTUN/MEASUREMENTS/F7_0000.csv";csv_filename(path,csv_file_no_);
+    FIL file{};char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];csv_filename(path,csv_file_no_);
     if(f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK){csv_status("CSV OPEN ERROR");return;}
     // Primary paused trace is never replaced by a compare request.
     if(view_active_){view_active_=false;plot.set_channel(channel_);}
@@ -1046,9 +1048,8 @@ __attribute__((noipa)) void M4LabView::open_csv(bool compare,int direction){
     }
     setup_=false;plot.invalidate();visibility();
     set_status(compare?(captured_valid_?"CSV COMPARE / WHITE REF":"CSV REF / PARTIAL LIVE"):"CSV VIEW / RF OFF");
-    char label[]="REF F7_0000.csv";
-    for(unsigned i=0;i<4;++i)label[7+i]=char(path[24+i]);
-    set_note(compare?label:"START LIVE");plot.focus();
+    if(compare)csv_file_note(path,false);else set_note("START LIVE");
+    plot.focus();
 }
 __attribute__((noipa)) void M4LabView::save_measurement(){
     const bool wide=neptun_config::wide(channel_);
@@ -1060,7 +1061,7 @@ __attribute__((noipa)) void M4LabView::save_measurement(){
     if(parent!=FR_OK&&parent!=FR_EXIST){csv_status("SD DIR ERROR");return;}
     const auto dir=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN/MEASUREMENTS"));
     if(dir!=FR_OK&&dir!=FR_EXIST){csv_status("SD DIR ERROR");return;}
-    char16_t filename[]=u"/NEPTUN/MEASUREMENTS/F7_0000.csv";
+    char16_t filename[sizeof(csv_path_template)/sizeof(char16_t)];
     FRESULT rc=FR_EXIST;
     // Bounded collision search; every open is exclusive.
     for(unsigned attempt=0;attempt<128&&file_no_<10000u;++attempt,++file_no_){
@@ -1079,9 +1080,12 @@ __attribute__((noipa)) void M4LabView::save_measurement(){
     const bool complete=neptun_export::encode(sink,captured_config_,captured_,captured_bins_,&captured_diag_,&calibration_);
     const bool closed=close_record();
     if(!complete||!closed){csv_status("CSV INCOMPLETE");return;}
+    csv_file_note(filename,true);
+}
+__attribute__((noipa)) void M4LabView::csv_file_note(const char16_t* path,bool saved){
     char label[]="SAVED F7_0000.csv";
-    for(unsigned i=0;i<4;++i)label[9+i]=char(filename[24+i]);
-    csv_status(label);
+    for(unsigned i=0;i<4;++i)label[9+i]=char(path[24+i]);
+    csv_status(saved?label:label+6);
 }
 
 static __attribute__((noipa)) void six_digits(char* d,uint32_t n){
@@ -1185,7 +1189,7 @@ void M4LabView::sample(){
     }
     if(!live_running_)return;
     if(!tile_ready_){
-        if(!prepare_tile()){disable_live_radio();state_=LabState::Stopped;set_status("RX PLAN / TUNE ERROR");}
+        if(!prepare_tile()){stop_error("RX PLAN / TUNE ERROR");}
         return;
     }
     // Candidate wide LIVE guard: conservative 2 ms instead of 20 ms;

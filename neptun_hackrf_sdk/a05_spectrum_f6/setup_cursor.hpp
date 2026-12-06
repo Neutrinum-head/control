@@ -46,15 +46,16 @@ struct CsvChoice {
     unsigned anchor;
     int direction;
     bool include;
-    unsigned nearest{csv_none},wrap{csv_none};
+    // Rank by circular distance. A non-inclusive anchor is last, not absent:
+    // it must still be returned if it is the only file in the directory.
+    unsigned best{csv_none+1},selected{csv_none};
     void add(unsigned n){
         if(n>=csv_none)return;
-        const bool forward=direction>0;
-        if(wrap==csv_none||(forward?n<wrap:n>wrap))wrap=n;
-        if((forward?n>anchor:n<anchor)||(include&&n==anchor)){
-            if(nearest==csv_none||(forward?n<nearest:n>nearest))nearest=n;
-        }
+        int d=int(n)-int(anchor);
+        if(direction<0)d=-d;
+        if(d<0||(!include&&d==0))d+=int(csv_none);
+        if(unsigned(d)<best){best=unsigned(d);selected=n;}
     }
-    unsigned result()const{return nearest==csv_none?wrap:nearest;}
+    unsigned result()const{return selected;}
 };
 }
