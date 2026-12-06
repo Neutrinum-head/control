@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_view.hpp"
 #include "portapack.hpp"
+#include "audio.hpp"
 #include <cstring>
 namespace ui::external_app::neptun_indicator {
 namespace pv=neptun_indicator::presentation;
