@@ -19,15 +19,25 @@ int main(){
     assert(!features(b,8,0,8,30,[](Feature){return false;}));
     assert(!features(b,8,0,8,0,[](Feature){return true;}));
     assert(!features(b,8,3,3,30,[](Feature){return true;}));
-    const Profile p{6000000,7100000,16,16,30};uint8_t data[profile_bytes];Profile q{};
+    const Profile p{6000000,7100000,16,16,30,ProfileKind::Lab,10000};uint8_t data[profile_bytes];Profile q{};
     assert(encode(p,data,sizeof data)&&decode(data,sizeof data,q));
-    assert(q.start_khz==p.start_khz&&q.stop_khz==p.stop_khz&&q.threshold==p.threshold);
+    assert(q.start_khz==p.start_khz&&q.stop_khz==p.stop_khz&&q.threshold==p.threshold&&q.kind==ProfileKind::Lab&&q.step_khz==10000);
     for(unsigned i=0;i<sizeof data;++i){data[i]^=1;assert(!decode(data,sizeof data,q));data[i]^=1;}
+    data[3]=1;for(unsigned i=15;i<20;++i)data[i]=0;put32(data+20,hash(data,20));
+    assert(decode(data,sizeof data,q)&&q.kind==ProfileKind::Custom&&q.step_khz==1000);
     assert(!encode({1,2,7,16,30},data,sizeof data));
+    assert(!encode({1,2,16,16,30,ProfileKind(5),1000},data,sizeof data));
+    assert(!encode({1,2,16,16,30,ProfileKind::Lab,123},data,sizeof data));
+    char display[30];const Event example{7100000000ULL,1,42,3,Shape::Broad,1,p};
+    assert(row(example,display,sizeof display)&&std::string(display)=="7100.000 BROAD -38 NOM");
+    assert(!row(example,display,4));
+    assert(log_position(0,99,1)==0&&log_position(1,99,1)==0);
+    assert(log_position(32,31,1)==31&&log_position(32,0,-1)==0);
+    assert(log_position(32,15,-1)==14&&log_position(32,15,1)==16);
     assert(!decode(data,sizeof data-1,q));
     std::string csv;assert(csv_row({7100000000ULL,4294967295u,42,3,Shape::Broad,7,p},
         [&](const char* s,size_t n){csv.assign(s,n);return true;}));
-    assert(csv=="7100000000,4294967295,-38,3,BROAD,UNKNOWN,NOMINAL,7,6000000,7100000,16,16,-50\n");
+    assert(csv=="7100000000,4294967295,-38,3,BROAD,UNKNOWN,NOMINAL,7,6000000,7100000,16,16,-50,LAB,10000\n");
     assert(!csv_row({1,0,81,1,Shape::Unknown,1,p},[](const char*,size_t){return true;}));
     char d[20];Line l(d,sizeof d);assert(l.decimal(UINT64_MAX));
     assert(std::string(d,l.size())=="18446744073709551615"&&!l.add('x'));
