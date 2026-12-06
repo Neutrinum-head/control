@@ -42,15 +42,14 @@ static constexpr ProfileWidgetDesc profile_widgets[]={
     {126,164,72,18,20,48},
     {166,4,52,22,0,57},
     {166,60,52,22,1,62},
-    {166,116,58,22,13,67},
-    {166,178,58,22,14,71},
-    {195,4,76,22,2,75},
-    {195,84,72,22,3,82},
-    {195,160,76,22,4,86},
-    {219,4,112,18,11,90},
-    {219,124,112,18,12,102},
-    {274,4,112,26,5,109},
-    {274,124,112,26,6,115}
+    {166,116,120,22,13,67},
+    {195,4,76,22,2,79},
+    {195,84,72,22,3,86},
+    {195,160,76,22,4,90},
+    {219,4,112,18,11,94},
+    {219,124,112,18,12,106},
+    {274,4,112,26,5,113},
+    {274,124,112,26,6,119}
 };
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.profile_widget_labels"),used))
 static const char profile_widget_labels[]=
@@ -62,8 +61,7 @@ static const char profile_widget_labels[]=
     "EXACT Hz\0"
     "PREV\0"
     "NEXT\0"
-    "L16\0"
-    "V16\0"
+    "DEFAULT ALL\0"
     "MANUAL\0"
     "OFF\0"
     "MUT\0"
@@ -101,7 +99,7 @@ void NativeProfile::load(){
         channel_name_.assign(item.name.text());
         start_=pe::format_hz(item.settings.range.start).data;
         stop_=pe::format_hz(item.settings.range.stop).data;
-        mode_=item.settings.mode;enabled_=item.enabled;sound_=item.settings.audio;lna_=item.lna;vga_=item.vga;
+        mode_=item.settings.mode;enabled_=item.enabled;sound_=item.settings.audio;
     }else{channel_name_.clear();start_.clear();stop_.clear();enabled_=sound_=false;mode_=pe::c::Mode::Manual;}
     const auto number=pe::format_hz(loaded_?int64_t(index_+1):0);
     const auto count=pe::format_hz(draft?int64_t(draft->count):0);
@@ -109,7 +107,7 @@ void NativeProfile::load(){
     widgets_[W_mode_button].set_text(mode_==pe::c::Mode::Manual?"MANUAL":mode_==pe::c::Mode::Auto?"AUTO":"GUARD");
     widgets_[W_enable].set_text(enabled_?"ON":"OFF");widgets_[W_sound_button].set_text(sound_?"SND":"MUT");
     fields_refresh();
-    gain_labels();status(loaded_?"Edit then APPLY":"No channel selected");
+    status(loaded_?"Edit then APPLY":"No channel selected");
 }
 bool NativeProfile::store(){
     const auto* draft=editor_.draft();
@@ -122,16 +120,11 @@ bool NativeProfile::store(){
         if(!item.name.assign(channel_name_)||!pe::parse_hz(start_,lo)||!pe::parse_hz(stop_,hi)){
             status("Invalid name or Hz");return false;
         }
-        item.settings.range={lo,hi};item.settings.mode=mode_;item.enabled=enabled_;item.settings.audio=sound_;item.lna=lna_;item.vga=vga_;
+        item.settings.range={lo,hi};item.settings.mode=mode_;item.enabled=enabled_;item.settings.audio=sound_;
         if(editor_.replace(index_,item)!=pe::Result::Ok){status("Invalid channel settings");return false;}
     }
     if(editor_.rename(profile_name_)!=pe::Result::Ok){status("Invalid profile");return false;}
     return true;
-}
-void NativeProfile::gain_labels(){
-    char l[4]={'L',char('0'+lna_/10),char('0'+lna_%10),0};
-    char v[4]={'V',char('0'+vga_/10),char('0'+vga_%10),0};
-    widgets_[W_lna_button].set_text(l);widgets_[W_vga_button].set_text(v);
 }
 void NativeProfile::keypad(uint8_t target){
     if(!loaded_||(target!=2&&target!=3))return;
@@ -192,8 +185,11 @@ void NativeProfile::dispatch(LocalButton& b){
         load();return;
     }
     if(!loaded_)return;
-    if(b.id==13){lna_=lna_==40?0:lna_+8;gain_labels();return;}
-    if(b.id==14){vga_=vga_==62?0:vga_+2;gain_labels();return;}
+    if(b.id==13){
+        if(!store())return;
+        if(editor_.defaults()!=pe::Result::Ok){status("Reset rejected");return;}
+        load();status("Defaults: APPLY or CANCEL");return;
+    }
     if(b.id==0||b.id==1){
         if(!store())return;
         const auto* draft=editor_.draft();

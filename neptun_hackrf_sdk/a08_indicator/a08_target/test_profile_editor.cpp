@@ -50,6 +50,28 @@ int main(){
       a[0].settings.audio&&a[0].settings.mode==p::c::Mode::Auto&&!a[0].enabled,"exact settings retained");
     check(a[0].lna==40&&a[0].vga==22,"independent gain retained");
     check(a[4].settings.id==6&&a[6].settings.id==8,"ordering");
+    // Defaults affect all draft channels, not identities, names or ranges.
+    const auto saved=a[0];
+    check(e.defaults()==p::Result::NoDraft,"reset requires draft");
+    check(e.begin(active,b,10,lo,hi)==p::Result::Ok,"reset draft");
+    check(e.defaults()==p::Result::Ok,"defaults");
+    for(size_t i=0;i<active.count;++i){
+        const auto& q=b[i];const auto& old=a[i];
+        check(q.name.text()==old.name.text()&&q.settings.id==old.settings.id&&
+            q.settings.profile_generation==old.settings.profile_generation&&
+            q.settings.range.start==old.settings.range.start&&q.settings.range.stop==old.settings.range.stop,"identity retained");
+        check(q.lna==16&&q.vga==16&&!q.amp&&q.settle_ms==20&&!q.enabled&&!q.settings.audio&&
+            q.settings.mode==p::c::Mode::Manual&&q.settings.max_age_us==1000000&&
+            q.settings.avg_scale.low==-60&&q.settings.act_scale.low==-60&&
+            q.rf.rate==0&&q.rf.dc==0&&q.rf.average==0,"default settings");
+    }
+    check(a[0].lna==saved.lna&&a[0].settings.mode==saved.settings.mode,"draft isolated");
+    e.cancel();
+    check(a[0].lna==saved.lna&&a[0].settings.mode==saved.settings.mode,"reset cancelled");
+    check(e.begin(active,b,10,lo,hi)==p::Result::Ok&&e.defaults()==p::Result::Ok,"reset again");
+    check(e.commit(active,false)==p::Result::Running,"reset stopped only");
+    check(e.commit(active,true)==p::Result::Ok&&active.count==7&&active.name.text()=="NEW"&&
+          a[0].lna==16&&!a[0].enabled&&a[0].settings.id==saved.settings.id,"reset commit");
     active.revision=UINT64_MAX;
     check(e.begin(active,b,10,lo,hi)==p::Result::Ok&&e.commit(active,true)==p::Result::Exhausted,"revision exhaustion");
     e.cancel();

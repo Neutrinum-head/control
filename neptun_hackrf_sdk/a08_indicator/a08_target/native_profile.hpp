@@ -24,7 +24,6 @@ private:
     void dispatch(LocalButton& b);
     static void selected(void*,LocalButton&);
     void load();
-    void gain_labels();
     void keypad(uint8_t target);
     bool store();
     void status(const char* msg);
@@ -38,10 +37,9 @@ private:
     bool loaded_{},enabled_{},sound_{};
     pe::c::Mode mode_{pe::c::Mode::Manual};
     std::string profile_name_{},channel_name_{},start_{},stop_{};
-    uint8_t lna_{16},vga_{16};
     Style field_style_{font::fixed_5x8,Color::black(),Color::cyan()};
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
-    enum : unsigned {W_profile_label,W_channel_label,W_start_label,W_stop_label,W_position,W_message,W_profile_field,W_channel_field,W_start_field,W_stop_field,W_exact_start,W_exact_stop,W_prev,W_next,W_lna_button,W_vga_button,W_mode_button,W_enable,W_sound_button,W_add_channel,W_remove_channel,W_apply,W_cancel,W_count};
+    enum : unsigned {W_profile_label,W_channel_label,W_start_label,W_stop_label,W_position,W_message,W_profile_field,W_channel_field,W_start_field,W_stop_field,W_exact_start,W_exact_stop,W_prev,W_next,W_defaults,W_mode_button,W_enable,W_sound_button,W_add_channel,W_remove_channel,W_apply,W_cancel,W_count};
     LocalButton widgets_[W_count];
 };
 }

@@ -119,6 +119,20 @@ public:
         for(size_t i=index+1;i<draft_.count;++i)draft_.entries[i-1]=draft_.entries[i];
         draft_.entries[--draft_.count]={};return Result::Ok;
     }
+    NEPTUN_EDIT_SHARED Result defaults(){
+        if(!open_)return Result::NoDraft;
+        for(size_t i=0;i<draft_.count;++i){
+            auto& old=draft_.entries[i];
+            Entry item{};
+            item.name=old.name;
+            item.settings.profile_generation=old.settings.profile_generation;
+            item.settings.id=old.settings.id;
+            item.settings.range=old.settings.range;
+            item.settings.max_age_us=1000000;
+            old=item;
+        }
+        return Result::Ok;
+    }
     NEPTUN_EDIT_SHARED Result commit(Profile& active,bool stopped){
         if(!open_)return Result::NoDraft;
         if(!stopped)return Result::Running;
