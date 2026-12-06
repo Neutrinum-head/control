@@ -51,10 +51,8 @@ public:
             // Clock lease is asserted by the exclusive M0 codec owner at setup.
             // It is not inferred from the message or a successful compilation.
             const ipc::Identity id{epoch_,transaction_};
-            uint8_t done[32],request[64];
             if(!configured_||!audio_clock_||!rx_idle||tone->sample_rate!=neptun_audio::sample_rate||
-               tone->duration_ms!=10||!wire_.snapshot(ipc::Kind::Request,id,request,sizeof request)||
-               !wire_.snapshot(ipc::Kind::Completion,id,done,sizeof done)||done[24]!=uint8_t(ipc::Status::Complete)){
+               tone->duration_ms!=10||!neptun_indicator::audio_ack::tone_ready(shared_memory.bb_data.data,512,id)){
                 fault_=true;return;
             }
             const bool played=neptun_audio::play(tone->freq,true,audio_clock_)==neptun_audio::ToneStatus::Complete;
@@ -143,7 +141,11 @@ private:
         if(!bt::serve(producer_,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
             fault_=true;return;
         }
-        if(rails&&!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,next,rails,true,true)){fault_=true;return;}
+        if(diag::valid(last_diag_)){
+            if(!diag::publish(shared_memory.bb_data.data,512,next,last_diag_)){fault_=true;return;}
+        }else if(rails&&!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,next,rails,true,true)){
+            fault_=true;return;
+        }
         selected->cursor=bp::advance(slice,logical.stop);
         ++transaction_;
     }

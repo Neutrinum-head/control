@@ -53,5 +53,24 @@ int main(){
     raw.rails=2049;assert(!d::publish(shared,sizeof shared,client.identity(),raw));
     raw.rails=1;assert(d::publish(shared,sizeof shared,client.identity(),raw));
     assert(d::collect(shared,sizeof shared,client.identity(),got_diag)&&got_diag.rails==1);
+    // ND may retire the request before M0 collects the result or emits audio.
+    assert(!a::tone_ready(shared,sizeof shared,client.identity()));
+    assert(client.submit(request)&&producer.accept(got));
+    id=client.identity();r.sequence=4;assert(producer.complete(Status::Complete,&r,true));
+    raw.rails=0;assert(d::publish(shared,sizeof shared,id,raw));
+    assert(d::collect(shared,sizeof shared,id,got_diag)&&a::tone_ready(shared,sizeof shared,id));
+    assert(!a::tone_ready(shared,sizeof shared,{id.epoch,id.transaction+1}));
+    for(size_t i=0;i<64;++i){shared[256+i]^=1;assert(!a::tone_ready(shared,sizeof shared,id));shared[256+i]^=1;}
+    assert(client.collect(true,r,status)&&status==Status::Complete);
+    assert(a::publish(shared,sizeof shared,id,900,true)&&a::collect(shared,sizeof shared,id,900));
+    assert(!d::collect(shared,sizeof shared,id,got_diag)&&!a::tone_ready(shared,sizeof shared,id));
+    assert(client.submit(request)&&producer.accept(got));
+    id=client.identity();assert(!d::collect(shared,sizeof shared,id,got_diag));
+    assert(producer.complete(Status::NoData,nullptr,true));
+    raw.rails=17;assert(d::publish(shared,sizeof shared,id,raw));
+    assert(d::collect(shared,sizeof shared,id,got_diag)&&got_diag.rails==17);
+    assert(!a::tone_ready(shared,sizeof shared,id)&&!a::publish(shared,sizeof shared,id,900,true));
+    assert(client.collect(true,r,status)&&status==Status::NoData);
+    std::puts("A08_DIAGNOSTIC_PIGGYBACK_HOST_PASS");
     std::puts("A08_AUDIO_ACK_HOST_PASS");
 }

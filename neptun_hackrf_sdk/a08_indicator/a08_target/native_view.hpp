@@ -31,7 +31,7 @@ public:
     explicit NativeView(Actions actions);
     std::string title() const override;
     void focus() override;
-    void set_profile(std::string_view name,bool running,unsigned bank=0);
+    void set_profile(std::string_view name,bool running,unsigned bank=4);
     void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails=0,uint16_t peaks=0);
     void clear(unsigned slot);
     void update_meter(unsigned slot,const model::ViewRecord& record,uint16_t rails,uint16_t peaks){
@@ -57,5 +57,6 @@ private:
     Row rows_[geom::visible_rows];
     LocalButton run_{{0,0,0,0},""},settings_{{0,0,0,0},""},profiles_{{0,0,0,0},""},volume_{{0,0,0,0},""};
     bool running_{};
+    uint8_t bank_{};
 };
 }

@@ -120,7 +120,8 @@ void NativeView::dispatch(LocalButton& b){
 std::string NativeView::title() const{return "n-INDICATOR";}
 void NativeView::focus(){run_.focus();}
 void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
-    char line[48];line[0]='P';line[1]=char('1'+bank);line[2]=' ';
+    if(bank<4)bank_=uint8_t(bank);
+    char line[48];line[0]='P';line[1]=char('1'+bank_);line[2]=' ';
     label(line+3,sizeof line-3,name);profile_.set_text(line);
     if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
 }

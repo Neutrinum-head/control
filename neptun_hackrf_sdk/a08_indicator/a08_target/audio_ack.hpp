@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "ipc_shared.hpp"
+#include "rf_diag.hpp"
 namespace neptun_indicator::audio_ack {
 namespace w=neptun_ipc;
 // Only after a complete, synchronously collected CORE transaction. The
@@ -23,13 +24,26 @@ inline bool valid(const uint8_t (&p)[size],w::Identity id,uint32_t hz){
     for(size_t i=24;i<60;++i)if(p[i])return false;
     return true;
 }
-inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz,bool ok,bool overload=false){
+// A completed capture may already have retired its request into a checked
+// diagnostic record. Neither path authorizes sound on NoData or wrong identity.
+inline bool tone_ready(volatile uint8_t* b,size_t extent,w::Identity id){
     if(!b||extent!=512||!id.epoch||!id.transaction)return false;
     w::SharedWindow wire(b,extent);
-    uint8_t old[64],done[32];
-    if(!wire.snapshot(w::Kind::Request,id,old,sizeof old)||
-       !wire.snapshot(w::Kind::Completion,id,done,sizeof done)||
-       done[24]!=uint8_t(overload?w::Status::NoData:w::Status::Complete))return false;
+    uint8_t done[32],request[64];
+    if(!wire.snapshot(w::Kind::Completion,id,done,sizeof done)||done[24]!=uint8_t(w::Status::Complete))return false;
+    if(wire.snapshot(w::Kind::Request,id,request,sizeof request))return true;
+    rf_diag::Stats raw{};
+    return rf_diag::collect(b,extent,id,raw)&&!raw.rails;
+}
+inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz,bool ok,bool overload=false){
+    if(!b||extent!=512||!id.epoch||!id.transaction)return false;
+    if(overload){
+        w::SharedWindow wire(b,extent);
+        uint8_t old[64],done[32];
+        if(!wire.snapshot(w::Kind::Request,id,old,sizeof old)||
+           !wire.snapshot(w::Kind::Completion,id,done,sizeof done)||
+           done[24]!=uint8_t(w::Status::NoData))return false;
+    }else if(!tone_ready(b,extent,id))return false;
     uint8_t p[size];encode(p,id,hz,ok);
     if(overload){if(!hz||hz>2048)return false;p[2]='O';w::put32(p+60,w::checksum(p+1,59));p[0]=0xa9;}
     auto* dst=b+w::window_offset+w::request_offset;

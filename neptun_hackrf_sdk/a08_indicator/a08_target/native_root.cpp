@@ -257,23 +257,23 @@ private:
         }
         const auto begin=now;
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,slice.start,slice.stop},owned_)||
-           !clock_now(now)||!controller_.sound(s.audio)){
+           !clock_now(now)){
             fail_live();return;
         }
+        // Snapshot the retired request before collect may emit a tone ACK.
+        if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),diagnostics_[j])||
+           diagnostics_[j].rate!=rate)diagnostics_[j].rate=0;
+        if(!controller_.sound(s.audio)){fail_live();return;}
         // Completion is synchronous, so capture lies within this local
         // bracket. Use the conservative oldest bound for freshness only.
         const bool fresh=controller_.collect(true,{true,begin},now,s.max_age_us);
         if(controller_.state()==gate::State::Fault){fail_live();return;}
         records_[j]=fresh?controller_.view():empty_record();
-        rails_[j]=fresh?0:aa::overload_count(shared_memory.bb_data.data,512,controller_.transaction_identity());
+        rails_[j]=fresh?0:diagnostics_[j].rate?uint16_t(diagnostics_[j].rails):
+            aa::overload_count(shared_memory.bb_data.data,512,controller_.transaction_identity());
         if(rails_[j])records_[j].record.identity.end_us=begin;
-        diagnostics_[j].rate=0;
         last_band_[j]=fresh?records_[j].record.row.absolute:neptun_indicator::presentation::unavailable;
-        // CORE result and any audio drain ACK are already collected. Only now
-        // request the private diagnostic snapshot in the retired request slot.
-        baseband::spectrum_streaming_stop();
         if(!image_idle()){fail_live();return;}
-        if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),diagnostics_[j])||diagnostics_[j].rate!=rate)diagnostics_[j].rate=0;
         const auto& row=records_[j].record.row;
         if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
             const uint32_t tick=chTimeNow();
