@@ -110,7 +110,7 @@ void NativeView::dispatch(LocalButton& b){
     const Command cmd=id==18?Command::Run:id==19?Command::Settings:id==20?Command::Profiles:id==21?Command::Volume:Command::Page;
     actions_.request(actions_.context,cmd,0);
 }
-std::string NativeView::title() const{return "NEPTUN INDICATOR";}
+std::string NativeView::title() const{return "n-INDICATOR";}
 void NativeView::focus(){run_.focus();}
 void NativeView::set_profile(std::string_view name,bool running){
     char line[48]{};label(line,sizeof line,name);profile_.set_text(line);
