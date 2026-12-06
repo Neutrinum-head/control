@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Install only HUNTER M0 into already prepared F7-F3 build workspace."""
+from pathlib import Path
+import shutil
+sdk=Path(__file__).resolve().parent
+root=sdk.parent
+m0=Path("mayhem/firmware/application/external/neptun_ui_lab")
+assert (m0/"main.cpp").read_bytes()==(root/"a04_f7_f3/main.cpp").read_bytes()
+for name in ("main.cpp","lab_features.hpp","profile_csv.hpp"):
+    shutil.copyfile(sdk/name,m0/name)
+print("HUNTER NATIVE M0 PREPARED; F7 M4 AND WIRE UNCHANGED")
