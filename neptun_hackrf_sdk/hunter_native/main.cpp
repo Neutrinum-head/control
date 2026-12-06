@@ -21,10 +21,10 @@
 #include <cmath>
 #include <complex>
 #include <limits>
-#include "lab_features.hpp"
-#include "profile_csv.hpp"
 static_assert(CH_DBG_ENABLED,"fail-stop must not compile out");
 namespace ui::external_app::neptun_ui_lab {
+#include "lab_features.hpp"
+#include "profile_csv.hpp"
 #include "spectrum_wire.hpp"
 #include "rx_result.hpp"
 #include "channel_config.hpp"
@@ -39,6 +39,7 @@ public:
     }
     neptun_module::Trace& trace(){return trace_;}
     void live_changed(){set_dirty();}
+    void invalidate(){trace_.freeze();for(auto& c:columns_)c.valid=false;set_dirty();}
     void paint(Painter& p) override {
         const auto r=screen_rect();const int ox=r.left(),oy=r.top();
         p.fill_rectangle(r,Color::black());
@@ -73,7 +74,7 @@ private:
     uint8_t saved_lna_{0},saved_vga_{0};
     bool saved_amp_{false};
     neptun_config::Channel channel_{},draft_{};
-    hunter_bench::Profile profile_{89000,109000,16,16,30};
+    hunter_bench::Profile profile_{};
     uint8_t draft_threshold_{30};
     unsigned edit_field_{0},slot_{0},file_no_{0};
     neptun_module::Grid grid_{};
@@ -129,6 +130,9 @@ M4LabView::M4LabView(NavigationView& nav){
     add_children({&preview_header,&range_,&plot,&frame_line,&event_,&status,&note,&field_,
                   &start_button,&stop_button,&exit_button,&set_,&next_,&minus_,&plus_,&save_,&load_,&csv_,&clear_});
     draft_=channel_;
+    volatile hunter_bench::Profile* initial=&profile_;
+    initial->start_khz=channel_.start_khz;initial->stop_khz=channel_.stop_khz;
+    initial->lna=channel_.lna;initial->vga=channel_.vga;initial->threshold=30;
     start_button.on_select=[this](Button&){measure_live();};
     stop_button.on_select=[this](Button&){disable_live_radio();status.set("STOPPED / NOT LIVE");};
     exit_button.on_select=[&nav](Button&){nav.pop();};
@@ -176,7 +180,7 @@ void M4LabView::edit(int d){
 void M4LabView::apply(){
     const hunter_bench::Profile p{draft_.start_khz,draft_.stop_khz,draft_.lna,draft_.vga,draft_threshold_};
     if(!hunter_bench::valid(p)||!neptun_config::valid_request(draft_)){status.set("INVALID / EDIT");return;}
-    profile_=p;channel_=draft_;setup_=false;
+    profile_=p;channel_=draft_;setup_=false;plot.invalidate();
     event_.set("NO OBSERVATION");status.set("APPLIED / RF OFF");refresh();
 }
 const char* M4LabView::live_block_reason() const {

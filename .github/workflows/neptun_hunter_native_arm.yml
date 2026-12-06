@@ -610,6 +610,14 @@ jobs:
       - name: F7 regression import exclusion
         run: |
           python3 -c 'import json; r=json.load(open("evidence/import_audit/prebuild_report.json")); assert not set(r["candidate_imports"]) & {"_ZN5radio20set_tuning_frequencyExb","__aeabi_lasr"}; print("F7_LINK_REGRESSION_IMPORTS_ABSENT")'
+      - name: HUNTER read-only candidate section evidence
+        run: |
+          set -euo pipefail
+          readelf -SW evidence/import_audit/candidate.o > evidence/HUNTER_sections.txt
+          readelf -rW evidence/import_audit/candidate.o > evidence/HUNTER_relocations.txt
+          readelf -x .rodata evidence/import_audit/candidate.o > evidence/HUNTER_rodata.txt 2>&1 || true
+          cat evidence/HUNTER_rodata.txt
+          grep -E '\\.rodata([[:space:]]|$)|hunter_bench' evidence/HUNTER_relocations.txt || true
       - name: PRE-BUILD SECTION PLACEMENT AUDIT
         id: placement_gate
         run: |
