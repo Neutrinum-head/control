@@ -46,6 +46,7 @@ private:
     void bind(LocalButton& button,geom::Region r,int16_t id);
     void dispatch(LocalButton& button);
     static void selected(void* owner,LocalButton& button);
+    static void volume_rotated(void*,LocalButton&,int32_t);
     Actions actions_{};
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
