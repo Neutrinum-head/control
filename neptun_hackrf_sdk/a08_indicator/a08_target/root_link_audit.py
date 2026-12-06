@@ -32,7 +32,7 @@ m=root/"build/firmware/application/application.map"
 hits=re.findall(r"^\.external_app_neptun_indicator\s*\n\s+0x[0-9a-fA-F]+\s+(0x[0-9a-fA-F]+)",m.read_text(),re.M)
 assert len(hits)==1,"linked target section not unique"
 size=int(hits[0],16)
-assert 84<=size<=32768,"linked region invalid"
+assert 84<=size<=32768 and size%4==0,"linked region size/alignment invalid"
 r={"status":"LINKED_ROOT_OBJECT_MATCH","actual_object_sha256":b["sha256"],"preflight_sha256":a["sha256"],"linked_m0_bytes":size,"linked_m0_reserve":32768-size,"scope":"M0 linked controller; full package and runtime require separate evidence"}
 (ev/"root_link_budget.json").write_text(json.dumps(r,indent=2)+"\n")
 print(json.dumps(r,indent=2))
