@@ -10,13 +10,37 @@ struct Config {uint8_t rate{},dc{},average{};};
 inline bool valid(Config c){return c.rate<=2&&c.dc<=2&&c.average<=3;}
 inline uint32_t sample_rate(Config c){return 20000000u>>c.rate;}
 inline unsigned blocks(Config c){return 1u<<c.average;}
+inline uint32_t max_width(Config c){return sample_rate(c)/(c.dc==2?5u:2u);}
+inline uint32_t min_width(Config c){return (sample_rate(c)+255u)/256u;}
+// Configuration is a preferred rate. Narrow measurements use a lower
+// supported rate, without rewriting the user profile.
+inline Config effective(uint64_t width,Config c){
+    while(c.rate<2&&width<min_width(c))++c.rate;
+    return c;
+}
+inline uint32_t filter_width(uint64_t width,Config c){
+    return width<min_width(c)?min_width(c):uint32_t(width);
+}
+struct Slice {uint64_t start,stop;};
+// Preconditions: validated logical endpoints and RF configuration.
+// The cursor is zero at START/wrap, otherwise the previous slice end.
+// Balanced last pair prevents an arbitrarily short remainder.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline Slice slice(uint64_t lo,uint64_t hi,uint64_t cursor,Config c){
+    const uint64_t start=cursor?cursor:lo;
+    const uint64_t left=hi-start;
+    const uint32_t cap=max_width(c);
+    return {start,left<=cap?hi:start+(left<2u*cap?(left+1u)/2u:cap)};
+}
+inline uint64_t advance(Slice s,uint64_t hi){return s.stop==hi?0:s.stop;}
 inline bool supported(uint64_t width,Config c){
     if(!valid(c))return false;
-    const auto fs=sample_rate(c);
-    return width>=(fs+255)/256&&width<=(c.dc==2?fs/5:fs/2);
+    return width>=min_width(c)&&width<=max_width(c);
 }
 inline int32_t shift(uint64_t start,uint64_t stop,Config c={}){
-    if(c.dc!=2||start>=stop||stop>max_hz||!supported(stop-start,c))return 0;
+    if(c.dc!=2||start>=stop||stop>max_hz||!valid(c)||stop-start>max_width(c))return 0;
     const uint64_t center=start+(stop-start)/2;
     return center>=sample_rate(c)/8?offset_bins:-offset_bins;
 }
