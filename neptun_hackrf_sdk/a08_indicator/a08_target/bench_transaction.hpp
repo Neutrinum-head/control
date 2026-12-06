@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "ipc_transaction.hpp"
+#include "band_plan.hpp"
 #include "../a08_5/presentation_adapter.hpp"
 
 namespace neptun_indicator::bench_transaction {
@@ -42,6 +43,7 @@ struct Context {
     bool qualified_background{};
     uint32_t applied_sample_rate{};
     PulseMemory* pulse{};
+    const band_plan::Slice* expected_slice{};
 };
 // Transcode only finite levels supported by the pinned CORE wire. In
 // particular zero-power (-infinity) is NOT an invented finite level.
@@ -89,7 +91,9 @@ bool serve(wire::IndicatorProducer& producer,ch::State& channel,uint64_t& sequen
     if(!context.owned_and_authorized||!context.applied_sample_rate||
        !ticket.epoch||ticket.profile_generation!=request.profile||ticket.id!=request.channel||
        cfg.range.start<0||cfg.range.stop<0||
-       uint64_t(cfg.range.start)!=request.start_hz||uint64_t(cfg.range.stop)!=request.stop_hz||
+       (context.expected_slice?context.expected_slice->start:uint64_t(cfg.range.start))!=request.start_hz||
+       (context.expected_slice?context.expected_slice->stop:uint64_t(cfg.range.stop))!=request.stop_hz||
+       request.start_hz<uint64_t(cfg.range.start)||request.stop_hz>uint64_t(cfg.range.stop)||
        sequence==UINT64_MAX)
         return producer.complete(wire::Status::Fault,nullptr,false);
     bm::Block block{};
