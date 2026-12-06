@@ -25,27 +25,12 @@ struct SetupCursor {
     unsigned next(int d)const{return d<0?(index?index-1:count-1):(index+1==count?0:index+1);}
     unsigned vertical(int d)const{return hit(right(index)?int(width/2):0,(int(row(index))+d)*16);}
 };
-inline const char* setup_label(unsigned id){
-    switch(id){
-    case 4:return "RF AMP";
-    case 5:return "WINDOW";
-    case 6:return "AVERAGE";
-    case 10:return "FFT SIZE";
-    case 11:return "CAL MODE";
-    case 12:return "REF MHz";
-    case 13:return "INPUT dBm";
-    case 14:return "ADD CAL";
-    case 16:return "AUTO PEAK";
-    case 20:return "M1";
-    case 21:return "M2";
-    case 22:return "H1";
-    case 23:return "H2";
-    case 25:return "CSV FILE";
-    case 26:return "VIEW SAVED";
-    case 27:return "COMPARE";
-    case 28:return "CLEAR COMPARE";
-    case 29:return "CLEAR";
-    default:return "INVALID";
-    }
-}
+// Fixed packed labels and byte offsets, in the application-owned namespace.
+// No switch-to-pointer table, anonymous string section or pointer relocations.
+static constexpr char setup_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_labels"),used))=
+    "RF AMP\0" "WINDOW\0" "AVERAGE\0" "FFT SIZE\0" "AUTO PEAK\0" "M1\0" "M2\0" "H1\0" "H2\0" "CAL MODE\0" "REF MHz\0" "INPUT dBm\0" "ADD CAL\0" "CLEAR\0" "CSV FILE\0" "VIEW SAVED\0" "COMPARE\0" "CLEAR COMPARE\0";
+static constexpr uint8_t setup_label_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_label_offsets"),used))={0,7,14,22,31,41,44,47,50,53,62,70,80,88,94,103,114,122};
+static_assert(sizeof(setup_label_offsets)==SetupCursor::count);
+static_assert(sizeof(setup_labels)<=256);
+inline const char* setup_label(unsigned index){return setup_labels+setup_label_offsets[index<SetupCursor::count?index:0];}
 }

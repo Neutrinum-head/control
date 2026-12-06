@@ -333,7 +333,7 @@ public:
 class M4LabView;
 class SetupGrid final:public Widget {
 public:
-    explicit SetupGrid(M4LabView& owner):owner_{owner}{set_parent_rect({4,0,232,256});set_focusable(true);}
+    explicit SetupGrid(M4LabView& owner):Widget{Rect{4,0,232,256}},owner_{owner}{set_focusable(true);}
     void reset();
     void paint(Painter& p) override;
     void on_focus() override {set_dirty();}
@@ -846,7 +846,7 @@ __attribute__((noipa)) void SetupGrid::paint(Painter& p){
     using C=neptun_a05::SetupCursor;
     const auto r=screen_rect();const int x=r.left(),y=r.top();
     const auto& o=owner_;const auto& c=o.channel_;
-    const auto font=style().font;
+    const auto& font=style().font;
     const Style label{font,Color::black(),Color::cyan()};
     const Style value{font,Color::black(),Color::yellow()};
     const Style active{font,Color::yellow(),Color::black()};
@@ -858,7 +858,7 @@ __attribute__((noipa)) void SetupGrid::paint(Painter& p){
         const unsigned id=C::field_at(i);
         const int left=x+(C::right(i)?116:0),top=y+16+int(C::row(i))*16;
         const int vx=left+(C::pair(i)?64:144),vw=C::pair(i)?52:88;
-        p.draw_string(Point{left,top},label,local_view(neptun_a05::setup_label(id)));
+        p.draw_string(Point{left,top},label,local_view(neptun_a05::setup_label(i)));
         l.len=0;
         if(id==4)l.str(c.amp?"ON":"OFF");
         else if(id==5)l.str(c.hann==0?"RECT":c.hann==1?"HANN":"FLAT TOP");
