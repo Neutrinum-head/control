@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "profile_setup_wire.hpp"
+#include "scale_calibration.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -70,5 +71,19 @@ int main(){
         assert(settings_validation::compact(s,0,7000000000LL)==channel::valid(s,0,7000000000LL));++compared;
     }
     std::printf("A08_COMPACT_VALIDATOR_EQUIVALENCE_PASS %u\n",compared);
+    channel::Settings scales{};
+    namespace cal=scale_calibration;
+    cal::Noise z{};
+    for(unsigned i=0;i<31;++i)z.observe(-520,-396,true);
+    assert(!z.ready()&&!z.apply(scales));
+    z.observe(-510,-390,true);assert(z.ready()&&z.apply(scales));
+    assert(scales.avg_scale.low==-50&&scales.act_scale.low==-38);
+    assert(std::abs(cal::high(scales.avg_scale))<1e-9&&std::abs(cal::high(scales.act_scale))<1e-9);
+    assert(neptun_indicator::led({true,-51},scales.avg_scale).lit==0);
+    assert(neptun_indicator::led({true,0},scales.avg_scale).lit==60);
+    assert(cal::bounds(scales.avg_scale,-50,-2.5)&&std::abs(cal::high(scales.avg_scale)+2.5)<1e-9);
+    assert(!cal::bounds(scales.avg_scale,-2,-2.5));
+    z.observe(-510,-390,false);assert(!z.ready()&&!z.apply(scales));
+    std::puts("A08_SCALE_CALIBRATION_HOST_PASS");
     std::puts("A08_PROFILE_SETUP_WIRE_HOST_PASS");
 }
