@@ -6,6 +6,17 @@ using namespace neptun_indicator;
 namespace d=band_moments;
 static double mean(const bounded::Block& b){return double(b.sum_power)/b.count;}
 int main(){
+    double worst=0;
+    for(unsigned i=0;i<=65536;++i){
+        const float x=0.7853981633974483f*float(i)/65536.0f;
+        const double ref=std::tan(double(x));
+        const double got=d::prewarp(x);
+        assert(std::isfinite(got)&&got>=0);
+        if(i)worst=std::max(worst,std::abs(got-ref)/ref);
+        else assert(got==0);
+    }
+    assert(worst<5e-7);
+    std::printf("A08_PREWARP_REFERENCE_PASS max_relative=%.9g\n",worst);
     d::Workspace ws{};bounded::Block b{};
     static_assert(sizeof(ws)==56,"no FFT workspace");
     const auto cw=[](unsigned){return IQ8{40,0};};
