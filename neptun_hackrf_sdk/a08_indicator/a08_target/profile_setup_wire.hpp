@@ -9,6 +9,7 @@
 #include "ipc_shared.hpp"
 #include "band_plan.hpp"
 #include <cstring>
+#include <type_traits>
 namespace neptun_indicator::profile_setup {
 namespace c=neptun_indicator::channel;
 namespace w=neptun_ipc;
@@ -17,6 +18,17 @@ constexpr uint8_t ready=0xa6;
 static_assert(sizeof(double)==8 && std::numeric_limits<double>::is_iec559,"binary64");
 struct Identity {uint64_t epoch{};uint32_t index{},count{};bool audio_clock{};band_plan::Config rf{};};
 inline bool valid(Identity i){return i.epoch&&i.count&&i.index<i.count&&band_plan::valid(i.rf);}
+static_assert(std::is_standard_layout<c::Settings>::value,"Settings byte offsets");
+template<size_t N,typename T> constexpr uint8_t wire_offset(){
+    static_assert(N<=UINT8_MAX&&std::is_same<T,double>::value,"binary64 offset");return uint8_t(N);
+}
+#define NEPTUN_OFFSET(field) wire_offset<offsetof(c::Settings,field),decltype(c::Settings{}.field)>()
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.wire_offsets"),used))
+#endif
+static constexpr uint8_t wire_offsets[]={NEPTUN_OFFSET(response.avg.attack),NEPTUN_OFFSET(response.avg.release),NEPTUN_OFFSET(response.act.attack),NEPTUN_OFFSET(response.act.release),NEPTUN_OFFSET(background.rise),NEPTUN_OFFSET(background.fall),NEPTUN_OFFSET(comparison.threshold_db),NEPTUN_OFFSET(comparison.hysteresis_db),NEPTUN_OFFSET(peak.hold),NEPTUN_OFFSET(peak.release),NEPTUN_OFFSET(avg_scale.low),NEPTUN_OFFSET(avg_scale.step),NEPTUN_OFFSET(avg_scale.hysteresis),NEPTUN_OFFSET(act_scale.low),NEPTUN_OFFSET(act_scale.step),NEPTUN_OFFSET(act_scale.hysteresis),NEPTUN_OFFSET(tone_scale.low),NEPTUN_OFFSET(tone_scale.high),NEPTUN_OFFSET(tone_scale.min_hz),NEPTUN_OFFSET(tone_scale.max_hz),NEPTUN_OFFSET(tone_scale.squelch)};
+#undef NEPTUN_OFFSET
+static_assert(sizeof wire_offsets==21,"exact wire field count");
 inline void put_double(uint8_t* p,double v){
     uint64_t u;std::memcpy(&u,&v,sizeof u);w::put64(p,u);
 }
@@ -35,13 +47,10 @@ inline bool encode(uint8_t (&p)[bytes],Identity id,const c::Settings& s,
     w::put64(p+20,s.profile_generation);w::put64(p+28,s.id);
     w::put64(p+36,uint64_t(s.range.start));w::put64(p+44,uint64_t(s.range.stop));
     w::put64(p+52,s.max_age_us);p[60]=uint8_t(s.mode);p[61]=uint8_t(s.audio);
-    const double v[]={s.response.avg.attack,s.response.avg.release,s.response.act.attack,s.response.act.release,
-      s.background.rise,s.background.fall,s.comparison.threshold_db,s.comparison.hysteresis_db,
-      s.peak.hold,s.peak.release,s.avg_scale.low,s.avg_scale.step,s.avg_scale.hysteresis,
-      s.act_scale.low,s.act_scale.step,s.act_scale.hysteresis,s.tone_scale.low,s.tone_scale.high,
-      s.tone_scale.min_hz,s.tone_scale.max_hz,s.tone_scale.squelch};
-    static_assert(sizeof v==168,"full settings");
-    for(size_t i=0;i<21;++i)put_double(p+64+8*i,v[i]);
+    for(size_t i=0;i<sizeof wire_offsets;++i){
+        double v;std::memcpy(&v,reinterpret_cast<const uint8_t*>(&s)+wire_offsets[i],sizeof v);
+        put_double(p+64+8*i,v);
+    }
     w::put32(p+232,s.avg_scale.segments);w::put32(p+236,s.act_scale.segments);
     p[240]=id.audio_clock?1:0;p[241]=id.rf.rate;p[242]=id.rf.dc;p[243]=id.rf.average;w::put32(p+252,w::checksum(p+1,251));p[0]=ready;return true;
 }
@@ -63,12 +72,11 @@ inline bool decode(const uint8_t (&p)[bytes],Identity expected,c::Settings& out,
     s.profile_generation=w::get64(p+20);s.id=w::get64(p+28);
     s.range={int64_t(start),int64_t(stop)};s.max_age_us=w::get64(p+52);
     s.mode=static_cast<c::Mode>(p[60]);s.audio=p[61]!=0;
-    double v[21];for(size_t i=0;i<21;++i)v[i]=get_double(p+64+8*i);
-    s.response={{v[0],v[1]},{v[2],v[3]}};
-    s.background={v[4],v[5]};s.comparison={v[6],v[7]};s.peak={v[8],v[9]};
-    s.avg_scale={v[10],v[11],v[12],w::get32(p+232)};
-    s.act_scale={v[13],v[14],v[15],w::get32(p+236)};
-    s.tone_scale={v[16],v[17],v[18],v[19],v[20]};
+    for(size_t i=0;i<sizeof wire_offsets;++i){
+        const double v=get_double(p+64+8*i);
+        std::memcpy(reinterpret_cast<uint8_t*>(&s)+wire_offsets[i],&v,sizeof v);
+    }
+    s.avg_scale.segments=w::get32(p+232);s.act_scale.segments=w::get32(p+236);
     if(!settings_validation::valid(s,lo,hi))return false;
     out=s;return true;
 }
