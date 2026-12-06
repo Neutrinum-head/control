@@ -307,7 +307,7 @@ private:
     void dispatch_request(Command c,unsigned slot){
         const size_t j=page_+slot;
         if(c==Command::Run){if(running_)stop_live();else start_live();return;}
-        if(c==Command::Volume){set_profile("USE SYSTEM VOLUME",running_);return;}
+        if(c==Command::Volume)return;
         if(c==Command::Page){
             page_+=geom::visible_rows;if(page_>=active_.count)page_=0;refresh();return;
         }
