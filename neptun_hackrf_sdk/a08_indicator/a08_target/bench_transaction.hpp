@@ -18,6 +18,18 @@ struct Stamp {
 };
 // Peak excess above the mean envelope, not raw CW power. Keep only
 // qualified observations; elapsed wall time ages the display, not RF samples.
+// Bounded fast release factor. Preserve exact double math outside the
+// interval independently validated against libm; never truncate small tails.
+inline double pulse_decay(double x){
+    if(x<1e-6)return 1-x;
+    if(!(x<=16.0))return std::exp(-x);
+    float y=float(x);
+    unsigned halves=0;
+    while(y>0.125f){y*=0.5f;++halves;}
+    float p=1.0f-y*(1.0f-y*(0.5f-y*(1.0f/6-y*(1.0f/24-y*(1.0f/120)))));
+    while(halves){p*=p;--halves;}
+    return double(p);
+}
 struct PulseMemory {
     double held{};
     uint64_t peak_us{},last_us{};
@@ -33,7 +45,7 @@ struct PulseMemory {
             const double age=double(now-peak_us)*1e-6;
             const double dt=double(now-last_us)*1e-6;
             const double release=std::min(dt,std::max<double>(0.0,age-cfg.peak.hold));
-            held=excess+(held-excess)*std::exp(-release/cfg.peak.release);
+            held=excess+(held-excess)*pulse_decay(release/cfg.peak.release);
         }
         last_us=now;valid=true;return held;
     }

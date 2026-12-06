@@ -75,5 +75,20 @@ int main(){
     assert(memory.update(quiet,152000,cfg)<p);
     assert(memory.update(quiet,2000000,cfg)<0.01);
     memory.reset();assert(!memory.valid);
+    double max_abs=0,max_rel=0,previous=1;
+    for(unsigned k=0;k<=65536;++k){
+        const double x=16.0*k/65536;
+        const double got=bt::pulse_decay(x),ref=std::exp(-x);
+        assert(got>=0&&got<=1&&got<=previous+5e-7);
+        max_abs=std::max(max_abs,std::abs(got-ref));
+        max_rel=std::max(max_rel,std::abs(got-ref)/ref);
+        previous=got;
+    }
+    assert(max_abs<5e-7&&max_rel<2e-5);
+    assert(bt::pulse_decay(0)==1&&std::abs(bt::pulse_decay(1e-8)-std::exp(-1e-8))<1e-14);
+    assert(bt::pulse_decay(17)==std::exp(-17.0));
+    assert(bt::pulse_decay(100)==std::exp(-100.0));
+    assert(bt::pulse_decay(std::numeric_limits<double>::infinity())==0);
+    std::printf("A08_PULSE_DECAY_REFERENCE_PASS abs=%.9g rel=%.9g\n",max_abs,max_rel);
     std::puts("A08_BENCH_TRANSACTION_HOST_PASS");
 }
