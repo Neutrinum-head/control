@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_view.hpp"
+#include "portapack.hpp"
 #include <cstring>
 namespace ui::external_app::neptun_indicator {
 namespace pv=neptun_indicator::presentation;
@@ -75,7 +76,7 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     bind(run_,geom::button(0),18);run_.set_text("START");
     bind(settings_,geom::button(1),19);settings_.set_text("SET");
     bind(profiles_,geom::button(2),20);profiles_.set_text("PROFILE");
-    bind(volume_,geom::button(3),21);volume_.set_text("VOL");
+    bind(volume_,geom::button(3),21);volume_.bind_action(this,selected,volume_rotated);volume_.set_text("VOL");
     profile_.set_text("NO PROFILE");
 }
 void NativeView::bind(LocalButton& button,geom::Region r,int16_t id){
@@ -84,6 +85,16 @@ void NativeView::bind(LocalButton& button,geom::Region r,int16_t id){
     add_child(&button);
 }
 void NativeView::selected(void* owner,LocalButton& b){static_cast<NativeView*>(owner)->dispatch(b);}
+void NativeView::volume_rotated(void*,LocalButton& b,int32_t delta){
+    auto& rx=portapack::receiver_model;
+    if(delta){
+        const int n=int(rx.normalized_headphone_volume())+std::clamp<int32_t>(delta,-99,99);
+        rx.set_normalized_headphone_volume(uint8_t(std::clamp(n,0,99)));
+    }
+    const unsigned v=rx.normalized_headphone_volume();
+    char label[7]={'V','O','L',' ',char('0'+v/10),char('0'+v%10),0};
+    b.set_text(label);
+}
 void NativeView::dispatch(LocalButton& b){
     if(!actions_.request||b.id<0||b.id>22)return;
     const unsigned id=unsigned(b.id);
@@ -94,6 +105,7 @@ void NativeView::dispatch(LocalButton& b){
         actions_.request(actions_.context,key==0?Command::Select:key==1?Command::Audio:Command::Enable,slot);
         return;
     }
+    if(id==21){volume_rotated(this,b,0);return;}
     const Command cmd=id==18?Command::Run:id==19?Command::Settings:id==20?Command::Profiles:id==21?Command::Volume:Command::Page;
     actions_.request(actions_.context,cmd,0);
 }
