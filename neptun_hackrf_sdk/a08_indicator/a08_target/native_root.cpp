@@ -67,6 +67,7 @@ private:
     pe::Profile active_{};
     pe::Editor editor_{};
     size_t page_{},next_{},tuned_index_{};
+    uint64_t cursor_[capacity]{};
     bool owned_{},running_{},rx_enabled_{},tuned_{},audio_ready_{};
     uint32_t saved_rate_{},saved_bandwidth_{};
     int64_t saved_center_{};
@@ -135,7 +136,7 @@ private:
             if(!entries_[j].enabled)continue;
             const auto& range=entries_[j].settings.range;
             const auto width=range.stop-range.start;
-            if(!bp::supported(width,entries_[j].rf)){set_profile("CHANGE RATE/DC OR BAND",false);return;}
+            if(width<=0||!bp::valid(entries_[j].rf)){set_profile("INVALID PROFILE",false);return;}
             any=true;
         }
         if(!any){set_profile("ENABLE CHANNEL",false);return;}
@@ -165,7 +166,7 @@ private:
         rx.enable();rx_enabled_=true;
         running_=true;tuned_=false;next_=0;
         clear_diagnostics();
-        for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;}
+        for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;cursor_[j]=0;}
         refresh();
     }
     void stop_live(){
@@ -205,36 +206,30 @@ private:
                (now<v.record.identity.end_us||now-v.record.identity.end_us>entries_[j].settings.max_age_us))
                 {v=empty_record();rails_[j]=0;}
         }
+        const size_t j=tuned_?tuned_index_:enabled_from(next_);
+        const auto& e=entries_[j];
+        if(!e.enabled){tuned_=false;next_=enabled_from(next_);refresh();return;}
+        const auto& s=e.settings;
+        const auto slice=bp::slice(s.range.start,s.range.stop,cursor_[j],e.rf);
+        const auto rf=bp::effective(slice.stop-slice.start,e.rf);
+        const auto center=bp::tune(slice.start,slice.stop,rf);
+        const auto rate=bp::sample_rate(rf);
+        auto& rx=portapack::receiver_model;
         if(!tuned_){
-            const size_t j=enabled_from(next_);
-            if(!entries_[j].enabled){stop_live();return;}
-            const auto& range=entries_[j].settings.range;
-            const auto center=bp::tune(range.start,range.stop,entries_[j].rf);
-            const auto rate=bp::sample_rate(entries_[j].rf);
-            auto& rx=portapack::receiver_model;
             if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
-            if(rx.rf_amp()!=entries_[j].amp)rx.set_rf_amp(entries_[j].amp);
-            if(rx.lna()!=entries_[j].lna)rx.set_lna(entries_[j].lna);
-            if(rx.vga()!=entries_[j].vga)rx.set_vga(entries_[j].vga);
+            if(rx.rf_amp()!=e.amp)rx.set_rf_amp(e.amp);
+            if(rx.lna()!=e.lna)rx.set_lna(e.lna);
+            if(rx.vga()!=e.vga)rx.set_vga(e.vga);
             if(uint64_t(rx.target_frequency())!=center)rx.set_target_frequency(center);
             if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate){fail_live();return;}
             tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();refresh();return;
         }
-        if(chTimeNow()-settle_tick_<MS2ST(entries_[tuned_index_].settle_ms)){refresh();return;}
-        const auto j=tuned_index_;
-        next_=j+1;if(next_==active_.count)next_=0;
-        // No artificial RF settling when returning to the same enabled channel.
-        tuned_=enabled_from(next_)==j&&entries_[j].enabled;
-        if(!entries_[j].enabled){records_[j]=empty_record();rails_[j]=0;refresh();return;}
-        const auto& s=entries_[j].settings;
-        const auto center=bp::tune(s.range.start,s.range.stop,entries_[j].rf);
-        const auto rate=bp::sample_rate(entries_[j].rf);
-        auto& rx=portapack::receiver_model;
-        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate||rx.rf_amp()!=entries_[j].amp||rx.lna()!=entries_[j].lna||rx.vga()!=entries_[j].vga||!controller_.sound(false)){
+        if(chTimeNow()-settle_tick_<MS2ST(e.settle_ms)){refresh();return;}
+        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate||rx.rf_amp()!=e.amp||rx.lna()!=e.lna||rx.vga()!=e.vga||!controller_.sound(false)){
             fail_live();return;
         }
         const auto begin=now;
-        if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,uint64_t(s.range.start),uint64_t(s.range.stop)},owned_)||
+        if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,slice.start,slice.stop},owned_)||
            !clock_now(now)||!controller_.sound(s.audio)){
             fail_live();return;
         }
@@ -252,6 +247,9 @@ private:
         baseband::spectrum_streaming_stop();
         if(!image_idle()){fail_live();return;}
         if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),diagnostics_[j])||diagnostics_[j].rate!=rate)diagnostics_[j].rate=0;
+        cursor_[j]=bp::advance(slice,s.range.stop);
+        next_=j+1;if(next_==active_.count)next_=0;
+        tuned_=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop)&&enabled_from(next_)==j;
         refresh();
     }
     static void request(void* p,Command c,unsigned slot){
@@ -274,6 +272,7 @@ private:
             const auto a=pe::format_hz(e.settings.range.start);
             const auto b=pe::format_hz(e.settings.range.stop);
             char range[42]{};size_t n=0;
+            if(uint64_t(e.settings.range.stop-e.settings.range.start)>bp::max_width(e.rf))range[n++]='~';
             for(const char* x=a.data;*x&&n<19;++x)range[n++]=*x;
             range[n++]='-';
             for(const char* x=b.data;*x&&n<39;++x)range[n++]=*x;
