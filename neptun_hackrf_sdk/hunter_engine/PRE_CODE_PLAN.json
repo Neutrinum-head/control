@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "HUNTER H03-H08 offline application logic: shared Grid planning, coverage evidence, explicit baseline comparison, bounded history, view state; no hardware or ABI changes",
+  "baseline": "9822fa402d1b397a71873fcbe960e6f2b583121b",
+  "sdk_toolchain": "Existing CORE 41405e59, Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, GCC9.2.1 cache from verified H02; host C++17 O2 and UBSan, no dependency installation",
+  "api_evidence": "Inspected spectrum_module/spectrum_module.hpp Grid and Tile, neptun_core/frequency_range.hpp and hunter/event_metadata.hpp at baseline. F7-F3 main.cpp verified receiver_model setup and read/quiet checks; no use of device APIs in this stage. H02 metadata remains unchanged. CORE request 05-20261206-002 remains unanswered; HUNTER ABI not approved. Grid supplies geometry only, cannot prove RF coverage. Hardware settings/capture evidence supplied externally; no protocol recognition or raw communication content.",
+  "memory_lifecycle": "Caller-owned fixed storage for reference and history; no dynamic allocation in library; baseline changes only explicit commit from complete validated observation set, transactionally validate before copying, profile and configuration ID bind comparison; no inferred absence from invalid or incomplete observation; bounded history returns full explicitly, no silent overwrite. Separate session and reference identities. No ABI, flash, firmware, M4 or SD writes. Capacity determined by caller and later linked resource measurement.",
+  "placement_review": "Pure host code, no SDK imports; reuse Grid and existing metadata rather than copy. Exact source scan, no new exemptions; no ARM placement/size claims. Preserve old H02 workflows and place new stage in separate hunter_engine scope.",
+  "test_plan": "Plan gate before implementation; immutable guard restrict stage directory and exact new workflow. Source scan then C++17 -Wall -Wextra -Werror O2 and UBSan; regression H02 and shared Grid test; boundary >4GHz, stale, mismatch, explicit baseline, missing coverage, overflow, history full, invalid lifecycle. No detector or classifier qualification, no native PPMA. Later actual ARM and stock gates, operator HW.",
+  "rollback": "Keep H02 9822fa4 unchanged in history; revert new isolated stage commits only, preserve CORE/SDK and existing releases.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_engine/model.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_engine/test_model.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
