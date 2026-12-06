@@ -25,10 +25,10 @@ int main(){
     for(unsigned i=0;i<sizeof data;++i){data[i]^=1;assert(!decode(data,sizeof data,q));data[i]^=1;}
     assert(!encode({1,2,7,16,30},data,sizeof data));
     assert(!decode(data,sizeof data-1,q));
-    std::string csv;assert(csv_row({7100000000ULL,4294967295u,42,3},
+    std::string csv;assert(csv_row({7100000000ULL,4294967295u,42,3,Shape::Broad,7,p},
         [&](const char* s,size_t n){csv.assign(s,n);return true;}));
-    assert(csv=="7100000000,4294967295,-38,3,UNKNOWN,NOMINAL\n");
-    assert(!csv_row({1,0,81,1},[](const char*,size_t){return true;}));
+    assert(csv=="7100000000,4294967295,-38,3,BROAD,UNKNOWN,NOMINAL,7,6000000,7100000,16,16,-50\n");
+    assert(!csv_row({1,0,81,1,Shape::Unknown,1,p},[](const char*,size_t){return true;}));
     char d[20];Line l(d,sizeof d);assert(l.decimal(UINT64_MAX));
     assert(std::string(d,l.size())=="18446744073709551615"&&!l.add('x'));
     std::cout<<"HUNTER_NATIVE_LOGIC_HOST_PASS\n";

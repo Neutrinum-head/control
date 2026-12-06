@@ -2,6 +2,7 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include "lab_features.hpp"
 namespace hunter_bench {
 struct Profile { uint32_t start_khz,stop_khz; uint8_t lna,vga,threshold; };
 constexpr unsigned profile_bytes=24;
@@ -59,13 +60,31 @@ public:
 private:
     char* data_;size_t capacity_,size_{};
 };
-struct Event {uint64_t hz;uint32_t tick;uint8_t level;unsigned width;};
+struct Event {
+    uint64_t hz;
+    uint32_t tick;
+    uint8_t level;
+    unsigned width;
+    Shape shape;
+    uint32_t session;
+    Profile profile;
+};
+inline const char* shape_name(Shape s){
+    if(s==Shape::Narrow)return "NARROW";
+    if(s==Shape::Broad)return "BROAD";
+    return "UNKNOWN";
+}
 template<class Sink>
 bool csv_row(const Event& e,Sink sink){
-    if(e.level>80||!e.width)return false;
-    char bytes[100];Line l(bytes,sizeof bytes);
+    if(e.level>80||!e.width||!e.session||!valid(e.profile))return false;
+    char bytes[160];Line l(bytes,sizeof bytes);
     return l.decimal(e.hz)&&l.add(',')&&l.decimal(e.tick)&&l.add(',')&&
            (e.level==80||l.add('-'))&&l.decimal(80u-e.level)&&l.add(',')&&
-           l.decimal(e.width)&&l.literal(",UNKNOWN,NOMINAL\n")&&sink(bytes,l.size());
+           l.decimal(e.width)&&l.add(',')&&l.literal(shape_name(e.shape))&&
+           l.literal(",UNKNOWN,")&&l.literal(e.level==80?"LIMIT":"NOMINAL")&&l.add(',')&&
+           l.decimal(e.session)&&l.add(',')&&l.decimal(e.profile.start_khz)&&l.add(',')&&
+           l.decimal(e.profile.stop_khz)&&l.add(',')&&l.decimal(e.profile.lna)&&l.add(',')&&
+           l.decimal(e.profile.vga)&&l.add(',')&&l.add('-')&&l.decimal(80u-e.profile.threshold)&&
+           l.add('\n')&&sink(bytes,l.size());
 }
 }
