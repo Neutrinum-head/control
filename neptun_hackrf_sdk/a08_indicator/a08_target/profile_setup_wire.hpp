@@ -3,6 +3,9 @@
 // INDICATOR-private setup proposal: only before opening the pinned CORE session.
 // Never read or write this record during a pending CORE transaction.
 #include "settings_validation.hpp"
+#if defined(__ARM_ARCH_6M__)
+#include "profile_editor.hpp"
+#endif
 #include "ipc_shared.hpp"
 #include "band_plan.hpp"
 #include <cstring>
@@ -52,7 +55,11 @@ inline bool decode(const uint8_t (&p)[bytes],Identity expected,c::Settings& out,
     for(size_t i=244;i<252;++i)if(p[i])return false;
     const auto start=w::get64(p+36),stop=w::get64(p+44);
     if(start>uint64_t(INT64_MAX)||stop>uint64_t(INT64_MAX))return false;
+    #if defined(__ARM_ARCH_6M__)
+    c::Settings s=profiles::entry_defaults().settings;
+    #else
     c::Settings s{};
+    #endif
     s.profile_generation=w::get64(p+20);s.id=w::get64(p+28);
     s.range={int64_t(start),int64_t(stop)};s.max_age_us=w::get64(p+52);
     s.mode=static_cast<c::Mode>(p[60]);s.audio=p[61]!=0;
