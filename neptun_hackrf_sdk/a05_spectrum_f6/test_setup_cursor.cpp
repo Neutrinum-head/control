@@ -2,22 +2,37 @@
 #include <cstdint>
 #include <cassert>
 #include <iostream>
-#include "channel_config.hpp"
-#include "../neptun_core/frequency_range.hpp"
-#include "spectrum_controls.hpp"
 #include "setup_cursor.hpp"
 int main(){
- using namespace neptun_a05;
+ using neptun_a05::SetupCursor;
+ using neptun_a05::setup_label;
+ constexpr unsigned ids[]={4,5,6,10,16,20,21,22,23,11,12,13,14,29,25,26,27,28};
+ static_assert(sizeof(ids)/sizeof(ids[0])==SetupCursor::count);
  SetupCursor c;
- const unsigned radio[]={4,5,6,10,14,16,20,21,22,23};
- for(unsigned id:radio){assert(c.field()==id);assert(*setup_label(id,false));c.step(1);}
- assert(c.index==0);c.step(-1);assert(c.field()==23);
- c.open(SetupPage::Cal);
- for(unsigned i=11;i<=14;++i){assert(c.field()==i);assert(*setup_label(i,true));c.step(1);}
- assert(c.index==0);
- c.open(SetupPage::Csv);
- for(unsigned i=25;i<=28;++i){assert(c.field()==i);assert(*setup_label(i,false));c.step(1);}
- assert(c.index==0);c.step(-1);assert(c.field()==28);
- c.open(SetupPage::Radio);assert(c.field()==4);
- std::cout<<"F6 NATIVE SET CURSOR HOST PASS\n";
+ unsigned hits[SetupCursor::count]={};
+ for(unsigned i=0;i<SetupCursor::count;++i){
+     assert(c.index==i&&c.field()==ids[i]&&*setup_label(ids[i]));
+     unsigned x=SetupCursor::right(i)?116:0,y=SetupCursor::row(i)*16;
+     assert(SetupCursor::hit(x,y)==i);
+     assert(SetupCursor::hit(x+(SetupCursor::pair(i)?115:231),y+15)==i);
+     c.select(c.next(1));
+ }
+ assert(c.index==0);c.select(c.next(-1));assert(c.index==17);
+ assert(c.vertical(1)==SetupCursor::count);
+ c.reset();assert(c.vertical(-1)==SetupCursor::count);
+ for(int y=0;y<int(SetupCursor::height);++y)for(int x=0;x<int(SetupCursor::width);++x){
+     auto i=SetupCursor::hit(x,y);assert(i<SetupCursor::count);
+     assert(SetupCursor::row(i)==unsigned(y)/16);++hits[i];
+ }
+ for(unsigned i=0;i<SetupCursor::count;++i){
+     assert(hits[i]==(SetupCursor::pair(i)?116u:232u)*16);
+     c.select(i);assert(c.field()==ids[i]);assert(!c.select(i));
+     for(int d:{-1,1}){auto v=c.vertical(d);if(v<SetupCursor::count)assert(int(SetupCursor::row(v))==int(SetupCursor::row(i))+d);}
+ }
+ assert(SetupCursor::hit(-1,0)==SetupCursor::count);
+ assert(SetupCursor::hit(232,0)==SetupCursor::count);
+ assert(SetupCursor::hit(0,-1)==SetupCursor::count);
+ assert(SetupCursor::hit(0,240)==SetupCursor::count);
+ assert(!c.select(SetupCursor::count)&&c.index==17);
+ std::cout<<"F6 DIRECT SET GRID HOST PASS: 18 fields / 55680 hit points\n";
 }

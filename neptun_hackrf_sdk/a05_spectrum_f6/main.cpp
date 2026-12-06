@@ -330,18 +330,23 @@ public:
     __attribute__((noipa)) CompactButton(Rect r,const char* title):Button{r,title,false}{}
     __attribute__((noipa)) ~CompactButton() override {}
 };
-class SetupEditButton final:public CompactButton {
+class M4LabView;
+class SetupGrid final:public Widget {
 public:
-    explicit SetupEditButton(int& pending):CompactButton{{4,104,232,44},"EDIT / ROTATE"},pending_{pending}{}
-    ~SetupEditButton() override {}
-    bool on_encoder(const EncoderEvent e) override {
-        const int d=e>32?32:e< -32?-32:int(e);
-        pending_+=d;
-        if(pending_>32)pending_=32;else if(pending_< -32)pending_=-32;
-        return true;
-    }
+    explicit SetupGrid(M4LabView& owner):owner_{owner}{set_parent_rect({4,0,232,256});set_focusable(true);}
+    void reset();
+    void paint(Painter& p) override;
+    void on_focus() override {set_dirty();}
+    void on_blur() override {set_dirty();}
+    void on_show() override {set_dirty();}
+    bool on_key(const KeyEvent e) override;
+    bool on_encoder(const EncoderEvent e) override;
+    bool on_touch(const TouchEvent e) override;
 private:
-    int& pending_;
+    M4LabView& owner_;
+    unsigned pressed_{neptun_a05::SetupCursor::count};
+    bool armed_{false};
+    void choose(unsigned index);
 };
 class M4LabView final : public View {
 public:
@@ -350,8 +355,9 @@ public:
     M4LabView& operator=(const M4LabView&)=delete;
     ~M4LabView() override {shutdown_owned();if(settings_pending_)save_settings();}
     std::string title() const override {return "n-SPECTR";}
-    void focus() override {if(setup_)setup_edit.focus();else start_button.focus();}
+    void focus() override {if(setup_)setup_grid.focus();else start_button.focus();}
 private:
+    friend class SetupGrid;
     LabState state_{LabState::Cold};
     bool owned_{false};
     uint32_t seq_{0},gaps_{0};
@@ -393,8 +399,6 @@ private:
     bool cal_clear_{false};
     neptun_a05::SetupCursor setup_cursor_{};
     int setup_delta_{0};bool setup_select_{false};
-    void setup_page(neptun_a05::SetupPage page);
-    void setup_step(int d);
     void setup_queue(int d);
     void setup_open();
     void setup_refresh();
@@ -403,14 +407,8 @@ private:
     neptun_a05::Markers markers_{};
     void save_measurement();
     __attribute__((noipa)) void csv_status(const char* s){if(setup_)text_literal(setup_result,s);else set_note(s);}
-    Text setup_header{{4,8,232,16}};
-    Text setup_name{{4,48,232,16}};
-    Text setup_value_text{{4,76,232,16}};
-    Text setup_info{{4,216,232,16}};
-    SetupEditButton setup_edit{setup_delta_};
-    CompactButton setup_prev{{4,156,112,36},"PREV"};
-    CompactButton setup_next{{124,156,112,36},"NEXT"};
-    Text setup_result{{4,260,232,16}};
+    SetupGrid setup_grid{*this};
+    Text setup_result{{4,272,232,16}};
     CompactButton setup_save{{124,278,112,26},"CSV"};
     CompactButton setup_button{{63,278,55,26},"SET"};
     const char* live_block_reason() const;
@@ -452,10 +450,7 @@ private:
 };
 M4LabView::M4LabView(NavigationView& nav):nav_{nav}{
     add_children({&frame_line,&plot,&start_button,&exit_button,
-                  &setup_result,&setup_save,&setup_button,
-                  &setup_header,&setup_name,&setup_value_text,&setup_info,&setup_edit,&setup_prev,&setup_next});
-    bind_button(setup_edit);
-    bind_button(setup_prev);bind_button(setup_next);
+                  &setup_result,&setup_save,&setup_button,&setup_grid});
     bind_button(setup_button);
     bind_button(setup_save);
     bind_button(start_button);
@@ -470,33 +465,31 @@ __attribute__((noipa,flatten)) void M4LabView::bind_button(Button& b){
     b.on_select=[this](Button& button){button_selected(button);};
 }
 __attribute__((noipa)) void M4LabView::button_selected(Button& b){
-    if(&b==&setup_edit){if(setup_&&!plot.keypad_active())setup_select_=true;}
-    else if(&b==&setup_prev){setup_step(-1);}
-    else if(&b==&setup_next){setup_step(1);}
-    else if(&b==&setup_button){if(setup_)setup_queue(1);else setup_open();}
+    if(&b==&setup_button){if(!setup_)setup_open();}
     else if(&b==&exit_button){if(setup_)setup_close();else if(state_!=LabState::Error)nav_.pop();}
     else if(&b==&setup_save){
-        if(setup_){setup_page(neptun_a05::SetupPage::Csv);return;}
+        if(setup_)return;
         if(live_running_){if(record_open_){set_note("CSV BUSY");return;}stop_live();}
         save_measurement();
     }
-    else if(&b==&start_button){if(setup_)setup_queue(-1);else if(live_running_)stop();else start();}
+    else if(&b==&start_button&&!setup_){if(live_running_)stop();else start();}
 }
 void M4LabView::visibility(){
     const bool keypad=plot.keypad_active();
     plot.layout(true);
     const bool show_setup=setup_&&!keypad;
+    frame_line.set_parent_rect({4,256,232,16});
     frame_line.hidden(!show_setup);
-    plot.hidden(show_setup);
+    plot.hidden(show_setup||keypad);
     sync_run_button();
-    exit_button.set_parent_rect(show_setup?Rect{4,278,112,26}:Rect{181,278,55,26});
-    setup_button.set_parent_rect(show_setup?Rect{181,196,55,20}:Rect{63,278,55,26});
-    setup_button.set_text(show_setup?"+":"SET");
-    exit_button.hidden(keypad);setup_button.hidden(keypad);
+    exit_button.set_parent_rect(show_setup?Rect{4,288,232,16}:Rect{181,278,55,26});
+    exit_button.set_text(show_setup?"BACK":"EXIT");
+    exit_button.hidden(keypad);
+    setup_button.hidden(setup_||keypad);
+    setup_save.set_parent_rect({122,278,55,26});
+    setup_save.hidden(setup_||keypad);
     setup_result.hidden(!show_setup);
-    Widget* const aux[]={&setup_header,&setup_name,&setup_value_text,&setup_info,&setup_edit,&setup_prev,&setup_next};
-    for(auto* widget:aux)widget->hidden(!show_setup);
-    setup_save.set_parent_rect(show_setup?Rect{124,278,112,26}:Rect{122,278,55,26});setup_save.hidden(keypad||(show_setup&&setup_cursor_.page==neptun_a05::SetupPage::Csv));
+    setup_grid.hidden(!show_setup);
     set_dirty();
 }
 // One shared bounded read and close; callers own an already opened FIL.
@@ -582,13 +575,12 @@ const char* M4LabView::live_block_reason() const {
     return nullptr;
 }
 void M4LabView::sync_run_button(){
-    const unsigned mode=setup_?2u:unsigned(live_running_);
+    const unsigned mode=unsigned(live_running_);
     if(run_label_!=mode){
         run_label_=mode;
-        start_button.set_text(mode==2?"-":mode==1?"STOP":"START");
-        start_button.set_parent_rect(mode==2?Rect{4,196,55,20}:Rect{4,278,55,26});
+        start_button.set_text(mode?"STOP":"START");
     }
-    start_button.hidden(plot.keypad_active());
+    start_button.hidden(setup_||plot.keypad_active());
 }
 bool M4LabView::close_record(){
     if(!record_open_)return true;
@@ -809,75 +801,118 @@ __attribute__((noipa,flatten)) void M4LabView::open_keypad(int64_t value){
         set_note("EDITOR NAV ERROR");
     }
 }
-// Native controls own hit testing, painting and focus. Only the active
-// field is formatted; the live plot contains no auxiliary UI machinery.
+// One lightweight grid owns SET rendering and input; all edits remain
+// deferred to the existing display-event transaction boundary.
+void SetupGrid::reset(){
+    owner_.setup_cursor_.reset();owner_.setup_delta_=0;owner_.setup_select_=false;
+    owner_.cal_clear_=false;pressed_=neptun_a05::SetupCursor::count;armed_=false;set_dirty();
+}
+void SetupGrid::choose(unsigned i){
+    if(owner_.setup_cursor_.select(i)){
+        owner_.setup_delta_=0;owner_.setup_select_=false;owner_.cal_clear_=false;
+        set_dirty();
+    }
+}
+bool SetupGrid::on_key(const KeyEvent e){
+    if(e==KeyEvent::Select){owner_.setup_select_=true;return true;}
+    auto& c=owner_.setup_cursor_;
+    if(e==KeyEvent::Left||e==KeyEvent::Right){choose(c.next(e==KeyEvent::Left?-1:1));return true;}
+    if(e==KeyEvent::Up||e==KeyEvent::Down){
+        const auto n=c.vertical(e==KeyEvent::Up?-1:1);
+        if(n==neptun_a05::SetupCursor::count)return false;
+        choose(n);return true;
+    }
+    return false;
+}
+bool SetupGrid::on_encoder(const EncoderEvent e){owner_.setup_queue(e);return true;}
+bool SetupGrid::on_touch(const TouchEvent e){
+    using C=neptun_a05::SetupCursor;
+    const auto r=screen_rect();
+    const unsigned hit=C::hit(e.point.x()-r.left(),e.point.y()-r.top()-16);
+    if(e.type==TouchEvent::Type::Start){
+        pressed_=hit;armed_=hit<C::count&&hit==owner_.setup_cursor_.index&&has_focus();
+        if(hit<C::count){choose(hit);focus();return true;}
+        return false;
+    }
+    if(pressed_>=C::count)return false;
+    if(hit!=pressed_)armed_=false;
+    if(e.type==TouchEvent::Type::End){
+        if(armed_)owner_.setup_select_=true;
+        pressed_=C::count;armed_=false;
+    }
+    return true;
+}
+__attribute__((noipa)) void SetupGrid::paint(Painter& p){
+    using C=neptun_a05::SetupCursor;
+    const auto r=screen_rect();const int x=r.left(),y=r.top();
+    const auto& o=owner_;const auto& c=o.channel_;
+    const auto font=style().font;
+    const Style label{font,Color::black(),Color::cyan()};
+    const Style value{font,Color::black(),Color::yellow()};
+    const Style active{font,Color::yellow(),Color::black()};
+    p.fill_rectangle(r,Color::black());
+    neptun_export::Line l;
+    l.str("SET RF OFF RBW ");l.u32((neptun_config::enbw_millihz(c)+500u)/1000u);l.str(" Hz");
+    p.draw_string(Point{x,y},label,std::string_view{l.data,l.len});
+    for(unsigned i=0;i<C::count;++i){
+        const unsigned id=C::field_at(i);
+        const int left=x+(C::right(i)?116:0),top=y+16+int(C::row(i))*16;
+        const int vx=left+(C::pair(i)?64:144),vw=C::pair(i)?52:88;
+        p.draw_string(Point{left,top},label,local_view(neptun_a05::setup_label(id)));
+        l.len=0;
+        if(id==4)l.str(c.amp?"ON":"OFF");
+        else if(id==5)l.str(c.hann==0?"RECT":c.hann==1?"HANN":"FLAT TOP");
+        else if(id==6)l.u32(c.average);
+        else if(id==10)l.u32(neptun_config::fft_size(c));
+        else if(id==11)l.str(o.reference_.enabled?"ON":"OFF");
+        else if(id==12){char digits[11];const auto n=format_number(int64_t(o.reference_.khz)*1000,digits);for(unsigned j=0;j<n;++j)l.ch(digits[j]);}
+        else if(id==13)l.s64(o.reference_.input_dbm);
+        else if(id==14){l.u32(o.calibration_.count);l.str("/2");}
+        else if(id==29)l.str(o.cal_clear_?"YES?":"--");
+        else if(neptun_a05::marker_bit(id))l.str(o.markers_.mode&neptun_a05::marker_bit(id)?"ON":"OFF");
+        else if(id==25)l.u32(o.csv_file_no_);
+        else l.str(id==28?"CLEAR":"OPEN");
+        const bool selected=i==o.setup_cursor_.index&&has_focus();
+        if(selected)p.fill_rectangle(Rect{vx,top,vw,16},Color::yellow());
+        p.draw_string(Point{vx,top},selected?active:value,std::string_view{l.data,l.len});
+    }
+}
 void M4LabView::setup_queue(int d){
     if(!setup_||plot.keypad_active())return;
     d=d>32?32:d< -32?-32:d;setup_delta_+=d;
     if(setup_delta_>32)setup_delta_=32;else if(setup_delta_< -32)setup_delta_=-32;
 }
-void M4LabView::setup_step(int d){
-    if(!setup_||plot.keypad_active())return;
-    setup_delta_=0;setup_select_=false;setup_cursor_.step(d);setup_refresh();setup_edit.focus();
-}
-void M4LabView::setup_page(neptun_a05::SetupPage page){
-    setup_cursor_.open(page);setup_delta_=0;setup_select_=false;cal_clear_=false;
-    setup_refresh();visibility();setup_edit.focus();
-}
 void M4LabView::setup_open(){
     if(state_==LabState::Error)return;
     stop_live();if(live_running_)return;
-    flush_settings();setup_=true;plot.clear_quick();
+    flush_settings();setup_=true;plot.clear_quick();setup_grid.reset();
     text_literal(setup_result,neptun_config::wide(channel_)?"CSV: NEW FULL SWEEP":"RF OFF / EDIT");
-    setup_page(neptun_a05::SetupPage::Radio);
+    setup_refresh();visibility();setup_grid.focus();
 }
 __attribute__((noipa)) void M4LabView::setup_refresh(){
-    plot.set_quick_channel(channel_);plot.set_markers(markers_);
-    using neptun_a05::SetupPage;
-    const bool cal=setup_cursor_.page==SetupPage::Cal,csv=setup_cursor_.page==SetupPage::Csv;
-    const unsigned id=setup_cursor_.field();
-    neptun_export::Line head;
-    head.str(csv?"CSV / RF OFF ":cal?"CAL / RF OFF ":"SET / RF OFF ");
-    head.u32(setup_cursor_.index+1);head.ch('/');head.u32(setup_cursor_.rows());
-    setup_header.set(std::string_view{head.data,head.len});
-    text_literal(setup_name,neptun_a05::setup_label(id,cal));
-    neptun_export::Line l;
-    if(id==4)l.str(channel_.amp?"ON":"OFF");
-    else if(id==5)l.str(channel_.hann==0?"RECT":channel_.hann==1?"HANN":"FLAT TOP");
-    else if(id==6){l.u32(channel_.average);l.str("/8");}
-    else if(id==10)l.u32(neptun_config::fft_size(channel_));
-    else if(id==11)l.str(reference_.enabled?"ON":"OFF");
-    else if(id==12){char digits[11];const auto n=format_number(int64_t(reference_.khz)*1000,digits);for(unsigned j=0;j<n;++j)l.ch(digits[j]);}
-    else if(id==13)l.s64(reference_.input_dbm);
-    else if(id==14){l.u32(calibration_.count);l.str(!cal?"/2 OPEN":cal_clear_?"/2 CLEAR":"/2 ADD");}
-    else if(neptun_a05::marker_bit(id))l.str(markers_.mode&neptun_a05::marker_bit(id)?"ON":"OFF");
-    else if(id==25)l.u32(csv_file_no_);
-    else l.str("SELECT TO EXECUTE");
-    setup_value_text.set(std::string_view{l.data,l.len});
-    neptun_export::Line info;
-    if(csv)info.str("CSV V5 / V6");
-    else{info.str("RBW ");info.u32((neptun_config::enbw_millihz(channel_)+500u)/1000u);info.str(" Hz");}
-    setup_info.set(std::string_view{info.data,info.len});
+    plot.set_quick_channel(channel_);plot.set_markers(markers_);setup_grid.set_dirty();
 }
 void M4LabView::setup_close(){
     if(!setup_)return;
-    if(setup_cursor_.page!=neptun_a05::SetupPage::Radio){setup_page(neptun_a05::SetupPage::Radio);return;}
-    setup_=false;setup_delta_=0;setup_select_=false;flush_settings();
+    setup_=false;setup_grid.reset();flush_settings();
     plot.invalidate();visibility();start_button.focus();
 }
 __attribute__((noipa)) void M4LabView::edit_setup(int d,bool select,int64_t number){
     if(!setup_||live_running_||record_open_||state_==LabState::Error)return;
     const unsigned id=setup_cursor_.field();
-    if(setup_cursor_.page==neptun_a05::SetupPage::Csv){edit_csv(id,d,select,number);return;}
-    if(view_active_&&id!=14&&!neptun_a05::marker_bit(id)){text_literal(setup_result,"START LIVE TO EDIT RF");return;}
+    if(id>=25&&id<=28){edit_csv(id,d,select,number);return;}
+    if(view_active_&&id!=14&&id!=29&&!neptun_a05::marker_bit(id)){text_literal(setup_result,"START LIVE TO EDIT RF");return;}
     if(id==11&&!reference_.enabled&&neptun_config::wide(channel_)){text_literal(setup_result,"CAL SPAN <=20MHz");return;}
     if(id==11&&!reference_.enabled&&!neptun_cal::valid(reference_,channel_)){text_literal(setup_result,"SET REF INSIDE SPAN");return;}
+    if(id==29){
+        if(!select)return;
+        if(!cal_clear_){cal_clear_=true;text_literal(setup_result,"SELECT AGAIN TO CLEAR");}
+        else{calibration_.clear();cal_clear_=false;text_literal(setup_result,save_calibration()?"CAL CLEARED / SAVED":"CAL CLEAR SD ERROR");}
+        setup_refresh();return;
+    }
     if(id==14){
-        if(setup_cursor_.page!=neptun_a05::SetupPage::Cal){if(select)setup_page(neptun_a05::SetupPage::Cal);return;}
-        if(d)cal_clear_=d<0;
         if(select){
-            if(cal_clear_){calibration_.clear();cal_clear_=false;text_literal(setup_result,save_calibration()?"CAL CLEARED / SAVED":"CAL CLEAR SD ERROR");}
-            else if(neptun_config::wide(channel_))text_literal(setup_result,"CAL SPAN <=20MHz");
+            if(neptun_config::wide(channel_))text_literal(setup_result,"CAL SPAN <=20MHz");
             else if(!reference_.enabled)text_literal(setup_result,"CAL MODE ON FIRST");
             else if(!captured_valid_)text_literal(setup_result,"CAL START / STOP FIRST");
             else if(!neptun_cal::near_reference(captured_config_,captured_diag_))text_literal(setup_result,"CAL REF FREQ/LEVEL ERROR");
@@ -887,7 +922,7 @@ __attribute__((noipa)) void M4LabView::edit_setup(int d,bool select,int64_t numb
         }
         setup_refresh();return;
     }
-    if(select&&neptun_a05::setup_numeric(id)){
+    if(select&&(id==12||id==13)){
         open_keypad(neptun_a05::setup_value(channel_,reference_,markers_,id));return;
     }
     auto c=channel_;auto ref=reference_;auto m=markers_;
@@ -989,7 +1024,7 @@ __attribute__((noipa)) void M4LabView::save_measurement(){
     csv_file_no_=file_no_;++file_no_;record_open_=true;
     if(wide){
         setup_=false;plot.invalidate();visibility();measure_live();
-        if(!live_running_){close_record();setup_=true;setup_page(neptun_a05::SetupPage::Radio);csv_status("CSV START ERROR");}
+        if(!live_running_){close_record();setup_=true;setup_grid.reset();setup_refresh();visibility();setup_grid.focus();csv_status("CSV START ERROR");}
         return;
     }
     FileSink sink{&record_file_};
@@ -1063,7 +1098,7 @@ void M4LabView::sample(){
         const unsigned action=plot.keypad_action();
         if(action){
             const int64_t hz=plot.keypad_hz();plot.keypad_end();
-            if(setup_){visibility();if(action==1&&hz>=0)edit_setup(0,false,hz);else if(action==1)text_literal(setup_result,"INVALID NUMBER");if(setup_)setup_edit.focus();}
+            if(setup_){visibility();if(action==1&&hz>=0)edit_setup(0,false,hz);else if(action==1)text_literal(setup_result,"INVALID NUMBER");if(setup_)setup_grid.focus();}
             else{
                 visibility();
                 auto c=channel_;auto m=markers_;
