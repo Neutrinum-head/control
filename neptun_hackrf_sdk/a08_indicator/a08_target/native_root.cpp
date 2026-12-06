@@ -11,6 +11,7 @@
 #include "radio.hpp"
 #include "portapack_persistent_memory.hpp"
 #include "audio.hpp"
+#include "file.hpp"
 #include "ch.h"
 #include "lpc43xx_cpp.hpp"
 #include "portapack_dma.hpp"
@@ -30,6 +31,7 @@ namespace ui::external_app::neptun_indicator {
 #include "/sdk/a08_indicator/a08_target/band_plan.hpp"
 #include "/sdk/a08_indicator/a08_target/rf_diag.hpp"
 #include "/sdk/a08_indicator/a08_target/scale_calibration.hpp"
+#include "/sdk/a08_indicator/a08_target/native_storage.hpp"
 #include "/core_pin/core_audio/audio_client.hpp"
 namespace ctl=neptun_indicator::controller_audio;
 namespace gate=neptun_indicator::session_gate;
@@ -51,6 +53,7 @@ public:
         active_.name.assign("LAB PROFILE");
         active_.generation=1;active_.revision=1;
         active_.entries=entries_;active_.capacity=capacity;
+        storage_.load(active_,draft_);
         refresh();
     }
     ~ControllerView() {stop_live();}
@@ -68,6 +71,8 @@ private:
     pe::Entry entries_[capacity]{},draft_[capacity]{};
     pe::Profile active_{};
     pe::Editor editor_{};
+    neptun_indicator::native_storage::Store storage_{};
+    bool dirty_{};
     size_t page_{},next_{},tuned_index_{};
     uint64_t cursor_[capacity]{};
     bool owned_{},running_{},rx_enabled_{},tuned_{},audio_ready_{};
@@ -192,6 +197,7 @@ private:
             fail_live();return;
         }
         owned_=false;audio_ready_=false;
+        save_profile();
         for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;}
         refresh();
     }
@@ -267,14 +273,15 @@ private:
     }
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->owned_;}
     void clear_diagnostics(){for(size_t j=0;j<capacity;++j){diagnostics_[j].rate=0;noise_[j].reset();}}
+    void save_profile(){if(!owned_&&dirty_&&storage_.save(active_,draft_))dirty_=false;}
     static void finished(void* p,bool applied){
         auto& self=*static_cast<ControllerView*>(p);
-        if(applied)self.clear_diagnostics();
+        if(applied){self.clear_diagnostics();self.dirty_=true;self.save_profile();}
         self.nav_.pop();
     }
     void refresh(){
         if(page_>=active_.count)page_=0;
-        set_profile(active_.name.text(),running_);
+        set_profile(dirty_&&!owned_?std::string_view("SD SAVE FAILED"):active_.name.text(),running_);
         for(unsigned i=0;i<geom::visible_rows;++i){
             const size_t j=page_+i;
             if(j>=active_.count){clear(i);continue;}
@@ -312,7 +319,7 @@ private:
         if(c==Command::Enable)entries_[j].enabled=!entries_[j].enabled;
         else if(c==Command::Audio)entries_[j].settings.audio=!entries_[j].settings.audio;
         else return;
-        ++active_.revision;refresh();
+        ++active_.revision;dirty_=true;save_profile();refresh();
     }
 };
 void initialize_app(NavigationView& nav){show_owned(nav,new ControllerView(nav));}
