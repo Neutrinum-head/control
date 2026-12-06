@@ -29,12 +29,14 @@ namespace ui::external_app::neptun_indicator {
 #include "/sdk/a08_indicator/a08_target/audio_ack.hpp"
 #include "/sdk/a08_indicator/a08_target/band_plan.hpp"
 #include "/sdk/a08_indicator/a08_target/rf_diag.hpp"
+#include "/sdk/a08_indicator/a08_target/scale_calibration.hpp"
 #include "/core_pin/core_audio/audio_client.hpp"
 namespace ctl=neptun_indicator::controller_audio;
 namespace gate=neptun_indicator::session_gate;
 namespace ps=neptun_indicator::profile_setup;
 namespace ni=neptun_indicator::native_ipc;
 namespace aa=neptun_indicator::audio_ack;
+namespace cal=neptun_indicator::scale_calibration;
 // One ownership transfer, using the pinned native push_view API.
 __attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
     nav.push_view(std::unique_ptr<View>(v));
@@ -78,6 +80,7 @@ private:
     uint64_t local_us_{};
     model::ViewRecord records_[capacity]{};
     uint16_t rails_[capacity]{};
+    cal::Noise noise_[capacity]{};
     rd::Stats diagnostics_[capacity]{};
     int16_t last_band_[capacity]{};
     neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
@@ -251,6 +254,9 @@ private:
         baseband::spectrum_streaming_stop();
         if(!image_idle()){fail_live();return;}
         if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),diagnostics_[j])||diagnostics_[j].rate!=rate)diagnostics_[j].rate=0;
+        const auto& row=records_[j].record.row;
+        noise_[j].observe(row.absolute,row.secondary,fresh&&!rails_[j]&&diagnostics_[j].rate==rate&&
+            s.mode==pe::c::Mode::Manual&&slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop));
         cursor_[j]=bp::advance(slice,s.range.stop);
         next_=j+1;if(next_==active_.count)next_=0;
         tuned_=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop)&&enabled_from(next_)==j;
@@ -260,7 +266,7 @@ private:
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
     }
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->owned_;}
-    void clear_diagnostics(){for(size_t j=0;j<capacity;++j)diagnostics_[j].rate=0;}
+    void clear_diagnostics(){for(size_t j=0;j<capacity;++j){diagnostics_[j].rate=0;noise_[j].reset();}}
     static void finished(void* p,bool applied){
         auto& self=*static_cast<ControllerView*>(p);
         if(applied)self.clear_diagnostics();
@@ -288,7 +294,7 @@ private:
         if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
         const ProfileActions actions{this,stopped,finished};
         if(settings&&active_.count)
-            show_owned(nav_,new RfMenu(editor_,active_,actions,index,diagnostics_,last_band_));
+            show_owned(nav_,new RfMenu(editor_,active_,actions,index,diagnostics_,last_band_,noise_));
         else show_owned(nav_,new NativeProfile(nav_,editor_,active_,actions,index));
     }
     void dispatch_request(Command c,unsigned slot){
