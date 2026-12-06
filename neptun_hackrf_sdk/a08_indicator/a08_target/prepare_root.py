@@ -27,9 +27,33 @@ p.write_text(s)
 # rather than a wrapper, and keep its includes resolvable from the pinned tree.
 (d/"main.cpp").write_text((source/"native_root.cpp").read_text().replace('#include "local_button.cpp"','#include "/sdk/a08_indicator/a08_target/local_button.cpp"').replace('#include "native_view.cpp"','#include "/sdk/a08_indicator/a08_target/native_view.cpp"').replace('#include "native_profile.cpp"','#include "/sdk/a08_indicator/a08_target/native_profile.cpp"'))
 subprocess.run(["python3",str(root/"tools/update_external_tier_ld.py")],check=True)
-subprocess.run(["python3",str(root/"tools/update_external_tier_ld.py"),"--check"],check=True)
+# CMake regenerates the tiers on every configure. Patch only the new app
+# block in the disposable SDK generator, never stock app regions or limits.
+generator=root/"tools/update_external_tier_ld.py"
+tiers=[ext/f"external_tier{i}.ld" for i in range(3)]
+before={p:p.read_text() for p in tiers}
+g=generator.read_text()
+anchor='        text, count = generate(tier, order, apps, wildcard)\n'
+assert g.count(anchor)==1
+patch=(
+    '        end = "    } > ram_external_app_neptun_indicator\\n"\n'
+    '        if end in text:\n'
+    '            assert text.count(end) == 1\n'
+    '            text = text.replace(end, "        . = ALIGN(4);\\n" + end)\n'
+)
+generator.write_text(g.replace(anchor,anchor+patch))
+subprocess.run(["python3",str(generator)],check=True)
+end="    } > ram_external_app_neptun_indicator\n"
+for p in tiers:
+    original=before[p]
+    assert original.count(end)==1
+    assert p.read_text()==original.replace(end,"        . = ALIGN(4);\n"+end),p
+subprocess.run(["python3",str(generator),"--check"],check=True)
+Path("evidence/root_alignment_generator.diff").write_text(git("diff","--","tools/update_external_tier_ld.py"))
+print("A08_LINKER_TAIL_ALIGNMENT_ONLY")
+
 changes=git("status","--porcelain")
-allowed={"firmware/application/external/external.cmake","firmware/application/external/external_tier0.ld","firmware/application/external/external_tier1.ld","firmware/application/external/external_tier2.ld","firmware/application/external/neptun_indicator/"}
+allowed={"tools/update_external_tier_ld.py","firmware/application/external/external.cmake","firmware/application/external/external_tier0.ld","firmware/application/external/external_tier1.ld","firmware/application/external/external_tier2.ld","firmware/application/external/neptun_indicator/"}
 assert all(l[3:] in allowed for l in changes.splitlines()),changes
 Path("evidence/root_registration.txt").write_text(changes)
 print("RC1_REGISTERED_COMBINED_ROOT")
