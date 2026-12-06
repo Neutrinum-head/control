@@ -19,7 +19,7 @@ namespace ch=neptun_indicator::channel;
 namespace ipc=neptun_ipc;
 namespace bp=neptun_indicator::band_plan;
 namespace diag=neptun_indicator::rf_diag;
-struct Channel {ch::State state;bp::Config rf;bt::PulseMemory pulse;};
+struct Channel {ch::State state;bp::Config rf;bt::PulseMemory pulse;uint64_t cursor{};};
 static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
 bt::Stamp stamp(){
     static uint32_t previous=chTimeNow();
@@ -113,10 +113,12 @@ private:
         if(!selected){fault_=true;return;}
         uint32_t rails=0;
         last_diag_={};
-        const auto rf=selected->rf;
+        const auto& logical=selected->state.settings().range;
+        const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
+        const auto rf=bp::effective(slice.stop-slice.start,selected->rf);
         const uint32_t rate=bp::sample_rate(rf);
         auto acquire=[&](neptun_indicator::bounded::Block& b){
-            const auto width=request.stop_hz-request.start_hz;
+            const auto width=bp::filter_width(slice.stop-slice.start,rf);
             if(!bp::supported(width,rf))return bt::Capture::NoData;
             for(unsigned block=0;block<bp::blocks(rf);++block){
             last_diag_={};const auto capture_start=chTimeNow();
@@ -136,10 +138,11 @@ private:
             }
             return bt::Capture::Complete;
         };
-        if(!bt::serve(producer_,selected->state,sequence_,{true,false,rate,&selected->pulse},acquire,stamp)){
+        if(!bt::serve(producer_,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice},acquire,stamp)){
             fault_=true;return;
         }
         if(rails&&!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,next,rails,true,true)){fault_=true;return;}
+        selected->cursor=bp::advance(slice,logical.stop);
         ++transaction_;
     }
     neptun_indicator::band_moments::Workspace band_{};
