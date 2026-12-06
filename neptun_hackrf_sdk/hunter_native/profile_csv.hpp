@@ -62,6 +62,13 @@ public:
     }
     bool literal(const char* s){while(*s)if(!add(*s++))return false;return true;}
     bool decimal(uint64_t v){
+        if(v<=UINT32_MAX){
+            uint32_t n=uint32_t(v);
+            char digits[10];unsigned count=0;
+            do{digits[count++]=char('0'+n%10u);n/=10u;}while(n);
+            while(count)if(!add(digits[--count]))return false;
+            return true;
+        }
         char d[20];for(auto& x:d)x='0';
         for(int bit=63;bit>=0;--bit){
             unsigned carry=unsigned((v>>bit)&1u);

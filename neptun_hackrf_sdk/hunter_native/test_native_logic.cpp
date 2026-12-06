@@ -41,6 +41,15 @@ int main(){
     assert(!csv_row({1,0,81,1,Shape::Unknown,1,p},[](const char*,size_t){return true;}));
     char d[20];Line l(d,sizeof d);assert(l.decimal(UINT64_MAX));
     assert(std::string(d,l.size())=="18446744073709551615"&&!l.add('x'));
+    for(uint64_t value:{0ULL,1ULL,9ULL,10ULL,99ULL,100ULL,999ULL,1000ULL,
+        9999ULL,10000ULL,99999ULL,100000ULL,999999ULL,1000000ULL,
+        9999999ULL,10000000ULL,99999999ULL,100000000ULL,
+        999999999ULL,1000000000ULL,4294967295ULL,4294967296ULL,
+        7100000000ULL,18446744073709551615ULL}){
+        char out[20];Line line(out,sizeof out);
+        assert(line.decimal(value)&&std::string(out,line.size())==std::to_string(value));
+    }
+    char tiny[1];Line short_line(tiny,sizeof tiny);assert(!short_line.decimal(10));
     char cell[5];assert(padded_cell("AB",2,cell,5)&&std::string(cell,5)=="AB   ");
     assert(padded_cell("",0,cell,5)&&std::string(cell,5)=="     ");
     assert(!padded_cell("123456",6,cell,5));

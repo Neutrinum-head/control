@@ -52,10 +52,12 @@ public:
     void enable_setting(bool enabled){set_focusable(enabled&&setup_!=nullptr);}
     bool on_touch(const TouchEvent event) override {
         if(!setup_||!*setup_||event.type!=TouchEvent::Type::Start)return false;
+        if(*pending_!=field_)*delta_=0;
         *pending_=field_;focus();return true;
     }
     bool on_encoder(const EncoderEvent event) override {
         if(!setup_||!*setup_||!event)return false;
+        if(*pending_!=field_)*delta_=0;
         *pending_=field_;
         const int d=event>32?32:event<-32?-32:int(event);
         const int sum=*delta_+d;
@@ -131,6 +133,7 @@ public:
     ~M4LabView() override {shutdown_owned();}
     std::string title() const override {return "n-HUNTER DEV";}
     void focus() override {start_button.focus();}
+    void paint(Painter& painter) override {View::paint(painter);plot.reset_paint();}
 private:
     static constexpr uint32_t live_fs=20000000u;
     bool owned_{false},live_running_{false},live_quiet_{false},rx_enabled_{false};
@@ -148,7 +151,8 @@ private:
     unsigned edit_field_{0},slot_{0},file_no_{0};
     unsigned pending_setting_{8};int pending_delta_{0};
     uint32_t pass_started_{0},pass_ticks_{0},capture_ticks_{0};
-    bool timing_valid_{false};
+    bool timing_valid_{false},presentation_pending_{false};
+    uint32_t last_present_{0};
     neptun_module::Grid grid_{};
     uint64_t tile_index_{0};
     uint8_t bins_[256]{};
@@ -158,6 +162,7 @@ private:
     unsigned recent_count_{0},recent_total_{0};
     uint32_t session_{0};
     FIL io_file_{};
+    bool sd_fault_{false};
     bool history_full_{false};
     bool layout_known_{false},layout_other_{false};
     const char* live_block_reason() const;
@@ -172,7 +177,7 @@ private:
     void sync_run_button();
     void refresh();
     void edit(int d);
-    void apply();
+    bool apply();
     void save_profile();
     void load_profile();
     void save_csv();
@@ -185,6 +190,8 @@ private:
     void setting_row(StableText& label,unsigned index,const char* name,uint32_t value,bool negative=false);
     void show_log_count();
     void update_timing();
+    void present_if_due();
+    bool close_file();
     bool make_dir();
     void profile_path(char16_t* p);
     SpectrumPlot plot{};
@@ -306,11 +313,11 @@ void M4LabView::edit(int d){
     }
     refresh();
 }
-void M4LabView::apply(){
+bool M4LabView::apply(){
     const hunter_bench::Profile p{draft_.start_khz,draft_.stop_khz,draft_.lna,draft_.vga,draft_threshold_,draft_kind_,draft_.step_khz};
-    if(!hunter_bench::valid(p)||!neptun_config::valid_request(draft_)){field_.set("INVALID / EDIT");return;}
+    if(!hunter_bench::valid(p)||!neptun_config::valid_request(draft_)){field_.set("INVALID / EDIT");return false;}
     profile_=p;channel_=draft_;setup_=false;plot.invalidate();
-    recent_count_=0;recent_total_=0;status.set("APPLIED / RF OFF");refresh();show_recent();
+    recent_count_=0;recent_total_=0;status.set("APPLIED / RF OFF");refresh();show_recent();return true;
 }
 const char* M4LabView::live_block_reason() const {
     if(shared_memory.m4_panic_msg[0]!=0)return "BLOCK: M4 PANIC";
@@ -365,10 +372,11 @@ void M4LabView::measure_live(){
     live_running_=true;tile_index_=0;tile_ready_=true;settling_=true;last_=chTimeNow();
     ++session_;log_index_=0;recent_count_=0;recent_total_=0;show_recent();
     pass_started_=chTimeNow();timing_valid_=false;capture_ticks_=0;
+    last_present_=pass_started_;presentation_pending_=false;
     preview_header.set("n-HUNTER ACTIVE");status.set("RX / UNCAL dBFS");note.set("CYAN NEW / GRAY OLD");sync_run_button();
 }
 void M4LabView::disable_live_radio(){
-    live_running_=false;tile_ready_=false;settling_=false;plot.trace().freeze();preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
+    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;plot.trace().freeze();plot.live_changed();preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
     if(!rx_enabled_)return;
     auto& rx=portapack::receiver_model;
     rx.disable();rx_enabled_=false;rx.set_target_frequency(saved_center_);
@@ -412,7 +420,7 @@ void M4LabView::capture_live(){
         disable_live_radio();status.set("CAPTURE INVALID");return;
     }
     recent_total_=0;
-    if(tile.first==tile.end){show_log_count();update_timing();plot.live_changed();++tile_index_;return;}
+    if(tile.first==tile.end){update_timing();presentation_pending_=true;++tile_index_;return;}
     const bool valid=hunter_bench::features(bins_,256,tile.first,tile.end,profile_.threshold,
         [&](hunter_bench::Feature f){
             const auto hz=grid_.bin(tile,f.peak);
@@ -430,9 +438,7 @@ void M4LabView::capture_live(){
             return true;
         });
     if(!valid){disable_live_radio();status.set("FEATURE INPUT INVALID");return;}
-    show_recent();
-    show_log_count();update_timing();
-    plot.live_changed();++tile_index_;
+    update_timing();presentation_pending_=true;++tile_index_;
 }
 void M4LabView::show_row(StableText& label,const hunter_bench::Event* e){
     char line[29];
@@ -456,6 +462,14 @@ void M4LabView::show_log_count(){
 void M4LabView::update_timing(){
     if(!plot.trace().complete())return;
     pass_ticks_=uint32_t(chTimeNow()-pass_started_);timing_valid_=true;
+}
+void M4LabView::present_if_due(){
+    if(!presentation_pending_)return;
+    const uint32_t now=chTimeNow();
+    if(now-last_present_<MS2ST(80))return;
+    last_present_=now;presentation_pending_=false;
+    show_recent();show_log_count();plot.live_changed();
+    if(!timing_valid_)return;
     char line[29];hunter_bench::Line l(line,sizeof line);
     if(l.literal("SW ")&&l.decimal(pass_ticks_)&&l.literal("t RX ")&&
        l.decimal(capture_ticks_)&&l.literal("t")&&l.add(0))note.set(std::string_view{line});
@@ -502,7 +516,12 @@ void M4LabView::show_settings(){
     setting_row(note,7,"FILE SLOT",slot_);
     field_.set("TAP / DIAL / SET:APPLY");
 }
+bool M4LabView::close_file(){
+    if(f_close(&io_file_)==FR_OK)return true;
+    sd_fault_=true;return false;
+}
 bool M4LabView::make_dir(){
+    if(sd_fault_)return false;
     auto rc=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN"));
     if(rc!=FR_OK&&rc!=FR_EXIST)return false;
     rc=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN/HUNTER"));
@@ -514,7 +533,8 @@ void M4LabView::profile_path(char16_t* p){
 }
 void M4LabView::save_profile(){
     if(live_running_||log_view_)return;
-    if(setup_){apply();if(setup_)return;}
+    if(sd_fault_){field_.set("SD FAULT / RESTART");return;}
+    if(setup_&&!apply())return;
     uint8_t bytes[hunter_bench::profile_bytes];
     if(!hunter_bench::encode(profile_,bytes,sizeof bytes)||!make_dir()){status.set("PROFILE / SD ERROR");return;}
     char16_t path[]=u"/NEPTUN/HUNTER/P___0000.nhp";
@@ -522,20 +542,30 @@ void M4LabView::save_profile(){
     
     if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_NEW)!=FR_OK){status.set("SLOT EXISTS / SD ERROR");return;}
     UINT written=0;const bool ok=f_write(&io_file_,bytes,sizeof bytes,&written)==FR_OK&&written==sizeof bytes;
-    const bool synced=f_sync(&io_file_)==FR_OK,closed=f_close(&io_file_)==FR_OK;
-    status.set(ok&&synced&&closed?"PROFILE SAVED":"PROFILE INCOMPLETE");
+    const bool synced=f_sync(&io_file_)==FR_OK,closed=close_file();
+    if(!ok||!synced||!closed){status.set("PROFILE INCOMPLETE");return;}
+    if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK){
+        status.set("PROFILE VERIFY ERROR");return;
+    }
+    uint8_t check[hunter_bench::profile_bytes];UINT got=0;
+    bool verified=f_size(&io_file_)==sizeof check&&
+        f_read(&io_file_,check,sizeof check,&got)==FR_OK&&got==sizeof check;
+    const bool verified_close=close_file();
+    if(verified)for(unsigned i=0;i<sizeof check;++i)if(check[i]!=bytes[i])verified=false;
+    status.set(verified&&verified_close?"PROFILE SAVED / VERIFIED":"PROFILE VERIFY ERROR");
 }
 void M4LabView::load_profile(){
     if(live_running_||log_view_)return;
+    if(sd_fault_){field_.set("SD FAULT / RESTART");return;}
     char16_t path[]=u"/NEPTUN/HUNTER/P___0000.nhp";
     profile_path(path);
     if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK){status.set("PROFILE OPEN ERROR");return;}
     uint8_t bytes[hunter_bench::profile_bytes];UINT read=0;
     const bool ok=f_size(&io_file_)==sizeof bytes&&f_read(&io_file_,bytes,sizeof bytes,&read)==FR_OK&&read==sizeof bytes;
-    const bool closed=f_close(&io_file_)==FR_OK;hunter_bench::Profile p{};
+    const bool closed=close_file();hunter_bench::Profile p{};
     if(!ok||!closed||!hunter_bench::decode(bytes,sizeof bytes,p)){status.set("PROFILE INVALID");return;}
     draft_=channel_;draft_.start_khz=p.start_khz;draft_.stop_khz=p.stop_khz;draft_.lna=p.lna;draft_.vga=p.vga;
-    draft_threshold_=p.threshold;draft_kind_=p.kind;draft_.step_khz=p.step_khz;apply();status.set("PROFILE LOADED");
+    draft_threshold_=p.threshold;draft_kind_=p.kind;draft_.step_khz=p.step_khz;if(apply())status.set("PROFILE LOADED");
 }
 void M4LabView::save_csv(){
     if(live_running_||setup_||!history_count_)return;
@@ -556,7 +586,7 @@ void M4LabView::save_csv(){
     unsigned n=0;while(head[n])++n;
     bool ok=sink(head,n);
     for(unsigned i=0;i<history_count_&&ok;++i)ok=hunter_bench::csv_row(history_[i],sink);
-    const bool synced=f_sync(&io_file_)==FR_OK,closed=f_close(&io_file_)==FR_OK;
+    const bool synced=f_sync(&io_file_)==FR_OK,closed=close_file();
     status.set(ok&&synced&&closed?"CSV SAVED":"CSV INCOMPLETE");
 }
 void M4LabView::shutdown_owned(){
@@ -575,12 +605,14 @@ void M4LabView::sample(){
     if(pending_setting_<8){const unsigned field=pending_setting_;pending_setting_=8;select_setting(field);}
     if(pending_delta_){const int delta=pending_delta_;pending_delta_=0;if(setup_)edit(delta);}
     if(!live_running_)return;
+    present_if_due();
     if(!tile_ready_){
         if(!prepare_tile()){disable_live_radio();status.set("RX PLAN / TUNE ERROR");}
         return;
     }
     if(settling_&&chTimeNow()-last_<MS2ST(20))return;
     capture_live();
+    if(live_running_)present_if_due();
 }
 void initialize_app(NavigationView& nav){nav.push<M4LabView>();}
 }
