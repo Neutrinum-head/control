@@ -1,7 +1,85 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "band_moments.hpp"
+#include "fir_decimate2.hpp"
 #include <cassert>
 #include <cstdio>
+namespace neptun_indicator::reference_band {
+namespace bm=neptun_indicator::bounded;
+constexpr unsigned n=2048;
+constexpr uint32_t fs=20000000,nominal_width=10000000;
+struct Section {
+    float b{},a1{},a2{},i1{},i2{},q1{},q2{};
+    void setup(float k,float damping){
+        const float k2=k*k, norm=1/(1+damping*k+k2);
+        b=k2*norm;a1=2*(k2-1)*norm;a2=(1-damping*k+k2)*norm;
+        i1=i2=q1=q2=0;
+    }
+    inline float step(float x,float& z1,float& z2)const{
+        const float t=b*x,y=t+z1;
+        z1=2*t-a1*y+z2;z2=t-a2*y;return y;
+    }
+    void apply(float& i,float& q){i=step(i,i1,i2);q=step(q,q1,q2);}
+};
+struct Workspace {Section first,second;};
+static_assert(sizeof(Workspace)==56,"bounded direct filter workspace");
+inline unsigned warmup(uint64_t width,uint32_t rate){
+    return width?unsigned((uint64_t(6)*rate+width-1)/width):n;
+}
+inline bool supported(uint64_t width){return band_plan::supported(width,{});}
+// The validated prewarp argument is in [0,pi/4]. Restricted polynomial
+// avoids general-purpose argument reduction and its large constant tables.
+inline float prewarp(float x){
+    const float z=x*x;
+    const float sn=x*(1.0f+z*(-1.0f/6+z*(1.0f/120+z*(-1.0f/5040+z*(1.0f/362880-z/39916800)))));
+    const float cs=1.0f+z*(-1.0f/2+z*(1.0f/24+z*(-1.0f/720+z*(1.0f/40320-z/3628800))));
+    return sn/cs;
+}
+template<class Reader>
+bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr){
+    if(rail_count)*rail_count=0;
+    if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>rate/2||
+       (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
+    const unsigned skip=warmup(width,rate);
+    if(skip>1536)return false;
+    const float k=prewarp(1.57079632679f*float(width)/float(rate));
+    ws.first.setup(k,1.847759065f);
+    ws.second.setup(k,0.765366865f);
+    uint32_t rails=0;
+    bm::Block block{};
+    for(unsigned pos=0;pos<n;++pos){
+        const auto v=read(pos);
+        if(v.i==-128||v.i==127||v.q==-128||v.q==127)++rails;
+        if(diag){const uint32_t p=uint32_t(int(v.i)*v.i+int(v.q)*v.q);
+            diag->sum_i+=v.i;diag->sum_q+=v.q;diag->sum_power+=p;
+            if(p>diag->peak_power)diag->peak_power=p;}
+        float i=v.i,q=v.q;
+        if(center_bin){
+            // Exact Fs/8 mixer, 8 phases; no oscillator drift or table.
+            const unsigned phase=(center_bin>0?pos:0u-pos)&7u;
+            if(phase&1){const float x=(i+q)*0.70710678118f;q=(q-i)*0.70710678118f;i=x;}
+            if(phase&2){const float x=i;i=q;q=-x;}
+            if(phase&4){i=-i;q=-q;}
+        }
+        ws.first.apply(i,q);ws.second.apply(i,q);
+        if(pos<skip)continue;
+        const float p=i*i+q*q;
+        // A filter transient beyond the moment representation is invalid,
+        // not an invented ADC rail. Continue raw diagnostics to block end.
+        if(!std::isfinite(p)||p>bm::max_power){block.count=n;continue;}
+        if(block.count>=n)continue;
+        const uint32_t power=uint32_t(p+0.5f);
+        const uint32_t env=bm::detail::envelope<bm::Path::FloatCorrected>(power);
+        ++block.count;block.sum_power+=power;block.sum_q4+=env;
+        block.sum_q4_squared+=uint64_t(env)*env;
+        if(power>block.peak_power)block.peak_power=power;
+    }
+    if(rail_count)*rail_count=rails;
+    if(diag){diag->rails=rails;diag->rate=rate;}
+    if(rails||block.count!=n-skip||!bm::valid(block))return false;
+    out=block;return true;
+}
+}
+
 using namespace neptun_indicator;
 namespace d=band_moments;
 static double mean(const bounded::Block& b){return double(b.sum_power)/b.count;}
@@ -18,7 +96,7 @@ int main(){
     assert(worst<5e-7);
     std::printf("A08_PREWARP_REFERENCE_PASS max_relative=%.9g\n",worst);
     d::Workspace ws{};bounded::Block b{};
-    static_assert(sizeof(ws)==56,"no FFT workspace");
+    static_assert(sizeof(ws)==64,"bounded cached IIR workspace");
     const auto cw=[](unsigned){return IQ8{40,0};};
     const auto pulse=[](unsigned i){return IQ8{int8_t(i>=900&&i<1100?80:0),0};};
     for(uint8_t r=0;r<3;++r){
@@ -95,6 +173,53 @@ int main(){
     assert(bp::supported(bp::filter_width(1,narrow),narrow));
     assert(bp::shift(2400000000ULL,2400000001ULL,narrow)==256);
     assert(bp::effective(50000,{0,0,0}).rate==1);
+    // Exact differential regression against the pre-optimization loop.
+    reference_band::Workspace old{};
+    unsigned checks=0;
+    for(uint8_t rr=0;rr<3;++rr){
+        const uint32_t rate=bp::sample_rate({rr,0,0});
+        for(uint32_t width:{(rate+255)/256,rate/100,rate/20,rate/5,rate/2}){
+            for(int shift:{0,256,-256}){
+                if(shift&&width>rate/5)continue;
+                for(unsigned pass=0;pass<3;++pass){
+                    auto read=[pass](unsigned j){
+                        const uint32_t h=(j+pass*2048u)*1664525u+1013904223u;
+                        return IQ8{int8_t(int((h>>17)&63)-32),int8_t(int((h>>23)&63)-32)};
+                    };
+                    bounded::Block a{},z{};rf_diag::Stats da{},dz{};
+                    uint32_t ra=0,rz=0;
+                    const bool ok=d::measure(ws,read,width,a,shift,&ra,rate,&da);
+                    assert(ok==reference_band::measure(old,read,width,z,shift,&rz,rate,&dz));
+                    assert(ra==rz&&da.sum_i==dz.sum_i&&da.sum_q==dz.sum_q&&
+                           da.sum_power==dz.sum_power&&da.peak_power==dz.peak_power&&da.rate==dz.rate);
+                    if(ok)assert(a.count==z.count&&a.sum_power==z.sum_power&&a.sum_q4==z.sum_q4&&
+                        a.sum_q4_squared==z.sum_q4_squared&&a.peak_power==z.peak_power&&a.rail_count==z.rail_count);
+                    ++checks;
+                }
+            }
+        }
+    }
+    std::printf("A08_M4_EXACT_MOMENTS_PASS checks=%u\n",checks);
+    namespace fir=fir_decimate2;
+    const auto dc=fir::output([](unsigned){return IQ8{37,-83};},30);
+    assert(dc.i==37&&dc.q==-83);
+    double ripple=0,stop=0;
+    for(unsigned j=0;j<=10000;++j){
+        auto response=[](double f){
+            double a=16384;
+            for(unsigned k=0;k<8;++k)a+=2*fir::side[k]*std::cos(6.283185307179586*f*(2*k+1));
+            return a/32768;
+        };
+        ripple=std::max(ripple,std::abs(response(.17*j/10000)-1));
+        stop=std::max(stop,std::abs(response(.33+.17*j/10000)));
+    }
+    assert(ripple<.004&&stop<.004);
+    // Exact impulse coefficients and DC/Nyquist cancellation on actual kernel.
+    const auto impulse=fir::output([](unsigned j){return IQ8{int8_t(j==15?64:0),0};},30);
+    assert(impulse.i==32&&impulse.q==0);
+    const auto nyquist=fir::output([](unsigned j){return IQ8{int8_t(j&1?60:-60),0};},30);
+    assert(nyquist.i==0);
+    std::printf("A08_FIR2_HOST_PASS ripple=%.8g stop=%.8g\n",ripple,stop);
     std::puts("A08_LOGICAL_BAND_SLICES_PASS");
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
 }

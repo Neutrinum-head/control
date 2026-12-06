@@ -15,16 +15,17 @@ struct Section {
     void setup(float k,float damping){
         const float k2=k*k, norm=1/(1+damping*k+k2);
         b=k2*norm;a1=2*(k2-1)*norm;a2=(1-damping*k+k2)*norm;
-        i1=i2=q1=q2=0;
+        reset();
     }
+    void reset(){i1=i2=q1=q2=0;}
     inline float step(float x,float& z1,float& z2)const{
         const float t=b*x,y=t+z1;
         z1=2*t-a1*y+z2;z2=t-a2*y;return y;
     }
     void apply(float& i,float& q){i=step(i,i1,i2);q=step(q,q1,q2);}
 };
-struct Workspace {Section first,second;};
-static_assert(sizeof(Workspace)==56,"bounded direct filter workspace");
+struct Workspace {Section first,second;uint32_t width{},rate{};};
+static_assert(sizeof(Workspace)==64,"bounded cached direct filter workspace");
 inline unsigned warmup(uint64_t width,uint32_t rate){
     return width?unsigned((uint64_t(6)*rate+width-1)/width):n;
 }
@@ -42,14 +43,23 @@ bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t cen
     if(rail_count)*rail_count=0;
     if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>rate/2||
        (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
-    const unsigned skip=warmup(width,rate);
+    // Width is already validated: 6*rate+width fits uint32_t.
+    const auto w=uint32_t(width);
+    const unsigned skip=(6u*rate+w-1u)/w;
     if(skip>1536)return false;
-    const float k=prewarp(1.57079632679f*float(width)/float(rate));
-    ws.first.setup(k,1.847759065f);
-    ws.second.setup(k,0.765366865f);
-    uint32_t rails=0;
+    if(ws.width!=w||ws.rate!=rate){
+        const float k=prewarp(1.57079632679f*float(w)/float(rate));
+        ws.first.setup(k,1.847759065f);
+        ws.second.setup(k,0.765366865f);
+        ws.width=w;ws.rate=rate;
+    }else{
+        ws.first.reset();ws.second.reset();
+    }
+    uint32_t rails=0,squares=0;
     bm::Block block{};
+    static_assert(n%bm::chunk_count==0,"complete bounded chunks");
     for(unsigned pos=0;pos<n;++pos){
+        if(pos&&pos%bm::chunk_count==0){block.sum_q4_squared+=squares;squares=0;}
         const auto v=read(pos);
         if(v.i==-128||v.i==127||v.q==-128||v.q==127)++rails;
         if(diag){const uint32_t p=uint32_t(int(v.i)*v.i+int(v.q)*v.q);
@@ -68,14 +78,15 @@ bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t cen
         const float p=i*i+q*q;
         // A filter transient beyond the moment representation is invalid,
         // not an invented ADC rail. Continue raw diagnostics to block end.
-        if(!std::isfinite(p)||p>bm::max_power){block.count=n;continue;}
+        if(!(p>=0&&p<=bm::max_power)){block.count=n;continue;}
         if(block.count>=n)continue;
         const uint32_t power=uint32_t(p+0.5f);
         const uint32_t env=bm::detail::envelope<bm::Path::FloatCorrected>(power);
         ++block.count;block.sum_power+=power;block.sum_q4+=env;
-        block.sum_q4_squared+=uint64_t(env)*env;
+        squares+=env*env;
         if(power>block.peak_power)block.peak_power=power;
     }
+    block.sum_q4_squared+=squares;
     if(rail_count)*rail_count=rails;
     if(diag){diag->rails=rails;diag->rate=rate;}
     if(rails||block.count!=n-skip||!bm::valid(block))return false;
