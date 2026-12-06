@@ -5,6 +5,9 @@
 namespace neptun_indicator::scale_calibration {
 namespace pv=neptun_indicator::presentation;
 constexpr uint8_t required=32;
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline double high(const Scale& s){return s.low+s.step*s.segments;}
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
@@ -19,6 +22,9 @@ struct Noise {
     int16_t avg{},act{};
     uint8_t count{};
     void reset(){count=0;}
+#if defined(__ARM_ARCH_6M__)
+    __attribute__((noipa))
+#endif
     void observe(int16_t a,int16_t b,bool valid){
         if(!valid||!pv::finite(a)||!pv::finite(b)){reset();return;}
         if(!count||a>avg)avg=a;
