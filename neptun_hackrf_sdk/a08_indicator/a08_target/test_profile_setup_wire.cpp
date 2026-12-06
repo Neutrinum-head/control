@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "profile_setup_wire.hpp"
 #include "scale_calibration.hpp"
+#include "profile_storage.hpp"
+#include <vector>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -85,5 +87,30 @@ int main(){
     assert(!cal::bounds(scales.avg_scale,-2,-2.5));
     z.observe(-510,-390,false);assert(!z.ready()&&!z.apply(scales));
     std::puts("A08_SCALE_CALIBRATION_HOST_PASS");
+    namespace st=profile_storage;
+    profiles::Entry source[1]{},target[1]{};
+    profiles::Profile p{},q{};p.entries=source;p.capacity=1;p.count=1;
+    q.entries=target;q.capacity=1;
+    p.generation=s.profile_generation;p.revision=17;assert(p.name.assign("Lab"));
+    s.avg_scale.segments=60;
+    source[0].settings=s;assert(source[0].name.assign("CW"));
+    source[0].enabled=true;source[0].lna=32;source[0].vga=24;source[0].amp=true;
+    source[0].settle_ms=15;source[0].rf={2,2,3};
+    std::vector<uint8_t> bytes;
+    struct Reader {const std::vector<uint8_t>* data;size_t pos;};
+    auto wr=[](void* ctx,const uint8_t* b,size_t n){auto& v=*static_cast<std::vector<uint8_t>*>(ctx);v.insert(v.end(),b,b+n);return true;};
+    auto rd=[](void* ctx,uint8_t* b,size_t n){auto& r=*static_cast<Reader*>(ctx);
+        if(r.pos>r.data->size()||n>r.data->size()-r.pos)return false;
+        std::memcpy(b,r.data->data()+r.pos,n);r.pos+=n;return true;};
+    uint32_t a=0,b=0;assert(st::encode(p,&bytes,wr,a));
+    auto check=[&](uint64_t n){Reader r{&bytes,0};return st::decode(q,n,&r,rd,b);};
+    assert(check(bytes.size())&&a==b&&q.revision==17&&q.name.text()=="Lab");
+    assert(target[0].name.text()=="CW"&&target[0].enabled&&target[0].amp&&target[0].lna==32&&target[0].vga==24&&target[0].settle_ms==15);
+    assert(target[0].rf.rate==2&&target[0].rf.dc==2&&target[0].rf.average==3);
+    std::vector<uint8_t> roundtrip;assert(st::encode(q,&roundtrip,wr,b)&&roundtrip==bytes);
+    for(size_t i=0;i<bytes.size();++i){bytes[i]^=1;assert(!check(bytes.size()));bytes[i]^=1;}
+    for(size_t i=0;i<bytes.size();++i)assert(!check(i));
+    assert(!check(bytes.size()+1)&&check(bytes.size()));
+    std::puts("A08_PROFILE_STORAGE_HOST_PASS");
     std::puts("A08_PROFILE_SETUP_WIRE_HOST_PASS");
 }
