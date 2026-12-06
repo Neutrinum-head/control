@@ -20,6 +20,14 @@ int main(){
     const cfg::Identity id{0x123456789ULL,5,12,false,{2,2,3}};
     uint8_t packet[cfg::bytes],copy[cfg::bytes];
     assert(cfg::encode(packet,id,s,0,7000000000LL));
+    const double original_order[]={s.response.avg.attack,s.response.avg.release,s.response.act.attack,s.response.act.release,
+        s.background.rise,s.background.fall,s.comparison.threshold_db,s.comparison.hysteresis_db,
+        s.peak.hold,s.peak.release,s.avg_scale.low,s.avg_scale.step,s.avg_scale.hysteresis,
+        s.act_scale.low,s.act_scale.step,s.act_scale.hysteresis,s.tone_scale.low,s.tone_scale.high,
+        s.tone_scale.min_hz,s.tone_scale.max_hz,s.tone_scale.squelch};
+    for(size_t i=0;i<21;++i){uint8_t expected[8];cfg::put_double(expected,original_order[i]);
+        assert(std::memcmp(packet+64+8*i,expected,8)==0);}
+    std::puts("A08_WIRE_FIELD_ORDER_PASS");
     channel::Settings decoded{};
     assert(cfg::decode(packet,id,decoded,0,7000000000LL));
     const auto got=cfg::identity(packet);assert(got.rf.rate==2&&got.rf.dc==2&&got.rf.average==3);
