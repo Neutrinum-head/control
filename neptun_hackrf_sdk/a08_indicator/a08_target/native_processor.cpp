@@ -19,7 +19,7 @@ namespace ch=neptun_indicator::channel;
 namespace ipc=neptun_ipc;
 namespace bp=neptun_indicator::band_plan;
 namespace diag=neptun_indicator::rf_diag;
-struct Channel {ch::State state;bp::Config rf;bt::PulseMemory pulse;uint64_t cursor{};};
+struct Channel {neptun_indicator::target_state::State state;bp::Config rf;bt::PulseMemory pulse;uint64_t cursor{};};
 static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
 bt::Stamp stamp(){
     static uint32_t previous=chTimeNow();

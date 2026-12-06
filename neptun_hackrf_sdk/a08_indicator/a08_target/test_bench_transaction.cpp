@@ -13,7 +13,7 @@ int main(){
     channel::Settings cfg{};
     cfg.profile_generation=7;cfg.id=9;cfg.range={99900000,100100000};cfg.max_age_us=1000000;
     cfg.audio=true;
-    channel::State state;
+    target_state::State state;
     assert(state.configure(cfg,0,7000000000LL)&&state.set_running(true));
     assert(client.open(1)&&producer.open(1));
     uint64_t sequence=0;
@@ -48,7 +48,7 @@ int main(){
     neptun_ipc::IndicatorClient wide_client(wide_window);
     neptun_ipc::IndicatorProducer wide_producer(wide_window);
     auto wide_cfg=cfg;wide_cfg.range={2400000000LL,2480000000LL};
-    channel::State wide_state;
+    target_state::State wide_state;
     assert(wide_state.configure(wide_cfg,0,7000000000LL)&&wide_state.set_running(true));
     assert(wide_client.open(2)&&wide_producer.open(2));
     uint64_t wide_sequence=0;
@@ -86,9 +86,62 @@ int main(){
     }
     assert(max_abs<5e-7&&max_rel<2e-5);
     assert(bt::pulse_decay(0)==1&&std::abs(bt::pulse_decay(1e-8)-std::exp(-1e-8))<1e-14);
-    assert(bt::pulse_decay(17)==std::exp(-17.0));
-    assert(bt::pulse_decay(100)==std::exp(-100.0));
+    assert(std::abs(bt::pulse_decay(17)/std::exp(-17.0)-1)<2e-12);
+    assert(std::abs(bt::pulse_decay(100)/std::exp(-100.0)-1)<2e-12);
     assert(bt::pulse_decay(std::numeric_limits<double>::infinity())==0);
     std::printf("A08_PULSE_DECAY_REFERENCE_PASS abs=%.9g rel=%.9g\n",max_abs,max_rel);
+    namespace cm=compact_math;
+    double err_log=0,err_exp=0;
+    for(int e=-1074;e<=1023;++e){
+        const double x=std::ldexp(1.0,e);
+        err_log=std::max(err_log,std::abs(cm::log(x)-std::log(x)));
+        const double y=cm::exp(std::log(x));
+        assert(std::abs(y-x)<=std::max(2e-12*x,std::numeric_limits<double>::denorm_min()));
+    }
+    for(unsigned k=0;k<=65536;++k){
+        const double x=-700.0+1400.0*k/65536;
+        err_exp=std::max(err_exp,std::abs(cm::exp(x)/std::exp(x)-1));
+        const double a=1.0+k/65536.0;
+        err_log=std::max(err_log,std::abs(cm::log(a)-std::log(a)));
+        const double t=-0.35+0.7*k/65536;
+        if(t)assert(std::abs(cm::expm1(t)/std::expm1(t)-1)<2e-12);
+    }
+    assert(err_log<2e-12&&err_exp<2e-12);
+    assert(std::isnan(cm::log(-1))&&std::isinf(cm::log(0))&&cm::log(0)<0);
+    assert(cm::exp(-1000)==0&&std::isinf(cm::exp(1000)));
+    assert(std::abs(cm::expm1(-1e-20)/std::expm1(-1e-20)-1)<1e-14);
+    std::printf("A08_COMPACT_MATH_PASS log_abs=%.9g exp_rel=%.9g\n",err_log,err_exp);
+    unsigned state_checks=0;
+    for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
+        auto config=cfg;config.mode=mode;
+        channel::State original;target_state::State compact;
+        assert(original.configure(config,0,7000000000LL)&&compact.configure(config,0,7000000000LL));
+        assert(original.set_running(true)&&compact.set_running(true));
+        if(mode==channel::Mode::Guard)assert(original.begin_reference()&&compact.begin_reference());
+        for(unsigned k=1;k<=256;++k){
+            if(k==65&&mode==channel::Mode::Guard)assert(original.freeze_reference()&&compact.freeze_reference());
+            bounded::Block block{};
+            IQ8 input[32];
+            for(unsigned j=0;j<32;++j)input[j]={int8_t(1+(k+j*7)%96),int8_t((k+j)%31)};
+            if(k==120)input[0].i=127;
+            assert(bounded::collect<bounded::Path::FloatCorrected>(input,32,block));
+            channel::Measurement m{original.ticket(),k,uint64_t(k)*2000,0.002,k%7!=0,true,block};
+            assert(original.accept(m)==compact.accept(m));
+            const auto a=original.snapshot(m.end_us),b=compact.snapshot(m.end_us);
+            auto level=[](Level x,Level y){assert(x.valid==y.valid);if(x.valid)assert(x.db==y.db||std::abs(x.db-y.db)<1e-8);};
+            assert(a.quality==b.quality&&a.continuous==b.continuous&&a.background_ready==b.background_ready&&a.guard_frozen==b.guard_frozen);
+            level(a.avg,b.avg);level(a.act,b.act);level(a.display_avg,b.display_avg);
+            assert(a.avg_bar.valid==b.avg_bar.valid&&a.avg_bar.lit==b.avg_bar.lit&&a.act_bar.valid==b.act_bar.valid&&a.act_bar.lit==b.act_bar.lit);
+            assert(a.comparison.valid==b.comparison.valid&&a.comparison.outside==b.comparison.outside);
+            if(a.comparison.valid)assert(std::abs(a.comparison.delta_db-b.comparison.delta_db)<1e-8);
+            assert(a.level_tone.audible==b.level_tone.audible);
+            if(a.level_tone.audible)assert(std::abs(a.level_tone.hz-b.level_tone.hz)<1e-8);
+            ++state_checks;
+        }
+        assert(original.snapshot(9999999).quality==compact.snapshot(9999999).quality);
+        assert(original.set_running(false)&&compact.set_running(false));
+        assert(original.snapshot(0).quality==compact.snapshot(0).quality);
+    }
+    std::printf("A08_TARGET_STATE_REFERENCE_PASS checks=%u\n",state_checks);
     std::puts("A08_BENCH_TRANSACTION_HOST_PASS");
 }

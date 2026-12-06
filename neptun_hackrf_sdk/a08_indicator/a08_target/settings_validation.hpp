@@ -3,8 +3,8 @@
 #include "../a08_4/channel_state.hpp"
 namespace neptun_indicator::settings_validation {
 // Factor repeated double operations on M0. Same conditions as channel::valid;
-// host differential regression checks every field. M4 keeps reference path.
-#if defined(__ARM_ARCH_6M__)
+// host differential regression checks every field on both target cores.
+#if defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__)
 #define NEPTUN_VALIDATE_SHARED __attribute__((noipa))
 #else
 #define NEPTUN_VALIDATE_SHARED
@@ -29,11 +29,7 @@ NEPTUN_VALIDATE_SHARED inline bool compact(const channel::Settings& s,neptun_cor
         positive(t.min_hz)&&finite(t.max_hz)&&t.max_hz>=t.min_hz&&finite(t.squelch);
 }
 NEPTUN_VALIDATE_SHARED inline bool valid(const channel::Settings& s,neptun_core::Hz lo,neptun_core::Hz hi){
-#if defined(__ARM_ARCH_7EM__)
-    return channel::valid(s,lo,hi);
-#else
     return compact(s,lo,hi);
-#endif
 }
 #undef NEPTUN_VALIDATE_SHARED
 }

@@ -3,6 +3,7 @@
 #include "ipc_transaction.hpp"
 #include "band_plan.hpp"
 #include "../a08_5/presentation_adapter.hpp"
+#include "target_state.hpp"
 
 namespace neptun_indicator::bench_transaction {
 namespace wire=neptun_ipc;
@@ -18,18 +19,7 @@ struct Stamp {
 };
 // Peak excess above the mean envelope, not raw CW power. Keep only
 // qualified observations; elapsed wall time ages the display, not RF samples.
-// Bounded fast release factor. Preserve exact double math outside the
-// interval independently validated against libm; never truncate small tails.
-inline double pulse_decay(double x){
-    if(x<1e-6)return 1-x;
-    if(!(x<=16.0))return std::exp(-x);
-    float y=float(x);
-    unsigned halves=0;
-    while(y>0.125f){y*=0.5f;++halves;}
-    float p=1.0f-y*(1.0f-y*(0.5f-y*(1.0f/6-y*(1.0f/24-y*(1.0f/120)))));
-    while(halves){p*=p;--halves;}
-    return double(p);
-}
+inline double pulse_decay(double x){return compact_math::exp(-x);}
 struct PulseMemory {
     double held{};
     uint64_t peak_us{},last_us{};
@@ -94,8 +84,8 @@ inline bool project(const sc::ViewRecord& v,const Stamp& stamp,wire::IndicatorRe
 // serialized IPC endpoint, applied RX configuration and the clock callback.
 // The capture callback's non-Fault returns certify physical retirement;
 // a Fault must never be converted into an ordinary no-data response.
-template<class Acquire,class Clock>
-bool serve(wire::IndicatorProducer& producer,ch::State& channel,uint64_t& sequence,
+template<class State,class Acquire,class Clock>
+bool serve(wire::IndicatorProducer& producer,State& channel,uint64_t& sequence,
            Context context,Acquire acquire,Clock clock){
     wire::IndicatorRequest request{};
     if(!producer.accept(request))return false;
@@ -139,7 +129,7 @@ bool serve(wire::IndicatorProducer& producer,ch::State& channel,uint64_t& sequen
     auto snapshot=channel.snapshot(stamp.end_us);
     if(context.pulse&&snapshot.quality==ch::Quality::Fresh){
         const double peak=context.pulse->update(block,stamp.end_us,cfg);
-        const auto level=neptun_indicator::dbfs(peak*peak);
+        const auto level=compact_math::dbfs(peak*peak);
         if(level.valid&&(!snapshot.act.valid||level.db>snapshot.act.db)){
             snapshot.act=level;snapshot.act_bar=neptun_indicator::led(level,cfg.act_scale);
         }
