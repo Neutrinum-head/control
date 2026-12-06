@@ -42,6 +42,27 @@ int main(){
     assert(client.submit({7,9,99800000,100100000}));
     assert(!bt::serve(producer,state,sequence,{true,false,20000000},acquire,clock));
     assert(calls==1&&!client.collect(true,result,status)&&producer.state()==neptun_ipc::State::Fault);
+    // Explicit physical slice of a logical channel, without changing CORE ABI.
+    uint8_t wide_shared[512]{};
+    neptun_ipc::SharedWindow wide_window(wide_shared,sizeof wide_shared);
+    neptun_ipc::IndicatorClient wide_client(wide_window);
+    neptun_ipc::IndicatorProducer wide_producer(wide_window);
+    auto wide_cfg=cfg;wide_cfg.range={2400000000LL,2480000000LL};
+    channel::State wide_state;
+    assert(wide_state.configure(wide_cfg,0,7000000000LL)&&wide_state.set_running(true));
+    assert(wide_client.open(2)&&wide_producer.open(2));
+    uint64_t wide_sequence=0;
+    const auto tile=band_plan::slice(wide_cfg.range.start,wide_cfg.range.stop,0,{});
+    assert(wide_client.submit({7,9,tile.start,tile.stop}));
+    assert(bt::serve(wide_producer,wide_state,wide_sequence,{true,false,20000000,nullptr,&tile},acquire,clock));
+    assert(wide_client.collect(true,result,status)&&status==neptun_ipc::Status::Complete);
+    const auto next=band_plan::slice(wide_cfg.range.start,wide_cfg.range.stop,tile.stop,{});
+    assert(wide_client.submit({7,9,next.start,next.stop}));
+    assert(bt::serve(wide_producer,wide_state,wide_sequence,{true,false,20000000,nullptr,&next},missing,clock));
+    assert(wide_client.collect(true,result,status)&&status==neptun_ipc::Status::NoData);
+    assert(wide_client.submit({7,9,tile.start,tile.stop}));
+    assert(!bt::serve(wide_producer,wide_state,wide_sequence,{true,false,20000000,nullptr,&next},acquire,clock));
+    assert(wide_producer.state()==neptun_ipc::State::Fault);
     bt::PulseMemory memory;
     bounded::Block quiet{},burst{};
     IQ8 constant[256]{},impulse[256]{};
