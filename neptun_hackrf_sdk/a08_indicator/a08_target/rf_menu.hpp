@@ -7,7 +7,7 @@ namespace bp=neptun_indicator::band_plan;
 namespace rd=neptun_indicator::rf_diag;
 // Explicit app-owned bytes, not a compiler-generated pointer table.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_labels"),used))
-static const char rf_labels[30][16]={
+static const char rf_labels[36][16]={
     "LNA (dB)",
     "VGA (dB)",
     "RF AMP",
@@ -21,9 +21,9 @@ static const char rf_labels[30][16]={
     "AVERAGE BLOCKS",
     "BAND FIT",
     "AVG LOW (dB)",
-    "AVG dB/LED",
+    "AVG HIGH (dB)",
     "ACT LOW (dB)",
-    "ACT dB/LED",
+    "ACT HIGH (dB)",
     "TONE SQUELCH",
     "SOUND",
     "MEAN I (ADC)",
@@ -37,13 +37,19 @@ static const char rf_labels[30][16]={
     "DSP (ms)",
     "ADC SAMPLES",
     "BLOCK SNAPSHOT",
-    "LPF POLICY"
+    "LPF POLICY",
+    "AVG BASE (dB)",
+    "ACT BASE (dB)",
+    "VALID BLOCKS",
+    "CAL ZERO CH",
+    "CAL METHOD",
+    "CAL MARGIN"
 };
 class RfMenu final:public LocalRoot {
 public:
     RfMenu(pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
-           const rd::Stats* diag,const int16_t* band)
-      :editor_(editor),active_(active),actions_(actions),index_(index),diag_(diag),band_(band){
+           const rd::Stats* diag,const int16_t* band,const cal::Noise* noise)
+      :editor_(editor),active_(active),actions_(actions),index_(index),diag_(diag),band_(band),noise_(noise){
         set_style(&normal_);
         header_.as_label();header_.set_parent_rect({4,4,232,16});add_child(&header_);
         for(unsigned i=0;i<6;++i){
@@ -62,7 +68,7 @@ public:
 private:
     pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
     size_t index_{};unsigned page_index_{};
-    const rd::Stats* diag_;const int16_t* band_;
+    const rd::Stats* diag_;const int16_t* band_;const cal::Noise* noise_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
     LocalButton header_,labels_[6],values_[6],prev_,next_,page_,apply_,cancel_;
@@ -82,21 +88,21 @@ private:
         char s[8];neptun_indicator::local_format::decimal(x,s);b.set_text(s);
     }
     pe::Entry& item(){return editor_.draft()->entries[index_];}
-    static const char* label(unsigned n){return rf_labels[n<30?n:29];}
-    static __attribute__((noipa)) double& scale_field(pe::c::Settings& s,unsigned n){
-        if(n==12)return s.avg_scale.low;
-        if(n==13)return s.avg_scale.step;
-        if(n==14)return s.act_scale.low;
-        if(n==15)return s.act_scale.step;
-        return s.tone_scale.squelch;
-    }
+    static const char* label(unsigned n){return rf_labels[n<36?n:35];}
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void show_value(unsigned n,LocalButton& b){
         auto& e=item();auto& s=e.settings;const auto& d=diag_[index_];
-        const bool edit=n<=5||n==10||(n>=12&&n<=17);
+        const bool edit=n<=5||n==10||(n>=12&&n<=17)||n==33;
         b.set_focusable(edit);
+        if(n>=30){const auto& z=noise_[index_];
+            if(n==30||n==31){decimal(b,z.count?(n==30?z.avg:z.act):neptun_indicator::presentation::unavailable);}
+            else if(n==32)number(b,z.count);
+            else if(n==33)b.set_text(z.ready()?"APPLY ZERO":"NEED 32 BLOCKS");
+            else if(n==34)b.set_text("50 OHM / STOP");else b.set_text("+1.0 dB");return;
+        }
         if(n>=18&&!rd::valid(d)){b.set_text("---");return;}
-        if(n>=12&&n<=16){decimal(b,int16_t(scale_field(s,n)*10));return;}
+        if(n>=12&&n<=15){const auto& scale=n<14?s.avg_scale:s.act_scale;decimal(b,int16_t(std::round(10*((n&1)?cal::high(scale):scale.low))));return;}
+        if(n==16){decimal(b,int16_t(s.tone_scale.squelch*10));return;}
         switch(n){
         case 0:number(b,e.lna);break;case 1:number(b,e.vga);break;
         case 2:b.set_text(e.amp?"ON":"OFF");break;
@@ -127,7 +133,7 @@ private:
         if(!draft||!draft->count)return;
         if(index_>=draft->count)index_=0;
         header_.set_text(item().name.text());
-        page_.set_text(page_index_==0?"RF >":page_index_==1?"DSP >":page_index_==2?"SCALE >":page_index_==3?"LAST DIAG >":"TIMING >");
+        page_.set_text(page_index_==0?"RF >":page_index_==1?"DSP >":page_index_==2?"SCALE >":page_index_==3?"LAST DIAG >":page_index_==4?"TIMING >":"CAL >");
         for(unsigned i=0;i<6;++i){const unsigned n=6*page_index_+i;labels_[i].set_text(label(n));show_value(n,values_[i]);}
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
@@ -139,15 +145,18 @@ private:
             return;
         }
         if(id==6||id==7){index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
-        if(id==8){page_index_=(page_index_+1)%5;refresh();return;}
+        if(id==8){page_index_=(page_index_+1)%6;refresh();return;}
         auto& e=item();auto& s=e.settings;
         const unsigned n=6*page_index_+id;
-        if(n>=12&&n<=16){
-            auto& v=scale_field(s,n);
-            if(n==13||n==15)v=0.5*wrap(int(v*2)-1,delta,4)+0.5;
-            else v=5*bounded(int(v/5),delta,-24,0);
+        if(n>=12&&n<=15){
+            auto& scale=n<14?s.avg_scale:s.act_scale;
+            const double lo=scale.low,hi=cal::high(scale);
+            if(n&1)cal::bounds(scale,lo,bounded(int(std::round(hi)),delta,-119,3));
+            else cal::bounds(scale,bounded(int(std::round(lo)),delta,-120,2),hi);
             refresh();return;
         }
+        if(n==16){s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);refresh();return;}
+        if(n==33){if(!noise_[index_].apply(s))header_.set_text("CAL NOT READY");else refresh();return;}
         switch(n){
         case 0:e.lna=uint8_t(8*wrap(e.lna/8,delta,6));break;
         case 1:e.vga=uint8_t(2*wrap(e.vga/2,delta,32));break;
