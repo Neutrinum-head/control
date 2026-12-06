@@ -205,6 +205,24 @@ private:
         for(size_t k=0;k<active_.count&&!entries_[j].enabled;++k){if(++j==active_.count)j=0;}
         return j;
     }
+    __attribute__((noipa)) void prime_next(){
+        const size_t j=enabled_from(next_);
+        const auto& e=entries_[j];
+        if(!e.enabled)return;
+        const auto& s=e.settings;
+        const auto slice=bp::slice(s.range.start,s.range.stop,cursor_[j],e.rf);
+        const auto rf=bp::effective(slice.stop-slice.start,e.rf);
+        const auto center=bp::tune(slice.start,slice.stop,rf);
+        const auto rate=bp::sample_rate(rf);
+        auto& rx=portapack::receiver_model;
+        if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
+        if(rx.rf_amp()!=e.amp)rx.set_rf_amp(e.amp);
+        if(rx.lna()!=e.lna)rx.set_lna(e.lna);
+        if(rx.vga()!=e.vga)rx.set_vga(e.vga);
+        if(uint64_t(rx.target_frequency())!=center)rx.set_target_frequency(center);
+        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate){fail_live();return;}
+        tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();
+    }
     void sample(){
         if(!running_)return;
         uint64_t now=0;
@@ -228,15 +246,7 @@ private:
         const auto center=bp::tune(slice.start,slice.stop,rf);
         const auto rate=bp::sample_rate(rf);
         auto& rx=portapack::receiver_model;
-        if(!tuned_){
-            if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
-            if(rx.rf_amp()!=e.amp)rx.set_rf_amp(e.amp);
-            if(rx.lna()!=e.lna)rx.set_lna(e.lna);
-            if(rx.vga()!=e.vga)rx.set_vga(e.vga);
-            if(uint64_t(rx.target_frequency())!=center)rx.set_target_frequency(center);
-            if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate){fail_live();return;}
-            tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();refresh();return;
-        }
+        if(!tuned_){prime_next();refresh();return;}
         if(chTimeNow()-settle_tick_<MS2ST(e.settle_ms)){refresh();return;}
         if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate||rx.rf_amp()!=e.amp||rx.lna()!=e.lna||rx.vga()!=e.vga||!controller_.sound(false)){
             fail_live();return;
@@ -266,6 +276,7 @@ private:
         cursor_[j]=bp::advance(slice,s.range.stop);
         next_=j+1;if(next_==active_.count)next_=0;
         tuned_=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop)&&enabled_from(next_)==j;
+        if(!tuned_)prime_next();
         refresh();
     }
     static void request(void* p,Command c,unsigned slot){
