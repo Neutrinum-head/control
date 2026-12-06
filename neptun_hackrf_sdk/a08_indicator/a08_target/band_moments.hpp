@@ -29,6 +29,14 @@ inline unsigned warmup(uint64_t width,uint32_t rate){
     return width?unsigned((uint64_t(6)*rate+width-1)/width):n;
 }
 inline bool supported(uint64_t width){return band_plan::supported(width,{});}
+// The validated prewarp argument is in [0,pi/4]. Restricted polynomial
+// avoids general-purpose argument reduction and its large constant tables.
+inline float prewarp(float x){
+    const float z=x*x;
+    const float sn=x*(1.0f+z*(-1.0f/6+z*(1.0f/120+z*(-1.0f/5040+z*(1.0f/362880-z/39916800)))));
+    const float cs=1.0f+z*(-1.0f/2+z*(1.0f/24+z*(-1.0f/720+z*(1.0f/40320-z/3628800))));
+    return sn/cs;
+}
 template<class Reader>
 bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr){
     if(rail_count)*rail_count=0;
@@ -36,7 +44,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t cen
        (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
     const unsigned skip=warmup(width,rate);
     if(skip>1536)return false;
-    const float k=std::tan(1.57079632679f*float(width)/float(rate));
+    const float k=prewarp(1.57079632679f*float(width)/float(rate));
     ws.first.setup(k,1.847759065f);
     ws.second.setup(k,0.765366865f);
     uint32_t rails=0;
