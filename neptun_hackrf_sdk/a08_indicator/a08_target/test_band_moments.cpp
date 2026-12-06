@@ -53,5 +53,37 @@ int main(){
     assert(!band_plan::supported(10000,{}));
     assert(!band_plan::supported(4000001,offset));
     assert(!band_plan::valid({3,0,0})&&!band_plan::valid({0,3,0})&&!band_plan::valid({0,0,4}));
+    namespace bp=band_plan;
+    for(uint8_t rate=0;rate<3;++rate){
+        for(uint8_t dc=0;dc<3;++dc){
+            const bp::Config c{rate,dc,0};
+            const uint64_t lo=2400000000ULL,hi=2480000000ULL;
+            uint64_t cursor=0,prior=lo;
+            unsigned tiles=0;
+            do{
+                auto tile=bp::slice(lo,hi,cursor,c);
+                assert(tile.start==prior&&tile.stop<=hi&&tile.stop>tile.start);
+                assert(bp::supported(tile.stop-tile.start,c));
+                prior=tile.stop;cursor=bp::advance(tile,hi);++tiles;
+                assert(tiles<=80);
+            }while(cursor);
+            assert(prior==hi&&tiles==(80000000+bp::max_width(c)-1)/bp::max_width(c));
+            const auto a=bp::slice(0,7000000000ULL,0,c);
+            assert(a.start==0&&a.stop==bp::max_width(c));
+            const auto b=bp::slice(0,7000000000ULL,7000000000ULL-bp::max_width(c),c);
+            assert(b.stop==7000000000ULL&&bp::advance(b,7000000000ULL)==0);
+            const uint64_t end=lo+bp::max_width(c)+1;
+            auto t=bp::slice(lo,end,0,c);
+            assert(bp::supported(t.stop-t.start,c));
+            auto u=bp::slice(lo,end,bp::advance(t,end),c);
+            assert(u.start==t.stop&&u.stop==end&&bp::supported(u.stop-u.start,c));
+        }
+    }
+    const auto narrow=bp::effective(1,{0,2,0});
+    assert(narrow.rate==2&&bp::filter_width(1,narrow)==19532);
+    assert(bp::supported(bp::filter_width(1,narrow),narrow));
+    assert(bp::shift(2400000000ULL,2400000001ULL,narrow)==256);
+    assert(bp::effective(50000,{0,0,0}).rate==1);
+    std::puts("A08_LOGICAL_BAND_SLICES_PASS");
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
 }
