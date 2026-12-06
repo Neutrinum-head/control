@@ -106,7 +106,11 @@ private:
         case 6:b.set_text("2048");break;case 7:b.set_text("IIR LP4");break;
         case 8:b.set_text("AUTO SDK");break;case 9:number(b,2u<<e.rf.rate);break;
         case 10:number(b,bp::blocks(e.rf));break;
-        case 11:b.set_text(bp::supported(s.range.stop-s.range.start,e.rf)?"OK":"CHANGE RATE/DC");break;
+        case 11:{
+            const uint64_t width=s.range.stop-s.range.start;
+            const auto rf=bp::effective(width,e.rf);
+            b.set_text(width>bp::max_width(e.rf)?"SCAN / LAST TILE":width<bp::min_width(rf)?"MIN BW":rf.rate!=e.rf.rate?"AUTO RATE":"OK");break;
+        }
         case 17:b.set_text(s.audio?"ON":"OFF");break;
         case 18:decimal(b,int16_t(d.sum_i*10/2048));break;
         case 19:decimal(b,int16_t(d.sum_q*10/2048));break;
