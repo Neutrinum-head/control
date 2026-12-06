@@ -19,12 +19,12 @@ struct Actions {
 class Meter final:public Widget {
 public:
     Meter():Widget(Rect{0,0,0,0}){}
-    void present(const model::ViewRecord& v,uint16_t rails=0);
+    void present(const model::ViewRecord& v,uint16_t rails=0,uint16_t peaks=0);
     void paint(Painter& p) override;
 private:
     model::Readout values_{};
     bool available_{};
-    uint16_t rails_{};
+    uint16_t rails_{},peaks_{};
 };
 class NativeView:public LocalRoot {
 public:
@@ -32,10 +32,10 @@ public:
     std::string title() const override;
     void focus() override;
     void set_profile(std::string_view name,bool running);
-    void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails=0);
+    void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails=0,uint16_t peaks=0);
     void clear(unsigned slot);
-    void update_meter(unsigned slot,const model::ViewRecord& record,uint16_t rails){
-        rows_[slot].meter.present(record,rails);
+    void update_meter(unsigned slot,const model::ViewRecord& record,uint16_t rails,uint16_t peaks){
+        rows_[slot].meter.present(record,rails,peaks);
     }
 private:
     struct Row {

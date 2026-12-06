@@ -88,6 +88,7 @@ private:
     uint64_t local_us_{};
     model::ViewRecord records_[capacity]{};
     uint16_t rails_[capacity]{};
+    neptun_indicator::visual_peak::Pair peaks_[capacity]{};
     cal::Noise noise_[capacity]{};
     rd::Stats diagnostics_[capacity]{};
     int16_t last_band_[capacity]{};
@@ -201,7 +202,7 @@ private:
         }
         owned_=false;audio_ready_=false;
         save_profile();
-        for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;}
+        for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;peaks_[j].reset();}
         refresh();
     }
     __attribute__((noipa)) size_t enabled_from(size_t j)const{
@@ -274,6 +275,11 @@ private:
         if(!image_idle()){fail_live();return;}
         if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),diagnostics_[j])||diagnostics_[j].rate!=rate)diagnostics_[j].rate=0;
         const auto& row=records_[j].record.row;
+        if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
+            const uint32_t tick=chTimeNow();
+            if(row.flags&neptun_indicator::presentation::PrimaryBar)peaks_[j].avg.observe(row.primary_count,tick);
+            if(row.flags&neptun_indicator::presentation::SecondaryBar)peaks_[j].act.observe(row.secondary_count,tick);
+        }
         noise_[j].observe(row.absolute,row.secondary,fresh&&!rails_[j]&&diagnostics_[j].rate==rate&&
             s.mode==pe::c::Mode::Manual&&slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop));
         cursor_[j]=bp::advance(slice,s.range.stop);
@@ -286,7 +292,7 @@ private:
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
     }
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->owned_;}
-    void clear_diagnostics(){for(size_t j=0;j<capacity;++j){diagnostics_[j].rate=0;noise_[j].reset();}}
+    void clear_diagnostics(){for(size_t j=0;j<capacity;++j){diagnostics_[j].rate=0;noise_[j].reset();peaks_[j].reset();}}
     void save_profile(){if(!owned_&&dirty_&&storage_.save(active_,draft_))dirty_=false;}
     static void finished(void* p,bool applied){
         auto& self=*static_cast<ControllerView*>(p);
@@ -294,13 +300,15 @@ private:
         self.nav_.pop();
     }
     void refresh_meters(){
+        const uint32_t tick=chTimeNow();
         for(unsigned i=0;i<geom::visible_rows&&page_+i<active_.count;++i){
             const size_t j=page_+i;
             const bool enabled=entries_[j].enabled;
-            update_meter(i,enabled?records_[j]:empty_record(),enabled?rails_[j]:0);
+            update_meter(i,enabled?records_[j]:empty_record(),enabled?rails_[j]:0,enabled?peaks_[j].packed(tick):0);
         }
     }
     void refresh(){
+        const uint32_t tick=chTimeNow();
         if(page_>=active_.count)page_=0;
         set_profile(dirty_&&!owned_?std::string_view("SD SAVE FAILED"):active_.name.text(),running_);
         for(unsigned i=0;i<geom::visible_rows;++i){
@@ -314,7 +322,7 @@ private:
             for(const char* x=a.data;*x&&n<19;++x)range[n++]=*x;
             range[n++]='-';
             for(const char* x=b.data;*x&&n<39;++x)range[n++]=*x;
-            present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,records_[j],rails_[j]);
+            present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,records_[j],rails_[j],peaks_[j].packed(tick));
         }
     }
     void edit(size_t index,bool settings=false){
@@ -337,7 +345,7 @@ private:
         if(j>=active_.count)return;
         if(c==Command::Select){edit(j);return;}
         if(active_.revision==UINT64_MAX)return;
-        if(c==Command::Enable)entries_[j].enabled=!entries_[j].enabled;
+        if(c==Command::Enable){entries_[j].enabled=!entries_[j].enabled;peaks_[j].reset();records_[j]=empty_record();rails_[j]=0;}
         else if(c==Command::Audio)entries_[j].settings.audio=!entries_[j].settings.audio;
         else return;
         ++active_.revision;dirty_=true;save_profile();refresh();
