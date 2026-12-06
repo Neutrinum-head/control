@@ -9,7 +9,7 @@ struct Profile {
     uint32_t start_khz,stop_khz;
     uint8_t lna,vga,threshold;
     ProfileKind kind=ProfileKind::Custom;
-    uint32_t step_khz=1000;
+    uint32_t step_khz=0;
 };
 inline const char* profile_name(ProfileKind k){
     if(k==ProfileKind::Home)return "HOME";
@@ -46,7 +46,7 @@ inline bool encode(Profile p,uint8_t* out,size_t n){
 inline bool decode(const uint8_t* in,size_t n,Profile& out){
     if(!in||n!=profile_bytes||in[0]!='N'||in[1]!='H'||in[2]!='P'||
        (in[3]!=1&&in[3]!=2)||get32(in+20)!=hash(in,20))return false;
-    Profile p{get32(in+4),get32(in+8),in[12],in[13],in[14]};
+    Profile p{get32(in+4),get32(in+8),in[12],in[13],in[14],ProfileKind::Custom,1000};
     if(in[3]==1){for(unsigned i=15;i<20;++i)if(in[i])return false;}
     else {p.kind=ProfileKind(in[15]);p.step_khz=get32(in+16);}
     if(!valid(p))return false;
