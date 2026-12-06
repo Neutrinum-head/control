@@ -6,10 +6,16 @@
 #include "../a08_3/block_moments.hpp"
 #include "band_plan.hpp"
 #include "rf_diag.hpp"
+#include "fir_decimate2.hpp"
 namespace neptun_indicator::band_moments {
 namespace bm=neptun_indicator::bounded;
 constexpr unsigned n=2048;
 constexpr uint32_t fs=20000000,nominal_width=10000000;
+constexpr unsigned fir_first=fir_decimate2::taps-1;
+constexpr unsigned fir_count=(n-1-fir_first)/2+1;
+inline bool can_decimate(uint64_t width,uint32_t rate,int32_t shift){
+    return shift==0&&width>0&&width<=rate/32;
+}
 struct Section {
     float b{},a1{},a2{},i1{},i2{},q1{},q2{};
     void setup(float k,float damping){
@@ -39,19 +45,22 @@ inline float prewarp(float x){
     return sn/cs;
 }
 template<class Reader>
-bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr){
+bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false){
     if(rail_count)*rail_count=0;
     if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>rate/2||
        (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
     // Width is already validated: 6*rate+width fits uint32_t.
+    if(decimate&&!can_decimate(width,rate,center_bin))return false;
     const auto w=uint32_t(width);
-    const unsigned skip=(6u*rate+w-1u)/w;
-    if(skip>1536)return false;
-    if(ws.width!=w||ws.rate!=rate){
-        const float k=prewarp(1.57079632679f*float(w)/float(rate));
+    const uint32_t dsp_rate=decimate?rate/2:rate;
+    const unsigned total=decimate?fir_count:n;
+    const unsigned skip=(6u*dsp_rate+w-1u)/w;
+    if(skip>=total)return false;
+    if(ws.width!=w||ws.rate!=dsp_rate){
+        const float k=prewarp(1.57079632679f*float(w)/float(dsp_rate));
         ws.first.setup(k,1.847759065f);
         ws.second.setup(k,0.765366865f);
-        ws.width=w;ws.rate=rate;
+        ws.width=w;ws.rate=dsp_rate;
     }else{
         ws.first.reset();ws.second.reset();
     }
@@ -66,6 +75,13 @@ bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t cen
             diag->sum_i+=v.i;diag->sum_q+=v.q;diag->sum_power+=p;
             if(p>diag->peak_power)diag->peak_power=p;}
         float i=v.i,q=v.q;
+        unsigned sample_pos=pos;
+        if(decimate){
+            if(pos<fir_first||((pos-fir_first)&1u))continue;
+            const auto z=fir_decimate2::output(read,pos);
+            i=z.i;q=z.q;
+            sample_pos=(pos-fir_first)/2;
+        }
         if(center_bin){
             // Exact Fs/8 mixer, 8 phases; no oscillator drift or table.
             const unsigned phase=(center_bin>0?pos:0u-pos)&7u;
@@ -74,7 +90,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t cen
             if(phase&4){i=-i;q=-q;}
         }
         ws.first.apply(i,q);ws.second.apply(i,q);
-        if(pos<skip)continue;
+        if(sample_pos<skip)continue;
         const float p=i*i+q*q;
         // A filter transient beyond the moment representation is invalid,
         // not an invented ADC rail. Continue raw diagnostics to block end.
@@ -89,7 +105,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t cen
     block.sum_q4_squared+=squares;
     if(rail_count)*rail_count=rails;
     if(diag){diag->rails=rails;diag->rate=rate;}
-    if(rails||block.count!=n-skip||!bm::valid(block))return false;
+    if(rails||block.count!=total-skip||!bm::valid(block))return false;
     out=block;return true;
 }
 }

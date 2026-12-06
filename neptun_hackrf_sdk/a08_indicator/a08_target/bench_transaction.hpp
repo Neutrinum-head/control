@@ -56,6 +56,7 @@ struct Context {
     uint32_t applied_sample_rate{};
     PulseMemory* pulse{};
     const band_plan::Slice* expected_slice{};
+    uint32_t moment_rate{};
 };
 // Transcode only finite levels supported by the pinned CORE wire. In
 // particular zero-power (-infinity) is NOT an invented finite level.
@@ -123,7 +124,11 @@ bool serve(wire::IndicatorProducer& producer,ch::State& channel,uint64_t& sequen
     measurement.ticket=ticket;
     measurement.sequence=++sequence;
     measurement.end_us=stamp.end_us;
-    measurement.observed_seconds=double(block.count)/double(context.applied_sample_rate);
+    const uint32_t moment_rate=context.moment_rate?context.moment_rate:context.applied_sample_rate;
+    if(moment_rate!=context.applied_sample_rate&&
+       (uint64_t(moment_rate)*2!=context.applied_sample_rate))
+        return producer.complete(wire::Status::Fault,nullptr,false);
+    measurement.observed_seconds=double(block.count)/double(moment_rate);
     measurement.contiguous=false; // finite F7 captures are separated by gaps
     measurement.qualified_background=context.qualified_background;
     measurement.moments=block;

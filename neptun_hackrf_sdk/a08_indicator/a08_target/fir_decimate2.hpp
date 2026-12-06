@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "../indicator_math.hpp"
-// Isolated candidate, not enabled in RX. 31-tap symmetric half-band,
+// 31-tap symmetric half-band for bounded narrow centered RX measurements,
 // Hamming window, Q15 coefficients with exact unity DC gain.
 // Caller provides a complete contiguous history; no invented gap samples.
 namespace neptun_indicator::fir_decimate2 {

@@ -220,6 +220,42 @@ int main(){
     const auto nyquist=fir::output([](unsigned j){return IQ8{int8_t(j&1?60:-60),0};},30);
     assert(nyquist.i==0);
     std::printf("A08_FIR2_HOST_PASS ripple=%.8g stop=%.8g\n",ripple,stop);
+    // Direct versus decimated finite observations. Raw diagnostics must
+    // remain on the original sample clock, including discarded samples.
+    for(uint32_t rate:{5000000u,10000000u,20000000u}){
+        const uint32_t width=rate/100;
+        bounded::Block a{},z{};rf_diag::Stats da{},dz{};
+        uint32_t ra=0,rz=0;
+        assert(d::can_decimate(width,rate,0)&&!d::can_decimate(width,rate,256));
+        assert(!d::can_decimate(rate/16,rate,0));
+        assert(d::measure(ws,cw,width,a,0,&ra,rate,&da,false));
+        assert(d::measure(ws,cw,width,z,0,&rz,rate,&dz,true));
+        assert(z.count==d::fir_count-d::warmup(width,rate/2));
+        assert(mean(z)>1590&&mean(z)<1610);
+        assert(da.sum_i==dz.sum_i&&da.sum_q==dz.sum_q&&da.sum_power==dz.sum_power&&
+               da.peak_power==dz.peak_power&&dz.rate==rate&&ra==rz);
+        auto tone=[rate](unsigned j,uint32_t f){
+            const double p=6.283185307179586*double(j)*f/rate;
+            return IQ8{int8_t(std::lround(90*std::cos(p))),int8_t(std::lround(90*std::sin(p)))};
+        };
+        auto edge=[&](unsigned j){return tone(j,width/2);};
+        assert(d::measure(ws,edge,width,a,0,nullptr,rate,nullptr,false));
+        assert(d::measure(ws,edge,width,z,0,nullptr,rate,nullptr,true));
+        assert(std::abs(mean(z)/mean(a)-1)<.03);
+        auto alias=[&](unsigned j){return tone(j,rate/2-width/4);};
+        assert(d::measure(ws,alias,width,z,0,nullptr,rate,nullptr,true));
+        assert(mean(z)<1);
+        for(unsigned phase=0;phase<2;++phase){
+            auto burst=[phase](unsigned j){return IQ8{int8_t(j>=900+phase&&j<1100+phase?80:0),0};};
+            assert(d::measure(ws,burst,width,a,0,nullptr,rate,nullptr,false));
+            assert(d::measure(ws,burst,width,z,0,nullptr,rate,nullptr,true));
+            assert(z.peak_power>4000&&std::abs(double(z.peak_power)/a.peak_power-1)<.08);
+        }
+        auto clipped=[](unsigned j){return IQ8{int8_t(j==1?127:0),0};};
+        assert(!d::measure(ws,clipped,width,z,0,&rz,rate,nullptr,true)&&rz==1);
+        assert(!d::measure(ws,cw,width,z,256,nullptr,rate,nullptr,true));
+    }
+    std::puts("A08_ADAPTIVE_DECIMATION_HOST_PASS");
     std::puts("A08_LOGICAL_BAND_SLICES_PASS");
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
 }

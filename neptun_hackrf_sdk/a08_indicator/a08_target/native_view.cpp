@@ -53,12 +53,10 @@ void Meter::paint(Painter& p){
         const unsigned count=j?values_.secondary_count:values_.primary_count;
         const Color lit=j?Color::yellow():Color::green();
         const Color dim=available_?(j?Color::RGB(0x39331b):Color::RGB(0x193826)):Color::dark_grey();
-        for(unsigned k=0;k<geom::segments;++k)
-            p.fill_rectangle(Rect{Coord(r.left()+4+3*k),Coord(r.top()+3+13*j),2,10},available_&&k<count?lit:dim);
         const unsigned peak=(peaks_>>(8*j))&255u;
-        if(peak&&peak<=geom::segments){
-            for(unsigned k=peak>1?peak-2:0;k<peak;++k)
-                p.fill_rectangle(Rect{Coord(r.left()+4+3*k),Coord(r.top()+3+13*j),2,10},Color::red());
+        for(unsigned k=0;k<geom::segments;++k){
+            const bool mark=k<peak&&peak-k<=2&&peak<=geom::segments;
+            p.fill_rectangle(Rect{Coord(r.left()+4+3*k),Coord(r.top()+3+13*j),2,10},mark?Color::red():available_&&k<count?lit:dim);
         }
         const auto text=j?values_.secondary:values_.primary;
         const Style s{font::fixed_5x8,Color::black(),rails_?Color::red():available_?lit:Color::grey()};

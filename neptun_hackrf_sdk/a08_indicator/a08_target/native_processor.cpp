@@ -117,8 +117,10 @@ private:
         const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
         const auto rf=bp::effective(slice.stop-slice.start,selected->rf);
         const uint32_t rate=bp::sample_rate(rf);
+        const auto width=bp::filter_width(slice.stop-slice.start,rf);
+        const auto shift=bp::shift(request.start_hz,request.stop_hz,rf);
+        const bool decimate=neptun_indicator::band_moments::can_decimate(width,rate,shift);
         auto acquire=[&](neptun_indicator::bounded::Block& b){
-            const auto width=bp::filter_width(slice.stop-slice.start,rf);
             if(!bp::supported(width,rf))return bt::Capture::NoData;
             for(unsigned block=0;block<bp::blocks(rf);++block){
             last_diag_={};const auto capture_start=chTimeNow();
@@ -131,14 +133,14 @@ private:
             neptun_indicator::bounded::Block one{};
             const bool ok=neptun_indicator::band_moments::measure(band_,[](unsigned i){
                 const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
-            },width,one,bp::shift(request.start_hz,request.stop_hz,rf),&rails,rate,&last_diag_);
+            },width,one,shift,&rails,rate,&last_diag_,decimate);
             last_diag_.dsp_ms=uint32_t(chTimeNow()-dsp_start);
             if(!ok)return bt::Capture::NoData;
             if(!block)b=one;else if(!neptun_indicator::bounded::merge(b,one,b))return bt::Capture::NoData;
             }
             return bt::Capture::Complete;
         };
-        if(!bt::serve(producer_,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice},acquire,stamp)){
+        if(!bt::serve(producer_,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
             fault_=true;return;
         }
         if(rails&&!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,next,rails,true,true)){fault_=true;return;}
