@@ -13,6 +13,43 @@ def replace_once(s,a,b):
     require(s.count(a)==1,"unexpected pinned source: "+a)
     return s.replace(a,b)
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def patch_generator(s):
+    require("STEP = 0x10000" in s and "LEN_K = 32" in s,"unexpected region geometry")
+    s=replace_once(s,"len = {LEN_K}k\\n","len = {40 if n == 'neptun_ui_lab' else LEN_K}k\\n")
+    # Pinned generator contains the entire final section fragment on one line.
+    # Pad the actual output section, not the concatenated M0/M4 file.
+    s=replace_once(s,'        blocks.append(\n','        tail = "        . = ALIGN(4);\\n" if n == "neptun_ui_lab" else ""\n        blocks.append(\n')
+    s=replace_once(s,r'f"        {pat}\n    }} > ram_external_app_{n}\n"',r'f"        {pat}\n{tail}    }} > ram_external_app_{n}\n"')
+    return s
+def verify_generation(stock,patched,generator):
+    # Execute the exact pinned and transformed generator's generate() function
+    # on isolated fixtures; no upstream files are written by this test.
+    a={"__name__":"f6_generator_probe","__file__":str(generator.resolve())}
+    b=a.copy()
+    exec(compile(stock,str(generator),"exec"),a)
+    exec(compile(patched,str(generator),"exec"),b)
+    for env in (a,b):
+        env["header_of"]=lambda tier:"MEMORY\n{\n"
+    apps={"calculator":{"tier":0,"dir":"calculator"},TARGET:{"tier":0,"dir":TARGET},"spec_an":{"tier":2,"dir":"spec_an"}}
+    count=0
+    for tier in range(3):
+        for order in (list(apps),list(reversed(apps))):
+            for wildcard in (set(),set(apps)):
+                x,n=a["generate"](tier,order,apps,wildcard)
+                y,m=b["generate"](tier,order,apps,wildcard)
+                expected,k=re.subn(r"(ram_external_app_neptun_ui_lab\s+\(rwx\) : org = 0x[0-9A-F]+, len = )32k",r"\g<1>40k",x)
+                require(k==1,"generator fixture target region")
+                expected,k=re.subn(r"(\n)(    } > ram_external_app_neptun_ui_lab\n)",r"\g<1>        . = ALIGN(4);\n\g<2>",expected)
+                require(k==1 and y==expected and n==m,"unexpected generator output delta")
+                count+=1
+    require(count==12,"generator fixture count")
+    try:
+        patch_generator(stock.replace("        blocks.append(\n","        blocks.append (\n"))
+    except ValueError:
+        pass
+    else:
+        raise ValueError("generator accepted altered source")
+    print("F6_GENERATOR_SCOPE_EQUIVALENCE_PASS: 12 positive and 1 negative fixtures")
 def prepare():
     require(subprocess.check_output(["git","-C",str(ROOT),"rev-parse","HEAD"],text=True).strip()==PIN,"wrong Mayhem pin")
     generator=ROOT/"tools/update_external_tier_ld.py"
@@ -23,13 +60,9 @@ def prepare():
     before={str(p):sha(p) for p in (generator,exporter,cm,loader,mem)}
     for p in (generator,exporter,loader,mem):
         require(p.read_bytes()==subprocess.check_output(["git","-C",str(ROOT),"show","HEAD:"+str(p.relative_to(ROOT))]),"nonstock "+str(p))
-    s=generator.read_text()
-    require("STEP = 0x10000" in s and "LEN_K = 32" in s,"unexpected region geometry")
-    s=replace_once(s,"len = {LEN_K}k\\n","len = {40 if n == 'neptun_ui_lab' else LEN_K}k\\n")
-    # A combined PPMA records the M4 offset before padding in the exporter.
-    # Align only F6's actual ELF output section end so M4 starts on a word.
-    s=replace_once(s,'            f"        {pat}\\n"\n            f"    }} > ram_external_app_{n}\\n"',
-        '            f"        {pat}\\n"\n            + ("        . = ALIGN(4);\\n" if n == "neptun_ui_lab" else "")\n            + f"    }} > ram_external_app_{n}\\n"')
+    stock=generator.read_text()
+    s=patch_generator(stock)
+    verify_generation(stock,s,generator)
     generator.write_text(s)
     s=exporter.read_text()
     require("total <= m4_code_size" in s and "check_fits(external_image_prefix, app_image_len, len(m4_image), chunk_tag)" in s,"stock combined bound absent")
