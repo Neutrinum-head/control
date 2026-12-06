@@ -208,7 +208,11 @@ private:
         }
         const size_t j=tuned_?tuned_index_:enabled_from(next_);
         const auto& e=entries_[j];
-        if(!e.enabled){tuned_=false;next_=enabled_from(next_);refresh();return;}
+        if(!e.enabled){
+            tuned_=false;next_=enabled_from(next_);
+            if(!entries_[next_].enabled)stop_live();else refresh();
+            return;
+        }
         const auto& s=e.settings;
         const auto slice=bp::slice(s.range.start,s.range.stop,cursor_[j],e.rf);
         const auto rf=bp::effective(slice.stop-slice.start,e.rf);
