@@ -20,6 +20,9 @@ inline void put_double(uint8_t* p,double v){
 inline double get_double(const uint8_t* p){
     const uint64_t u=w::get64(p);double v;std::memcpy(&v,&u,sizeof v);return v;
 }
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline bool encode(uint8_t (&p)[bytes],Identity id,const c::Settings& s,
                    neptun_core::Hz lo,neptun_core::Hz hi){
     if(!valid(id)||!settings_validation::valid(s,lo,hi))return false;
