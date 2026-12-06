@@ -9,7 +9,7 @@
 namespace ui::external_app::neptun_indicator {
 namespace model=neptun_indicator::screen;
 namespace geom=neptun_indicator::layout;
-enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Volume, Page };
+enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Volume, Page, BankNext, BankPrev };
 struct Actions {
     void* context{};
     void (*request)(void*,Command,unsigned){};
@@ -31,7 +31,7 @@ public:
     explicit NativeView(Actions actions);
     std::string title() const override;
     void focus() override;
-    void set_profile(std::string_view name,bool running);
+    void set_profile(std::string_view name,bool running,unsigned bank=0);
     void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails=0,uint16_t peaks=0);
     void clear(unsigned slot);
     void update_meter(unsigned slot,const model::ViewRecord& record,uint16_t rails,uint16_t peaks){
@@ -43,13 +43,13 @@ private:
         LocalButton name{{0,0,0,0},""},audio{{0,0,0,0},""},enable{{0,0,0,0},""};
         LocalButton frequency{{0,0,0,0},""};
         Meter meter{};
-        char name_cache[16]{},range_cache[21]{};
-        bool initialized{},enabled{},sound{};
+        bool initialized{};
     };
     void bind(LocalButton& button,geom::Region r,int16_t id);
     void dispatch(LocalButton& button);
     static void selected(void* owner,LocalButton& button);
     static void volume_rotated(void*,LocalButton&,int32_t);
+    static void bank_rotated(void*,LocalButton&,int32_t);
     Actions actions_{};
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};

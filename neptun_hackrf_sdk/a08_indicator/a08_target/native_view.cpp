@@ -65,7 +65,7 @@ void Meter::paint(Painter& p){
 }
 NativeView::NativeView(Actions actions):actions_{actions}{
     set_style(&small_);
-    bind(profile_,geom::profile,22);profile_.set_style(&heading_);
+    bind(profile_,geom::profile,22);profile_.set_style(&heading_);profile_.bind_action(this,selected,bank_rotated);
     for(unsigned i=0;i<geom::visible_rows;++i){
         auto& row=rows_[i];
         bind(row.name,geom::name(i),int16_t(i*3));
@@ -99,6 +99,10 @@ void NativeView::volume_rotated(void*,LocalButton& b,int32_t delta){
     char label[7]={'V','O','L',' ',char('0'+v/10),char('0'+v%10),0};
     b.set_text(label);
 }
+void NativeView::bank_rotated(void* owner,LocalButton&,int32_t delta){
+    auto& self=*static_cast<NativeView*>(owner);
+    if(delta&&self.actions_.request)self.actions_.request(self.actions_.context,delta>0?Command::BankNext:Command::BankPrev,0);
+}
 void NativeView::dispatch(LocalButton& b){
     if(!actions_.request||b.id<0||b.id>22)return;
     const unsigned id=unsigned(b.id);
@@ -115,25 +119,26 @@ void NativeView::dispatch(LocalButton& b){
 }
 std::string NativeView::title() const{return "n-INDICATOR";}
 void NativeView::focus(){run_.focus();}
-void NativeView::set_profile(std::string_view name,bool running){
-    char line[48]{};label(line,sizeof line,name);profile_.set_text(line);
+void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
+    char line[48];line[0]='P';line[1]=char('1'+bank);line[2]=' ';
+    label(line+3,sizeof line-3,name);profile_.set_text(line);
     if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
 }
 void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails,uint16_t peaks){
     if(slot>=geom::visible_rows)return;
-    auto& row=rows_[slot];char nm[16]{},fq[21]{};label(nm,sizeof nm,name);label(fq,sizeof fq,range);
-    if(!row.initialized||std::strcmp(nm,row.name_cache)){row.name.set_text(nm);std::memcpy(row.name_cache,nm,sizeof nm);}
-    if(!row.initialized||std::strcmp(fq,row.range_cache)){row.frequency.set(std::string_view{fq});std::memcpy(row.range_cache,fq,sizeof fq);}
-    if(!row.initialized||row.enabled!=enabled){row.enabled=enabled;row.enable.set_text(enabled?"ON":"OFF");}
-    if(!row.initialized||row.sound!=audio){row.sound=audio;row.audio.set_text(audio?"SND":"MUT");}
-    row.initialized=true;
-    row.name.set_focusable(true);row.audio.set_focusable(true);row.enable.set_focusable(true);
+    auto& row=rows_[slot];char nm[16],fq[21];label(nm,sizeof nm,name);label(fq,sizeof fq,range);
+    row.name.set_text(nm);row.frequency.set_text(fq);
+    row.enable.set_text(enabled?"ON":"OFF");row.audio.set_text(audio?"SND":"MUT");
+    if(!row.initialized){
+        row.initialized=true;
+        row.name.set_focusable(true);row.audio.set_focusable(true);row.enable.set_focusable(true);
+    }
     row.meter.present(enabled?record:empty_record(),enabled?rails:0,enabled?peaks:0);
 }
 void NativeView::clear(unsigned slot){
     if(slot>=geom::visible_rows)return;
-    auto& row=rows_[slot];row.initialized=false;row.enabled=false;row.sound=false;
-    row.name_cache[0]=0;row.range_cache[0]=0;row.name.set_text("---");row.frequency.set("");
+    auto& row=rows_[slot];row.initialized=false;
+    row.name.set_text("---");row.frequency.set("");
     row.audio.set_text("---");row.enable.set_text("OFF");
     row.name.set_focusable(false);row.audio.set_focusable(false);row.enable.set_focusable(false);
     row.meter.present(empty_record());

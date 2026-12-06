@@ -310,7 +310,7 @@ private:
     void refresh(){
         const uint32_t tick=chTimeNow();
         if(page_>=active_.count)page_=0;
-        set_profile(dirty_&&!owned_?std::string_view("SD SAVE FAILED"):active_.name.text(),running_);
+        set_profile(dirty_&&!owned_?std::string_view("SD SAVE FAILED"):active_.name.text(),running_,storage_.bank());
         for(unsigned i=0;i<geom::visible_rows;++i){
             const size_t j=page_+i;
             if(j>=active_.count){clear(i);continue;}
@@ -337,6 +337,13 @@ private:
         const size_t j=page_+slot;
         if(c==Command::Run){if(running_)stop_live();else start_live();return;}
         if(c==Command::Volume)return;
+        if(c==Command::BankNext||c==Command::BankPrev){
+            if(owned_){set_profile("STOP BEFORE PROFILE",running_,storage_.bank());return;}
+            save_profile();if(dirty_)return;
+            const unsigned bank=(storage_.bank()+(c==Command::BankNext?1:3))%4;
+            if(!storage_.select(bank,active_,draft_)){set_profile("PROFILE READ FAILED",false,storage_.bank());return;}
+            clear_diagnostics();page_=0;refresh();return;
+        }
         if(c==Command::Page){
             page_+=geom::visible_rows;if(page_>=active_.count)page_=0;refresh();return;
         }
