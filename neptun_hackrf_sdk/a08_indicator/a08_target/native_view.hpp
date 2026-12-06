@@ -34,6 +34,9 @@ public:
     void set_profile(std::string_view name,bool running);
     void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails=0);
     void clear(unsigned slot);
+    void update_meter(unsigned slot,const model::ViewRecord& record,uint16_t rails){
+        rows_[slot].meter.present(record,rails);
+    }
 private:
     struct Row {
         Row() {}
