@@ -1,0 +1,37 @@
+name: NEPTUN HUNTER native plan and host
+on:
+  push:
+    branches: [work/neptun-hunter]
+    paths: ['neptun_hackrf_sdk/hunter_native/**', '.github/workflows/neptun_hunter_native_host.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan and scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code 21feae094477bc5ab2fc54871b08506bf3f8b2ff -- . ':!neptun_hackrf_sdk/hunter_native/**' ':!.github/workflows/neptun_hunter_native_host.yml' ':!.github/workflows/neptun_hunter_native_arm.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_native/PRE_CODE_PLAN.json
+      - name: Scan and host
+        run: |
+          set -euo pipefail
+          d=neptun_hackrf_sdk/hunter_native
+          if [ ! -e "$d/main.cpp" ] && [ ! -e "$d/test_native_logic.cpp" ]; then
+            echo PLAN_ONLY_NO_SOURCE
+            exit 0
+          fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan "$d/PRE_CODE_PLAN.json"
+          python3 -m py_compile "$d/prepare.py"
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags "$d/test_native_logic.cpp" -o /tmp/hunter_native
+            /tmp/hunter_native
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/hunter_engine/test_model.cpp -o /tmp/hunter_model
+            /tmp/hunter_model
+          done
+          echo HOST_ONLY_NOT_PPMA
