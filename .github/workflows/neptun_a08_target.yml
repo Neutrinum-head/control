@@ -138,6 +138,15 @@ jobs:
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
+      - name: Collect linked NIN1 symbol-size evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          if test -f mayhem/build/firmware/baseband/baseband_neptun_indicator.elf; then
+            docker run --rm --network none -v "$PWD/mayhem":/havoc:ro --entrypoint arm-none-eabi-nm neptun-toolchain:infra01 -S --size-sort --radix=d -C /havoc/build/firmware/baseband/baseband_neptun_indicator.elf > evidence/m4_ranked_symbols.txt
+            tail -80 evidence/m4_ranked_symbols.txt
+          fi
+
       - name: Read-only main ELF layout attribution (diagnostic only)
         run: |
           set -euo pipefail
