@@ -3,6 +3,29 @@
 #include "ipc_shared.hpp"
 namespace neptun_indicator::rf_diag {
 namespace w=neptun_ipc;
+// Only called by the serialized owner after transport retirement.
+#if defined(__ARM_ARCH_6M__)
+#define NEPTUN_SLOT_SHARED __attribute__((noipa))
+#else
+#define NEPTUN_SLOT_SHARED
+#endif
+NEPTUN_SLOT_SHARED inline bool read_slot(volatile uint8_t* b,size_t extent,uint8_t marker,uint8_t (&p)[64]){
+    if(!b||extent!=512)return false;
+    const auto* src=b+w::window_offset+w::request_offset;
+    if(src[0]!=marker)return false;
+    w::shared_barrier();
+    for(unsigned i=0;i<64;++i)p[i]=src[i];
+    w::shared_barrier();
+    for(unsigned i=0;i<64;++i)if(src[i]!=p[i])return false;
+    return p[0]==marker;
+}
+NEPTUN_SLOT_SHARED inline void write_slot(volatile uint8_t* b,const uint8_t (&p)[64]){
+    auto* dst=b+w::window_offset+w::request_offset;
+    dst[0]=0;w::shared_barrier();
+    for(unsigned i=1;i<64;++i)dst[i]=p[i];
+    w::shared_barrier();dst[0]=p[0];w::shared_barrier();
+}
+#undef NEPTUN_SLOT_SHARED
 // Last single 2048-sample raw block; values in ADC counts, not dBm.
 struct Stats {
     int32_t sum_i{},sum_q{};
@@ -30,21 +53,13 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats
     w::put32(p+36,s.rails);w::put32(p+40,s.rate);
     w::put32(p+44,s.capture_ms);w::put32(p+48,s.dsp_ms);
     w::put32(p+60,w::checksum(p+1,59));
-    auto* dst=b+w::window_offset+w::request_offset;
-    dst[0]=0;w::shared_barrier();
-    for(unsigned i=1;i<64;++i)dst[i]=p[i];
-    w::shared_barrier();dst[0]=0xaa;w::shared_barrier();return true;
+    p[0]=0xaa;write_slot(b,p);return true;
 }
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){
     if(!b||extent!=512)return false;
     w::SharedWindow wire(b,extent);
     if(!completion(wire,id))return false;
-    const auto* src=b+w::window_offset+w::request_offset;
-    if(src[0]!=0xaa)return false;
-    uint8_t p[64];w::shared_barrier();
-    for(unsigned i=0;i<64;++i)p[i]=src[i];
-    w::shared_barrier();
-    for(unsigned i=0;i<64;++i)if(src[i]!=p[i])return false;
+    uint8_t p[64];if(!read_slot(b,extent,0xaa,p))return false;
     if(p[0]!=0xaa||p[1]!='N'||p[2]!='D'||p[3]!=1||
        w::get32(p+8)!=id.transaction||w::get64(p+12)!=id.epoch||
        w::get32(p+60)!=w::checksum(p+1,59))return false;

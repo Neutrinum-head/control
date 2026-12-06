@@ -7,6 +7,7 @@
 #include "profile_setup_wire.hpp"
 #include "native_capture_probe.cpp"
 #include "audio_ack.hpp"
+#include "gain_reset.hpp"
 #include "band_moments.hpp"
 #include "/core_pin/core_audio/audio_service.hpp"
 #include <memory>
@@ -19,6 +20,7 @@ namespace ch=neptun_indicator::channel;
 namespace ipc=neptun_ipc;
 namespace bp=neptun_indicator::band_plan;
 namespace diag=neptun_indicator::rf_diag;
+namespace gr=neptun_indicator::gain_reset;
 struct Channel {neptun_indicator::target_state::State state;bp::Config rf;bt::PulseMemory pulse;uint64_t cursor{};};
 static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
 bt::Stamp stamp(){
@@ -40,8 +42,11 @@ public:
         if(!owns_||fault_||!msg)return;
         if(msg->id==Message::ID::SpectrumStreamingConfig){
             const auto mode=static_cast<const SpectrumStreamingConfigMessage*>(msg)->mode;
-            if(mode==SpectrumStreamingConfigMessage::Mode::Stopped){if(!configured_)configure();else if(transaction_&&producer_.state()==ipc::State::Ready&&diag::valid(last_diag_))
-                diag::publish(shared_memory.bb_data.data,512,{epoch_,transaction_},last_diag_);
+            if(mode==SpectrumStreamingConfigMessage::Mode::Stopped){
+                if(!configured_)configure();
+                else if(gr::pending(shared_memory.bb_data.data))reset_gain();
+                else if(transaction_&&producer_.state()==ipc::State::Ready&&diag::valid(last_diag_))
+                    diag::publish(shared_memory.bb_data.data,512,{epoch_,transaction_},last_diag_);
                 return;}
             if(mode==SpectrumStreamingConfigMessage::Mode::Running){capture();return;}
         }
@@ -78,6 +83,21 @@ public:
         states_.reset();return wire_.clear_after_release(true);
     }
 private:
+    void reset_gain(){
+        const ipc::Identity id{epoch_,transaction_};unsigned index=0;
+        if(!states_||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
+           !neptun_audio::released()||(LPC_I2S0->STATE&(15u<<16))||
+           !gr::receive(shared_memory.bb_data.data,512,id,gr::request,index)||index>=count_){
+            fault_=true;return;
+        }
+        auto& c=states_[index];
+        // Do not reset the slice cursor; M0 and M4 advance it together.
+        if(!c.state.configure(c.state.settings(),0,7000000000LL)){
+            fault_=true;return;
+        }
+        c.pulse.reset();
+        if(!gr::send(shared_memory.bb_data.data,512,id,index,gr::ack))fault_=true;
+    }
     void configure(){
         uint8_t record[cfg::bytes];
         if(!setup_.snapshot(record,cfg::ready)){fault_=true;return;}

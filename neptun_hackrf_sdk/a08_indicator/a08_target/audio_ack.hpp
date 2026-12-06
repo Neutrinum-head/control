@@ -46,29 +46,14 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz
     }else if(!tone_ready(b,extent,id))return false;
     uint8_t p[size];encode(p,id,hz,ok);
     if(overload){if(!hz||hz>2048)return false;p[2]='O';w::put32(p+60,w::checksum(p+1,59));p[0]=0xa9;}
-    auto* dst=b+w::window_offset+w::request_offset;
-    dst[0]=0;w::shared_barrier();
-    for(size_t i=1;i<size;++i)dst[i]=p[i];
-    w::shared_barrier();dst[0]=p[0];w::shared_barrier();return true;
+    rf_diag::write_slot(b,p);return true;
 }
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz){
-    if(!b||extent!=512)return false;
-    const auto* src=b+w::window_offset+w::request_offset;
-    if(src[0]!=committed)return false;
-    uint8_t p[size];w::shared_barrier();
-    for(size_t i=0;i<size;++i)p[i]=src[i];
-    w::shared_barrier();
-    for(size_t i=0;i<size;++i)if(src[i]!=p[i])return false;
-    return valid(p,id,hz);
+    uint8_t p[size];return rf_diag::read_slot(b,extent,committed,p)&&valid(p,id,hz);
 }
 inline uint16_t overload_count(volatile uint8_t* b,size_t extent,w::Identity id){
-    if(!b||extent!=512||!id.epoch||!id.transaction)return 0;
-    const auto* src=b+w::window_offset+w::request_offset;
-    if(src[0]!=0xa9)return 0;
-    uint8_t p[size];w::shared_barrier();
-    for(size_t i=0;i<size;++i)p[i]=src[i];
-    w::shared_barrier();
-    for(size_t i=0;i<size;++i)if(src[i]!=p[i])return 0;
+    uint8_t p[size];
+    if(!id.epoch||!id.transaction||!rf_diag::read_slot(b,extent,0xa9,p))return 0;
     const uint32_t count=w::get32(p+20);
     if(!count||count>2048||p[1]!='N'||p[2]!='O'||p[3]!=1||p[4]!=1||w::get32(p+8)!=id.transaction||w::get64(p+12)!=id.epoch||w::get32(p+60)!=w::checksum(p+1,59))return 0;
     w::SharedWindow wire(b,extent);uint8_t done[32];

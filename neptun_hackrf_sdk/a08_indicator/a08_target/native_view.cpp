@@ -72,7 +72,7 @@ NativeView::NativeView(Actions actions):actions_{actions}{
         row.name.set_style(&heading_);
         row.frequency.as_label();row.frequency.set_parent_rect(rect(geom::frequency(i)));row.frequency.set_style(&heading_);add_child(&row.frequency);
         bind(row.audio,geom::audio(i),int16_t(i*3+1));
-        bind(row.enable,geom::enable(i),int16_t(i*3+2));
+        bind(row.enable,geom::enable(i),int16_t(i*3+2));row.enable.bind_action(this,selected,bank_rotated);
         const auto area=geom::row(i);
         row.meter.set_parent_rect(Rect{0,Coord(area.y+14),240,30});add_child(&row.meter);
         clear(i);
@@ -99,9 +99,12 @@ void NativeView::volume_rotated(void*,LocalButton& b,int32_t delta){
     char label[7]={'V','O','L',' ',char('0'+v/10),char('0'+v%10),0};
     b.set_text(label);
 }
-void NativeView::bank_rotated(void* owner,LocalButton&,int32_t delta){
+void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){
     auto& self=*static_cast<NativeView*>(owner);
-    if(delta&&self.actions_.request)self.actions_.request(self.actions_.context,delta>0?Command::BankNext:Command::BankPrev,0);
+    if(!delta||!self.actions_.request)return;
+    if(b.id==22)self.actions_.request(self.actions_.context,delta>0?Command::BankNext:Command::BankPrev,0);
+    else if(b.id>=0&&b.id<18&&self.rows_[unsigned(b.id)/3].initialized)
+        self.actions_.request(self.actions_.context,delta>0?Command::AttMore:Command::AttLess,unsigned(b.id)/3);
 }
 void NativeView::dispatch(LocalButton& b){
     if(!actions_.request||b.id<0||b.id>22)return;
@@ -125,11 +128,16 @@ void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
     label(line+3,sizeof line-3,name);profile_.set_text(line);
     if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
 }
-void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails,uint16_t peaks){
+void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails,uint16_t peaks,unsigned att){
     if(slot>=geom::visible_rows)return;
     auto& row=rows_[slot];char nm[16],fq[21];label(nm,sizeof nm,name);label(fq,sizeof fq,range);
     row.name.set_text(nm);row.frequency.set_text(fq);
-    row.enable.set_text(enabled?"ON":"OFF");row.audio.set_text(audio?"SND":"MUT");
+    if(att){
+        char a[5]={enabled?'A':'a',char('0'+att/100),char('0'+att/10%10),char('0'+att%10),0};
+        if(att<100){a[1]=a[2];a[2]=a[3];a[3]=0;}
+        row.enable.set_text(a);
+    }else row.enable.set_text(enabled?"ON":"OFF");
+    row.audio.set_text(audio?"SND":"MUT");
     if(!row.initialized){
         row.initialized=true;
         row.name.set_focusable(true);row.audio.set_focusable(true);row.enable.set_focusable(true);

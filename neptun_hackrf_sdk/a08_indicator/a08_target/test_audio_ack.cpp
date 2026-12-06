@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "audio_ack.hpp"
 #include "rf_diag.hpp"
+#include "gain_reset.hpp"
 #include "ipc_transaction.hpp"
 #include <cassert>
 #include <cstdio>
@@ -71,6 +72,23 @@ int main(){
     assert(d::collect(shared,sizeof shared,id,got_diag)&&got_diag.rails==17);
     assert(!a::tone_ready(shared,sizeof shared,id)&&!a::publish(shared,sizeof shared,id,900,true));
     assert(client.collect(true,r,status)&&status==Status::NoData);
+    namespace g=neptun_indicator::gain_reset;
+    unsigned index=99;
+    assert(!g::send(shared,sizeof shared,id,8,g::request));
+    assert(g::send(shared,sizeof shared,id,3,g::request)&&g::pending(shared));
+    assert(g::receive(shared,sizeof shared,id,g::request,index)&&index==3);
+    assert(!g::receive(shared,sizeof shared,id,g::ack,index));
+    assert(!g::receive(shared,sizeof shared,{id.epoch+1,id.transaction},g::request,index));
+    for(size_t i=0;i<64;++i){shared[256+i]^=1;assert(!g::receive(shared,sizeof shared,id,g::request,index));shared[256+i]^=1;}
+    assert(!a::tone_ready(shared,sizeof shared,id));
+    assert(g::send(shared,sizeof shared,id,3,g::ack)&&!g::pending(shared));
+    assert(g::receive(shared,sizeof shared,id,g::ack,index)&&index==3);
+    assert(client.submit(request)&&producer.accept(got));
+    id=client.identity();assert(!g::send(shared,sizeof shared,id,1,g::request));
+    assert(!g::receive(shared,sizeof shared,id,g::ack,index));
+    assert(producer.complete(Status::DmaError,nullptr,true)&&client.collect(true,r,status));
+    assert(g::send(shared,sizeof shared,id,1,g::request)&&g::receive(shared,sizeof shared,id,g::request,index)&&index==1);
+    std::puts("A08_GAIN_RESET_HOST_PASS");
     std::puts("A08_DIAGNOSTIC_PIGGYBACK_HOST_PASS");
     std::puts("A08_AUDIO_ACK_HOST_PASS");
 }

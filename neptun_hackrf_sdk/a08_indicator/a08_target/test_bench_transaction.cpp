@@ -139,6 +139,11 @@ int main(){
             ++state_checks;
         }
         assert(original.snapshot(9999999).quality==compact.snapshot(9999999).quality);
+        const auto old_ticket=compact.ticket();
+        assert(compact.configure(compact.settings(),0,7000000000LL)&&compact.running());
+        const auto reset_snapshot=compact.snapshot(9999999);
+        assert(reset_snapshot.quality==channel::Quality::Waiting&&!reset_snapshot.background_ready&&!reset_snapshot.guard_frozen);
+        assert(compact.ticket().epoch!=old_ticket.epoch&&compact.ticket().id==old_ticket.id);
         assert(original.set_running(false)&&compact.set_running(false));
         assert(original.snapshot(0).quality==compact.snapshot(0).quality);
     }
