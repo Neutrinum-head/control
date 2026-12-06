@@ -42,6 +42,17 @@ __attribute__((noipa)) inline unsigned rate_shift(const Channel& c){
     return shift;
 }
 inline uint32_t sample_rate(const Channel& c){return 20000000u>>rate_shift(c);}
+// PRALINE wide LIVE uses the stock analyzer's middle 3/4 of the complex band.
+// Keep full-bin CSV v6 geometry at 10 MHz and the qualified narrow path intact.
+inline bool fast_wide(const Channel& c,bool recording){return wide(c)&&!recording;}
+inline uint32_t sweep_width(const Channel& c,bool recording){
+    return wide(c)?(recording?10000000u:15000000u):sample_rate(c);
+}
+// A new finite capture may start only within a cooperative frame budget.
+// Previous transaction duration is an estimate, not a hard timeout.
+inline bool sweep_extra(uint32_t elapsed,uint32_t previous,uint32_t wait,uint32_t budget){
+    return elapsed<budget&&wait<budget-elapsed&&previous<=budget-elapsed-wait;
+}
 inline uint32_t bin_millihz(const Channel& c){return 78125000u>>(c.fft_shift+rate_shift(c));}
 inline int32_t offset_hz(const Channel& c,unsigned i){
     return int32_t((i*156250u+78125u-(10000000u>>(8u+c.fft_shift)))>>rate_shift(c))-int32_t(sample_rate(c)/2);

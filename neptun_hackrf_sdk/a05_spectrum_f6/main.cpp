@@ -600,9 +600,8 @@ bool M4LabView::close_record(){
     return synced==FR_OK&&closed==FR_OK;
 }
 bool M4LabView::prepare_grid(){
-    const bool wide=neptun_config::wide(channel_);
     if(!grid_.configure(int64_t(channel_.start_khz)*1000,int64_t(channel_.stop_khz)*1000,
-        int64_t(neptun_config::max_khz)*1000,live_fs(),neptun_config::fft_size(channel_),wide?10000000u:live_fs()))return false;
+        int64_t(neptun_config::max_khz)*1000,live_fs(),neptun_config::fft_size(channel_),neptun_config::sweep_width(channel_,record_open_)))return false;
     tile_index_=0;tile_ready_=false;settling_=false;
     return plot.configure_trace(grid_);
 }
@@ -618,7 +617,7 @@ bool M4LabView::prepare_tile(){
     if(settling_){
         // Pinned PRALINE stock spectrum uses this same fast-retune switch.
         // Scope it to a single owned tune; CSV acquisition keeps its old timing.
-        const bool fast=neptun_config::wide(channel_)&&!record_open_;
+        const bool fast=neptun_config::fast_wide(channel_,record_open_);
         if(fast)radio::set_fast_retune(true);
         rx.set_target_frequency(tile.center_hz);
         if(fast)radio::set_fast_retune(false);
@@ -667,7 +666,7 @@ void M4LabView::measure_live(){
         owned_=true;live_quiet_=true;
     }
     rx.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
-    rx.set_sampling_rate(live_fs());rx.set_baseband_bandwidth(12000000u);
+    rx.set_sampling_rate(live_fs());rx.set_baseband_bandwidth(neptun_config::fast_wide(channel_,record_open_)?15000000u:12000000u);
     rx.set_rf_amp(channel_.amp!=0);rx.set_lna(channel_.lna);rx.set_vga(channel_.vga);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;
     if(!tune_checked(center)){
@@ -1192,11 +1191,25 @@ void M4LabView::sample(){
         if(!prepare_tile()){stop_error("RX PLAN / TUNE ERROR");}
         return;
     }
-    // Candidate wide LIVE guard: conservative 2 ms instead of 20 ms;
-    // physical settling/image accuracy must be measured on hardware.
-    const auto settle=neptun_config::wide(channel_)&&!record_open_?MS2ST(2):MS2ST(20);
-    if(settling_&&chTimeNow()-last_<settle)return;
+    const bool fast=neptun_config::fast_wide(channel_,record_open_);
+    const auto settle=fast?MS2ST(2):MS2ST(20);
+    const auto frame_begin=chTimeNow();
+    if(settling_&&frame_begin-last_<settle)return;
+    auto capture_begin=frame_begin;
     capture_live();
+    // Bounded cooperative batching. Never wait or launch another transaction
+    // for CSV or narrow acquisition. Every capture has proven quiescent DMA
+    // and prepare_tile() has already tuned the next wide LIVE slice.
+    if(fast)for(unsigned i=1;i<4&&live_running_&&tile_ready_;++i){
+        const auto now=chTimeNow();
+        const auto age=now-last_;
+        const auto wait=settling_&&age<settle?settle-age:0;
+        if(!neptun_config::sweep_extra(now-frame_begin,now-capture_begin,wait,MS2ST(8)))break;
+        if(wait)chThdSleep(wait);
+        capture_begin=chTimeNow();
+        if(capture_begin-frame_begin>=MS2ST(8))break;
+        capture_live();
+    }
 }
 void initialize_app(NavigationView& nav){nav.push<M4LabView>();}
 }

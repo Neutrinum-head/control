@@ -44,5 +44,36 @@ int main(){
  assert(s.finish(sink));
  {CsvDecoder d(t);assert(d.feed(data.data(),data.size()));assert(d.finish());}
  assert(t.grid.count()==20&&t.compatible(c,20000000));
- std::cout<<"F6 CSV VIEW / STREAM / COMPARE HOST PASS\n";
+ // F6-F3: live and recorded geometry remain intentionally distinct.
+ // Validate exact ordered coverage, central bins and in-domain tuning.
+ const unsigned spans[]={20000,20001,21000,30000,30001,50000,100000,500000,1000000,7000000,7100000};
+ for(unsigned shift=0;shift<4;++shift)for(unsigned span:spans){
+     c.start_khz=0;c.stop_khz=span;c.fft_shift=shift;
+     for(bool recording:{false,true}){
+         const auto w=neptun_config::sweep_width(c,recording);
+         const bool fast=span>20000&&!recording;
+         assert(neptun_config::fast_wide(c,recording)==fast);
+         assert(w==(span<=20000?20000000u:(recording?10000000u:15000000u)));
+         const unsigned n=neptun_config::fft_size(c);
+         assert(g.configure(0,int64_t(span)*1000,7100000000LL,20000000,n,w));
+         assert(g.count()==(uint64_t(span)*1000+w-1)/w);
+         int64_t edge=0;
+         for(uint64_t i=0;i<g.count();++i){
+             neptun_module::Tile tile{};
+             assert(g.tile(i,tile)&&tile.low_hz==edge&&tile.high_hz>edge);
+             assert(tile.center_hz>=0&&tile.center_hz<=7100000000LL);
+             assert(tile.first<=tile.end&&tile.end<=n);
+             if(fast)assert(tile.first>=n/8&&tile.end<=7*n/8);
+             for(unsigned k=tile.first;k<tile.end;++k){
+                 auto hz=g.bin(tile,k);
+                 assert(hz>=tile.low_hz*neptun_module::units&&hz<tile.high_hz*neptun_module::units);
+             }
+             edge=tile.high_hz;
+         }
+         assert(edge==int64_t(span)*1000);
+     }
+ }
+ for(unsigned e=0;e<16;++e)for(unsigned p=0;p<16;++p)for(unsigned w=0;w<16;++w)
+     assert(neptun_config::sweep_extra(e,p,w,8)==(e+w<8&&e+p+w<=8));
+ std::cout<<"F6 CSV VIEW / STREAM / COMPARE HOST PASS; F3 SWEEP GEOMETRY AND 4096 BUDGET CASES\n";
 }
