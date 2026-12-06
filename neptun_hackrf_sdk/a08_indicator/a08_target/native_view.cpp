@@ -89,7 +89,7 @@ void NativeView::volume_rotated(void*,LocalButton& b,int32_t delta){
     auto& rx=portapack::receiver_model;
     if(delta){
         const int n=int(rx.normalized_headphone_volume())+std::clamp<int32_t>(delta,-99,99);
-        rx.set_normalized_headphone_volume(uint8_t(std::clamp(n,0,99)));
+        rx.set_headphone_volume(volume_t::decibel(std::clamp(n,0,99)-99)+audio::headphone::volume_range().max);
     }
     const unsigned v=rx.normalized_headphone_volume();
     char label[7]={'V','O','L',' ',char('0'+v/10),char('0'+v%10),0};
