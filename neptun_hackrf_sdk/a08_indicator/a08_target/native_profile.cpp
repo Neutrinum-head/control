@@ -19,42 +19,61 @@ static __attribute__((noipa)) pe::Result finish_edit(pe::Editor& editor,pe::Prof
 static __attribute__((noipa)) void set_range(pe::Entry& item,int64_t lo,int64_t hi){
     item.settings.range.start=lo;item.settings.range.stop=hi;
 }
+// Compact byte descriptors, explicitly inside the external application.
+struct ProfileWidgetDesc {
+    uint16_t y;
+    uint8_t x,w,h;
+    int8_t id;
+    char label[13];
+};
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.profile_widgets"),used))
+static constexpr ProfileWidgetDesc profile_widgets[]={
+    {4,4,232,12,-1,"Profile name"},
+    {40,4,232,12,-1,"Channel name"},
+    {76,4,232,12,-1,"Start (Hz)"},
+    {112,4,232,12,-1,"Stop (Hz)"},
+    {151,4,92,12,-1,""},
+    {239,4,232,10,-1,""},
+    {18,4,232,18,15,""},
+    {54,4,232,18,16,""},
+    {90,4,156,18,17,""},
+    {126,4,156,18,18,""},
+    {90,164,72,18,19,"EXACT Hz"},
+    {126,164,72,18,20,"EXACT Hz"},
+    {166,4,52,22,0,"PREV"},
+    {166,60,52,22,1,"NEXT"},
+    {166,116,58,22,13,"L16"},
+    {166,178,58,22,14,"V16"},
+    {195,4,76,22,2,"MANUAL"},
+    {195,84,72,22,3,"OFF"},
+    {195,160,76,22,4,"MUT"},
+    {219,4,112,18,11,"ADD CHANNEL"},
+    {219,124,112,18,12,"REMOVE"},
+    {274,4,112,26,5,"APPLY"},
+    {274,124,112,26,6,"CANCEL"}
+};
 NativeProfile::NativeProfile(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t initial)
     :nav_{nav},editor_{editor},active_{active},actions_{actions},index_{initial}{
     set_style(&small_);
-    profile_label_.as_label();channel_label_.as_label();start_label_.as_label();stop_label_.as_label();position_.as_label();message_.as_label();
-    add_children({&profile_label_,&channel_label_,&start_label_,&stop_label_,&position_,&message_});
-    bind(profile_field_,{4,18,232,18},15,"");
-    bind(channel_field_,{4,54,232,18},16,"");
-    bind(start_field_,{4,90,156,18},17,"");
-    bind(stop_field_,{4,126,156,18},18,"");
-    bind(exact_start_,{164,90,72,18},19,"EXACT Hz");
-    bind(exact_stop_,{164,126,72,18},20,"EXACT Hz");
-    profile_field_.set_style(&field_style_);channel_field_.set_style(&field_style_);
-    start_field_.set_style(&field_style_);stop_field_.set_style(&field_style_);
-    bind(prev_,{4,166,52,22},0,"PREV");
-    bind(next_,{60,166,52,22},1,"NEXT");
-    bind(lna_button_,{116,166,58,22},13,"L16");
-    bind(vga_button_,{178,166,58,22},14,"V16");
-    bind(mode_button_,{4,195,76,22},2,"MANUAL");
-    bind(enable_,{84,195,72,22},3,"OFF");
-    bind(sound_button_,{160,195,76,22},4,"MUT");
-    bind(add_channel_,{4,219,112,18},11,"ADD CHANNEL");
-    bind(remove_channel_,{124,219,112,18},12,"REMOVE");
-    bind(apply_,{4,274,112,26},5,"APPLY");
-    bind(cancel_,{124,274,112,26},6,"CANCEL");
+    static_assert(sizeof(profile_widgets)/sizeof(profile_widgets[0])==W_count,"profile layout");
+    for(unsigned i=0;i<W_count;++i){
+        auto& widget=widgets_[i];const auto& d=profile_widgets[i];
+        const Rect rect{Coord(d.x),Coord(d.y),Coord(d.w),Coord(d.h)};
+        if(d.id<0){widget.as_label();widget.set_parent_rect(rect);widget.set_text(d.label);add_child(&widget);}
+        else{bind(widget,rect,d.id,d.label);if(d.id>=15&&d.id<=18)widget.set_style(&field_style_);}
+    }
     if(const auto* draft=editor_.draft())profile_name_.assign(draft->name.text());
     load();
 }
 std::string NativeProfile::title() const{return "NEPTUN PROFILE";}
-void NativeProfile::focus(){fields_refresh();cancel_.focus();}
+void NativeProfile::focus(){fields_refresh();widgets_[W_cancel].focus();}
 void NativeProfile::bind(LocalButton& b,Rect r,int16_t id,const char* text){
     b.set_parent_rect(r);b.set_style(&small_);b.set_text(text);b.id=id;
     b.bind_action(this,selected);
     add_child(&b);
 }
 void NativeProfile::selected(void* p,LocalButton& b){static_cast<NativeProfile*>(p)->dispatch(b);}
-void NativeProfile::status(const char* msg){message_.set(msg);}
+void NativeProfile::status(const char* msg){widgets_[W_message].set(msg);}
 void NativeProfile::load(){
     const auto* draft=editor_.draft();
     loaded_=draft&&index_<draft->count;
@@ -67,9 +86,9 @@ void NativeProfile::load(){
     }else{channel_name_.clear();start_.clear();stop_.clear();enabled_=sound_=false;mode_=pe::c::Mode::Manual;}
     const auto number=pe::format_hz(loaded_?int64_t(index_+1):0);
     const auto count=pe::format_hz(draft?int64_t(draft->count):0);
-    std::string text=number.data;text+="/";text+=count.data;position_.set(text);
-    mode_button_.set_text(mode_==pe::c::Mode::Manual?"MANUAL":mode_==pe::c::Mode::Auto?"AUTO":"GUARD");
-    enable_.set_text(enabled_?"ON":"OFF");sound_button_.set_text(sound_?"SND":"MUT");
+    std::string text=number.data;text+="/";text+=count.data;widgets_[W_position].set(text);
+    widgets_[W_mode_button].set_text(mode_==pe::c::Mode::Manual?"MANUAL":mode_==pe::c::Mode::Auto?"AUTO":"GUARD");
+    widgets_[W_enable].set_text(enabled_?"ON":"OFF");widgets_[W_sound_button].set_text(sound_?"SND":"MUT");
     fields_refresh();
     gain_labels();status(loaded_?"Edit then APPLY":"No channel selected");
 }
@@ -93,7 +112,7 @@ bool NativeProfile::store(){
 void NativeProfile::gain_labels(){
     char l[4]={'L',char('0'+lna_/10),char('0'+lna_%10),0};
     char v[4]={'V',char('0'+vga_/10),char('0'+vga_%10),0};
-    lna_button_.set_text(l);vga_button_.set_text(v);
+    widgets_[W_lna_button].set_text(l);widgets_[W_vga_button].set_text(v);
 }
 void NativeProfile::keypad(uint8_t target){
     if(!loaded_||(target!=2&&target!=3))return;
@@ -109,8 +128,8 @@ void NativeProfile::keypad(uint8_t target){
     show_owned(nav_,view);
 }
 void NativeProfile::fields_refresh(){
-    profile_field_.set_text(profile_name_);channel_field_.set_text(channel_name_);
-    start_field_.set_text(start_);stop_field_.set_text(stop_);
+    widgets_[W_profile_field].set_text(profile_name_);widgets_[W_channel_field].set_text(channel_name_);
+    widgets_[W_start_field].set_text(start_);widgets_[W_stop_field].set_text(stop_);
 }
 void NativeProfile::prompt(uint8_t target){
     if(target&&!loaded_)return;
@@ -166,8 +185,8 @@ void NativeProfile::dispatch(LocalButton& b){
     }
     if(b.id==2){
         mode_=mode_==pe::c::Mode::Manual?pe::c::Mode::Auto:mode_==pe::c::Mode::Auto?pe::c::Mode::Guard:pe::c::Mode::Manual;
-        mode_button_.set_text(mode_==pe::c::Mode::Manual?"MANUAL":mode_==pe::c::Mode::Auto?"AUTO":"GUARD");
-    }else if(b.id==3){enabled_=!enabled_;enable_.set_text(enabled_?"ON":"OFF");}
-    else if(b.id==4){sound_=!sound_;sound_button_.set_text(sound_?"SND":"MUT");}
+        widgets_[W_mode_button].set_text(mode_==pe::c::Mode::Manual?"MANUAL":mode_==pe::c::Mode::Auto?"AUTO":"GUARD");
+    }else if(b.id==3){enabled_=!enabled_;widgets_[W_enable].set_text(enabled_?"ON":"OFF");}
+    else if(b.id==4){sound_=!sound_;widgets_[W_sound_button].set_text(sound_?"SND":"MUT");}
 }
 }
