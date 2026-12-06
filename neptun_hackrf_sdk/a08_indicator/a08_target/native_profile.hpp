@@ -41,13 +41,7 @@ private:
     uint8_t lna_{16},vga_{16};
     Style field_style_{font::fixed_5x8,Color::black(),Color::cyan()};
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
-    LocalButton profile_label_{{4,4,232,12},"Profile name"},channel_label_{{4,40,232,12},"Channel name"},
-         start_label_{{4,76,232,12},"Start (Hz)"},stop_label_{{4,112,232,12},"Stop (Hz)"},
-         position_{{4,151,92,12},""},message_{{4,239,232,10},""};
-    LocalButton profile_field_{{4,18,232,18},""},channel_field_{{4,54,232,18},""},
-                      start_field_{{4,90,156,18},""},stop_field_{{4,126,156,18},""};
-    LocalButton prev_{{0,0,0,0},""},next_{{0,0,0,0},""},mode_button_{{0,0,0,0},""},enable_{{0,0,0,0},""},sound_button_{{0,0,0,0},""},apply_{{0,0,0,0},""},cancel_{{0,0,0,0},""};
-    LocalButton exact_start_,exact_stop_,add_channel_,remove_channel_;
-    LocalButton lna_button_{{0,0,0,0},""},vga_button_{{0,0,0,0},""};
+    enum : unsigned {W_profile_label,W_channel_label,W_start_label,W_stop_label,W_position,W_message,W_profile_field,W_channel_field,W_start_field,W_stop_field,W_exact_start,W_exact_stop,W_prev,W_next,W_lna_button,W_vga_button,W_mode_button,W_enable,W_sound_button,W_add_channel,W_remove_channel,W_apply,W_cancel,W_count};
+    LocalButton widgets_[W_count];
 };
 }
