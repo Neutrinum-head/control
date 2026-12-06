@@ -24,34 +24,53 @@ struct ProfileWidgetDesc {
     uint16_t y;
     uint8_t x,w,h;
     int8_t id;
-    char label[13];
+    uint8_t label;
 };
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.profile_widgets"),used))
 static constexpr ProfileWidgetDesc profile_widgets[]={
-    {4,4,232,12,-1,"Profile name"},
-    {40,4,232,12,-1,"Channel name"},
-    {76,4,232,12,-1,"Start (Hz)"},
-    {112,4,232,12,-1,"Stop (Hz)"},
-    {151,4,92,12,-1,""},
-    {239,4,232,10,-1,""},
-    {18,4,232,18,15,""},
-    {54,4,232,18,16,""},
-    {90,4,156,18,17,""},
-    {126,4,156,18,18,""},
-    {90,164,72,18,19,"EXACT Hz"},
-    {126,164,72,18,20,"EXACT Hz"},
-    {166,4,52,22,0,"PREV"},
-    {166,60,52,22,1,"NEXT"},
-    {166,116,58,22,13,"L16"},
-    {166,178,58,22,14,"V16"},
-    {195,4,76,22,2,"MANUAL"},
-    {195,84,72,22,3,"OFF"},
-    {195,160,76,22,4,"MUT"},
-    {219,4,112,18,11,"ADD CHANNEL"},
-    {219,124,112,18,12,"REMOVE"},
-    {274,4,112,26,5,"APPLY"},
-    {274,124,112,26,6,"CANCEL"}
+    {4,4,232,12,-1,1},
+    {40,4,232,12,-1,14},
+    {76,4,232,12,-1,27},
+    {112,4,232,12,-1,38},
+    {151,4,92,12,-1,0},
+    {239,4,232,10,-1,0},
+    {18,4,232,18,15,0},
+    {54,4,232,18,16,0},
+    {90,4,156,18,17,0},
+    {126,4,156,18,18,0},
+    {90,164,72,18,19,48},
+    {126,164,72,18,20,48},
+    {166,4,52,22,0,57},
+    {166,60,52,22,1,62},
+    {166,116,58,22,13,67},
+    {166,178,58,22,14,71},
+    {195,4,76,22,2,75},
+    {195,84,72,22,3,82},
+    {195,160,76,22,4,86},
+    {219,4,112,18,11,90},
+    {219,124,112,18,12,102},
+    {274,4,112,26,5,109},
+    {274,124,112,26,6,115}
 };
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.profile_widget_labels"),used))
+static const char profile_widget_labels[]=
+    "\0"
+    "Profile name\0"
+    "Channel name\0"
+    "Start (Hz)\0"
+    "Stop (Hz)\0"
+    "EXACT Hz\0"
+    "PREV\0"
+    "NEXT\0"
+    "L16\0"
+    "V16\0"
+    "MANUAL\0"
+    "OFF\0"
+    "MUT\0"
+    "ADD CHANNEL\0"
+    "REMOVE\0"
+    "APPLY\0"
+    "CANCEL\0";
 NativeProfile::NativeProfile(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t initial)
     :nav_{nav},editor_{editor},active_{active},actions_{actions},index_{initial}{
     set_style(&small_);
@@ -59,8 +78,8 @@ NativeProfile::NativeProfile(NavigationView& nav,pe::Editor& editor,pe::Profile&
     for(unsigned i=0;i<W_count;++i){
         auto& widget=widgets_[i];const auto& d=profile_widgets[i];
         const Rect rect{Coord(d.x),Coord(d.y),Coord(d.w),Coord(d.h)};
-        if(d.id<0){widget.as_label();widget.set_parent_rect(rect);widget.set_text(d.label);add_child(&widget);}
-        else{bind(widget,rect,d.id,d.label);if(d.id>=15&&d.id<=18)widget.set_style(&field_style_);}
+        if(d.id<0){widget.as_label();widget.set_parent_rect(rect);widget.set_text(profile_widget_labels+d.label);add_child(&widget);}
+        else{bind(widget,rect,d.id,profile_widget_labels+d.label);if(d.id>=15&&d.id<=18)widget.set_style(&field_style_);}
     }
     if(const auto* draft=editor_.draft())profile_name_.assign(draft->name.text());
     load();
