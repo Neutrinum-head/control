@@ -339,7 +339,10 @@ constexpr bool archive_reusable(unsigned count,unsigned archived,bool verified){
     return count!=0&&count==archived&&verified;
 }
 inline bool can_clear_archive(unsigned count,unsigned archived,bool verified){return count==0||archive_reusable(count,archived,verified);}
+// Old CSV archives carry no durable journal-loss metadata. Never infer zero loss.
+enum class ArchiveLoss:uint8_t { Unknown, NoLoss, Loss };
 inline const char* archive_header(){return "frequency_hz,m4_tick,level_dbfs_nominal,background_dbfs_nominal,excess_db_nominal,width_bins,shape,class,quality,session,start_khz,stop_khz,lna_db,vga_db,delta_db,profile_kind,step_khz,rtc_local_date,rtc_local_time\n";}
+inline const char* archive_loss_suffix(){return ",journal_loss\n";}
 // UI rows are bounded; no inferred modulation or coverage claim.
 inline bool row(const Event& e,char* out,size_t n){
     if(!valid_event(e)||!out)return false;
@@ -361,7 +364,7 @@ inline bool row(const Event& e,char* out,size_t n){
            (e.background!=0||l.add('*'))&&(e.level!=80||l.add('!'))&&l.add(0);
 }
 template<class Sink>
-bool csv_row(const Event& e,Sink sink){
+bool csv_row(const Event& e,Sink sink,ArchiveLoss loss=ArchiveLoss::Unknown){
     if(!valid_event(e))return false;
     char bytes[192];Line l(bytes,sizeof bytes);
     return l.decimal(e.hz)&&l.add(',')&&l.decimal(e.tick)&&l.add(',')&&
@@ -374,7 +377,7 @@ bool csv_row(const Event& e,Sink sink){
            l.decimal(e.profile.stop_khz)&&l.add(',')&&l.decimal(e.profile.lna)&&l.add(',')&&
            l.decimal(e.profile.vga)&&l.add(',')&&l.decimal(e.profile.delta_db)&&
            l.add(',')&&l.literal(profile_name(e.profile.kind))&&l.add(',')&&
-           l.decimal(e.profile.step_khz)&&l.add(',')&&wall_date(l,e.received)&&l.add(',')&&wall_time(l,e.received)&&l.add('\n')&&sink(bytes,l.size());
+           l.decimal(e.profile.step_khz)&&l.add(',')&&wall_date(l,e.received)&&l.add(',')&&wall_time(l,e.received)&&(loss==ArchiveLoss::Unknown||(l.add(',')&&l.add(loss==ArchiveLoss::Loss?'1':'0')))&&l.add('\n')&&sink(bytes,l.size());
 }
 
 // Strict reader for the application's own canonical CSV, never a general CSV importer.
@@ -430,7 +433,7 @@ private:
     }
     const char* p_;const char* end_;const char* first_{nullptr};const char* last_{nullptr};
 };
-inline bool decode_csv_row(const char* data,unsigned size,Event& result){
+inline bool decode_csv_row(const char* data,unsigned size,Event& result,ArchiveLoss* journal=nullptr){
     if(!data||!size||size>192||data[size-1]!='\n')return false;
     CsvCursor c(data,size);Event e{};uint64_t n=0;
     if(!c.read(7100000000ULL,e.hz)||!c.read(UINT32_MAX,n))return false;
@@ -465,45 +468,65 @@ inline bool decode_csv_row(const char* data,unsigned size,Event& result){
     e.profile.kind=ProfileKind(k);
     if(!c.read(1000000,n))return false;
     e.profile.step_khz=uint32_t(n);
-    if(!c.next()||!c.date(e.received)||!c.next()||!c.time(e.received)||!c.done())return false;
+    if(!c.next()||!c.date(e.received)||!c.next()||!c.time(e.received))return false;
+    ArchiveLoss loss=ArchiveLoss::Unknown;
+    if(journal){
+        if(!c.next())return false;
+        if(c.equals("0"))loss=ArchiveLoss::NoLoss;
+        else if(c.equals("1"))loss=ArchiveLoss::Loss;
+        else return false;
+    }
+    if(!c.done())return false;
     // Canonical re-encoding checks every field, quality label and delimiter exactly.
     if(!csv_row(e,[&](const char* expected,size_t len){
         if(len!=size)return false;
         for(unsigned i=0;i<size;++i)if(data[i]!=expected[i])return false;
         return true;
-    }))return false;
-    result=e;return true;
+    },loss))return false;
+    result=e;if(journal)*journal=loss;return true;
 }
 constexpr unsigned archive_row_limit=256;
 class ArchiveScan {
 public:
     explicit ArchiveScan(unsigned selected):selected_(selected){}
     bool feed(const char* data,unsigned size){
-        if(!data&&size)return false;
+        if(failed_||(!data&&size)){failed_=true;return false;}
         const char* header=archive_header();
         for(unsigned i=0;i<size;++i){
             const char ch=data[i];
-            if(header[header_pos_]){
-                if(ch!=header[header_pos_])return false;
-                ++header_pos_;continue;
+            if(!header_done_){
+                if(!extended_&&header[header_pos_]=='\n'&&ch==',')extended_=true;
+                if(extended_){
+                    const char* suffix=archive_loss_suffix();
+                    if(ch!=suffix[suffix_pos_]){failed_=true;return false;}
+                    ++suffix_pos_;header_done_=suffix[suffix_pos_]==0;
+                }else{
+                    if(ch!=header[header_pos_]){failed_=true;return false;}
+                    ++header_pos_;header_done_=header[header_pos_]==0;
+                }
+                continue;
             }
-            if(used_>=sizeof line_)return false;
+            if(used_>=sizeof line_){failed_=true;return false;}
             line_[used_++]=ch;
             if(ch=='\n'){
-                Event value{};
-                if(rows_>=archive_row_limit||!decode_csv_row(line_,used_,value))return false;
+                Event value{};ArchiveLoss flag=ArchiveLoss::Unknown;
+                if(rows_>=archive_row_limit||!decode_csv_row(line_,used_,value,extended_?&flag:nullptr)||
+                   (rows_&&flag!=loss_)){failed_=true;return false;}
+                loss_=flag;
                 if(rows_==selected_)event_=value;
                 ++rows_;used_=0;
             }
         }
         return true;
     }
-    bool finish(Event& out,unsigned& rows)const{
-        if(archive_header()[header_pos_]||used_||selected_>=rows_)return false;
-        out=event_;rows=rows_;return true;
+    bool finish(Event& out,unsigned& rows,ArchiveLoss* loss=nullptr)const{
+        if(failed_||!header_done_||used_||selected_>=rows_)return false;
+        out=event_;rows=rows_;if(loss)*loss=loss_;return true;
     }
 private:
-    unsigned selected_,header_pos_{0},used_{0},rows_{0};
+    unsigned selected_,header_pos_{0},suffix_pos_{0},used_{0},rows_{0};
+    bool extended_{false},header_done_{false},failed_{false};
+    ArchiveLoss loss_{ArchiveLoss::Unknown};
     Event event_{};
     char line_[192];
 };

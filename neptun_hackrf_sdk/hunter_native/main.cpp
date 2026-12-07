@@ -827,22 +827,27 @@ void M4LabView::read_archive(){
     char16_t path[]=u"/NEPTUN/HUNTER/L___0000.csv";
     if(!number_path(path,archive_file_)){report("ARCHIVE INDEX ERROR");return;}
     const auto opened=f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ);
-    bool ok=false;
+    bool ok=false;hunter_bench::ArchiveLoss loss=hunter_bench::ArchiveLoss::Unknown;
     if(opened==FR_OK){
         hunter_bench::ArchiveScan scan(archive_row_);
         char chunk[64];UINT got=0;
-        ok=f_size(&io_file_)<=hunter_bench::archive_row_limit*192u+256u;
+        const auto expected=f_size(&io_file_);
+        unsigned received=0;
+        ok=expected<=hunter_bench::archive_row_limit*192u+256u;
         while(ok){
-            if(f_read(&io_file_,chunk,sizeof chunk,&got)!=FR_OK){ok=false;break;}
-            if(!got)break;
+            if(f_read(&io_file_,chunk,sizeof chunk,&got)!=FR_OK||got>sizeof chunk||
+               got>expected-received){ok=false;break;}
+            received+=got;
             ok=scan.feed(chunk,got);
+            if(got<sizeof chunk)break;
         }
         const bool closed=close_file();
-        ok=ok&&closed&&scan.finish(detail_event_,archive_rows_);
+        ok=ok&&closed&&received==expected&&scan.finish(detail_event_,archive_rows_,&loss);
     }
     char line[29];hunter_bench::Line l(line,sizeof line);
     if(l.literal("SD #")&&l.decimal(archive_file_)&&
-       (ok?(l.literal(" ROW ")&&l.decimal(archive_row_+1u)&&l.add('/')&&l.decimal(archive_rows_)):
+       (ok?(l.literal(" ROW ")&&l.decimal(archive_row_+1u)&&l.add('/')&&l.decimal(archive_rows_)&&
+       l.literal(loss==hunter_bench::ArchiveLoss::Loss?" LOSS":loss==hunter_bench::ArchiveLoss::Unknown?" ?":"")):
        l.literal(opened==FR_NO_FILE||opened==FR_NO_PATH?" MISSING":" READ/FORMAT ERR"))&&l.add(0))report(line);
 }
 void M4LabView::clear_history(){
@@ -1003,8 +1008,11 @@ bool M4LabView::emit_csv(bool verify){
     };
     const char* head=hunter_bench::archive_header();
     unsigned n=0;while(head[n])++n;
-    bool ok=sink(head,n);
-    for(unsigned i=0;i<history_count_&&ok;++i)ok=hunter_bench::csv_row(history_[i],sink);
+    const char* suffix=hunter_bench::archive_loss_suffix();
+    unsigned z=0;while(suffix[z])++z;
+    bool ok=sink(head,n-1u)&&sink(suffix,z);
+    const auto loss=history_full_?hunter_bench::ArchiveLoss::Loss:hunter_bench::ArchiveLoss::NoLoss;
+    for(unsigned i=0;i<history_count_&&ok;++i)ok=hunter_bench::csv_row(history_[i],sink,loss);
     return ok;
 }
 void M4LabView::save_csv(){
