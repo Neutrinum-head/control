@@ -5,7 +5,7 @@ namespace neptun_export {
 // END is emitted only after all ordered tiles and bins have been written.
 class StreamCapture {
 public:
-    template<class Sink>
+    template<class Sink,bool Bulk=false>
     __attribute__((noipa)) bool begin(Sink& sink,const neptun_module::Grid& g,const neptun_config::Channel& c){
         active_=false;grid_=nullptr;next_=0;rows_=0;last_seq_=0;peak_level_=0;peak_hz_=0;
         if(!neptun_config::valid_request(c)||!g.count()||g.fft()!=neptun_config::fft_size(c)||
@@ -13,17 +13,17 @@ public:
            g.high()!=int64_t(c.stop_khz)*1000*neptun_module::units)return false;
         const int64_t head[]={int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000,
             neptun_config::sample_rate(c),int64_t(g.count())};
-        if(!literal(sink,"NEPTUN_SPECTRUM_CSV,6\r\nbuild,NEPTUN-A05-F5-F6-DEV\r\nrecording,EXPLICIT_NEW_SWEEP\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\ntune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\n")||
+        if(!literal(sink,Bulk?"NEPTUN_SPECTRUM_CSV,7\r\n":"NEPTUN_SPECTRUM_CSV,6\r\n")||!literal(sink,"build,NEPTUN-A05-F5-F6-DEV\r\nrecording,EXPLICIT_NEW_SWEEP\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\ntune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\n")||
            !metadata(sink,keys_stream_5,head,4)||!acquisition(sink,c)||
            !literal(sink,"tile,bin,center_hz,nominal_hz,dbfs,first_seq,last_seq,m4_tick,limit\r\n"))return false;
         grid_=&g;active_=true;return true;
     }
-    template<class Sink>
+    template<class Sink,bool Bulk=false>
     __attribute__((noipa)) bool append(Sink& sink,uint64_t index,const uint8_t* bins,unsigned count,
                 uint32_t first,uint32_t last,uint32_t tick){
         neptun_module::Tile t{};
         if(!active_||index!=next_||!grid_->tile(index,t)||!bins||count!=grid_->fft()||
-           count<128||count%128u||!first||last<first||last-first!=count/128u-1u||
+           count<128||count%128u||!first||last<first||last-first!=(Bulk?0u:count/128u-1u)||
            (last_seq_&&(last_seq_==UINT32_MAX||first!=last_seq_+1u)))return fail();
         for(unsigned k=0;k<count;++k)if(bins[k]>80)return fail();
         for(unsigned k=t.first;k<t.end;++k){

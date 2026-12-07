@@ -33,8 +33,9 @@ neptun_spectrum::Frame frame{};
 neptun_rx::Lifecycle physical_lifecycle{neptun_rx::Restart::Qualified};
 bool wire_owned=false;
 neptun_target::Workspace target_work{};
-uint8_t target_bins[2048]{};
-neptun_config_wire::Cursor pages{};
+alignas(4) uint8_t target_bins[2048]{};
+neptun_config_wire::Request pending_request{};
+uint32_t pending_id{0};
 neptun_csv_wire::Service csv_service{};
 // EventDispatcher owns both packets for the entire synchronous transaction.
 // No ISR or DMA callback accesses this workspace. Fixed BSS, not stack/heap.
@@ -81,56 +82,46 @@ public:
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
-                auto result=neptun_rx::CaptureStatus::Complete;
-                if(!r.page){
-                    pages.clear();
-                    result=neptun_rx::capture();
-                    if(result==neptun_rx::CaptureStatus::Complete){
-                        const auto before=chTimeNow();
-                        if(!neptun_target::acquire(target_work,work,power,target_bins,r,[](unsigned n){
-                            const auto v=neptun_rx::samples[n];
-                            return neptun_dsp::Complex{v.real()/128.0f,v.imag()/128.0f};
-                        },neptun_dsp::native_transform,[&](){result=neptun_rx::capture();return result==neptun_rx::CaptureStatus::Complete;})||!pages.begin(id,r)){
-                            if(result==neptun_rx::CaptureStatus::Complete)result=neptun_rx::CaptureStatus::OwnershipFault;
-                        }else{
-                            frame.fft_ticks=chTimeNow()-before;
-                            frame.tick=chTimeNow();
-                        }
-                    }
-                }else if(!pages.take(id,r))result=neptun_rx::CaptureStatus::OwnershipFault;
-                if(result==neptun_rx::CaptureStatus::OwnershipFault){
-                    pages.clear();physical_lifecycle.fault(id);
-                    neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
-                    return;
-                }
-                if(result==neptun_rx::CaptureStatus::Complete){
-                    if(!physical_lifecycle.ready(id)){
-                        physical_lifecycle.fault(id);
-                        neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
-                        return;
-                    }
-                    for(unsigned i=0;i<128;++i)frame.bars[i]=target_bins[unsigned(r.page)*128u+i];
-                    frame.seq=id;
-                    neptun_spectrum::publish(shared_memory.bb_data.data,frame);
-                }
-                // capture() returns a non-fault result only after disarming and
-                // retiring callbacks. No worker or subsequent publisher exists.
-                if(!physical_lifecycle.stop(id)||
-                   !physical_lifecycle.confirm(id,{true,true,true,true})||
-                   !physical_lifecycle.release_allowed()){
+                if(!r.bulk||pending_id){
                     physical_lifecycle.fault(id);
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
-                const auto status=result==neptun_rx::CaptureStatus::Complete?neptun_rx_result::Status::Complete:
-                    (result==neptun_rx::CaptureStatus::NoData?neptun_rx_result::Status::NoData:
-                    neptun_rx_result::Status::DmaError);
-                // The committed result follows the frame and quiescence evidence.
-                neptun_rx_result::publish(shared_memory.bb_data.data,id,status);
+                pending_request=r;pending_id=id;
+                EventDispatcher::events_flag(EVT_MASK_SPECTRUM);
             }
             return;
         }
-        // All other messages are ignored: no laboratory spectrum publisher.
+        if(msg->id!=Message::ID::UpdateSpectrum||!pending_id)return;
+        const auto id=pending_id;const auto r=pending_request;pending_id=0;
+        if(r.settle)chThdSleep(r.settle==1?MS2ST(2):MS2ST(20));
+        auto result=neptun_rx::capture();
+        if(result==neptun_rx::CaptureStatus::Complete){
+            const auto before=chTimeNow();
+            if(!neptun_target::acquire(target_work,work,power,target_bins,r,[](unsigned n){
+                const auto v=neptun_rx::samples[n];
+                return neptun_dsp::Complex{v.real()/128.0f,v.imag()/128.0f};
+            },neptun_dsp::native_transform,[&](){result=neptun_rx::capture();return result==neptun_rx::CaptureStatus::Complete;})){
+                if(result==neptun_rx::CaptureStatus::Complete)result=neptun_rx::CaptureStatus::OwnershipFault;
+            }else{
+                frame.fft_ticks=chTimeNow()-before;frame.tick=chTimeNow();
+            }
+        }
+        if(result==neptun_rx::CaptureStatus::OwnershipFault||
+           (result==neptun_rx::CaptureStatus::Complete&&!physical_lifecycle.ready(id))||
+           !physical_lifecycle.stop(id)||!physical_lifecycle.confirm(id,{true,true,true,true})||
+           !physical_lifecycle.release_allowed()){
+            physical_lifecycle.fault(id);
+            neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+        }else{
+            if(result==neptun_rx::CaptureStatus::Complete)
+                neptun_config_wire::publish_bulk(shared_memory.bb_data.data,id,uint32_t(reinterpret_cast<uintptr_t>(target_bins)),
+                    target_bins,neptun_config_wire::size(r),frame.tick,frame.fft_ticks);
+            const auto status=result==neptun_rx::CaptureStatus::Complete?neptun_rx_result::Status::Complete:
+                result==neptun_rx::CaptureStatus::NoData?neptun_rx_result::Status::NoData:neptun_rx_result::Status::DmaError;
+            neptun_rx_result::publish(shared_memory.bb_data.data,id,status);
+        }
+        shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::bulk_generation,id});
     }
 };
 int main(){

@@ -153,8 +153,11 @@ __attribute__((noipa)) inline bool adjust_quick(neptun_config::Channel& c,Marker
             if(v<=0&&v>=-int(next.depth))level=int8_t(v);
         }else if(id==15){if(!span_step(next,sign))break;
         }else if(id==17||id==18){
-            const auto value=quick_value(next,mark,id)+int64_t(sign)*next.step_khz*1000;
-            if(apply_quick_number(next,mark,id,value)!=NumberResult::Ok)break;
+            // A coarse step crossing a plot edge lands on the last legal Hz.
+            // Range changes still re-home out-of-band markers independently.
+            auto value=quick_value(next,mark,id)+int64_t(sign)*next.step_khz*1000;
+            const int64_t lo=int64_t(next.start_khz)*1000,hi=int64_t(next.stop_khz)*1000-1;
+            (id==17?mark.a_hz:mark.b_hz)=value<lo?lo:value>hi?hi:value;
         }else{
             auto candidate=next;neptun_config::edit_draft(candidate,id,sign);
             if(!neptun_config::valid_request(candidate))break;

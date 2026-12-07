@@ -48,11 +48,20 @@ inline bool fast_wide(const Channel& c,bool recording){return wide(c)&&!recordin
 inline uint32_t sweep_width(const Channel& c,bool recording){
     return wide(c)?(recording?10000000u:15000000u):sample_rate(c);
 }
-// A new finite capture may start only within a cooperative frame budget.
-// Previous transaction duration is an estimate, not a hard timeout.
-inline bool sweep_extra(uint32_t elapsed,uint32_t previous,uint32_t wait,uint32_t budget){
-    return elapsed<budget&&wait<budget-elapsed&&previous<=budget-elapsed-wait;
-}
+// System time is a 1 kHz uint32 counter on both pinned cores.
+struct SweepStats {
+    uint32_t last{0},shown{0},history[4]{};
+    unsigned next{0},count{0};bool seeded{false};
+    void reset(){next=0;count=0;seeded=false;}
+    uint32_t complete(uint32_t now){
+        if(!seeded){seeded=true;last=shown=now;return 0;}
+        const uint32_t elapsed=now-last;last=now;
+        if(!elapsed||elapsed>600000u){reset();return 0;}
+        history[next]=elapsed;next=(next+1u)&3u;if(count<4)++count;
+        if(count!=4||now-shown<250u)return 0;
+        shown=now;return (history[0]+history[1]+history[2]+history[3]+2u)/4u;
+    }
+};
 inline uint32_t bin_millihz(const Channel& c){return 78125000u>>(c.fft_shift+rate_shift(c));}
 inline int32_t offset_hz(const Channel& c,unsigned i){
     return int32_t((i*156250u+78125u-(10000000u>>(8u+c.fft_shift)))>>rate_shift(c))-int32_t(sample_rate(c)/2);

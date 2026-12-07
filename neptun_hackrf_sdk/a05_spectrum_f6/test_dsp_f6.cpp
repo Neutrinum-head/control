@@ -34,5 +34,19 @@ int main(){
    return neptun_dsp::Complex(a*float(std::cos(x)),a*float(std::sin(x)));
  },transform,[&](){phase=true;return true;}));
  assert(bins[1024+19]==68);
- std::printf("F6 POWER AVERAGING HOST PASS: %u checks\n",checks);
+ uint8_t wire[512]{},copy[2048]{};
+ for(unsigned shift=0;shift<4;++shift)for(unsigned delay=0;delay<3;++delay){
+     Request q{0,uint8_t(shift),1,0,uint8_t(delay),true},received{};
+     assert(publish(wire,42,q)&&read(wire,42,received)&&received.bulk&&received.settle==delay&&size(received)==size(q));
+     for(unsigned i=0;i<size(q);++i)bins[i]=i%81;
+     publish_bulk(wire,42,bulk_lo+4096,bins,size(q),123,7);
+     Bulk v{};assert(read_bulk(wire,42,size(q),v)&&v.tick==123&&v.fft_ticks==7);
+     assert(copy_bulk(wire,v,bins,copy));
+     for(unsigned i=0;i<size(q);++i)assert(copy[i]==bins[i]);
+     bins[0]^=1;assert(!copy_bulk(wire,v,bins,copy));bins[0]^=1;
+     assert(!read_bulk(wire,43,size(q),v));
+     assert(!bulk_address(bulk_hi-4,size(q))&&!bulk_address(bulk_lo-4,size(q))&&!bulk_address(bulk_lo+1,size(q)));
+     auto bad=q;bad.settle=3;assert(!valid(bad));bad=q;bad.page=1;assert(!valid(bad));
+ }
+ std::printf("F6 POWER AVERAGING AND F4 BULK HOST PASS: %u DSP checks\n",checks);
 }

@@ -97,7 +97,7 @@ private:
     bool start_rows(){
         auto& c=trace_.config;
         if((fields_&2046u)!=2046u||!neptun_config::valid_request(c)||!trace_.rate)return false;
-        const bool wide=version_==6;
+        const bool wide=version_>=6;
         if(wide!=neptun_config::wide(c)||(!wide&&uint32_t(c.stop_khz-c.start_khz)*1000u>trace_.rate))return false;
         if(!trace_.grid.configure(int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000,
             int64_t(neptun_config::max_khz)*1000,trace_.rate,neptun_config::fft_size(c),wide?10000000u:trace_.rate))return false;
@@ -106,14 +106,14 @@ private:
         tile_id_=0;bin_=wide?tile_.first:0;data_=true;return true;
     }
     __attribute__((noipa)) bool row(char** part,unsigned n){
-        const bool wide=version_==6;
+        const bool wide=version_>=6;
         if(n!=(wide?9u:5u)||tile_id_>=trace_.grid.count())return false;
         int64_t v[8];for(unsigned i=0;i<n-1;++i)if(!csv_int(part[i],v[i]))return false;
         const unsigned index=wide?1:0, freq=wide?3:1, power=wide?4:2;
         if(v[index]!=bin_||v[power]<-80||v[power]>0)return false;
         if(wide){
             if(v[0]!=tile_id_||v[2]!=tile_.center_hz||v[5]<1||v[5]>UINT32_MAX||
-               v[6]<v[5]||v[6]>UINT32_MAX||v[6]-v[5]!=int64_t(trace_.grid.fft()/128-1)||
+               v[6]<v[5]||v[6]>UINT32_MAX||v[6]-v[5]!=(version_==7?0:int64_t(trace_.grid.fft()/128-1))||
                v[7]<0||v[7]>UINT32_MAX)return false;
             if(bin_==tile_.first){
                 if(last_seq_&&(last_seq_==UINT32_MAX||v[5]!=int64_t(last_seq_)+1))return false;
@@ -148,7 +148,7 @@ private:
             if(line_[i]==','){if(n==9)return false;line_[i]=0;part[n++]=line_+i+1;}
         }
         if(!version_){
-            if(n!=2||!csv_equal(part[0],"NEPTUN_SPECTRUM_CSV")||(!csv_equal(part[1],"5")&&!csv_equal(part[1],"6")))return false;
+            if(n!=2||!csv_equal(part[0],"NEPTUN_SPECTRUM_CSV")||(!csv_equal(part[1],"5")&&!csv_equal(part[1],"6")&&!csv_equal(part[1],"7")))return false;
             version_=unsigned(part[1][0]-'0');return true;
         }
         if(!data_){
@@ -158,7 +158,7 @@ private:
             }
             return ++headers_<=64&&n==2&&meta(part[0],part[1]);
         }
-        if(version_==6&&tile_id_==trace_.grid.count()&&footer_<2){
+        if(version_>=6&&tile_id_==trace_.grid.count()&&footer_<2){
             int64_t x=0;
             if(n!=2||!csv_int(part[1],x))return false;
             if(footer_==0){if(!csv_equal(part[0],"model_readback_ok")||x!=1)return false;}

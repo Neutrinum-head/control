@@ -44,5 +44,14 @@ int main(){
  int estimate=0;assert(restored.estimate10(c,d,estimate)&&estimate==-500);
  for(unsigned i=0;i<cr.size;++i){cr.bytes[i]^=1;assert(!decode_calibration(cr,restored));cr.bytes[i]^=1;}
  cal.clear();assert(encode_calibration(cr,5,cal)&&decode_calibration(cr,restored)&&!restored.count);
+ // Encoder overshoot clamps exactly to the drawable half-open interval.
+ c.start_khz=100000;c.stop_khz=101000;c.step_khz=1000;
+ m.a_hz=100500000;m.b_hz=100500000;
+ assert(adjust_quick(c,m,17,1)&&m.a_hz==100999999);
+ assert(adjust_quick(c,m,17,-1)&&m.a_hz==100000000);
+ assert(adjust_quick(c,m,18,-1)&&m.b_hz==100000000);
+ assert(adjust_quick(c,m,18,1)&&m.b_hz==100999999);
+ c.start_khz=200000;c.stop_khz=201000;keep_markers_visible(c,m);
+ assert(m.a_hz==200333333&&m.b_hz==200666666);
  std::cout<<"F6_CONTROLS_RATE_CAL_HOST_PASS\\n";
 }

@@ -73,7 +73,19 @@ int main(){
          assert(edge==int64_t(span)*1000);
      }
  }
- for(unsigned e=0;e<16;++e)for(unsigned p=0;p<16;++p)for(unsigned w=0;w<16;++w)
-     assert(neptun_config::sweep_extra(e,p,w,8)==(e+w<8&&e+p+w<=8));
- std::cout<<"F6 CSV VIEW / STREAM / COMPARE HOST PASS; F3 SWEEP GEOMETRY AND 4096 BUDGET CASES\n";
+ // v7 records one actual IPC transaction per tile; the v5/v6 tests above remain.
+ c.start_khz=200000;c.stop_khz=230000;c.fft_shift=0;
+ assert(g.configure(200000000,230000000,7100000000LL,20000000,256,10000000));
+ data.clear();assert((s.begin<decltype(sink),true>(sink,g,c)));
+ for(unsigned i=0;i<g.count();++i)assert((s.append<decltype(sink),true>(sink,i,bins,256,i+1,i+1,1)));
+ assert(s.finish(sink));
+ {CsvDecoder d(t);assert(d.feed(data.data(),data.size()));assert(d.finish());}
+ assert(t.grid.count()==3&&t.compatible(c,20000000));
+ {auto bad=data;bad[bad.find("CSV,7")+4]='6';CsvDecoder d(t);assert(!d.feed(bad.data(),bad.size()));}
+ neptun_config::SweepStats stats;
+ assert(!stats.complete(UINT32_MAX-199u));
+ assert(!stats.complete(UINT32_MAX-99u));assert(!stats.complete(0));assert(!stats.complete(100));assert(stats.complete(200)==100);
+ assert(!stats.complete(300));assert(!stats.complete(400));assert(stats.complete(500)==100);
+ stats.reset();assert(!stats.complete(900));assert(!stats.complete(900));
+ std::cout<<"F6 CSV V5/V6/V7, SWEEP GEOMETRY AND F4 SWT HOST PASS\n";
 }
