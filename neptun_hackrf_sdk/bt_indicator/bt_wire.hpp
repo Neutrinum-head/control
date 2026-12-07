@@ -7,7 +7,7 @@ constexpr unsigned offset=256, bytes=40;
 static_assert(offset+bytes<=neptun_rx_result::offset,"BT result overlap");
 struct Result { uint32_t seq,hits,sum,peak; bool clipped; uint16_t rf_peak=0; uint32_t avg_q8=0,act_q8=0; };
 inline bool valid(const Result& r){
-    if(!r.seq||r.hits>2u||r.rf_peak>32768u||(r.clipped&&r.rf_peak))return false;
+    if(!r.seq||r.hits>12u||r.rf_peak>32768u||(r.clipped&&r.rf_peak))return false;
     if(r.avg_q8>8388608u||r.act_q8>8388608u||(r.clipped&&(r.avg_q8||r.act_q8)))return false;
     if(r.clipped||!r.hits)return !r.hits&&!r.sum&&!r.peak;
     return r.peak>0&&r.peak<=160u*32768u&&r.sum>=r.peak&&r.sum<=r.hits*r.peak;
@@ -20,7 +20,7 @@ inline uint32_t checksum(const volatile uint8_t* p){
 inline bool publish(volatile uint8_t* b,const Result& r){
     if(!valid(r))return false;
     auto p=b+offset;p[0]=1;neptun_spectrum::barrier();
-    p[1]=0x42;p[2]=0x54;p[3]=3;
+    p[1]=0x42;p[2]=0x54;p[3]=4;
     neptun_spectrum::put32(p+4,r.seq);
     neptun_spectrum::put32(p+8,r.hits);
     neptun_spectrum::put32(p+12,r.sum);
@@ -39,7 +39,7 @@ inline bool read(const volatile uint8_t* b,uint32_t seq,Result& out){
     neptun_spectrum::barrier();
     Result r{neptun_spectrum::get32(p+4),neptun_spectrum::get32(p+8),
         neptun_spectrum::get32(p+12),neptun_spectrum::get32(p+16),p[20]!=0,static_cast<uint16_t>(uint16_t(p[21])|(uint16_t(p[22])<<8)),neptun_spectrum::get32(p+24),neptun_spectrum::get32(p+28)};
-    const bool ok=p[1]==0x42&&p[2]==0x54&&p[3]==3&&p[20]<=1&&
+    const bool ok=p[1]==0x42&&p[2]==0x54&&p[3]==4&&p[20]<=1&&
         !p[23]&&r.seq==seq&&neptun_spectrum::get32(p+36)==~seq&&
         neptun_spectrum::get32(p+32)==checksum(p)&&valid(r);
     neptun_spectrum::barrier();
