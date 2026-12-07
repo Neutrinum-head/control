@@ -28,13 +28,38 @@ namespace ui::external_app::neptun_ui_lab {
 #include "config_wire.hpp"
 #include "bt_wire.hpp"
 enum class LabState { Cold, Live, Error, Stopped };
+// Native INDICATOR Meter pattern: one embedded widget, two independent rows.
+class DualMeter final : public Widget {
+public:
+    DualMeter():Widget(Rect{4,86,232,94}){}
+    void present(bool valid,unsigned avg,unsigned act,unsigned peak){
+        if(valid_==valid&&avg_==avg&&act_==act&&peak_==peak)return;
+        valid_=valid;avg_=avg;act_=act;peak_=peak;set_dirty();
+    }
+    void paint(Painter& p) override {
+        const auto r=screen_rect();
+        for(unsigned row=0;row<2;++row){
+            const unsigned count=row?act_:avg_;
+            const Color lit=row?Color::yellow():Color::green();
+            const Color dim=valid_?(row?Color::RGB(0x39331b):Color::RGB(0x193826)):Color::dark_grey();
+            for(unsigned k=0;k<56;++k){
+                const bool mark=valid_&&row&&k<peak_&&peak_-k<=2u;
+                p.fill_rectangle(Rect{Coord(r.left()+4+4*k),Coord(r.top()+2+58*row),3,24},
+                    mark?Color::red():valid_&&k<count?lit:dim);
+            }
+        }
+    }
+private:
+    bool valid_=false;
+    unsigned avg_=0,act_=0,peak_=0;
+};
 class M4LabView final : public View {
 public:
     explicit M4LabView(NavigationView& nav);
     M4LabView(const M4LabView&)=delete;
     M4LabView& operator=(const M4LabView&)=delete;
     ~M4LabView() override {shutdown_owned();}
-    std::string title() const override {return "n-BT BLE LAB";}
+    std::string title() const override {return "n-BT";}
     void focus() override {start_button.focus();}
 private:
     static constexpr uint32_t live_fs=20000000u;
@@ -52,22 +77,21 @@ private:
     uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
     bool saved_amp_{false};
     unsigned edit_field_=0;
-    Text preview_header{{4,0,232,16},"RF AVG / ACT / F4"};
+    Text preview_header{{4,0,232,16},"BLE RF MONITOR / F5"};
     Text frame_line{{4,16,232,16},"RX 000000 / SYNC 000000"};
     Text frequency{{4,32,232,16},"AUTO / ALL 40 CENTERS"};
     Text status{{4,48,232,16},"RF OFF"};
     Text level{{4,70,232,16},"AVG / NO DATA"};
-    Text meter{{4,90,232,16},"[--------------------]"};
-    Text act_level{{4,112,232,16},"ACT / NO DATA"};
-    Text act_meter{{4,132,232,16},"[--------------------]"};
-    Text rf_peak_text{{4,148,232,16},"RF PK --"};
-    Text note{{4,164,232,16},"SYNC -- / UNCAL"};
-    Text peak_text{{4,182,232,16},"PEAK --"};
-    Text gains{{4,204,232,16},"LNA 24 / VGA 20"};
-    Button setup_button{{4,226,72,26},"MODE"};
-    Button setup_next{{82,226,72,26},"GAIN"};
-    Button setup_minus{{160,226,36,26},"-"};
-    Button setup_plus{{200,226,36,26},"+"};
+    DualMeter meter{};
+    Text act_level{{4,128,232,16},"ACT / NO DATA"};
+    Text rf_peak_text{{4,176,232,16},"RF PK --"};
+    Text note{{4,192,232,16},"SYNC -- / UNCAL"};
+    Text peak_text{{4,208,232,16},"PEAK --"};
+    Text gains{{4,238,232,16},"LNA 24 / VGA 20"};
+    Button setup_button{{4,252,72,24},"MODE"};
+    Button setup_next{{82,252,72,24},"GAIN"};
+    Button setup_minus{{160,252,36,24},"-"};
+    Button setup_plus{{200,252,36,24},"+"};
     Button start_button{{4,278,72,26},"START"};
     Button stop_button{{4,278,72,26},"STOP"};
     Button exit_button{{164,278,72,26},"EXIT"};
@@ -91,8 +115,8 @@ private:
     }
     void clear_rf(){
         rf_valid_=false;rf_hold_=0;act_hold_=0;
-        level.set("AVG / NO DATA");meter.set("[--------------------]");
-        act_level.set("ACT / NO DATA");act_meter.set("[--------------------]");
+        level.set("AVG / NO DATA");
+        act_level.set("ACT / NO DATA");meter.present(false,0,0,0);
         rf_peak_text.set("RF PK --");
     }
     static unsigned power_loss_q8(uint32_t p){
@@ -103,11 +127,8 @@ private:
         return loss;
     }
     static unsigned power_loss(uint32_t p){return power_loss_q8(p*256u);}
-    static void draw_bar(Text& t,unsigned loss){
-        char bar[]="[--------------------]";
-        const unsigned n=loss>=60?0:20u-loss/3u;
-        for(unsigned k=0;k<n;++k)bar[k+1]='|';
-        t.set(std::string_view{bar,sizeof(bar)-1});
+    static unsigned bar_segments(unsigned loss){
+        return loss>=60u?0u:((60u-loss)*56u+30u)/60u;
     }
     void render_rf(uint32_t avg,uint32_t act,uint16_t p){
         const auto now=chTimeNow();
@@ -118,14 +139,16 @@ private:
             act_hold_=act;act_tick_=now;
         }
         rf_valid_=true;
-        const unsigned al=power_loss_q8(avg),xl=power_loss_q8(act_hold_);
+        const unsigned al=power_loss_q8(avg),xl=power_loss_q8(act);
+        const unsigned held=power_loss_q8(act_hold_);
         const unsigned pl=power_loss(rf_hold_);
         char av[]="AVG ~-00 dBFS";
         av[6]=char('0'+al/10u);av[7]=char('0'+al%10u);
-        level.set(std::string_view{av,sizeof(av)-1});draw_bar(meter,al);
-        char ac[]="ACT ~-00 dBFS HOLD";
+        level.set(std::string_view{av,sizeof(av)-1});
+        char ac[]="ACT ~-00 dBFS";
         ac[6]=char('0'+xl/10u);ac[7]=char('0'+xl%10u);
-        act_level.set(std::string_view{ac,sizeof(ac)-1});draw_bar(act_meter,xl);
+        act_level.set(std::string_view{ac,sizeof(ac)-1});
+        meter.present(true,bar_segments(al),bar_segments(xl),bar_segments(held));
         char pk[]="RF PK ~-00 dBFS HOLD";
         pk[8]=char('0'+pl/10u);pk[9]=char('0'+pl%10u);
         rf_peak_text.set(std::string_view{pk,sizeof(pk)-1});
@@ -144,7 +167,7 @@ private:
     }
 };
 M4LabView::M4LabView(NavigationView& nav){
-    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&rf_peak_text,&note,&peak_text,&gains,
+    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&act_level,&rf_peak_text,&note,&peak_text,&gains,
                   &setup_button,&setup_next,&setup_minus,&setup_plus,&start_button,&stop_button,&exit_button});
     setup_button.on_select=[this](Button&){setup_open();};
     setup_next.on_select=[this](Button&){edit_field_=(edit_field_+1u)%2u;setup_refresh();};
@@ -336,7 +359,7 @@ extern "C" {
 __attribute__((section(".external_app.app_neptun_ui_lab.application_information"),used))
 application_information_t _application_information_neptun_ui_lab={
     (uint8_t*)0,ui::external_app::neptun_ui_lab::initialize_app,
-    CURRENT_HEADER_VERSION,VERSION_MD5,"n-BT BLE LAB",
+    CURRENT_HEADER_VERSION,VERSION_MD5,"n-BT",
     {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
      0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},
     ui::Color::cyan().v,app_location_t::UTILITIES,-1,{'N','M','E','2'},0
