@@ -150,6 +150,20 @@ jobs:
           mkdir -p candidate
           cp mayhem/build/firmware/application/neptun_ui_lab.ppma candidate/n-HUNTER.ppma
           (cd candidate && sha256sum n-HUNTER.ppma > SHA256SUMS.txt)
+      - name: Preserve exact linked F4 stack and lifecycle evidence
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/linked
+          cp mayhem/build/firmware/application/application.elf evidence/linked/
+          cp mayhem/build/firmware/application/application.map evidence/linked/
+          cp mayhem/build/firmware/baseband/baseband_hunter_pro.elf evidence/linked/
+          cp mayhem/build/firmware/baseband/HP03.bin evidence/linked/
+          cp mayhem/build/compile_commands.json evidence/linked/
+          find mayhem/build/firmware/baseband -name '*hunter_pro*.map' -type f -exec cp '{}' evidence/linked/ ';'
+          readelf -sW evidence/linked/baseband_hunter_pro.elf > evidence/linked/m4_symbols.txt
+          readelf -sW evidence/linked/application.elf > evidence/linked/m0_symbols.txt
+          (cd evidence/linked && sha256sum application.elf application.map baseband_hunter_pro.elf HP03.bin compile_commands.json > SHA256SUMS.txt)
+          echo '24c1f82b796c42027dbf2f53e77aa08038820fd915eaa62e118ab20abd81c038  candidate/n-HUNTER.ppma' | sha256sum -c
       - name: Preserve internal candidate pending final private ABI and stack review
         uses: actions/upload-artifact@v4
         with:
