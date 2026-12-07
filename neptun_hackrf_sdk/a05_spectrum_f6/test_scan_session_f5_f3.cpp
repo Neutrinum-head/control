@@ -13,8 +13,11 @@ int main(){
         for(unsigned i=0;i<n;++i){
             assert(s.begin_copy(a));assert(!s.begin_copy(b));
             auto stale=a;stale.epoch=2;assert(!s.finish_copy(stale,true));
+            const auto previous=a;
             assert(s.finish_copy(a,false)); // discard incoherent ring copy
-            assert(s.begin_copy(a)&&a.block==i);assert(s.finish_copy(a,true));
+            assert(s.begin_copy(a)&&a.block==i&&a.attempt!=previous.attempt);
+            assert(!s.finish_copy(previous,true)); // stale completion from rejected copy
+            assert(s.finish_copy(a,true));
             assert(s.take_dsp(a));assert(!s.take_dsp(b));
             if(i+1==n){
                 assert(s.captured_seq==1);assert(s.arm(1,2,m));

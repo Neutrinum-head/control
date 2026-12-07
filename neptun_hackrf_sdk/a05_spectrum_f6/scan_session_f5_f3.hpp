@@ -9,10 +9,10 @@ namespace neptun_scan {
 enum class Phase:uint8_t {Idle,Running,Stopping,Fault};
 enum class State:uint8_t {Free,Copying,Ready,Dsp};
 struct Token {
-    uint32_t epoch{},seq{};
+    uint32_t epoch{},seq{},attempt{};
     uint8_t block{},slot{};
     bool operator==(const Token& b)const{
-        return epoch==b.epoch&&seq==b.seq&&block==b.block&&slot==b.slot;
+        return epoch==b.epoch&&seq==b.seq&&attempt==b.attempt&&block==b.block&&slot==b.slot;
     }
 };
 struct Slot {State state{State::Free};Token token{};uint8_t total{};};
@@ -25,11 +25,12 @@ public:
     Phase phase{Phase::Idle};
     uint32_t epoch{},next_seq{},capture_seq{},captured_seq{},dsp_seq{},result_seq{};
     uint8_t total{},captured{},processed{};
+    uint32_t attempts{};
     Slot slots[2]{};
     bool start(uint32_t e){
         if(phase!=Phase::Idle||!e||e<=epoch)return false;
         epoch=e;next_seq=dsp_seq=1;capture_seq=captured_seq=result_seq=0;
-        total=captured=processed=0;
+        total=captured=processed=0;attempts=0;
         phase=Phase::Running;return true;
     }
     // Called ONLY after M0 acknowledges the new RF epoch and the hardware
@@ -44,7 +45,8 @@ public:
         // At most one copy in progress, preserving block order.
         for(const auto& s:slots)if(s.state==State::Copying)return false;
         for(unsigned i=0;i<2;++i)if(slots[i].state==State::Free){
-            t={epoch,capture_seq,captured,uint8_t(i)};
+            if(attempts==UINT32_MAX){phase=Phase::Fault;return false;}
+            t={epoch,capture_seq,++attempts,captured,uint8_t(i)};
             slots[i]={State::Copying,t,total};return true;
         }
         return false; // backpressure: drop raw ring block, never overwrite DSP
