@@ -269,6 +269,19 @@ int main(){
     assert(journal_state(0,true)==JournalState::Loss);
     assert(!archive_reusable(0,0,true)&&!archive_reusable(32,31,true));
     assert(archive_reusable(32,32,true)&&!archive_reusable(32,32,false));
+    // Archive browsing never mutates the active history.
+    Event loaded{};assert(decode_csv_row(stamped.data(),unsigned(stamped.size()),loaded));
+    assert(loaded.hz==detail.hz&&loaded.tick==detail.tick&&equal_profile(loaded.profile,detail.profile));
+    assert(!decode_csv_row(stamped.data(),unsigned(stamped.size()-1),loaded));
+    std::string bad=stamped;bad[0]='x';assert(!decode_csv_row(bad.data(),unsigned(bad.size()),loaded));
+    const std::string archive=std::string(archive_header())+stamped+stamped;
+    ArchiveScan scan(1);unsigned rows=0;
+    for(char ch:archive)assert(scan.feed(&ch,1));
+    assert(scan.finish(loaded,rows)&&rows==2&&loaded.hz==detail.hz);
+    ArchiveScan truncated(0);assert(truncated.feed(archive.data(),unsigned(archive.size()-1)));
+    assert(!truncated.finish(loaded,rows));
+    ArchiveScan invalid_header(0);assert(!invalid_header.feed("bad",3));
+    ArchiveScan outside(2);assert(outside.feed(archive.data(),unsigned(archive.size()))&&!outside.finish(loaded,rows));
     assert(can_clear_archive(0,0,false)&&can_clear_archive(32,32,true));
     assert(!can_clear_archive(32,31,true)&&!can_clear_archive(1,0,true));
     assert(!can_clear_archive(32,32,false)&&!can_clear_archive(1,1,false));

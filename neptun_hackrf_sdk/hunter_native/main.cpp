@@ -405,7 +405,8 @@ private:
     FIL io_file_{};
     bool sd_fault_{false},active_writable_{false},active_saved_{false},recovery_pending_{false};
     unsigned active_bank_{1};uint32_t active_revision_{0};
-    bool history_full_{false};
+    bool history_full_{false},archive_view_{false};
+    unsigned archive_file_{0},archive_row_{0},archive_rows_{0};
     unsigned visible_page_{5};
     hunter_bench::ActiveSettings active_scratch_[2]{};
     uint8_t active_bytes_[hunter_bench::active_bytes]{};
@@ -435,6 +436,9 @@ private:
     void save_csv();
     void clear_history();
     void open_detail();
+    void browse_archive();
+    void move_archive(int file_delta,int row_delta);
+    void read_archive();
     void show_log();
     void toggle_log();
     void open_ignore();
@@ -483,11 +487,16 @@ private:
     Button detail_{{4,260,54,26},"DETAIL"};
     Button check_{{120,228,54,28},"CHECK"};
     Button clear_{{178,228,58,28},"CLR"};
+    Button browse_{{120,260,54,26},"SD"};
+    Button file_prev_{{4,228,54,28},"FILE-"};
+    Button file_next_{{62,228,54,28},"FILE+"};
+    Button row_prev_{{120,228,54,28},"ROW-"};
+    Button row_next_{{178,228,58,28},"ROW+"};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
 };
 M4LabView::M4LabView(NavigationView& nav){
     add_children({&preview_header,&range_,&panorama,&frame_line,&event_list_,&status,&note,&field_,&saved_,
-                  &settings_,&log_panel_,&ignore_list_,&detail_panel_,&panel_message_,&start_button,&stop_button,&log_,&cancel_,&ignore_,&add_ignore_,&remove_ignore_,&set_,&apply_,&save_,&load_,&csv_,&clear_,&detail_,&check_});
+                  &settings_,&log_panel_,&ignore_list_,&detail_panel_,&panel_message_,&start_button,&stop_button,&log_,&cancel_,&ignore_,&add_ignore_,&remove_ignore_,&set_,&apply_,&save_,&load_,&csv_,&clear_,&detail_,&check_,&browse_,&file_prev_,&file_next_,&row_prev_,&row_next_});
     draft_=channel_;
     volatile hunter_bench::Profile* initial=&profile_;
     initial->start_khz=channel_.start_khz;initial->stop_khz=channel_.stop_khz;
@@ -509,6 +518,11 @@ M4LabView::M4LabView(NavigationView& nav){
     clear_.on_select=[this](Button&){clear_history();};
     detail_.on_select=[this](Button&){open_detail();};
     check_.on_select=[this](Button&){check_profile();};
+    browse_.on_select=[this](Button&){browse_archive();};
+    file_prev_.on_select=[this](Button&){move_archive(-1,0);};
+    file_next_.on_select=[this](Button&){move_archive(1,0);};
+    row_prev_.on_select=[this](Button&){move_archive(0,-1);};
+    row_next_.on_select=[this](Button&){move_archive(0,1);};
     restore_active();refresh();
 }
 void M4LabView::sync_run_button(){
@@ -521,6 +535,7 @@ void M4LabView::sync_run_button(){
     add_ignore_.hidden(!ignore_view_);remove_ignore_.hidden(!ignore_view_);
     save_.hidden(!setup_);load_.hidden(!setup_);
     csv_.hidden(!log_view_);clear_.hidden(!log_view_);detail_.hidden(!log_view_);check_.hidden(!setup_);
+    browse_.hidden(!log_view_);file_prev_.hidden(!archive_view_);file_next_.hidden(!archive_view_);row_prev_.hidden(!archive_view_);row_next_.hidden(!archive_view_);
     const unsigned page=setup_?1u:log_view_?2u:ignore_view_?3u:detail_view_?4u:0u;
     if(visible_page_==page)return;
     visible_page_=page;
@@ -541,7 +556,7 @@ void M4LabView::refresh(){
     if(setup_){preview_header.palette(HunterStyle::selected_text(),HunterStyle::selected());preview_header.set("SET / RF OFF");show_settings();return;}
     if(log_view_){preview_header.palette(HunterStyle::selected_text(),HunterStyle::selected());preview_header.set("LOG MHz SHAPE dBFS +dB");show_log();return;}
     if(ignore_view_){preview_header.set("IGNORE / DISPLAY ONLY");refresh_ignore();return;}
-    if(detail_view_){preview_header.set("DETAIL / RECORDED");detail_panel_.set_dirty();return;}
+    if(detail_view_){preview_header.set(archive_view_?"SD ARCHIVE / RECORDED":"DETAIL / RECORDED");detail_panel_.set_dirty();return;}
     char range[]="0000.000..0000.000M";
     neptun_measure::format_range(range,channel_);range_.set(std::string_view{range});
     preview_header.palette(live_running_?HunterStyle::success():HunterStyle::selected_text(),HunterStyle::background());
@@ -558,7 +573,7 @@ void M4LabView::open_settings(){
     settings_.open();refresh();report("UP/DOWN  DIAL  SEL:DIGIT");settings_.enable_input();
 }
 void M4LabView::close_panel(){
-    if(detail_view_){detail_view_=false;log_view_=true;refresh();report("RECORDED / NOT LIVE");log_panel_.focus();return;}
+    if(detail_view_){detail_view_=false;archive_view_=false;log_view_=true;refresh();report("RECORDED / NOT LIVE");log_panel_.focus();return;}
     setup_=false;log_view_=false;ignore_view_=false;refresh();update_panorama();start_button.focus();
 }
 bool M4LabView::apply(){
@@ -793,6 +808,43 @@ void M4LabView::open_detail(){
     detail_event_=history_[selected];log_view_=false;detail_view_=true;
     refresh();report("NOMINAL / CLASS UNKNOWN");cancel_.focus();
 }
+void M4LabView::browse_archive(){
+    if(live_running_||!log_view_)return;
+    archive_view_=true;log_view_=false;detail_view_=true;archive_row_=0;
+    archive_file_=archived_count_?archived_file_no_:file_no_?file_no_-1u:0u;
+    refresh();read_archive();file_next_.focus();
+}
+void M4LabView::move_archive(int file_delta,int row_delta){
+    if(live_running_||!archive_view_)return;
+    if(file_delta){archive_file_=hunter_bench::bounded_position(archive_file_,10000,file_delta);archive_row_=0;}
+    else if(archive_rows_)archive_row_=hunter_bench::bounded_position(archive_row_,archive_rows_,row_delta);
+    read_archive();
+}
+void M4LabView::read_archive(){
+    if(live_running_||!archive_view_)return;
+    detail_event_.session=0;archive_rows_=0;detail_panel_.set_dirty();
+    if(sd_fault_){report("SD FAULT / RESTART");return;}
+    char16_t path[]=u"/NEPTUN/HUNTER/L___0000.csv";
+    if(!number_path(path,archive_file_)){report("ARCHIVE INDEX ERROR");return;}
+    const auto opened=f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ);
+    bool ok=false;
+    if(opened==FR_OK){
+        hunter_bench::ArchiveScan scan(archive_row_);
+        char chunk[64];UINT got=0;
+        ok=f_size(&io_file_)<=hunter_bench::archive_row_limit*192u+256u;
+        while(ok){
+            if(f_read(&io_file_,chunk,sizeof chunk,&got)!=FR_OK){ok=false;break;}
+            if(!got)break;
+            ok=scan.feed(chunk,got);
+        }
+        const bool closed=close_file();
+        ok=ok&&closed&&scan.finish(detail_event_,archive_rows_);
+    }
+    char line[29];hunter_bench::Line l(line,sizeof line);
+    if(l.literal("SD #")&&l.decimal(archive_file_)&&
+       (ok?(l.literal(" ROW ")&&l.decimal(archive_row_+1u)&&l.add('/')&&l.decimal(archive_rows_)):
+       l.literal(opened==FR_NO_FILE||opened==FR_NO_PATH?" MISSING":" READ/FORMAT ERR"))&&l.add(0))report(line);
+}
 void M4LabView::clear_history(){
     if(live_running_||!log_view_)return;
     if(history_count_&&history_count_!=archived_count_){report("ARCHIVE FIRST / NO LOSS");return;}
@@ -949,7 +1001,7 @@ bool M4LabView::emit_csv(bool verify){
         }
         return true;
     };
-    const char* head="frequency_hz,m4_tick,level_dbfs_nominal,background_dbfs_nominal,excess_db_nominal,width_bins,shape,class,quality,session,start_khz,stop_khz,lna_db,vga_db,delta_db,profile_kind,step_khz,rtc_local_date,rtc_local_time\n";
+    const char* head=hunter_bench::archive_header();
     unsigned n=0;while(head[n])++n;
     bool ok=sink(head,n);
     for(unsigned i=0;i<history_count_&&ok;++i)ok=hunter_bench::csv_row(history_[i],sink);

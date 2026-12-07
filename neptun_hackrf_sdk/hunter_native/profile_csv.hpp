@@ -339,6 +339,7 @@ constexpr bool archive_reusable(unsigned count,unsigned archived,bool verified){
     return count!=0&&count==archived&&verified;
 }
 inline bool can_clear_archive(unsigned count,unsigned archived,bool verified){return count==0||archive_reusable(count,archived,verified);}
+inline const char* archive_header(){return "frequency_hz,m4_tick,level_dbfs_nominal,background_dbfs_nominal,excess_db_nominal,width_bins,shape,class,quality,session,start_khz,stop_khz,lna_db,vga_db,delta_db,profile_kind,step_khz,rtc_local_date,rtc_local_time\n";}
 // UI rows are bounded; no inferred modulation or coverage claim.
 inline bool row(const Event& e,char* out,size_t n){
     if(!valid_event(e)||!out)return false;
@@ -375,4 +376,135 @@ bool csv_row(const Event& e,Sink sink){
            l.add(',')&&l.literal(profile_name(e.profile.kind))&&l.add(',')&&
            l.decimal(e.profile.step_khz)&&l.add(',')&&wall_date(l,e.received)&&l.add(',')&&wall_time(l,e.received)&&l.add('\n')&&sink(bytes,l.size());
 }
+
+// Strict reader for the application's own canonical CSV, never a general CSV importer.
+class CsvCursor {
+public:
+    CsvCursor(const char* data,unsigned size):p_(data),end_(data+size){}
+    bool next(){
+        if(p_==end_)return false;
+        first_=p_;
+        while(p_!=end_&&*p_!=','&&*p_!='\n')++p_;
+        if(p_==end_||p_==first_)return false;
+        last_=p_;++p_;return true;
+    }
+    bool equals(const char* s)const{
+        const char* p=first_;while(p!=last_&&*s&&*p==*s){++p;++s;}
+        return p==last_&&!*s;
+    }
+    bool number(uint64_t limit,uint64_t& value,bool signed_code=false)const{
+        const char* p=first_;const bool negative=signed_code&&p!=last_&&*p=='-';
+        if(negative)++p;
+        if(p==last_)return false;
+        uint64_t n=0;
+        for(;p!=last_;++p){
+            if(*p<'0'||*p>'9')return false;
+            // Largest allowed input is 7.1 GHz, hence multiplication cannot overflow uint64_t.
+            n=n*10u+unsigned(*p-'0');if(n>limit)return false;
+        }
+        if(signed_code&&!negative&&n)return false;
+        value=n;return true;
+    }
+    bool read(uint64_t limit,uint64_t& value){return next()&&number(limit,value);}
+    bool date(WallStamp& s)const{
+        if(equals("UNKNOWN"))return true;
+        unsigned y=0,m=0,d=0;
+        if(last_-first_!=10||first_[4]!='-'||first_[7]!='-'||
+           !digits(0,4,y)||!digits(5,2,m)||!digits(8,2,d))return false;
+        s.year=uint16_t(y);s.month=uint8_t(m);s.day=uint8_t(d);return true;
+    }
+    bool time(WallStamp& s)const{
+        if(equals("UNKNOWN"))return !s.year;
+        unsigned h=0,m=0,v=0;
+        if(!s.year||last_-first_!=8||first_[2]!=':'||first_[5]!=':'||
+           !digits(0,2,h)||!digits(3,2,m)||!digits(6,2,v))return false;
+        s.hour=uint8_t(h);s.minute=uint8_t(m);s.second=uint8_t(v);return valid_wall(s);
+    }
+    bool done()const{return p_==end_;}
+private:
+    bool digits(unsigned off,unsigned count,unsigned& value)const{
+        value=0;
+        for(unsigned i=0;i<count;++i){const char c=first_[off+i];if(c<'0'||c>'9')return false;
+    value=value*10u+unsigned(c-'0');}
+        return true;
+    }
+    const char* p_;const char* end_;const char* first_{nullptr};const char* last_{nullptr};
+};
+inline bool decode_csv_row(const char* data,unsigned size,Event& result){
+    if(!data||!size||size>192||data[size-1]!='\n')return false;
+    CsvCursor c(data,size);Event e{};uint64_t n=0;
+    if(!c.read(7100000000ULL,e.hz)||!c.read(UINT32_MAX,n))return false;
+    e.tick=uint32_t(n);
+    if(!c.next()||!c.number(80,n,true))return false;
+    e.level=uint8_t(80u-n);
+    if(!c.next()||!c.number(80,n,true))return false;
+    e.background=uint8_t(80u-n);
+    if(!c.read(80,n)||e.level<e.background||n!=unsigned(e.level-e.background))return false;
+    if(!c.read(UINT32_MAX,n)||!n)return false;
+    e.width=unsigned(n);
+    if(!c.next())return false;
+    if(c.equals("NARROW"))e.shape=Shape::Narrow;
+    else if(c.equals("BROAD"))e.shape=Shape::Broad;
+    else if(c.equals("UNKNOWN"))e.shape=Shape::Unknown;else return false;
+    if(!c.next()||!c.equals("UNKNOWN")||!c.next())return false;
+    if(!c.read(UINT32_MAX,n))return false;
+    e.session=uint32_t(n);
+    if(!c.read(7100000,n))return false;
+    e.profile.start_khz=uint32_t(n);
+    if(!c.read(7100000,n))return false;
+    e.profile.stop_khz=uint32_t(n);
+    if(!c.read(40,n))return false;
+    e.profile.lna=uint8_t(n);
+    if(!c.read(62,n))return false;
+    e.profile.vga=uint8_t(n);
+    if(!c.read(80,n))return false;
+    e.profile.delta_db=uint8_t(n);
+    if(!c.next())return false;
+    unsigned k=0;while(k<5&&!c.equals(profile_name(ProfileKind(k))))++k;
+    if(k==5)return false;
+    e.profile.kind=ProfileKind(k);
+    if(!c.read(1000000,n))return false;
+    e.profile.step_khz=uint32_t(n);
+    if(!c.next()||!c.date(e.received)||!c.next()||!c.time(e.received)||!c.done())return false;
+    // Canonical re-encoding checks every field, quality label and delimiter exactly.
+    if(!csv_row(e,[&](const char* expected,size_t len){
+        if(len!=size)return false;
+        for(unsigned i=0;i<size;++i)if(data[i]!=expected[i])return false;
+        return true;
+    }))return false;
+    result=e;return true;
+}
+constexpr unsigned archive_row_limit=256;
+class ArchiveScan {
+public:
+    explicit ArchiveScan(unsigned selected):selected_(selected){}
+    bool feed(const char* data,unsigned size){
+        if(!data&&size)return false;
+        const char* header=archive_header();
+        for(unsigned i=0;i<size;++i){
+            const char ch=data[i];
+            if(header[header_pos_]){
+                if(ch!=header[header_pos_])return false;
+                ++header_pos_;continue;
+            }
+            if(used_>=sizeof line_)return false;
+            line_[used_++]=ch;
+            if(ch=='\n'){
+                Event value{};
+                if(rows_>=archive_row_limit||!decode_csv_row(line_,used_,value))return false;
+                if(rows_==selected_)event_=value;
+                ++rows_;used_=0;
+            }
+        }
+        return true;
+    }
+    bool finish(Event& out,unsigned& rows)const{
+        if(archive_header()[header_pos_]||used_||selected_>=rows_)return false;
+        out=event_;rows=rows_;return true;
+    }
+private:
+    unsigned selected_,header_pos_{0},used_{0},rows_{0};
+    Event event_{};
+    char line_[192];
+};
 }
