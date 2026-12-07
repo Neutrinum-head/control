@@ -76,6 +76,15 @@ inline bool granted(const volatile uint8_t* b,uint32_t id){
     const bool ok=neptun_spectrum::get32(q+4)==id&&neptun_spectrum::get32(q+8)==~id;
     neptun_spectrum::barrier();return ok&&q[0]==0x95;
 }
+// Tile completion during a persistent RX session is NOT physical quiescence.
+constexpr unsigned tile_status_offset=460,stop_ack_offset=476;
+static_assert(grant_offset+12<=tile_status_offset&&tile_status_offset+16<=stop_ack_offset&&stop_ack_offset+16<=512,"session wire bounds");
+inline void session_status(volatile uint8_t* b,unsigned off,uint32_t id,neptun_rx_result::Status st){
+    neptun_rx_result::publish(b+off-neptun_rx_result::offset,id,st);
+}
+inline neptun_rx_result::Status session_read(const volatile uint8_t* b,unsigned off,uint32_t id){
+    return neptun_rx_result::read(b+off-neptun_rx_result::offset,id);
+}
 struct Prefetch {
     uint32_t id{0};uint8_t slot{0},settings{0},avg{0};
     bool take(uint32_t next,const Request& r,unsigned& out){

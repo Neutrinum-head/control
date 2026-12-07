@@ -62,5 +62,16 @@ int main(){
     {Scheduler s;Token a{};assert(s.start(1)&&s.arm(1,1,1)&&s.begin_copy(a)&&s.finish_copy(a,true)&&s.take_dsp(a));
      assert(!s.finish_dsp(a,false)&&s.phase==Phase::Fault);
      assert(!s.stop(1)&&!s.confirm_stop(1,{true,true,true,true,true})&&!s.start(2));++cases;}
-    std::printf("F5-F3 SESSION CONTRACT HOST PASS: %u scenarios\n",cases);
+    // Speculative capture fails or becomes stale; current DSP remains owned.
+    for(bool success:{false,true}){
+        Scheduler s;Token a{},b{};
+        assert(s.start(1)&&s.arm(1,1,1)&&s.begin_copy(a)&&s.finish_copy(a,true)&&s.take_dsp(a));
+        assert(s.arm(1,2,1)&&s.begin_copy(b)&&s.finish_copy(b,success));
+        if(!success)assert(s.cancel_empty(2));
+        assert(s.finish_dsp(a,true)&&s.acknowledge(1,1));
+        if(success)assert(s.discard_prefetch(2));
+        assert(s.arm(1,2,1)&&s.begin_copy(b)&&s.finish_copy(b,true)&&s.take_dsp(b)&&s.finish_dsp(b,true));
+        assert(s.result_seq==2);++cases;
+    }
+    std::printf("F5-F3/F4 SESSION CONTRACT HOST PASS: %u scenarios\n",cases);
 }

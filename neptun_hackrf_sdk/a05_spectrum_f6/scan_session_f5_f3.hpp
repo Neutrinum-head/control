@@ -77,6 +77,24 @@ public:
         if(++processed==count){result_seq=dsp_seq;processed=0;++dsp_seq;}
         return true;
     }
+    // Cancel an unfulfilled speculative arm or one fully copied block
+    // before DSP has accepted it. Never cancel an owned/copying slot.
+    bool cancel_empty(uint32_t seq){
+        if(phase!=Phase::Running||capture_seq!=seq||captured)return false;
+        for(const auto& a:slots)if(a.state==State::Copying)return false;
+        capture_seq=0;total=0;return true;
+    }
+    bool discard_prefetch(uint32_t seq){
+        if(phase!=Phase::Running||seq!=dsp_seq||processed)return false;
+        for(const auto& a:slots)if(a.state!=State::Free&&
+            (a.state!=State::Ready||a.token.seq!=seq))return false;
+        if(capture_seq==seq&&captured==0){capture_seq=0;total=0;return true;}
+        if(!capture_seq&&captured_seq==seq&&next_seq==seq+1&&total==1){
+            for(auto& a:slots)if(a.state==State::Ready)a={};
+            next_seq=seq;captured_seq=seq-1;captured=total=0;return true;
+        }
+        return false;
+    }
     bool acknowledge(uint32_t e,uint32_t seq){
         if(phase!=Phase::Running||e!=epoch||!seq||seq!=result_seq)return false;
         result_seq=0;return true;

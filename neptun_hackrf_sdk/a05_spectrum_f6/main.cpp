@@ -370,7 +370,7 @@ private:
     LabState state_{LabState::Cold};
     bool owned_{false};
     uint32_t seq_{0},gaps_{0};
-    bool live_running_{false},live_quiet_{false},rx_enabled_{false};
+    bool live_running_{false},live_quiet_{false},rx_enabled_{false},ring_live_{false};
     uint32_t live_request_{0},csv_request_{0};
     rf::Frequency saved_center_{0};
     uint32_t saved_rate_{0},saved_bandwidth_{0};
@@ -697,6 +697,14 @@ void M4LabView::measure_live(){
 void M4LabView::disable_live_radio(){
     live_running_=false;
     if(pending_&&!retire_capture(true)){live_fault();return;}
+    if(ring_live_){
+        baseband::spectrum_streaming_stop();
+        if(!shared_memory.baseband_ready||shared_memory.baseband_message||shared_memory.m4_panic_msg[0]||
+           neptun_config_wire::session_read(shared_memory.bb_data.data,neptun_config_wire::stop_ack_offset,live_request_)!=neptun_rx_result::Status::Complete){
+            live_fault();return;
+        }
+        ring_live_=false;live_quiet_=true;
+    }
     tile_ready_=false;settling_=false;pretuned_=false;reuse_next_=false;
     if(owned_)neptun_config_wire::clear_grant(shared_memory.bb_data.data);
     plot.trace().freeze();sync_run_button();
@@ -718,7 +726,7 @@ void M4LabView::live_fault(){
 void M4LabView::capture_live(){
     if(!live_running_||pending_)return;
     neptun_module::Tile tile{};
-    if(!owned_||!live_quiet_||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
+    if(!owned_||(!live_quiet_&&!ring_live_)||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
     if(!tile_ready_||!grid_.tile(tile_index_,tile)||!tune_checked(tile.center_hz)){
         stop_error("RX PLAN / MODEL ERROR");return;
     }
@@ -729,17 +737,20 @@ void M4LabView::capture_live(){
     neptun_config_wire::clear_grant(shared_memory.bb_data.data);
     ++live_request_;
     if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
+    ring_live_=r.stream;
     requested_at_=chTimeNow();pending_=true;live_quiet_=false;
     baseband::spectrum_streaming_start();
 }
 bool M4LabView::retire_capture(bool wait){
     if(!pending_)return live_quiet_;
     do{
-        const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+        const auto result=ring_live_?neptun_config_wire::session_read(shared_memory.bb_data.data,neptun_config_wire::tile_status_offset,live_request_):
+            neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
         if(result!=neptun_rx_result::Status::Invalid){
-            live_quiet_=shared_memory.baseband_ready&&!shared_memory.baseband_message&&
-                !shared_memory.m4_panic_msg[0]&&neptun_rx_result::quiescent(result);
-            pending_=false;return live_quiet_;
+            const bool accepted=shared_memory.baseband_ready&&!shared_memory.baseband_message&&
+                !shared_memory.m4_panic_msg[0]&&result!=neptun_rx_result::Status::Fault;
+            live_quiet_=accepted&&!ring_live_;
+            pending_=false;return accepted;
         }
         if(shared_memory.m4_panic_msg[0]||chTimeNow()-requested_at_>=MS2ST(3000)){live_fault();return false;}
         if(wait)chThdSleep(1);
@@ -765,7 +776,8 @@ void M4LabView::captured_early(){
 void M4LabView::finish_live(){
     if(!live_running_||!pending_)return;
     if(!retire_capture(false)){if(!pending_)live_fault();return;}
-    const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+    const auto result=ring_live_?neptun_config_wire::session_read(shared_memory.bb_data.data,neptun_config_wire::tile_status_offset,live_request_):
+        neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
     const unsigned n=neptun_config::fft_size(channel_);
     const bool wide=neptun_config::wide(channel_);
     neptun_module::Tile tile{};
