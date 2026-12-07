@@ -2,6 +2,8 @@
 #include "local_format.hpp"
 #include "visual_peak.hpp"
 #include "gain_step.hpp"
+#include "auto_range.hpp"
+#include "input_calibration.hpp"
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
@@ -43,6 +45,30 @@ int main(){
         if(previous!=l+v)return EXIT_FAILURE;
     }
     std::printf("A08_GAIN_STEP_HOST_PASS cases=%u\n",cases);
+    namespace ar=neptun_indicator::auto_range;
+    ar::State x{},y{};
+    if(x.observe(40,62,true,true,1,32768)||x.step)return EXIT_FAILURE;
+    x.mode(true);
+    if(!x.observe(40,62,true,false,1,32768)||x.step!=1||y.step)return EXIT_FAILURE;
+    if(!x.observe(40,62,true,true,0,8192)||x.step!=2)return EXIT_FAILURE;
+    for(unsigned i=0;i<30;++i)if(x.observe(40,62,false,false,0,0))return EXIT_FAILURE;
+    for(unsigned i=0;i<3;++i)if(x.observe(40,62,true,true,0,128))return EXIT_FAILURE;
+    if(x.observe(40,62,true,true,0,129)||x.weak)return EXIT_FAILURE;
+    for(unsigned i=0;i<3;++i)if(x.observe(40,62,true,true,0,128))return EXIT_FAILURE;
+    if(!x.observe(40,62,true,true,0,128)||x.step!=1)return EXIT_FAILURE;
+    for(unsigned i=0;i<30;++i)x.observe(40,62,true,false,1,32768);
+    if(x.step!=13||x.observe(40,62,true,false,1,32768))return EXIT_FAILURE;
+    x.mode(false);if(x.step||x.weak||x.automatic)return EXIT_FAILURE;
+    std::puts("A08_AUTO_RANGE_HOST_PASS");
+    namespace ic=neptun_indicator::input_calibration;
+    const ic::Key key{99900000,100100000,5000000,200000,16,16,0,0};
+    ic::Curve curve{key,{-600,-900},{-200,-500}};int16_t dbm=0;
+    if(!ic::convert(curve,key,-400,true,false,dbm)||dbm!=-700)return EXIT_FAILURE;
+    if(ic::convert(curve,key,-601,true,false,dbm)||ic::convert(curve,key,-199,true,false,dbm)||
+       ic::convert(curve,key,-400,false,false,dbm)||ic::convert(curve,key,-400,true,true,dbm))return EXIT_FAILURE;
+    auto other=key;other.vga=18;if(ic::convert(curve,other,-400,true,false,dbm))return EXIT_FAILURE;
+    curve.high.dbm=-480;if(ic::valid(curve))return EXIT_FAILURE;
+    std::puts("A08_INPUT_CALIBRATION_REFERENCE_HOST_PASS");
     std::puts("A08_VISUAL_PEAK_HOST_PASS");
     std::puts("A08_LOCAL_FORMAT_HOST_PASS 65536");
 }

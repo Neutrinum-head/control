@@ -104,7 +104,7 @@ void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){
     if(!delta||!self.actions_.request)return;
     if(b.id==22)self.actions_.request(self.actions_.context,delta>0?Command::BankNext:Command::BankPrev,0);
     else if(b.id>=0&&b.id<18&&self.rows_[unsigned(b.id)/3].initialized)
-        self.actions_.request(self.actions_.context,delta>0?Command::AttMore:Command::AttLess,unsigned(b.id)/3);
+        self.actions_.request(self.actions_.context,delta>0?Command::AutoGain:Command::FixedGain,unsigned(b.id)/3);
 }
 void NativeView::dispatch(LocalButton& b){
     if(!actions_.request||b.id<0||b.id>22)return;
@@ -128,15 +128,11 @@ void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
     label(line+3,sizeof line-3,name);profile_.set_text(line);
     if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
 }
-void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails,uint16_t peaks,unsigned att){
+void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails,uint16_t peaks,bool automatic){
     if(slot>=geom::visible_rows)return;
     auto& row=rows_[slot];char nm[16],fq[21];label(nm,sizeof nm,name);label(fq,sizeof fq,range);
     row.name.set_text(nm);row.frequency.set_text(fq);
-    if(att){
-        char a[5]={enabled?'A':'a',char('0'+att/100),char('0'+att/10%10),char('0'+att%10),0};
-        if(att<100){a[1]=a[2];a[2]=a[3];a[3]=0;}
-        row.enable.set_text(a);
-    }else row.enable.set_text(enabled?"ON":"OFF");
+    row.enable.set_text(enabled?(automatic?"AR":"ON"):"OFF");
     row.audio.set_text(audio?"SND":"MUT");
     if(!row.initialized){
         row.initialized=true;

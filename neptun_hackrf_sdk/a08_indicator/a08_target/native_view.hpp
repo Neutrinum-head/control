@@ -9,7 +9,7 @@
 namespace ui::external_app::neptun_indicator {
 namespace model=neptun_indicator::screen;
 namespace geom=neptun_indicator::layout;
-enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Volume, Page, BankNext, BankPrev, AttMore, AttLess };
+enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Volume, Page, BankNext, BankPrev, AutoGain, FixedGain };
 struct Actions {
     void* context{};
     void (*request)(void*,Command,unsigned){};
@@ -32,7 +32,7 @@ public:
     std::string title() const override;
     void focus() override;
     void set_profile(std::string_view name,bool running,unsigned bank=4);
-    void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails=0,uint16_t peaks=0,unsigned att=0);
+    void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails=0,uint16_t peaks=0,bool automatic=false);
     void clear(unsigned slot);
     void update_meter(unsigned slot,const model::ViewRecord& record,uint16_t rails,uint16_t peaks){
         rows_[slot].meter.present(record,rails,peaks);
