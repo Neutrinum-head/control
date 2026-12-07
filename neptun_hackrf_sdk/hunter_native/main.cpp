@@ -31,10 +31,21 @@ namespace ui::external_app::neptun_ui_lab {
 #include "config_wire.hpp"
 #include "measurement.hpp"
 #include "spectrum_module.hpp"
+// Semantic palette shared across the operator surfaces.
+struct HunterStyle {
+    static Color label(){return Color::cyan();}
+    static Color value(){return Color::yellow();}
+    static Color selected(){return Color::dark_cyan();}
+    static Color selected_text(){return Color::white();}
+    static Color information(){return Color::grey();}
+    static Color background(){return Color::black();}
+    static Color success(){return Color::green();}
+    static Color error(){return Color::red();}
+};
 // Display-only fixed cells: settings and log have their own input surfaces.
 class StableText final:public Widget {
 public:
-    StableText(Rect r,const char* initial,Color fg=Color::cyan(),Color bg=Color::black()):Widget(r),fg_(fg),bg_(bg){set(initial);}
+    StableText(Rect r,const char* initial,Color fg=HunterStyle::label(),Color bg=HunterStyle::background()):Widget(r),fg_(fg),bg_(bg){set(initial);}
     void set(std::string_view s){
         char next[28];
         const size_t len=s.size()>sizeof next?sizeof next:s.size();
@@ -126,8 +137,8 @@ public:
             if(paint_valid_&&values_[i]==value&&selected_[i]==selected&&cursors_[i]==cursor)continue;
             values_[i]=value;selected_[i]=selected;cursors_[i]=uint8_t(cursor);
             const int y=r.top()+int(i*hunter_bench::setup_row_height);
-            const auto bg=selected?Color::dark_cyan():Color::black();
-            const auto fg=selected?Color::white():Color::cyan();
+            const auto bg=selected?HunterStyle::selected():HunterStyle::background();
+            const auto fg=selected?HunterStyle::selected_text():HunterStyle::label();
             painter.fill_rectangle(Rect{r.left(),y,r.width(),int(hunter_bench::setup_row_height)},bg);
             const char* label=i==0?"START MHz":i==1?"STOP MHz":i==2?"STEP MHz":i==3?"LNA dB":i==4?"VGA dB":i==5?"THR +dB":i==6?"PROFILE":"FILE SLOT";
             unsigned label_len=0;while(label[label_len])++label_len;
@@ -138,10 +149,10 @@ public:
             else {hunter_bench::Line l(data,sizeof data);if(l.decimal(value))len=unsigned(l.size());}
             if(!len)continue;
             const int right=r.left()+228-int(len)*cw;
-            painter.draw_string(Point{right,y+3},font,selected?Color::white():Color::yellow(),bg,std::string_view{data,len});
+            painter.draw_string(Point{right,y+3},font,selected?HunterStyle::selected_text():HunterStyle::value(),bg,std::string_view{data,len});
             if(i<2&&cursor<7&&len==8){
                 const unsigned pos=cursor>=4?cursor+1:cursor;
-                painter.draw_string(Point{right+int(pos)*cw,y+3},font,Color::black(),Color::yellow(),std::string_view{data+pos,1});
+                painter.draw_string(Point{right+int(pos)*cw,y+3},font,HunterStyle::background(),HunterStyle::value(),std::string_view{data+pos,1});
             }
         }
         paint_valid_=true;
@@ -210,7 +221,7 @@ public:
         const auto r=screen_rect();const auto& font=style().font;
         const int cw=font.char_width();
         if(cw<=0||font.line_height()>20)return;
-        painter.fill_rectangle(r,Color::black());
+        painter.fill_rectangle(r,HunterStyle::background());
         const unsigned begin=first();
         for(unsigned i=0;i<hunter_bench::log_rows&&begin+i<count_;++i){
             char data[29];
@@ -219,14 +230,14 @@ public:
             const unsigned limit=unsigned(r.width()/cw);if(len>limit)len=limit;
             const int y=r.top()+int(i*hunter_bench::log_row_height);
             const bool active=begin+i==index_&&has_focus();
-            const auto bg=active?Color::dark_cyan():Color::black();
+            const auto bg=active?HunterStyle::selected():HunterStyle::background();
             painter.fill_rectangle(Rect{r.left(),y,r.width(),int(hunter_bench::log_row_height)},bg);
-            painter.draw_string(Point{r.left(),y+2},font,active?Color::white():Color::yellow(),bg,std::string_view{data,len});
+            painter.draw_string(Point{r.left(),y+2},font,active?HunterStyle::selected_text():HunterStyle::value(),bg,std::string_view{data,len});
         }
         char data[29];hunter_bench::Line l(data,sizeof data);
         if(count_&&index_<count_){l.add('#');l.decimal(index_+1);l.add('/');l.decimal(count_);l.literal(" W ");l.decimal(records_[index_].width);l.literal(" bins");}
         else l.literal("EMPTY LOG");
-        painter.draw_string(Point{r.left()+4,r.top()+160},font,Color::cyan(),Color::black(),std::string_view{data,l.size()});
+        painter.draw_string(Point{r.left()+4,r.top()+160},font,HunterStyle::label(),HunterStyle::background(),std::string_view{data,l.size()});
     }
 private:
     unsigned first()const{return index_>=hunter_bench::log_rows?index_-hunter_bench::log_rows+1u:0u;}
@@ -252,8 +263,8 @@ public:
     void paint(Painter& p) override {
         const auto r=screen_rect();const int ox=r.left(),oy=r.top();
         if(!rendered_){
-            p.fill_rectangle(r,Color::black());
-            p.draw_rectangle(Rect{ox,oy,232,66},Color::grey());
+            p.fill_rectangle(r,HunterStyle::background());
+            p.draw_rectangle(Rect{ox,oy,232,66},HunterStyle::information());
             for(auto& v:height_)v=0;
             rendered_=true;
         }
@@ -261,8 +272,8 @@ public:
             const unsigned height=marks_[k];
             const auto d=hunter_bench::bar_delta(height_[k],height);
             const int x=ox+1+int(k*229/120);
-            if(d.erase_count)p.draw_vline(Point{x,oy+64-int(d.erase_from+d.erase_count-1)},int(d.erase_count),Color::black());
-            if(d.draw_count)p.draw_vline(Point{x,oy+64-int(d.draw_from+d.draw_count-1)},int(d.draw_count),Color::yellow());
+            if(d.erase_count)p.draw_vline(Point{x,oy+64-int(d.erase_from+d.erase_count-1)},int(d.erase_count),HunterStyle::background());
+            if(d.draw_count)p.draw_vline(Point{x,oy+64-int(d.draw_from+d.draw_count-1)},int(d.draw_count),HunterStyle::value());
             height_[k]=uint8_t(height);
         }
     }
@@ -308,7 +319,8 @@ private:
     unsigned recent_count_{0},recent_total_{0};
     uint32_t session_{0};
     FIL io_file_{};
-    bool sd_fault_{false};
+    bool sd_fault_{false},active_writable_{false},active_saved_{false};
+    unsigned active_bank_{1};uint32_t active_revision_{0};
     bool history_full_{false};
     unsigned visible_page_{3};
     const char* live_block_reason() const;
@@ -339,6 +351,10 @@ private:
     void show_background();
     void update_timing();
     void present_if_due();
+    void adopt_profile(const hunter_bench::Profile& p,unsigned slot);
+    hunter_bench::SlotState read_active(unsigned bank,hunter_bench::ActiveSettings& out);
+    void restore_active();
+    bool persist_active();
     bool close_file();
     bool make_dir();
     void profile_path(char16_t* p);
@@ -346,16 +362,17 @@ private:
     SetupPanel settings_{draft_,draft_delta_db_,draft_kind_,draft_slot_};
     LogPanel log_panel_{history_,history_count_,log_index_};
     StableText panel_message_{{4,208,232,16},""};
-    StableText preview_header{{4,0,232,16},"n-HUNTER STOPPED",Color::white(),Color::dark_cyan()};
+    StableText preview_header{{4,0,232,16},"n-HUNTER STOPPED",HunterStyle::selected_text(),HunterStyle::selected()};
     StableText range_{{4,17,232,16},""};
-    StableText frame_line{{4,104,232,16},"MHz      SHAPE   dBFS +dB",Color::white(),Color::dark_cyan()};
-    StableText event_{{4,121,232,16},"NO OBSERVATION",Color::white()};
-    StableText row2_{{4,137,232,16},"",Color::white()};
-    StableText row3_{{4,153,232,16},"",Color::white()};
-    StableText row4_{{4,169,232,16},"",Color::white()};
+    StableText frame_line{{4,104,232,16},"MHz      SHAPE   dBFS +dB",HunterStyle::selected_text(),HunterStyle::selected()};
+    StableText event_{{4,121,232,16},"NO OBSERVATION",HunterStyle::selected_text()};
+    StableText row2_{{4,137,232,16},"",HunterStyle::selected_text()};
+    StableText row3_{{4,153,232,16},"",HunterStyle::selected_text()};
+    StableText row4_{{4,169,232,16},"",HunterStyle::selected_text()};
     StableText status{{4,190,232,16},"RF OFF"};
     StableText note{{4,208,232,16},"MARKS: SESSION OBS"};
-    StableText field_{{4,230,232,16},""};
+    StableText field_{{4,224,232,16},""};
+    StableText saved_{{156,242,80,16},"UNSAVED",HunterStyle::error()};
     Button start_button{{4,260,54,26},"START"};
     Button stop_button{{4,260,54,26},"STOP"};
     Button log_{{62,260,54,26},"LOG"};
@@ -370,7 +387,7 @@ private:
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
 };
 M4LabView::M4LabView(NavigationView& nav){
-    add_children({&preview_header,&range_,&panorama,&frame_line,&event_,&row2_,&row3_,&row4_,&status,&note,&field_,
+    add_children({&preview_header,&range_,&panorama,&frame_line,&event_,&row2_,&row3_,&row4_,&status,&note,&field_,&saved_,
                   &settings_,&log_panel_,&panel_message_,&start_button,&stop_button,&log_,&cancel_,&exit_button,&set_,&apply_,&save_,&load_,&csv_,&clear_});
     draft_=channel_;
     volatile hunter_bench::Profile* initial=&profile_;
@@ -388,7 +405,7 @@ M4LabView::M4LabView(NavigationView& nav){
     load_.on_select=[this](Button&){load_profile();};
     csv_.on_select=[this](Button&){save_csv();};
     clear_.on_select=[this](Button&){if(!live_running_&&log_view_){history_count_=0;log_index_=0;history_full_=false;recent_count_=0;recent_total_=0;panorama.invalidate();show_log();report("LOG CLEARED");}};
-    refresh();sync_run_button();
+    restore_active();refresh();sync_run_button();
 }
 void M4LabView::sync_run_button(){
     const bool other=setup_||log_view_;
@@ -404,7 +421,7 @@ void M4LabView::sync_run_button(){
     visible_page_=page;
     range_.hidden(other);panorama.hidden(other);frame_line.hidden(other);
     event_.hidden(other);row2_.hidden(other);row3_.hidden(other);row4_.hidden(other);
-    status.hidden(other);note.hidden(other);field_.hidden(other);
+    status.hidden(other);note.hidden(other);field_.hidden(other);saved_.hidden(other);
     settings_.hidden(!setup_);log_panel_.hidden(!log_view_);panel_message_.hidden(!other);
     if(!setup_)settings_.close();
     if(!log_view_)log_panel_.close();
@@ -416,14 +433,16 @@ void M4LabView::report(const char* message){
 }
 void M4LabView::refresh(){
     sync_run_button();
-    if(setup_){preview_header.palette(Color::white(),Color::dark_cyan());preview_header.set("SET / RF OFF");show_settings();return;}
-    if(log_view_){preview_header.palette(Color::white(),Color::dark_cyan());preview_header.set("LOG MHz SHAPE dBFS +dB");show_log();return;}
+    if(setup_){preview_header.palette(HunterStyle::selected_text(),HunterStyle::selected());preview_header.set("SET / RF OFF");show_settings();return;}
+    if(log_view_){preview_header.palette(HunterStyle::selected_text(),HunterStyle::selected());preview_header.set("LOG MHz SHAPE dBFS +dB");show_log();return;}
     char range[]="0000.000..0000.000M";
     neptun_measure::format_range(range,channel_);range_.set(std::string_view{range});
-    preview_header.palette(live_running_?Color::green():Color::white(),Color::dark_cyan());
+    preview_header.palette(live_running_?HunterStyle::success():HunterStyle::selected_text(),HunterStyle::selected());
     preview_header.set(live_running_?"n-HUNTER ACTIVE":"n-HUNTER STOPPED");
     if(!live_running_){status.set("STOPPED / NOT LIVE");note.set("MARKS: SESSION OBS");}
     show_log_count();
+    saved_.palette(active_saved_?HunterStyle::success():HunterStyle::error(),HunterStyle::background());
+    saved_.set(active_saved_?"SAVED":"UNSAVED");
 }
 void M4LabView::open_settings(){
     if(live_running_||setup_||log_view_)return;
@@ -438,7 +457,9 @@ bool M4LabView::apply(){
     const hunter_bench::Profile p{draft_.start_khz,draft_.stop_khz,draft_.lna,draft_.vga,draft_delta_db_,draft_kind_,draft_.step_khz};
     if(!hunter_bench::valid(p)||!neptun_config::valid_request(draft_)){report("INVALID RANGE / EDIT");settings_.enable_input();return false;}
     profile_=p;channel_=draft_;slot_=draft_slot_;setup_=false;panorama.invalidate();
-    recent_count_=0;recent_total_=0;refresh();show_recent();report("APPLIED / RF OFF");start_button.focus();return true;
+    active_saved_=persist_active();
+    recent_count_=0;recent_total_=0;refresh();show_recent();
+    report(active_saved_?"APPLIED / SAVED":"APPLIED / UNSAVED");start_button.focus();return true;
 }
 const char* M4LabView::live_block_reason() const {
     if(shared_memory.m4_panic_msg[0]!=0)return "BLOCK: M4 PANIC";
@@ -492,10 +513,10 @@ void M4LabView::measure_live(){
     ++session_;log_index_=0;recent_count_=0;recent_total_=0;panorama.invalidate();show_recent();
     pass_started_=chTimeNow();timing_valid_=false;capture_ticks_=0;
     last_present_=pass_started_;presentation_pending_=false;last_bg_={0,hunter_bench::BackgroundState::Invalid};
-    preview_header.palette(Color::green(),Color::dark_cyan());preview_header.set("n-HUNTER ACTIVE");status.set("WAIT FOR FRAME");note.set("MARKS: SESSION OBS");sync_run_button();stop_button.focus();
+    preview_header.palette(HunterStyle::success(),HunterStyle::selected());preview_header.set("n-HUNTER ACTIVE");status.set("WAIT FOR FRAME");note.set("MARKS: SESSION OBS");sync_run_button();stop_button.focus();
 }
 void M4LabView::disable_live_radio(){
-    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;update_panorama();preview_header.palette(Color::white(),Color::dark_cyan());preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
+    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;update_panorama();preview_header.palette(HunterStyle::selected_text(),HunterStyle::selected());preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
     if(!rx_enabled_)return;
     auto& rx=portapack::receiver_model;
     rx.disable();rx_enabled_=false;rx.set_target_frequency(saved_center_);
@@ -626,6 +647,57 @@ void M4LabView::toggle_log(){
 }
 void M4LabView::show_log(){if(log_view_&&!live_running_)log_panel_.changed();}
 void M4LabView::show_settings(){if(setup_&&!live_running_)settings_.changed();}
+void M4LabView::adopt_profile(const hunter_bench::Profile& p,unsigned slot){
+    profile_=p;channel_.start_khz=p.start_khz;channel_.stop_khz=p.stop_khz;
+    channel_.lna=p.lna;channel_.vga=p.vga;channel_.step_khz=p.step_khz;slot_=slot;
+    draft_=channel_;draft_delta_db_=p.delta_db;draft_kind_=p.kind;draft_slot_=slot;
+}
+hunter_bench::SlotState M4LabView::read_active(unsigned bank,hunter_bench::ActiveSettings& out){
+    using State=hunter_bench::SlotState;
+    if(sd_fault_)return State::IoError;
+    const auto* path=bank?u"/NEPTUN/HUNTER/ACTIVE_B.NHA":u"/NEPTUN/HUNTER/ACTIVE_A.NHA";
+    const auto rc=f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ);
+    if(rc==FR_NO_FILE||rc==FR_NO_PATH)return State::Missing;
+    if(rc!=FR_OK)return State::IoError;
+    uint8_t bytes[hunter_bench::active_bytes];UINT got=0;
+    const bool size_ok=f_size(&io_file_)==sizeof bytes;
+    const auto read=size_ok?f_read(&io_file_,bytes,sizeof bytes,&got):FR_OK;
+    const bool closed=close_file();
+    if(!closed||read!=FR_OK||(size_ok&&got!=sizeof bytes))return State::IoError;
+    return size_ok&&hunter_bench::decode_active(bytes,sizeof bytes,out)?State::Valid:State::Invalid;
+}
+void M4LabView::restore_active(){
+    hunter_bench::ActiveSettings a{},b{};
+    const auto sa=read_active(0,a),sb=read_active(1,b);
+    const auto choice=hunter_bench::choose_active(sa,sb,a,b);
+    active_writable_=choice.writable&&!sd_fault_;
+    active_bank_=choice.bank;
+    if(!choice.found)return;
+    const auto& restored=choice.bank?b:a;
+    adopt_profile(restored.profile,restored.slot);
+    active_revision_=restored.revision;active_saved_=true;
+}
+bool M4LabView::persist_active(){
+    if(live_running_||sd_fault_||!active_writable_||active_revision_==UINT32_MAX)return false;
+    if(!make_dir())return false;
+    const unsigned next=active_bank_^1u;
+    const hunter_bench::ActiveSettings state{profile_,slot_,active_revision_+1u};
+    uint8_t bytes[hunter_bench::active_bytes];
+    if(!hunter_bench::encode_active(state,bytes,sizeof bytes))return false;
+    const auto* path=next?u"/NEPTUN/HUNTER/ACTIVE_B.NHA":u"/NEPTUN/HUNTER/ACTIVE_A.NHA";
+    if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
+    UINT done=0;
+    const bool written=f_write(&io_file_,bytes,sizeof bytes,&done)==FR_OK&&done==sizeof bytes;
+    const bool synced=f_sync(&io_file_)==FR_OK;
+    const bool closed=close_file();
+    if(!written||!synced||!closed)return false;
+    hunter_bench::ActiveSettings check{};
+    if(read_active(next,check)!=hunter_bench::SlotState::Valid||check.revision!=state.revision||
+       check.slot!=state.slot||!hunter_bench::equal_profile(check.profile,state.profile)){
+        active_writable_=false;return false;
+    }
+    active_bank_=next;active_revision_=state.revision;return true;
+}
 bool M4LabView::close_file(){
     if(f_close(&io_file_)==FR_OK)return true;
     sd_fault_=true;return false;
@@ -675,7 +747,7 @@ void M4LabView::load_profile(){
     const bool closed=close_file();hunter_bench::Profile p{};
     if(!ok||!closed||!hunter_bench::decode(bytes,sizeof bytes,p)){report("PROFILE INVALID");return;}
     draft_=channel_;draft_.start_khz=p.start_khz;draft_.stop_khz=p.stop_khz;draft_.lna=p.lna;draft_.vga=p.vga;
-    draft_delta_db_=p.delta_db;draft_kind_=p.kind;draft_.step_khz=p.step_khz;if(apply())report("PROFILE LOADED");
+    draft_delta_db_=p.delta_db;draft_kind_=p.kind;draft_.step_khz=p.step_khz;if(apply())report(active_saved_?"PROFILE LOADED / SAVED":"PROFILE LOAD / UNSAVED");
 }
 void M4LabView::save_csv(){
     if(live_running_||setup_||!history_count_)return;

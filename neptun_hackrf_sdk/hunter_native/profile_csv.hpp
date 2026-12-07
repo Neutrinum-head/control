@@ -50,6 +50,39 @@ inline bool decode(const uint8_t* in,size_t n,Profile& out){
     if(!valid(p))return false;
     out=p;return true;
 }
+// Active settings journal: separate from explicitly named V3 snapshots.
+constexpr unsigned active_bytes=40;
+struct ActiveSettings { Profile profile; uint32_t slot,revision; };
+inline bool encode_active(const ActiveSettings& a,uint8_t* out,size_t n){
+    if(!out||n!=active_bytes||!a.revision||a.slot>9999u)return false;
+    out[0]='N';out[1]='H';out[2]='A';out[3]=1;
+    put32(out+4,a.revision);put32(out+8,a.slot);
+    if(!encode(a.profile,out+12,profile_bytes))return false;
+    put32(out+36,hash(out,36));return true;
+}
+inline bool decode_active(const uint8_t* in,size_t n,ActiveSettings& out){
+    if(!in||n!=active_bytes||in[0]!='N'||in[1]!='H'||in[2]!='A'||in[3]!=1||
+       get32(in+36)!=hash(in,36))return false;
+    ActiveSettings a{};
+    a.revision=get32(in+4);a.slot=get32(in+8);
+    if(!a.revision||a.slot>9999u||!decode(in+12,profile_bytes,a.profile))return false;
+    out=a;return true;
+}
+inline bool equal_profile(const Profile& a,const Profile& b){
+    return a.start_khz==b.start_khz&&a.stop_khz==b.stop_khz&&a.step_khz==b.step_khz&&
+           a.lna==b.lna&&a.vga==b.vga&&a.delta_db==b.delta_db&&a.kind==b.kind;
+}
+enum class SlotState:uint8_t { Missing,Valid,Invalid,IoError };
+struct ActiveChoice { unsigned bank; bool found,writable; };
+inline ActiveChoice choose_active(SlotState a,SlotState b,const ActiveSettings& x,const ActiveSettings& y){
+    const bool av=a==SlotState::Valid,bv=b==SlotState::Valid;
+    const bool safe=a!=SlotState::IoError&&b!=SlotState::IoError;
+    if(av&&bv&&x.revision==y.revision&&
+       (x.slot!=y.slot||!equal_profile(x.profile,y.profile)))return {0,false,false};
+    if(av&&(!bv||x.revision>=y.revision))return {0,true,safe};
+    if(bv)return {1,true,safe};
+    return {1,false,a==SlotState::Missing&&b==SlotState::Missing};
+}
 // Bounded decimal writer, no printf or heap.
 class Line {
 public:

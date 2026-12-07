@@ -152,5 +152,20 @@ int main(){
     assert(frequency_text(89000,freq)&&std::string(freq)=="0089.000");
     assert(frequency_text(1,freq)&&std::string(freq)=="0000.001");
     assert(!frequency_text(7100001,freq));
+    uint8_t active[active_bytes];ActiveSettings original{p,9999,7},restored{};
+    assert(encode_active(original,active,sizeof active)&&decode_active(active,sizeof active,restored));
+    assert(restored.revision==7&&restored.slot==9999&&equal_profile(restored.profile,p));
+    for(unsigned i=0;i<sizeof active;++i){active[i]^=1;assert(!decode_active(active,sizeof active,restored));active[i]^=1;}
+    auto invalid=original;invalid.slot=10000;assert(!encode_active(invalid,active,sizeof active));
+    invalid=original;invalid.revision=0;assert(!encode_active(invalid,active,sizeof active));
+    assert(!decode_active(active,sizeof active-1,restored));
+    auto newer=original;newer.revision=8;
+    using SS=SlotState;
+    auto choice=choose_active(SS::Valid,SS::Valid,original,newer);assert(choice.found&&choice.writable&&choice.bank==1);
+    choice=choose_active(SS::Valid,SS::Invalid,original,newer);assert(choice.found&&choice.writable&&choice.bank==0);
+    choice=choose_active(SS::IoError,SS::Valid,original,newer);assert(choice.found&&!choice.writable&&choice.bank==1);
+    choice=choose_active(SS::Missing,SS::Missing,original,newer);assert(!choice.found&&choice.writable);
+    choice=choose_active(SS::Invalid,SS::Missing,original,newer);assert(!choice.found&&!choice.writable);
+    newer=original;newer.slot=2;choice=choose_active(SS::Valid,SS::Valid,original,newer);assert(!choice.found&&!choice.writable);
     std::cout<<"HUNTER_NATIVE_LOGIC_HOST_PASS\n";
 }
