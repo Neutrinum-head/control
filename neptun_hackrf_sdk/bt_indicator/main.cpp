@@ -63,10 +63,26 @@ struct VisualPeak {
         if(n&&n<=56u&&n>=value(now)){level=n;at=now;}
     }
 };
-class EncoderField final:public Button {
+// App-owned field patterned on INDICATOR LocalButton, not derived from stock Button.
+class EncoderField final:public Widget {
 public:
-    __attribute__((noipa)) EncoderField(Rect r,const char* title,int* direction):Button{r,title,false},direction_{direction}{}
-    __attribute__((noipa)) ~EncoderField() override {}
+    EncoderField(Rect r,const char* title,int* direction):Widget(r),direction_{direction}{
+        set_focusable(true);set_text(title);
+    }
+    void set_text(const char* title){
+        unsigned n=0;while(n<sizeof(label_)-1&&title[n])++n;
+        if(n==length_&&std::memcmp(label_,title,n)==0)return;
+        std::memcpy(label_,title,n);label_[n]=0;length_=n;set_dirty();
+    }
+    void paint(Painter& p) override {
+        const auto r=screen_rect();
+        const bool selected=has_focus();
+        const Color bg=selected?Color::yellow():Color::RGB(0x245780);
+        const Color fg=selected?Color::black():Color::white();
+        p.fill_rectangle(r,bg);
+        const Style st{style().font,bg,fg};
+        p.draw_string(Point{Coord(r.left()+4),Coord(r.top()+5)},st,std::string_view{label_,length_});
+    }
     bool on_encoder(const EncoderEvent e) override {
         if(!direction_)return false;
         const int d=e>32?32:e< -32?-32:int(e);
@@ -74,8 +90,26 @@ public:
         *direction_=v>32?32:v< -32?-32:v;
         return true;
     }
+    bool on_touch(const TouchEvent e) override {
+        if(e.type==TouchEvent::Type::End){
+            const bool was=tracking_;tracking_=false;return was;
+        }
+        if(e.type==TouchEvent::Type::Start){
+            const auto r=screen_rect();
+            const int x=e.point.x()-r.left(),y=e.point.y()-r.top();
+            if(x<0||y<0||x>=r.width()||y>=r.height())return false;
+            focus();tracking_=true;return true;
+        }
+        return tracking_;
+    }
+    void on_focus() override {set_dirty();}
+    void on_blur() override {tracking_=false;set_dirty();}
+    void on_hide() override {tracking_=false;}
 private:
     int* direction_;
+    char label_[8]{};
+    unsigned length_=0;
+    bool tracking_=false;
 };
 enum class Identification:uint8_t {Stopped,Missing,Unknown,Match,Recent,Clip};
 class IdentificationPanel final:public Widget {
