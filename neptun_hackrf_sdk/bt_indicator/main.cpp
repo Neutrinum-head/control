@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "ui.hpp"
+#include "ui_widget.hpp"
+#include "ui_painter.hpp"
+#include "theme.hpp"
+#include "ui_navigation.hpp"
+#include "external_app.hpp"
+#include "event_m0.hpp"
+#include "baseband_api.hpp"
+#include "portapack_shared_memory.hpp"
+#include "ch.h"
+#include "file.hpp"
+#include "portapack.hpp"
+#include "radio.hpp"
+#include "portapack_persistent_memory.hpp"
+#include <stdint.h>
+#include <stddef.h>
+#include <cstdint>
+#include <cstddef>
+#include <cstring>
+#include <cmath>
+#include <complex>
+#include <limits>
+static_assert(CH_DBG_ENABLED,"fail-stop must not compile out");
+namespace ui::external_app::neptun_ui_lab {
+#include "spectrum_wire.hpp"
+#include "rx_result.hpp"
+#include "config_wire.hpp"
+#include "bt_wire.hpp"
+enum class LabState { Cold, Live, Error, Stopped };
+class M4LabView final : public View {
+public:
+    explicit M4LabView(NavigationView& nav);
+    M4LabView(const M4LabView&)=delete;
+    M4LabView& operator=(const M4LabView&)=delete;
+    ~M4LabView() override {shutdown_owned();}
+    std::string title() const override {return "n-BT BLE LAB";}
+    void focus() override {start_button.focus();}
+private:
+    static constexpr uint32_t live_fs=20000000u;
+    LabState state_{LabState::Cold};
+    bool owned_=false,live_running_=false,live_quiet_=false,rx_enabled_=false;
+    bool settling_=false,setup_=false;
+    uint32_t live_request_=0,last_=0,last_hit_=0;
+    unsigned index_=0,mode_=0,observed_=0,peak_=0;
+    bool has_hit_=false;
+    rf::Frequency saved_center_{0};
+    uint32_t saved_rate_{0},saved_bandwidth_{0};
+    ReceiverModel::Mode saved_mode_{ReceiverModel::Mode::SpectrumAnalysis};
+    uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
+    bool saved_amp_{false};
+    unsigned edit_field_=0;
+    Text preview_header{{4,0,232,16},"BLE 1M ADV / LAB"};
+    Text frame_line{{4,20,232,16},"SNAPSHOT / NOT CONTINUOUS"};
+    Text frequency{{4,44,232,16},"AUTO 37/38/39"};
+    Text status{{4,72,232,16},"RF OFF"};
+    Text level{{4,104,232,16},"NO OBSERVATION"};
+    Text meter{{4,124,232,16},"[--------------------]"};
+    Text note{{4,148,232,16},"UNCAL / SYNC ENERGY"};
+    Text peak_text{{4,176,232,16},"PEAK --"};
+    Text gains{{4,202,232,16},"LNA 24 / VGA 20"};
+    Button setup_button{{4,226,72,26},"MODE"};
+    Button setup_next{{82,226,72,26},"GAIN"};
+    Button setup_minus{{160,226,36,26},"-"};
+    Button setup_plus{{200,226,36,26},"+"};
+    Button start_button{{4,278,72,26},"START"};
+    Button stop_button{{4,278,72,26},"STOP"};
+    Button exit_button{{164,278,72,26},"EXIT"};
+    MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
+    bool channel_empty() const {return neptun_spectrum::empty(shared_memory.bb_data.data);}
+    const char* live_block_reason() const;
+    void start();
+    void stop();
+    void sample();
+    void shutdown_owned();
+    void disable_live_radio();
+    void live_fault();
+    void sync_run_button();
+    void setup_open();
+    void setup_refresh();
+    void change_setting(int d);
+    void tune();
+    int64_t center() const {
+        if(index_==0)return 2402000000LL;
+        if(index_==1)return 2426000000LL;
+        return 2480000000LL;
+    }
+    static unsigned db_loss(uint32_t sum,uint32_t hits){
+        if(!hits||!sum)return 99;
+        // Pair full-scale reference; approximate 3 dB per binary octave.
+        uint32_t p=sum/(160u*hits);
+        if(!p)return 99;
+        unsigned loss=0;
+        while(p<16384u&&loss<96){p<<=1;++loss;}
+        return 3u*loss+3u;
+    }
+    void render_level(unsigned loss){
+        char value[]="SYNC ~-00 dBFS";
+        value[7]=char('0'+loss/10u);value[8]=char('0'+loss%10u);
+        level.set(std::string_view{value,sizeof(value)-1});
+        char bar[]="[--------------------]";
+        const unsigned n=loss>=60?0:20u-loss/3u;
+        for(unsigned k=0;k<n;++k)bar[k+1]='|';
+        meter.set(std::string_view{bar,sizeof(bar)-1});
+        char p[]="PEAK ~-00 dBFS";
+        p[7]=char('0'+peak_/10u);p[8]=char('0'+peak_%10u);
+        peak_text.set(std::string_view{p,sizeof(p)-1});
+    }
+};
+M4LabView::M4LabView(NavigationView& nav){
+    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&note,&peak_text,&gains,
+                  &setup_button,&setup_next,&setup_minus,&setup_plus,&start_button,&stop_button,&exit_button});
+    setup_button.on_select=[this](Button&){setup_open();};
+    setup_next.on_select=[this](Button&){edit_field_=(edit_field_+1u)%2u;setup_refresh();};
+    setup_minus.on_select=[this](Button&){change_setting(-1);};
+    setup_plus.on_select=[this](Button&){change_setting(1);};
+    start_button.on_select=[this](Button&){start();};
+    stop_button.on_select=[this](Button&){stop();};
+    exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
+    sync_run_button();setup_refresh();
+}
+const char* M4LabView::live_block_reason() const {
+    if(shared_memory.m4_panic_msg[0]!=0)return "BLOCK: M4 PANIC";
+    if(shared_memory.baseband_ready!=owned_)return "BLOCK: M4 READY";
+    if(shared_memory.baseband_message!=nullptr)return "BLOCK: IPC BUSY";
+    if(shared_memory.request_m4_performance_counter!=0)return "BLOCK: M4 MODE";
+    if(!owned_&&!channel_empty())return "BLOCK: IPC NOT EMPTY";
+    if(portapack::get_antenna_bias())return "BLOCK: BIAS ON";
+    if(portapack::persistent_memory::config_converter())return "BLOCK: CONVERTER ON";
+    if(portapack::persistent_memory::config_freq_rx_correction()!=0)return "BLOCK: RX CORRECTION";
+    return nullptr;
+}
+void M4LabView::sync_run_button(){
+    start_button.hidden(live_running_);
+    stop_button.hidden(!live_running_);
+    setup_button.hidden(live_running_);
+    setup_next.hidden(live_running_);
+    setup_minus.hidden(live_running_);
+    setup_plus.hidden(live_running_);
+}
+void M4LabView::setup_refresh(){
+    if(!mode_)frequency.set("AUTO 37/38/39");
+    else if(mode_==1)frequency.set("CH 37 / 2402 MHz");
+    else if(mode_==2)frequency.set("CH 38 / 2426 MHz");
+    else frequency.set("CH 39 / 2480 MHz");
+    char g[]="LNA 00 / VGA 00";
+    g[4]=char('0'+lna_/10u);g[5]=char('0'+lna_%10u);
+    g[13]=char('0'+vga_/10u);g[14]=char('0'+vga_%10u);
+    gains.set(std::string_view{g,sizeof(g)-1});
+    note.set(edit_field_?"VGA EDIT / UNCAL":"LNA EDIT / UNCAL");
+}
+void M4LabView::setup_open(){
+    if(live_running_)return;
+    mode_=(mode_+1u)%4u;setup_refresh();
+}
+void M4LabView::change_setting(int d){
+    if(live_running_)return;
+    int v=edit_field_?int(vga_)+2*d:int(lna_)+8*d;
+    if(edit_field_){if(v>=0&&v<=62)vga_=uint8_t(v);}
+    else if(v>=0&&v<=40)lna_=uint8_t(v);
+    setup_refresh();
+}
+void M4LabView::tune(){
+    auto& rx=portapack::receiver_model;
+    rx.set_target_frequency(center());
+    if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs){live_fault();return;}
+    if(index_==0)frequency.set("CH 37 / 2402 MHz");
+    else if(index_==1)frequency.set("CH 38 / 2426 MHz");
+    else frequency.set("CH 39 / 2480 MHz");
+    last_=chTimeNow();settling_=true;
+}
+void M4LabView::start(){
+    if(live_running_||state_==LabState::Error)return;
+    if(const auto* why=live_block_reason()){status.set(why);return;}
+    auto& rx=portapack::receiver_model;
+    saved_rate_=rx.sampling_rate();saved_bandwidth_=rx.baseband_bandwidth();
+    saved_mode_=rx.modulation();saved_lna_=rx.lna();saved_vga_=rx.vga();
+    saved_amp_=rx.rf_amp();saved_center_=rx.target_frequency();
+    index_=mode_?mode_-1u:0;
+    rx.set_target_frequency(center());
+    if(rx.target_frequency()!=center()){rx.set_target_frequency(saved_center_);status.set("RX TUNE ERROR");return;}
+    if(!owned_){
+        baseband::run_image(portapack::spi_flash::image_tag_t{'N','M','E','2'});
+        owned_=true;live_quiet_=true;
+    }
+    rx.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
+    rx.set_sampling_rate(live_fs);rx.set_baseband_bandwidth(12000000u);
+    rx.set_rf_amp(false);rx.set_lna(lna_);rx.set_vga(vga_);rx.set_hidden_offset(0);
+    rx.enable();rx_enabled_=true;live_running_=true;state_=LabState::Live;
+    has_hit_=false;peak_=99;observed_=0;
+    level.set("NO OBSERVATION");meter.set("[--------------------]");peak_text.set("PEAK --");
+    status.set("RX / LE ADV ONLY");note.set("UNCAL / SYNC ENERGY");
+    tune();sync_run_button();stop_button.focus();
+}
+void M4LabView::disable_live_radio(){
+    live_running_=false;settling_=false;sync_run_button();
+    if(!rx_enabled_)return;
+    auto& rx=portapack::receiver_model;
+    rx.disable();rx_enabled_=false;
+    rx.set_target_frequency(saved_center_);
+    rx.set_modulation(saved_mode_);rx.set_sampling_rate(saved_rate_);
+    rx.set_baseband_bandwidth(saved_bandwidth_);rx.set_rf_amp(saved_amp_);
+    rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
+}
+void M4LabView::live_fault(){
+    disable_live_radio();live_quiet_=false;state_=LabState::Error;
+    status.set("RX OWNERSHIP FAULT");note.set("POWER OFF");
+    chDbgPanic("NEPTUN RX OWNERSHIP");
+}
+void M4LabView::stop(){
+    if(state_==LabState::Error)return;
+    disable_live_radio();state_=LabState::Stopped;
+    status.set("STOPPED / NOT LIVE");setup_refresh();start_button.focus();
+}
+void M4LabView::sample(){
+    if(!live_running_)return;
+    if(settling_&&chTimeNow()-last_<MS2ST(20))return;
+    settling_=false;
+    if(!owned_||!live_quiet_||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
+    const auto& rx=portapack::receiver_model;
+    if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs){live_fault();return;}
+    ++live_request_;
+    const neptun_config_wire::Request r{0,0,1,0};
+    if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
+    live_quiet_=false;
+    baseband::spectrum_streaming_start();
+    const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+    live_quiet_=shared_memory.baseband_ready&&shared_memory.baseband_message==nullptr&&
+        !shared_memory.m4_panic_msg[0]&&neptun_rx_result::quiescent(result);
+    if(!live_quiet_){live_fault();return;}
+    neptun_bt_wire::Result m{};
+    if(result!=neptun_rx_result::Status::Complete){
+        status.set("CAPTURE GAP");level.set("NO OBSERVATION");meter.set("[--------------------]");
+        has_hit_=false;
+    }else if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)){
+        live_fault();return;
+    }else if(m.clipped){
+        status.set("OVERLOAD / REDUCE GAIN");level.set("INVALID");meter.set("[--------------------]");
+        has_hit_=false;
+    }else if(m.hits){
+        const unsigned loss=db_loss(m.sum,m.hits),p=db_loss(m.peak,1);
+        if(p<peak_)peak_=p;
+        last_hit_=chTimeNow();has_hit_=true;
+        if(observed_<=UINT32_MAX-m.hits)observed_+=m.hits;
+        status.set("BLE ADV SYNC OBSERVED");render_level(loss);
+    }else if(!has_hit_||chTimeNow()-last_hit_>MS2ST(300)){
+        has_hit_=false;status.set("NO SYNC IN SNAPSHOT");
+        level.set("NO OBSERVATION");meter.set("[--------------------]");
+    }else status.set("LAST SYNC / HOLD");
+    if(!mode_){index_=(index_+1u)%3u;tune();}
+}
+void M4LabView::shutdown_owned(){
+    disable_live_radio();
+    if(!owned_)return;
+    if(!live_quiet_){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
+    shared_memory.request_m4_performance_counter=0;
+    baseband::shutdown();
+    neptun_spectrum::barrier();
+    if(shared_memory.baseband_ready||shared_memory.baseband_message!=nullptr||
+        shared_memory.m4_panic_msg[0]!=0||!channel_empty()){
+        chDbgPanic("NEPTUN RX EXIT");return;
+    }
+    owned_=false;
+}
+void initialize_app(NavigationView& nav){nav.push<M4LabView>();}
+}
+extern "C" {
+__attribute__((section(".external_app.app_neptun_ui_lab.application_information"),used))
+application_information_t _application_information_neptun_ui_lab={
+    (uint8_t*)0,ui::external_app::neptun_ui_lab::initialize_app,
+    CURRENT_HEADER_VERSION,VERSION_MD5,"n-BT BLE LAB",
+    {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
+     0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},
+    ui::Color::cyan().v,app_location_t::UTILITIES,-1,{'N','M','E','2'},0
+};
+}
