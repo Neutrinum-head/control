@@ -5,8 +5,9 @@
 #include "ipc_display.hpp"
 #include "controller_audio.hpp"
 #include "profile_setup_wire.hpp"
-namespace neptun_indicator::native_ipc {
 static_assert(sizeof(shared_memory.bb_data.data)==512,"exact SDK shared extent");
+#if !defined(NEPTUN_REGISTERED_OWNER)
+namespace neptun_indicator::native_ipc {
 neptun_ipc::SharedWindow bind_window(){
     return neptun_ipc::SharedWindow(shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data));
 }
@@ -31,6 +32,7 @@ bool submit_controlled(controller_audio::Controller& controller,const neptun_ipc
     return controller.submit(request);
 }
 }
+#endif // standalone binding probes only
 
 #if defined(__ARM_ARCH_6M__)
 #include "baseband_api.hpp"
@@ -46,7 +48,7 @@ static bool native_transport_idle(){
 // True acknowledges SDK transport completion, not a valid measurement.
 // The owner must subsequently collect with independently qualified timing.
 bool setup_controlled(controller_audio::Controller& controller,
-    profile_setup::Identity id,const channel::Settings& settings,bool image_owned){
+    const profile_setup::Identity& id,const channel::Settings& settings,bool image_owned){
     if(!image_owned||!controller.editable()||controller.epoch()==UINT64_MAX||
        id.epoch!=controller.epoch()+1||!native_transport_idle())return false;
     profile_setup::Window window(shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data));

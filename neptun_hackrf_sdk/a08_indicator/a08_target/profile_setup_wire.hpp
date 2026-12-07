@@ -18,7 +18,7 @@ constexpr size_t bytes=256;
 constexpr uint8_t ready=0xa6;
 static_assert(sizeof(double)==8 && std::numeric_limits<double>::is_iec559,"binary64");
 struct Identity {uint64_t epoch{};uint32_t index{},count{};bool audio_clock{};band_plan::Config rf{};};
-inline bool valid(Identity i){return i.epoch&&i.count&&i.index<i.count&&band_plan::valid(i.rf);}
+inline bool valid(const Identity& i){return i.epoch&&i.count&&i.index<i.count&&band_plan::valid(i.rf);}
 static_assert(std::is_standard_layout<c::Settings>::value,"Settings byte offsets");
 template<size_t N,typename T> constexpr uint8_t wire_offset(){
     static_assert(N<=UINT8_MAX&&std::is_same<T,double>::value,"binary64 offset");return uint8_t(N);
@@ -30,6 +30,41 @@ __attribute__((section(".rodata.ui.external_app.neptun_indicator.wire_offsets"),
 static constexpr uint8_t wire_offsets[]={NEPTUN_OFFSET(response.avg.attack),NEPTUN_OFFSET(response.avg.release),NEPTUN_OFFSET(response.act.attack),NEPTUN_OFFSET(response.act.release),NEPTUN_OFFSET(background.rise),NEPTUN_OFFSET(background.fall),NEPTUN_OFFSET(comparison.threshold_db),NEPTUN_OFFSET(comparison.hysteresis_db),NEPTUN_OFFSET(peak.hold),NEPTUN_OFFSET(peak.release),NEPTUN_OFFSET(avg_scale.low),NEPTUN_OFFSET(avg_scale.step),NEPTUN_OFFSET(avg_scale.hysteresis),NEPTUN_OFFSET(act_scale.low),NEPTUN_OFFSET(act_scale.step),NEPTUN_OFFSET(act_scale.hysteresis),NEPTUN_OFFSET(tone_scale.low),NEPTUN_OFFSET(tone_scale.high),NEPTUN_OFFSET(tone_scale.min_hz),NEPTUN_OFFSET(tone_scale.max_hz),NEPTUN_OFFSET(tone_scale.squelch)};
 #undef NEPTUN_OFFSET
 static_assert(sizeof wire_offsets==21,"exact wire field count");
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+static_assert(offsetof(c::Settings,profile_generation)==0 &&
+              offsetof(c::Settings,id)==8 && offsetof(c::Settings,range.start)==16 &&
+              offsetof(c::Settings,range.stop)==24 && offsetof(c::Settings,max_age_us)==32,
+              "exact contiguous 64-bit prefix");
+constexpr bool contiguous(unsigned start,unsigned count){
+    for(unsigned i=0;i<count;++i)if(wire_offsets[start+i]!=wire_offsets[start]+8*i)return false;
+    return true;
+}
+static_assert(contiguous(0,10)&&contiguous(10,3)&&contiguous(13,3)&&contiguous(16,5),
+              "exact contiguous double groups");
+// The source/target byte spans exclude all padding and non-wire fields.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline void transfer_fields(uint8_t* dst,const uint8_t* src,bool decode){
+    if(decode)std::memcpy(dst,src+20,40);else std::memcpy(dst+20,src,40);
+    unsigned field=0,offset=64;
+    for(unsigned run=0;run<4;++run){
+        const unsigned count=run==0?10:run==3?5:3;
+        const unsigned n=count*8,setting=wire_offsets[field];
+        if(decode)std::memcpy(dst+setting,src+offset,n);
+        else std::memcpy(dst+offset,src+setting,n);
+        field+=count;offset+=n;
+    }
+}
+#endif
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool match_header(const uint8_t (&p)[bytes],const Identity& id,uint8_t marker,uint8_t type){
+    return valid(id)&&p[0]==marker&&p[1]=='N'&&p[2]==type&&p[3]==1&&
+        private_codec::get32(p+4)==id.index&&private_codec::get32(p+8)==id.count&&
+        private_codec::get64(p+12)==id.epoch&&private_codec::get32(p+252)==private_codec::checksum(p+1,251);
+}
 inline void put_double(uint8_t* p,double v){
     uint64_t u;std::memcpy(&u,&v,sizeof u);private_codec::put64(p,u);
 }
@@ -39,47 +74,53 @@ inline double get_double(const uint8_t* p){
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
-inline bool encode(uint8_t (&p)[bytes],Identity id,const c::Settings& s,
+inline bool encode(uint8_t (&p)[bytes],const Identity& id,const c::Settings& s,
                    neptun_core::Hz lo,neptun_core::Hz hi){
     if(!valid(id)||!settings_validation::valid(s,lo,hi))return false;
     for(size_t i=0;i<bytes;++i)p[i]=0;
     p[1]='N';p[2]='C';p[3]=1;
     private_codec::put32(p+4,id.index);private_codec::put32(p+8,id.count);private_codec::put64(p+12,id.epoch);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    transfer_fields(p,reinterpret_cast<const uint8_t*>(&s),false);
+#else
     private_codec::put64(p+20,s.profile_generation);private_codec::put64(p+28,s.id);
     private_codec::put64(p+36,uint64_t(s.range.start));private_codec::put64(p+44,uint64_t(s.range.stop));
-    private_codec::put64(p+52,s.max_age_us);p[60]=uint8_t(s.mode);p[61]=uint8_t(s.audio);
+    private_codec::put64(p+52,s.max_age_us);
     for(size_t i=0;i<sizeof wire_offsets;++i){
         double v;std::memcpy(&v,reinterpret_cast<const uint8_t*>(&s)+wire_offsets[i],sizeof v);
         put_double(p+64+8*i,v);
     }
+#endif
+    p[60]=uint8_t(s.mode);p[61]=uint8_t(s.audio);
     private_codec::put32(p+232,s.avg_scale.segments);private_codec::put32(p+236,s.act_scale.segments);
     p[240]=id.audio_clock?1:0;p[241]=id.rf.rate;p[242]=id.rf.dc;p[243]=id.rf.average;private_codec::put32(p+252,private_codec::checksum(p+1,251));p[0]=ready;return true;
 }
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
-inline bool decode(const uint8_t (&p)[bytes],Identity expected,c::Settings& out,
+inline bool decode(const uint8_t (&p)[bytes],const Identity& expected,c::Settings& out,
                    neptun_core::Hz lo,neptun_core::Hz hi){
-    if(!valid(expected)||p[0]!=ready||p[1]!='N'||p[2]!='C'||p[3]!=1||
-       private_codec::get32(p+4)!=expected.index||private_codec::get32(p+8)!=expected.count||
-       private_codec::get64(p+12)!=expected.epoch||p[60]>2||p[61]>1||p[62]||p[63]||
-       private_codec::get32(p+252)!=private_codec::checksum(p+1,251))return false;
+    if(!match_header(p,expected,ready,'C')||p[60]>2||p[61]>1||p[62]||p[63])return false;
     if(p[240]!=(expected.audio_clock?1:0)||p[241]!=expected.rf.rate||p[242]!=expected.rf.dc||p[243]!=expected.rf.average)return false;
     for(size_t i=244;i<252;++i)if(p[i])return false;
-    const auto start=private_codec::get64(p+36),stop=private_codec::get64(p+44);
-    if(start>uint64_t(INT64_MAX)||stop>uint64_t(INT64_MAX))return false;
+    // Both wire frequencies are nonnegative signed 64-bit values.
+    if((p[43]|p[51])&0x80u)return false;
     #if defined(__ARM_ARCH_6M__)
     c::Settings s=profiles::entry_defaults().settings;
     #else
     c::Settings s{};
     #endif
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    transfer_fields(reinterpret_cast<uint8_t*>(&s),p,true);
+#else
     s.profile_generation=private_codec::get64(p+20);s.id=private_codec::get64(p+28);
-    s.range={int64_t(start),int64_t(stop)};s.max_age_us=private_codec::get64(p+52);
-    s.mode=static_cast<c::Mode>(p[60]);s.audio=p[61]!=0;
+    s.range={int64_t(private_codec::get64(p+36)),int64_t(private_codec::get64(p+44))};s.max_age_us=private_codec::get64(p+52);
     for(size_t i=0;i<sizeof wire_offsets;++i){
         const double v=get_double(p+64+8*i);
         std::memcpy(reinterpret_cast<uint8_t*>(&s)+wire_offsets[i],&v,sizeof v);
     }
+#endif
+    s.mode=static_cast<c::Mode>(p[60]);s.audio=p[61]!=0;
     s.avg_scale.segments=private_codec::get32(p+232);s.act_scale.segments=private_codec::get32(p+236);
     if(!settings_validation::valid(s,lo,hi))return false;
     out=s;return true;
@@ -91,16 +132,14 @@ constexpr uint8_t acknowledged=0xa7;
 inline Identity identity(const uint8_t (&p)[bytes]){
     return {private_codec::get64(p+12),private_codec::get32(p+4),private_codec::get32(p+8),p[240]==1,{p[241],p[242],p[243]}};
 }
-inline void ack(uint8_t (&p)[bytes],Identity id,bool ok){
+inline void ack(uint8_t (&p)[bytes],const Identity& id,bool ok){
     for(size_t i=0;i<bytes;++i)p[i]=0;
     p[1]='N';p[2]='A';p[3]=1;
     private_codec::put32(p+4,id.index);private_codec::put32(p+8,id.count);private_codec::put64(p+12,id.epoch);
     p[20]=ok?1:2;p[21]=id.audio_clock?1:0;p[22]=id.rf.rate;p[23]=id.rf.dc;p[24]=id.rf.average;private_codec::put32(p+252,private_codec::checksum(p+1,251));p[0]=acknowledged;
 }
-inline bool accept_ack(const uint8_t (&p)[bytes],Identity id){
-    if(!valid(id)||p[0]!=acknowledged||p[1]!='N'||p[2]!='A'||p[3]!=1||
-       private_codec::get32(p+4)!=id.index||private_codec::get32(p+8)!=id.count||private_codec::get64(p+12)!=id.epoch||
-       p[20]!=1||p[21]!=(id.audio_clock?1:0)||p[22]!=id.rf.rate||p[23]!=id.rf.dc||p[24]!=id.rf.average||private_codec::get32(p+252)!=private_codec::checksum(p+1,251))return false;
+inline bool accept_ack(const uint8_t (&p)[bytes],const Identity& id){
+    if(!match_header(p,id,acknowledged,'A')||p[20]!=1||p[21]!=(id.audio_clock?1:0)||p[22]!=id.rf.rate||p[23]!=id.rf.dc||p[24]!=id.rf.average)return false;
     for(size_t i=25;i<252;++i)if(p[i])return false;
     return true;
 }

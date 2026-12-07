@@ -26,7 +26,9 @@
 #include "native_view.cpp"
 #include "native_profile.cpp"
 namespace ui::external_app::neptun_indicator {
+#define NEPTUN_REGISTERED_OWNER 1
 #include "/sdk/a08_indicator/a08_target/native_ipc.cpp"
+#undef NEPTUN_REGISTERED_OWNER
 #include "/sdk/a08_indicator/a08_target/audio_ack.hpp"
 #include "/sdk/a08_indicator/a08_target/band_plan.hpp"
 #include "/sdk/a08_indicator/a08_target/rf_diag.hpp"

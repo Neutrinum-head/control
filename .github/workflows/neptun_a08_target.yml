@@ -138,6 +138,34 @@ jobs:
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
+      - name: Preserve M0 linker map including failed link
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          ev=Path("evidence")
+          ev.mkdir(exist_ok=True)
+          maps=sorted(Path("mayhem/build").rglob("application.map"))
+          if not maps:
+              print("A08_M0_LINK_MAP_NOT_AVAILABLE")
+          else:
+              for i,p in enumerate(maps):
+                  data=p.read_text(errors="replace")
+                  (ev/f"m0_application_{i}.map").write_text(data)
+                  lines=data.splitlines()
+                  start=next((j for j,l in enumerate(lines) if re.match(r"^\\.external_app_neptun_indicator(?:\\s|$)",l)),None)
+                  if start is None:
+                      print("A08_M0_LINK_MAP_SECTION_NOT_FOUND",p)
+                      continue
+                  end=next((j for j in range(start+1,len(lines)) if re.match(r"^\\.[A-Za-z_]",lines[j])),len(lines))
+                  excerpt=lines[start:end]
+                  (ev/f"m0_indicator_{i}.map.txt").write_text("\n".join(excerpt)+"\n")
+                  print("A08_M0_LINK_MAP_SECTION", "\n".join(excerpt[:4]))
+                  for line in excerpt:
+                      if "*fill*" in line or "stub" in line.lower() or "veneer" in line.lower():
+                          print(line)
+          PY
       - name: Collect linked NIN1 symbol-size evidence
         if: always()
         run: |

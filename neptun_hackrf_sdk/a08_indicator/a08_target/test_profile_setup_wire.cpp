@@ -27,9 +27,29 @@ int main(){
         s.tone_scale.min_hz,s.tone_scale.max_hz,s.tone_scale.squelch};
     for(size_t i=0;i<21;++i){uint8_t expected[8];cfg::put_double(expected,original_order[i]);
         assert(std::memcmp(packet+64+8*i,expected,8)==0);}
+    uint8_t reference[cfg::bytes]{};
+    reference[0]=cfg::ready;reference[1]='N';reference[2]='C';reference[3]=1;
+    neptun_ipc::put32(reference+4,id.index);neptun_ipc::put32(reference+8,id.count);
+    neptun_ipc::put64(reference+12,id.epoch);neptun_ipc::put64(reference+20,s.profile_generation);
+    neptun_ipc::put64(reference+28,s.id);neptun_ipc::put64(reference+36,uint64_t(s.range.start));
+    neptun_ipc::put64(reference+44,uint64_t(s.range.stop));neptun_ipc::put64(reference+52,s.max_age_us);
+    reference[60]=uint8_t(s.mode);reference[61]=s.audio;
+    for(unsigned i=0;i<21;++i){uint64_t bits;std::memcpy(&bits,&original_order[i],8);neptun_ipc::put64(reference+64+8*i,bits);}
+    neptun_ipc::put32(reference+232,s.avg_scale.segments);neptun_ipc::put32(reference+236,s.act_scale.segments);
+    reference[240]=id.audio_clock;reference[241]=id.rf.rate;reference[242]=id.rf.dc;reference[243]=id.rf.average;
+    neptun_ipc::put32(reference+252,neptun_ipc::checksum(reference+1,251));
+    assert(std::memcmp(packet,reference,sizeof packet)==0);
+    std::puts("A08_GROUPED_WIRE_REFERENCE_PASS");
     std::puts("A08_WIRE_FIELD_ORDER_PASS");
     channel::Settings decoded{};
     assert(cfg::decode(packet,id,decoded,0,7000000000LL));
+    std::memcpy(copy,packet,sizeof copy);
+    for(unsigned offset:{43u,51u}){
+        copy[offset]|=0x80;neptun_ipc::put32(copy+252,neptun_ipc::checksum(copy+1,251));
+        assert(!cfg::decode(copy,id,decoded,0,7000000000LL));
+        assert(decoded.range.start==s.range.start&&decoded.range.stop==s.range.stop);
+        std::memcpy(copy,packet,sizeof copy);
+    }
     const auto got=cfg::identity(packet);assert(got.rf.rate==2&&got.rf.dc==2&&got.rf.average==3);
     assert(!cfg::decode(packet,{id.epoch,id.index,id.count,false,{1,2,3}},decoded,0,7000000000LL));
     assert(cfg::encode(copy,id,decoded,0,7000000000LL));

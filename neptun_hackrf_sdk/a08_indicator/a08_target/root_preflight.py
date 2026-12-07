@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compile exact registered TU; independently reject imports and escaped sections."""
-import hashlib,json,pathlib,re,shlex,subprocess,sys
+import hashlib,json,os,pathlib,re,shlex,subprocess,sys
 from pathlib import Path
 
 def choose_m0(root,rows,row,args):
@@ -91,14 +91,19 @@ def compile_root():
     assert "-mcpu=cortex-m0" in args and "-DPRALINE" in args
     assert all(args.count(f)==1 for f in ("-fno-ipa-cp","-fno-ipa-sra","-fno-partial-inlining"))
     assert not any(a=="-flto" or a.startswith("-flto=") for a in args)
-    row,args,selected,inventory=choose_m0(root,rows,row,args)
+    selected=inventory=None
+    if os.environ.get("NEPTUN_M0_SIZE_SWEEP")=="1":
+        row,args,selected,inventory=choose_m0(root,rows,row,args)
+    else:
+        print("A08_M0_SIZE_SWEEP_SKIPPED: F14 baseline selected; opt in for further experiments")
     args=list(args)
     args[args.index("-o")+1]="/evidence/registered_root.o"
     args+=["-fstack-usage"]
     Path("/evidence/root_registered_command.json").write_text(json.dumps({"reference":row,"command":args},indent=2))
     subprocess.run(args,cwd=row["directory"],check=True)
     obj=Path("/evidence/registered_root.o")
-    assert inventory(obj)==selected,"registered M0 differs from measured trial"
+    if inventory is not None:
+        assert inventory(obj)==selected,"registered M0 differs from measured trial"
     ranked=subprocess.check_output(["arm-none-eabi-nm","-S","--size-sort","--radix=d","-C",str(obj)],text=True)
     Path("/evidence/root_ranked_symbols.txt").write_text(ranked)
     print("A08 M0 registered-root largest symbols (decimal bytes):")
