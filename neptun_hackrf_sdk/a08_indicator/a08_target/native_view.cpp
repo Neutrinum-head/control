@@ -63,27 +63,27 @@ void Meter::paint(Painter& p){
 }
 NativeView::NativeView(Actions actions):actions_{actions}{
     set_style(&small_);
-    bind(profile_,geom::profile,22);profile_.set_style(&heading_);profile_.bind_action(this,selected,bank_rotated);
+    bind(profile_,geom::profile,22,true,bank_rotated);
     for(unsigned i=0;i<geom::visible_rows;++i){
         auto& row=rows_[i];
-        bind(row.name,geom::name(i),int16_t(i*3));
-        row.name.set_style(&heading_);
-        row.frequency.as_label();row.frequency.set_parent_rect(rect(geom::frequency(i)));row.frequency.set_style(&heading_);add_child(&row.frequency);
+        bind(row.name,geom::name(i),int16_t(i*3),true);
+        row.frequency.as_label();place(row.frequency,rect(geom::frequency(i)),heading_);
         bind(row.audio,geom::audio(i),int16_t(i*3+1));
-        bind(row.enable,geom::enable(i),int16_t(i*3+2));row.enable.bind_action(this,selected,bank_rotated);
+        bind(row.enable,geom::enable(i),int16_t(i*3+2),false,bank_rotated);
         const auto area=geom::row(i);
         row.meter.set_parent_rect(Rect{0,Coord(area.y+14),240,30});add_child(&row.meter);
         clear(i);
     }
-    bind(run_,{1,281,78,22},18);run_.set_text("START");
-    bind(profiles_,{81,281,78,22},20);profiles_.set_text("PROFILE");
-    bind(settings_,{161,281,78,22},19);settings_.set_text("SET");
+    LocalButton* buttons[]={&run_,&profiles_,&settings_};
+    for(unsigned i=0;i<3;++i){
+        const auto& d=widget_layout::footer[i];
+        bind(*buttons[i],d.region(),d.id);
+        buttons[i]->set_text(i==0?"START":i==1?"PROFILE":"SET");
+    }
     profile_.set_text("NO PROFILE");
 }
-__attribute__((noipa)) void NativeView::bind(LocalButton& button,geom::Region r,int16_t id){
-    button.set_parent_rect(rect(r));button.set_style(&small_);button.id=id;
-    button.bind_action(this,selected);
-    add_child(&button);
+__attribute__((noipa)) void NativeView::bind(LocalButton& button,geom::Region r,int16_t id,bool heading,LocalButton::Rotate rotate){
+    place_button(button,rect(r),id,heading?heading_:small_,selected,rotate);
 }
 void NativeView::selected(void* owner,LocalButton& b){static_cast<NativeView*>(owner)->dispatch(b);}
 void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){

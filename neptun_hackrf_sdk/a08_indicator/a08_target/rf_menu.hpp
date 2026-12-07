@@ -125,14 +125,15 @@ public:
         set_style(&normal_);
         bind(edge_[0],{4,4,232,16},11,true);edge_[0].set_focusable(!settings_);
         for(unsigned i=0;i<6;++i){
-            auto& l=labels_[i];l.as_label();l.set_parent_rect({4,Coord(26+34*i),116,30});l.set_style(&normal_);add_child(&l);
+            auto& l=labels_[i];l.as_label();place(l,{4,Coord(26+34*i),116,30},normal_);
             bind(values_[i],{122,Coord(26+34*i),114,30},int16_t(i),true);
         }
-        bind(edge_[1],{4,234,48,24},6,false);edge_[1].set_text("CH-");
-        bind(edge_[2],{56,234,48,24},7,false);edge_[2].set_text("CH+");
-        bind(edge_[3],{108,234,128,24},8,false);
-        bind(edge_[4],{4,270,112,28},9,false);edge_[4].set_text("APPLY");
-        bind(cancel_,{124,270,112,28},10,false);cancel_.set_text("CANCEL");
+        for(unsigned i=0;i<5;++i){
+            auto& b=i<4?edge_[i+1]:cancel_;
+            const auto& d=widget_layout::menu[i];
+            bind(b,{Coord(d.x),Coord(d.y),Dim(d.w),Dim(d.h)},d.id,false);
+            b.set_text(i==0?"CH-":i==1?"CH+":i==2?"":i==3?"APPLY":"CANCEL");
+        }
         refresh();
     }
     std::string title() const override {
@@ -149,8 +150,7 @@ private:
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
     LocalButton edge_[5],labels_[6],values_[6],cancel_;
     __attribute__((noipa)) void bind(LocalButton& b,Rect r,int16_t id,bool value){
-        b.set_parent_rect(r);b.id=id;b.set_style(value?&value_style_:&normal_);
-        b.bind_action(this,select,value?rotate:nullptr);add_child(&b);
+        place_button(b,r,id,value?value_style_:normal_,select,value?rotate:nullptr);
     }
     static void select(void* p,LocalButton& b){static_cast<ConfigMenu*>(p)->action(b.id,1);}
     static void rotate(void* p,LocalButton& b,int32_t delta){

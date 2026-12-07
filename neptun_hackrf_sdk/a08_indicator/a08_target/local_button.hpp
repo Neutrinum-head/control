@@ -5,19 +5,12 @@
 #include <string>
 #include <string_view>
 namespace ui::external_app::neptun_indicator {
-// One stock View construction site for both app-owned screens.
-class LocalRoot:public View {
-protected:
-    LocalRoot();
-    static std::string app_title();
-};
 // Native focus/navigation events; all callback and label storage is app-owned.
 class LocalButton final:public Widget {
 public:
     using Select=void(*)(void*,LocalButton&);
     using Rotate=void(*)(void*,LocalButton&,int32_t);
     LocalButton();
-    explicit LocalButton(Rect r,const char* label="");
     void set_focusable(bool enabled);
     void set(std::string_view s){set_text(s);}
     void as_label();
@@ -40,5 +33,13 @@ private:
     char label_[48]{};
     uint8_t length_{};
     bool tracking_{},armed_{},enabled_{true},label_only_{};
+};
+// One native placement path for both app-owned screens.
+class LocalRoot:public View {
+protected:
+    LocalRoot();
+    static std::string app_title();
+    void place(Widget&,Rect,const Style&);
+    void place_button(LocalButton&,Rect,int16_t,const Style&,LocalButton::Select,LocalButton::Rotate=nullptr);
 };
 }

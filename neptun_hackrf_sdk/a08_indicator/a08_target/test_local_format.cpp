@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "local_format.hpp"
 #include "menu_routes.hpp"
+#include "widget_layout.hpp"
 #include "channel_readout.hpp"
 #include "visual_peak.hpp"
 #include "gain_step.hpp"
@@ -13,6 +14,18 @@
 #include <initializer_list>
 int main(){
     namespace mr=neptun_indicator::menu_routes;
+    namespace wl=neptun_indicator::widget_layout;
+    const unsigned expected_footer[3][5]={{1,281,78,22,18},{81,281,78,22,20},{161,281,78,22,19}};
+    const unsigned expected_menu[5][5]={{4,234,48,24,6},{56,234,48,24,7},{108,234,128,24,8},{4,270,112,28,9},{124,270,112,28,10}};
+    for(unsigned group=0;group<2;++group){
+        const auto* rows=group?wl::menu:wl::footer;
+        const auto* expected=group?expected_menu:expected_footer;
+        for(unsigned i=0;i<(group?5u:3u);++i){
+            const auto& d=rows[i];const auto r=d.region();
+            if(r.x!=expected[i][0]||r.y!=expected[i][1]||r.w!=expected[i][2]||r.h!=expected[i][3]||d.id!=expected[i][4])return EXIT_FAILURE;
+        }
+    }
+    std::puts("A08_WIDGET_LAYOUT_HOST_PASS controls=8");
     // Independent legacy route oracle for all reachable page/row pairs.
     const unsigned set_pages[]={0,1,8,3,4,9,5};
     const unsigned profile_pages[]={7,6,0,2};

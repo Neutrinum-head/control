@@ -50,7 +50,7 @@ private:
         Meter meter{};
         bool initialized{};
     };
-    void bind(LocalButton& button,geom::Region r,int16_t id);
+    void bind(LocalButton& button,geom::Region r,int16_t id,bool heading=false,LocalButton::Rotate rotate=nullptr);
     void dispatch(LocalButton& button);
     static void selected(void* owner,LocalButton& button);
     static void bank_rotated(void*,LocalButton&,int32_t);
