@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "../a08_4/channel_state.hpp"
+#include <cstring>
 namespace neptun_indicator::settings_validation {
 // Factor repeated double operations on M0. Same conditions as channel::valid;
 // host differential regression checks every field on both target cores.
@@ -9,9 +10,19 @@ namespace neptun_indicator::settings_validation {
 #else
 #define NEPTUN_VALIDATE_SHARED
 #endif
-NEPTUN_VALIDATE_SHARED inline bool finite(double x){return std::isfinite(x);}
-NEPTUN_VALIDATE_SHARED inline bool positive(double x){return finite(x)&&x>0;}
-NEPTUN_VALIDATE_SHARED inline bool nonnegative(double x){return finite(x)&&x>=0;}
+static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559,"binary64 classification");
+inline uint64_t bits(double x){uint64_t u;std::memcpy(&u,&x,sizeof u);return u;}
+NEPTUN_VALIDATE_SHARED inline bool finite(double x){
+    return (bits(x)&0x7ff0000000000000ULL)!=0x7ff0000000000000ULL;
+}
+NEPTUN_VALIDATE_SHARED inline bool positive(double x){
+    const uint64_t u=bits(x);
+    return u!=0&&u<0x7ff0000000000000ULL;
+}
+NEPTUN_VALIDATE_SHARED inline bool nonnegative(double x){
+    const uint64_t u=bits(x);
+    return u<0x7ff0000000000000ULL||u==0x8000000000000000ULL;
+}
 NEPTUN_VALIDATE_SHARED inline bool pair(double a,double b){return positive(a)&&positive(b);}
 NEPTUN_VALIDATE_SHARED inline bool scale(const Scale& s){
     return s.segments&&finite(s.low)&&positive(s.step)&&nonnegative(s.hysteresis)&&

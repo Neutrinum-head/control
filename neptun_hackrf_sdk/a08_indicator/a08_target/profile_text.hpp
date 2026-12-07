@@ -15,8 +15,9 @@ NEPTUN_TEXT_SHARED inline bool parse_hz(std::string_view text,int64_t& out){
     int64_t x=0;
     for(char c:text){
         if(c<'0'||c>'9')return false;
-        const int64_t d=c-'0';
-        if(x>(std::numeric_limits<int64_t>::max()-d)/10)return false;
+        const unsigned d=unsigned(c-'0');
+        constexpr int64_t limit=std::numeric_limits<int64_t>::max()/10;
+        if(x>limit||(x==limit&&d>unsigned(std::numeric_limits<int64_t>::max()%10)))return false;
         x=x*10+d;
     }
     out=x;return true;
@@ -27,7 +28,11 @@ NEPTUN_TEXT_SHARED inline HzText format_hz(int64_t hz){
     if(hz<0)return out;
     char reverse[19];
     unsigned n=0;
-    do{reverse[n++]=char('0'+hz%10);hz/=10;}while(hz);
+    while(uint64_t(hz)>UINT32_MAX){
+        const int64_t q=hz/10;reverse[n++]=char('0'+hz-q*10);hz=q;
+    }
+    uint32_t u=uint32_t(hz);
+    do{const uint32_t q=u/10;reverse[n++]=char('0'+u-q*10);u=q;}while(u);
     for(unsigned i=0;i<n;++i)out.data[i]=reverse[n-1-i];
     return out;
 }

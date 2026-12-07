@@ -7,8 +7,15 @@ namespace p=neptun_indicator::profiles;
 static unsigned checks=0;
 static void check(bool b){++checks;if(!b){std::cerr<<"FAIL "<<checks<<"\n";std::exit(1);}}
 int main(){
-    for(int64_t x:{int64_t(0),int64_t(1),int64_t(999999),int64_t(6000000001LL),int64_t(7000000000LL),INT64_MAX}){
+    for(int64_t x:{int64_t(0),int64_t(1),int64_t(999999),int64_t(UINT32_MAX),int64_t(UINT32_MAX)+1,int64_t(6000000001LL),int64_t(7000000000LL),INT64_MAX}){
         int64_t y=-1;const auto s=p::format_hz(x);check(std::string(s.data)==std::to_string(x));check(p::parse_hz(s.data,y)&&x==y);
+    }
+    uint64_t x=123456789;
+    for(unsigned i=0;i<65536;++i){
+        x=x*6364136223846793005ULL+1;
+        const int64_t v=int64_t(x&uint64_t(INT64_MAX));
+        const auto s=p::format_hz(v);int64_t y=-1;
+        check(std::string(s.data)==std::to_string(v));check(p::parse_hz(s.data,y)&&y==v);
     }
     int64_t n=42;
     for(auto s:{"","-1","+1","1.5","1 MHz"," 1","1 ","9223372036854775808","999999999999999999999999999999"})

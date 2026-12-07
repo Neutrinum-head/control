@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
+#include <cmath>
 int main(){
     for(int i=-32768;i<=32767;++i){
         char out[8];
@@ -15,6 +16,29 @@ int main(){
         auto reference=neptun_indicator::numeric::format(code);
         if(std::memcmp(out,reference.data,sizeof out))return EXIT_FAILURE;
     }
+    namespace lf=neptun_indicator::local_format;
+    for(uint32_t p=0;p<=32768;++p)
+        if(lf::adc_db10_counts(p,false)!=int16_t(std::sqrt(double(p))*10.0+0.5))return EXIT_FAILURE;
+    unsigned rms_cases=0;
+    // Every integer transition of round(10*sqrt(p/2048)) is at
+    // ceil((2*k+1)^2*128/25); check both sides plus the entire interval edge.
+    for(uint32_t k=0;k<=1811;++k){
+        const uint64_t q=uint64_t(2*k+1)*(2*k+1)*128u;
+        const uint64_t threshold=(q+24u)/25u;
+        for(int d=-2;d<=2;++d){
+            const int64_t p=int64_t(threshold)+d;
+            if(p<0||p>2048LL*32768)continue;
+            const auto got=lf::adc_db10_counts(uint32_t(p),true);
+            const uint64_t four_power=uint64_t(p)*25u;
+            const uint64_t lower=got?uint64_t(2*got-1)*(2*got-1)*128u:0;
+            const uint64_t upper=uint64_t(2*got+1)*(2*got+1)*128u;
+            if(four_power<lower||four_power>=upper)return EXIT_FAILURE;
+            ++rms_cases;
+        }
+    }
+    if(lf::adc_db10_counts(0,true)!=0||lf::adc_db10_counts(2048u*32768u,true)!=1810||
+       lf::adc_db10_counts(32769,false)!=neptun_indicator::presentation::unavailable)return EXIT_FAILURE;
+    std::printf("A08_ADC_INTEGER_DISPLAY_PASS peak=32769 rms_boundaries=%u\n",rms_cases);
     using neptun_indicator::visual_peak::Pair;
     Pair a{},b{};
     a.avg.observe(60,1000);a.act.observe(20,1000);b.act.observe(10,1000);

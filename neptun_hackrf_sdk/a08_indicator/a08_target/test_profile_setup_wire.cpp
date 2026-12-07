@@ -90,6 +90,15 @@ int main(){
         std::numeric_limits<double>::denorm_min(),0.1,0.5,1,10,100,std::numeric_limits<double>::max(),
         std::numeric_limits<double>::infinity(),std::numeric_limits<double>::quiet_NaN()};
     unsigned compared=0;
+    uint64_t random_bits=0x94d049bb133111ebULL;
+    for(unsigned i=0;i<65536;++i){
+        random_bits^=random_bits<<13;random_bits^=random_bits>>7;random_bits^=random_bits<<17;
+        double x;std::memcpy(&x,&random_bits,sizeof x);
+        const bool finite=std::isfinite(x);
+        assert(settings_validation::finite(x)==finite);
+        assert(settings_validation::positive(x)==(finite&&x>0));
+        assert(settings_validation::nonnegative(x)==(finite&&x>=0));
+    }
     for(auto* field:fields){
         const double saved=*field;
         for(double probe:probes){*field=probe;

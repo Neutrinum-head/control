@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string_view>
 #include <limits>
+#include <cstring>
 namespace neptun_indicator::profiles {
 namespace c=neptun_indicator::channel;
 // One implementation on M0; portable tests remain ordinary inline code.
@@ -23,10 +24,10 @@ struct Name {
     NEPTUN_EDIT_SHARED bool assign(std::string_view value){
         if(value.empty()||value.size()>=sizeof bytes)return false;
         for(char x:value)if(static_cast<unsigned char>(x)<32u)return false;
-        Name t{};
-        for(size_t i=0;i<value.size();++i)t.bytes[i]=value[i];
-        t.length=static_cast<uint8_t>(value.size());
-        *this=t;return true;
+        const size_t n=value.size();
+        std::memmove(bytes,value.data(),n);
+        std::memset(bytes+n,0,sizeof bytes-n);
+        length=static_cast<uint8_t>(n);return true;
     }
     NEPTUN_EDIT_SHARED bool valid() const{
         if(!length||length>=sizeof bytes)return false;

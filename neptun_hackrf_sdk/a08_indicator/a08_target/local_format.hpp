@@ -3,6 +3,28 @@
 #include "../a08_4c_f1/compact_numeric.hpp"
 namespace neptun_indicator::local_format {
 namespace pv=neptun_indicator::presentation;
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline uint32_t isqrt(uint32_t n){
+    uint32_t root=0,bit=1u<<30;
+    while(bit>n)bit>>=2;
+    while(bit){
+        if(n>=root+bit){n-=root+bit;root=(root>>1)+bit;}
+        else root>>=1;
+        bit>>=2;
+    }
+    return root;
+}
+// Validated raw ADC power only; this is display, not measurement or DSP.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline int16_t adc_db10_counts(uint32_t power,bool rms){
+    if(power>(rms?2048u*32768u:32768u))return pv::unavailable;
+    const uint32_t scaled=rms?(power>>7)*25u+((power&127u)*25u>>7):power*400u;
+    return int16_t((isqrt(scaled)+1u)/2u);
+}
 // Bytewise initialization prevents an anonymous aggregate constant template.
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
