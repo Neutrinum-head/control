@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "local_format.hpp"
+#include "menu_routes.hpp"
 #include "visual_peak.hpp"
 #include "gain_step.hpp"
 #include "auto_range.hpp"
@@ -9,6 +10,34 @@
 #include <cstdio>
 #include <cmath>
 int main(){
+    namespace mr=neptun_indicator::menu_routes;
+    // Independent legacy route oracle for all reachable page/row pairs.
+    const unsigned set_pages[]={0,1,8,3,4,9,5};
+    const unsigned profile_pages[]={7,6,0,2};
+    for(bool settings:{false,true}){
+        const auto* pages=settings?set_pages:profile_pages;
+        const unsigned count=settings?7:4;
+        for(unsigned j=0;j<count;++j){
+            const unsigned page=pages[j];
+            if(mr::next(settings,page)!=pages[(j+1)%count])return EXIT_FAILURE;
+            for(unsigned i=0;i<6;++i){
+                unsigned n=6*page+i;bool edit=false;
+                if(settings&&page==0){n=i;edit=true;}
+                else if(settings&&page==1){n=i?41+i:10;edit=i<4;}
+                else if(page==8)n=6+i;
+                else if(page==9)n=57+i;
+                else if(page==7){n=47+i;edit=true;}
+                else if(page==6){n=36+i;edit=i!=0;}
+                else if(!settings&&page==0){n=i==4?10:i==5?127:i;edit=i!=5;}
+                else if(page==2)edit=true;
+                else if(page==5)edit=i==3;
+                const auto code=mr::route(settings,page,i);
+                if(mr::field(code)!=n||mr::editable(code)!=edit)return EXIT_FAILURE;
+            }
+        }
+    }
+    if(mr::route(false,10,0)!=mr::blank||mr::route(true,0,6)!=mr::blank)return EXIT_FAILURE;
+    std::puts("A08_MENU_ROUTE_HOST_PASS rows=66 page_transitions=11");
     for(int i=-32768;i<=32767;++i){
         char out[8];
         const auto code=static_cast<neptun_indicator::presentation::Db10>(i);

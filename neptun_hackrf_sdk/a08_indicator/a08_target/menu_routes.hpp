@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include <cstdint>
+namespace neptun_indicator::menu_routes {
+// One routing table for display, focus, and action authorization.
+// Low seven bits identify a field; bit seven permits an edit.
+// 47..52 denote the six profile overview entries; 127 is blank.
+constexpr uint8_t edit_bit=128,blank=127;
+constexpr uint8_t edit(uint8_t field){return field|edit_bit;}
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.menu_routes"),used))
+#endif
+static constexpr uint8_t rows[11][6]={
+    {edit(0),edit(1),edit(2),edit(3),edit(4),edit(5)},   // SET RF
+    {edit(10),edit(42),edit(43),edit(44),45,46},       // SET GENERAL
+    {edit(12),edit(13),edit(14),edit(15),edit(16),edit(17)}, // PROFILE SCALE
+    {18,19,20,21,22,23},                             // LAST DIAG
+    {24,25,26,27,28,29},                             // TIMING
+    {30,31,32,edit(33),34,35},                        // CAL
+    {36,edit(37),edit(38),edit(39),edit(40),edit(41)}, // CHANNEL
+    {edit(47),edit(48),edit(49),edit(50),edit(51),edit(52)}, // PROFILE
+    {6,7,8,9,10,11},                                 // DSP DIAG
+    {57,58,59,60,61,62},                             // RX TIMING
+    {edit(0),edit(1),edit(2),edit(3),edit(10),blank}   // PROFILE RF
+};
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline uint8_t route(bool settings,unsigned page,unsigned row){
+    if(page>9||row>5)return blank;
+    return rows[page==0&&!settings?10:page][row];
+}
+constexpr unsigned field(uint8_t code){return code&127u;}
+constexpr bool editable(uint8_t code){return (code&edit_bit)!=0;}
+// Page sequence unchanged, including recovery to first page.
+constexpr unsigned next(bool settings,unsigned page){
+    return settings?(page==0?1:page==1?8:page==8?3:page==3?4:page==4?9:page==9?5:0):
+        (page==7?6:page==6?0:page==0?2:7);
+}
+}

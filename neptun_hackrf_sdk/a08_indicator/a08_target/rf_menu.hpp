@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "native_profile.hpp"
+#include "menu_routes.hpp"
 #include "ui_receiver.hpp"
 #include "ui_textentry.hpp"
 // One reusable native menu, editing only the existing stopped-profile draft.
@@ -9,6 +10,7 @@ namespace ui::external_app::neptun_indicator {
 namespace bp=neptun_indicator::band_plan;
 namespace rd=neptun_indicator::rf_diag;
 namespace ns=neptun_indicator::native_storage;
+namespace mr=neptun_indicator::menu_routes;
 // All live state for one channel. One index calculation per capture, not
 // one per independent array; editor sees the same stopped diagnostics.
 struct ChannelRuntime {
@@ -226,8 +228,6 @@ private:
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void show_value(unsigned n,LocalButton& b){
         auto& e=item();auto& s=e.settings;const auto& d=runtime_[index_].diag;
-        const bool edit=page_index_!=8&&(n<=5||n==10||(n>=12&&n<=17)||n==33);
-        b.set_focusable(edit);
         if(n==10&&page_index_==8){number(b,bp::blocks(e.rf));return;}
         if(n<=5||n==10){show_rf(n,b);return;}
         if(n>=18&&!same_measurement(index_)){b.set_text(n==33?"RF CHANGED":"---");return;}
@@ -293,7 +293,6 @@ private:
     void identity_row(unsigned i){
         auto& b=values_[i];const bool has=has_channel();
         labels_[i].set_text(label(36+i));
-        b.set_focusable(i!=0&&has);
         if(i==0){number(b,unsigned(index_+1));return;}
         if(!has){b.set_text("---");return;}
         const auto& e=item();
@@ -306,27 +305,21 @@ private:
     }
     void manage_row(unsigned i){
         auto& b=values_[i];char name[]="CH 1";name[3]=char('1'+i);labels_[i].set_text(name);
-        const auto* d=editor_.draft();b.set_focusable(i<d->count);
+        const auto* d=editor_.draft();
         b.set_text(i<d->count?d->entries[i].name.text():std::string_view("---"));
     }
-    void general_row(unsigned i){
-        auto& b=values_[i];b.set_focusable(true);
-        if(page_index_==0){
-            labels_[i].set_text(label(i));show_rf(i,b);
-        }else{
-            labels_[i].set_text(label(i?41+i:10));
-            if(i==0)show_rf(10,b);
-            else if(i==1)decimal(b,int16_t(general_.external_att_tenths));
-            else if(i==2)b.set_text(general_.reference?"ATT INPUT":"RX INPUT");
-            else if(i==3)number(b,general_.volume);
-            else{b.set_text(i==4?"dBFS / RAW":"F17 CANDIDATE");b.set_focusable(false);}
-        }
+    void general_value(unsigned n,LocalButton& b){
+        if(n<=5||n==10)show_rf(n,b);
+        else if(n==42)decimal(b,int16_t(general_.external_att_tenths));
+        else if(n==43)b.set_text(general_.reference?"ATT INPUT":"RX INPUT");
+        else if(n==44)number(b,general_.volume);
+        else b.set_text(n==45?"dBFS / RAW":"F17 CANDIDATE");
     }
-    void general_action(unsigned i,int delta){
-        if(page_index_==0||i==0){edit_rf(page_index_==0?i:10,delta);return;}
-        if(i==1)general_.external_att_tenths=uint16_t(bounded(general_.external_att_tenths,delta,0,1000));
-        else if(i==2)general_.reference^=1;
-        else if(i==3)general_.volume=uint8_t(bounded(general_.volume,delta,0,99));
+    void general_action(unsigned n,int delta){
+        if(n<=5||n==10){edit_rf(n,delta);return;}
+        if(n==42)general_.external_att_tenths=uint16_t(bounded(general_.external_att_tenths,delta,0,1000));
+        else if(n==43)general_.reference^=1;
+        else if(n==44)general_.volume=uint8_t(bounded(general_.volume,delta,0,99));
         else return;
         general_changed_=true;refresh();
     }
@@ -352,19 +345,22 @@ private:
         const bool channel_nav=settings_?page_index_>=3:page_index_!=7;
         edge_[1].set_focusable(channel_nav);edge_[2].set_focusable(channel_nav);
         for(unsigned i=0;i<6;++i){
-            if(settings_&&page_index_<2){general_row(i);continue;}
-            if(page_index_==9){
-                auto& b=values_[i];labels_[i].set_text(label(57+i));b.set_focusable(false);
-                if(has_channel()&&runtime_[index_].timing_valid)number(b,runtime_[index_].timing[i]);
-                else b.set_text("---");
-            }
-            else if(page_index_==6)identity_row(i);
-            else if(page_index_==7)manage_row(i);
-            else {
-                const unsigned n=page_index_==8?6+i:!settings_&&page_index_==0&&i==4?10:6*page_index_+i;
-                if(!settings_&&page_index_==0&&i==5){labels_[i].set_text("");values_[i].set_text("");values_[i].set_focusable(false);continue;}
-                labels_[i].set_text(label(n));if(has_channel())show_value(n,values_[i]);else{values_[i].set_text("---");values_[i].set_focusable(false);}
-            }
+            auto& b=values_[i];
+            const auto code=mr::route(settings_,page_index_,i);
+            const unsigned n=mr::field(code);
+            const bool general=settings_&&page_index_<2;
+            const bool overview=page_index_==7;
+            const bool available=general||(overview?i<draft->count:has_channel());
+            b.set_focusable(mr::editable(code)&&available);
+            if(n==mr::blank){labels_[i].set_text("");b.set_text("");continue;}
+            if(overview){manage_row(i);continue;}
+            if(page_index_==6){identity_row(i);continue;}
+            labels_[i].set_text(label(n));
+            if(general)general_value(n,b);
+            else if(!available)b.set_text("---");
+            else if(page_index_==9){
+                if(runtime_[index_].timing_valid)number(b,runtime_[index_].timing[i]);else b.set_text("---");
+            }else show_value(n,b);
         }
     }
     void profile_action(unsigned id,int delta){
@@ -396,19 +392,17 @@ private:
         }
         if(id==6||id==7){if(draft->count)index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
         if(id==8){
-            if(settings_)page_index_=page_index_==0?1:page_index_==1?8:page_index_==8?3:page_index_==3?4:page_index_==4?9:page_index_==9?5:0;
-            else page_index_=page_index_==7?6:page_index_==6?0:page_index_==0?2:7;
+            page_index_=mr::next(settings_,page_index_);
             refresh();return;
         }
         if(id<0||id>=6)return;
-        if(settings_&&page_index_<2){general_action(unsigned(id),delta);return;}
-        if(page_index_==8||page_index_==9)return;
-        if(page_index_>=6){profile_action(unsigned(id),delta);return;}
-        if(!settings_&&page_index_==0&&id==5)return;
-        if(settings_&&page_index_>=3&&page_index_!=5)return;
+        const auto code=mr::route(settings_,page_index_,unsigned(id));
+        if(!mr::editable(code))return;
+        const unsigned n=mr::field(code);
+        if(settings_&&page_index_<2){general_action(n,delta);return;}
+        if(page_index_==6||page_index_==7){profile_action(unsigned(id),delta);return;}
         if(!has_channel())return;
         auto& e=item();auto& s=e.settings;
-        const unsigned n=!settings_&&page_index_==0&&id==4?10:6*page_index_+id;
         if(n<=5||n==10){edit_rf(n,delta);return;}
         if(n>=12&&n<=15){
             auto& scale=n<14?s.avg_scale:s.act_scale;
