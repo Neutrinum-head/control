@@ -41,25 +41,29 @@ private:
     LabState state_{LabState::Cold};
     bool owned_=false,live_running_=false,live_quiet_=false,rx_enabled_=false;
     bool settling_=false,setup_=false;
-    uint32_t live_request_=0,last_=0,last_hit_=0,rf_tick_=0;
+    uint32_t live_request_=0,last_=0,last_hit_=0,rf_tick_=0,act_tick_=0;
     unsigned index_=0,mode_=0,observed_=0,peak_=0,captures_=0;
     bool has_hit_=false,rf_valid_=false;
     uint16_t rf_hold_=0;
+    uint32_t act_hold_=0;
     rf::Frequency saved_center_{0};
     uint32_t saved_rate_{0},saved_bandwidth_{0};
     ReceiverModel::Mode saved_mode_{ReceiverModel::Mode::SpectrumAnalysis};
     uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
     bool saved_amp_{false};
     unsigned edit_field_=0;
-    Text preview_header{{4,0,232,16},"RF + BLE SYNC / F3"};
-    Text frame_line{{4,20,232,16},"RX 000000 / SYNC 000000"};
-    Text frequency{{4,44,232,16},"AUTO / ALL 40 CENTERS"};
-    Text status{{4,72,232,16},"RF OFF"};
-    Text level{{4,104,232,16},"RF PEAK / NO DATA"};
-    Text meter{{4,124,232,16},"[--------------------]"};
-    Text note{{4,148,232,16},"SYNC -- / UNCAL"};
-    Text peak_text{{4,176,232,16},"PEAK --"};
-    Text gains{{4,202,232,16},"LNA 24 / VGA 20"};
+    Text preview_header{{4,0,232,16},"RF AVG / ACT / F4"};
+    Text frame_line{{4,16,232,16},"RX 000000 / SYNC 000000"};
+    Text frequency{{4,32,232,16},"AUTO / ALL 40 CENTERS"};
+    Text status{{4,48,232,16},"RF OFF"};
+    Text level{{4,70,232,16},"AVG / NO DATA"};
+    Text meter{{4,90,232,16},"[--------------------]"};
+    Text act_level{{4,112,232,16},"ACT / NO DATA"};
+    Text act_meter{{4,132,232,16},"[--------------------]"};
+    Text rf_peak_text{{4,148,232,16},"RF PK --"};
+    Text note{{4,164,232,16},"SYNC -- / UNCAL"};
+    Text peak_text{{4,182,232,16},"PEAK --"};
+    Text gains{{4,204,232,16},"LNA 24 / VGA 20"};
     Button setup_button{{4,226,72,26},"MODE"};
     Button setup_next{{82,226,72,26},"GAIN"};
     Button setup_minus{{160,226,36,26},"-"};
@@ -86,30 +90,45 @@ private:
         return int64_t(2402000000u+index_*2000000u);
     }
     void clear_rf(){
-        rf_valid_=false;rf_hold_=0;
-        level.set("RF PEAK / NO DATA");meter.set("[--------------------]");
+        rf_valid_=false;rf_hold_=0;act_hold_=0;
+        level.set("AVG / NO DATA");meter.set("[--------------------]");
+        act_level.set("ACT / NO DATA");act_meter.set("[--------------------]");
+        rf_peak_text.set("RF PK --");
     }
-    void render_rf(uint16_t p){
-        // Approximate relative power, pair-full-scale reference, not calibrated dBm.
+    static unsigned power_loss_q8(uint32_t p){
+        // Same 128^2 reference as INDICATOR; 3 dB/octave display only.
+        if(!p)return 99;
+        unsigned loss=0;
+        while(p<4194304u&&loss<90u){p<<=1;loss+=3u;}
+        return loss;
+    }
+    static unsigned power_loss(uint32_t p){return power_loss_q8(p*256u);}
+    static void draw_bar(Text& t,unsigned loss){
+        char bar[]="[--------------------]";
+        const unsigned n=loss>=60?0:20u-loss/3u;
+        for(unsigned k=0;k<n;++k)bar[k+1]='|';
+        t.set(std::string_view{bar,sizeof(bar)-1});
+    }
+    void render_rf(uint32_t avg,uint32_t act,uint16_t p){
         const auto now=chTimeNow();
         if(!rf_valid_||now-rf_tick_>=MS2ST(2000)||p>rf_hold_){
             rf_hold_=p;rf_tick_=now;
         }
+        if(!rf_valid_||now-act_tick_>=MS2ST(2000)||act>act_hold_){
+            act_hold_=act;act_tick_=now;
+        }
         rf_valid_=true;
-        const unsigned loss=power_loss(rf_hold_);
-        char value[]="RF PK ~-00 dBFS";
-        value[8]=char('0'+loss/10u);value[9]=char('0'+loss%10u);
-        level.set(std::string_view{value,sizeof(value)-1});
-        char bar[]="[--------------------]";
-        const unsigned n=loss>=60?0:20u-loss/3u;
-        for(unsigned k=0;k<n;++k)bar[k+1]='|';
-        meter.set(std::string_view{bar,sizeof(bar)-1});
-    }
-    static unsigned power_loss(uint32_t p){
-        if(!p)return 99;
-        unsigned loss=0;
-        while(p<32768u&&loss<90u){p<<=1;loss+=3u;}
-        return loss;
+        const unsigned al=power_loss_q8(avg),xl=power_loss_q8(act_hold_);
+        const unsigned pl=power_loss(rf_hold_);
+        char av[]="AVG ~-00 dBFS";
+        av[6]=char('0'+al/10u);av[7]=char('0'+al%10u);
+        level.set(std::string_view{av,sizeof(av)-1});draw_bar(meter,al);
+        char ac[]="ACT ~-00 dBFS HOLD";
+        ac[6]=char('0'+xl/10u);ac[7]=char('0'+xl%10u);
+        act_level.set(std::string_view{ac,sizeof(ac)-1});draw_bar(act_meter,xl);
+        char pk[]="RF PK ~-00 dBFS HOLD";
+        pk[8]=char('0'+pl/10u);pk[9]=char('0'+pl%10u);
+        rf_peak_text.set(std::string_view{pk,sizeof(pk)-1});
     }
     static unsigned db_loss(uint32_t sum,uint32_t hits){
         if(!hits||!sum)return 99;
@@ -125,7 +144,7 @@ private:
     }
 };
 M4LabView::M4LabView(NavigationView& nav){
-    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&note,&peak_text,&gains,
+    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&rf_peak_text,&note,&peak_text,&gains,
                   &setup_button,&setup_next,&setup_minus,&setup_plus,&start_button,&stop_button,&exit_button});
     setup_button.on_select=[this](Button&){setup_open();};
     setup_next.on_select=[this](Button&){edit_field_=(edit_field_+1u)%2u;setup_refresh();};
@@ -242,6 +261,7 @@ void M4LabView::sample(){
     uint32_t hits=0,sum=0,batch_peak=0;
     bool clip=false,gap=false,rf_seen=false;
     uint16_t rf_peak=0;
+    uint32_t avg_sum=0,act_peak=0,valid_count=0;
     for(unsigned k=0;k<8u;++k){
         if(k&&chTimeNow()-batch_started>=MS2ST(12))break;
         if(live_request_==UINT32_MAX){live_fault();return;}
@@ -260,10 +280,12 @@ void M4LabView::sample(){
         if(captures_<999999u)++captures_;
         if(m.clipped){clip=true;continue;}
         rf_seen=true;if(m.rf_peak>rf_peak)rf_peak=m.rf_peak;
+        avg_sum+=m.avg_q8;++valid_count;
+        if(m.act_q8>act_peak)act_peak=m.act_q8;
         hits+=m.hits;sum+=m.sum;if(m.peak>batch_peak)batch_peak=m.peak;
     }
     if(gap)clear_rf();
-    else if(rf_seen)render_rf(rf_peak);
+    else if(rf_seen&&valid_count)render_rf((avg_sum+valid_count/2u)/valid_count,act_peak,rf_peak);
     else clear_rf();
     if(gap){
         status.set("CAPTURE GAP");note.set("SYNC -- / GAP");
