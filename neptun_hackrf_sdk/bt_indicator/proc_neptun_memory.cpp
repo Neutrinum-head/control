@@ -93,7 +93,7 @@ public:
                     });
                     if(!physical_lifecycle.ready(id)||
                        !neptun_bt_wire::publish(shared_memory.bb_data.data,
-                           {id,measurement.hits,measurement.sum,measurement.peak,measurement.clipped,measurement.rf_peak})){
+                           {id,measurement.hits,measurement.sum,measurement.peak,measurement.clipped,measurement.rf_peak,measurement.avg_q8,measurement.act_q8})){
                         physical_lifecycle.fault(id);
                         neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                         return;
