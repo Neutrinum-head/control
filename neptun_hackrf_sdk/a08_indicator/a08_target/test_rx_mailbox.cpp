@@ -1,30 +1,69 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "rx_mailbox.hpp"
+#include "audio_ack.hpp"
+#include "ipc_transaction.hpp"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 using namespace neptun_indicator;
+using namespace neptun_ipc;
 int main(){
-    uint8_t b[512]{}; b[0]=0x5a; b[511]=0x7e;
-    const neptun_ipc::Identity id{0x1234567800000001ULL,9};
-    uint16_t delay=0;
-    assert(!rx_mailbox::publish(b,id,201));
+    uint8_t b[512]{},prefix[256];
+    for(unsigned i=0;i<256;++i)b[i]=prefix[i]=uint8_t(i^0x5a);
+    SharedWindow wire(b,sizeof b);IndicatorClient client(wire);IndicatorProducer producer(wire);
+    const uint64_t epoch=0x1234567800000001ULL;
+    assert(client.open(epoch)&&producer.open(epoch));
+    const IndicatorRequest req{1,2,99900000,100100000};
+    unsigned corrupt=0;
     for(unsigned n=0;n<=200;++n){
-        assert(rx_mailbox::publish(b,id,uint16_t(n)));
-        assert(!rx_mailbox::publish(b,id,0));
-        assert(!rx_mailbox::read(b,id,rx_mailbox::done,delay));
+        assert(client.submit(req));const auto id=client.identity();
+        uint8_t request_before[64],request_after[64];
+        assert(wire.snapshot(Kind::Request,id,request_before,sizeof request_before));
+        assert(!rx_mailbox::done_hint(b)&&!rx_mailbox::publish(b,id,201));
+        assert(rx_mailbox::publish(b,id,uint16_t(n))&&!rx_mailbox::publish(b,id,0));
+        assert(wire.snapshot(Kind::Request,id,request_after,sizeof request_after)&&
+               !std::memcmp(request_before,request_after,sizeof request_before));
+        uint16_t delay=0;
         assert(rx_mailbox::read(b,id,rx_mailbox::request,delay)&&delay==n);
         assert(!rx_mailbox::read(b,{id.epoch+65536,id.transaction},rx_mailbox::request,delay));
-        for(unsigned i=1;i<rx_mailbox::bytes;++i){
+        for(unsigned i=0;i<rx_mailbox::bytes;++i){
             b[rx_mailbox::offset+i]^=1;
             assert(!rx_mailbox::read(b,id,rx_mailbox::request,delay));
-            b[rx_mailbox::offset+i]^=1;
+            b[rx_mailbox::offset+i]^=1;++corrupt;
         }
-        assert(rx_mailbox::finish(b,id)&&!rx_mailbox::finish(b,id));
-        assert(rx_mailbox::read(b,id,rx_mailbox::done,delay)&&delay==n);
-        assert(!rx_mailbox::clear(b,{id.epoch,id.transaction+1}));
-        assert(rx_mailbox::clear(b,id)&&!rx_mailbox::clear(b,id));
-        for(unsigned i=0;i<rx_mailbox::bytes;++i)assert(!b[rx_mailbox::offset+i]);
-        assert(b[0]==0x5a&&b[511]==0x7e);
+        IndicatorRequest got{};assert(producer.accept(got));
+        assert(got.profile==req.profile&&got.channel==req.channel&&got.start_hz==req.start_hz&&got.stop_hz==req.stop_hz);
+        IndicatorResult r{};r.profile=1;r.channel=2;r.sequence=n+1;r.ticks_per_second=1000;
+        r.valid_mask=1;r.quality=1;r.unit=1;
+        const unsigned variant=n%4;
+        const auto expected=variant<2?Status::Complete:variant==2?Status::NoData:Status::DmaError;
+        assert(producer.complete(expected,expected==Status::Complete?&r:nullptr,true));
+        assert(!rx_mailbox::done_hint(b)&&!rx_mailbox::read(b,id,rx_mailbox::request,delay));
+        assert(!rx_mailbox::publish(b,id,0));
+        rf_diag::Stats raw{},measured{};raw.rate=10000000;raw.peak_power=100;raw.sum_power=20480;
+        raw.rails=variant==2?17:0;
+        if(variant==0)assert(rf_diag::publish(b,sizeof b,id,raw));
+        else if(variant==2)assert(audio_ack::publish(b,sizeof b,id,17,true,true));
+        else assert(rf_diag::publish_empty(b,sizeof b,id));
+        assert(rx_mailbox::done_hint(b));
+        uint16_t rails=0;
+        assert(audio_ack::collect_retired(b,sizeof b,id,10000000,measured,rails)&&rails==(variant==2?17:0));
+        assert(!audio_ack::collect_retired(b,sizeof b,{id.epoch,id.transaction+1},10000000,measured,rails));
+        for(unsigned i=0;i<64;++i){
+            b[window_offset+request_offset+i]^=1;
+            assert(!audio_ack::collect_retired(b,sizeof b,id,10000000,measured,rails));
+            b[window_offset+request_offset+i]^=1;++corrupt;
+        }
+        Status status=Status::Fault;IndicatorResult actual{};
+        assert(client.collect(true,actual,status)&&status==expected);
+        if(variant<2){
+            assert(audio_ack::tone_ready(b,sizeof b,id));
+            assert(audio_ack::publish(b,sizeof b,id,900,true)&&audio_ack::collect(b,sizeof b,id,900));
+        }else assert(!audio_ack::tone_ready(b,sizeof b,id));
+        assert(!std::memcmp(b,prefix,sizeof prefix));
     }
-    std::puts("A08_ASYNC_MAILBOX_HOST_PASS");
+    assert(client.close(true)&&producer.close(true)&&wire.clear_after_release(true));
+    assert(!std::memcmp(b,prefix,sizeof prefix));
+    for(unsigned i=256;i<512;++i)assert(!b[i]);
+    std::printf("A08_ASYNC_CORE_COEXIST_HOST_PASS cycles=201 corrupt=%u lower_half_unchanged\n",corrupt);
 }

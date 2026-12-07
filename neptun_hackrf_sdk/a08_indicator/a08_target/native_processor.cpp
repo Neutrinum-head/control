@@ -100,13 +100,21 @@ private:
         uint16_t delay=0;
         if(!mb::read(shared_memory.bb_data.data,id,mb::request,delay)){fault_=true;return;}
         if(delay)chThdSleepMilliseconds(delay);
-        capture();
-        if(fault_||transaction_!=id.transaction||!neptun_rx::dma_inactive()||
+        uint32_t rails=0;
+        capture(rails);
+        if(fault_||transaction_!=id.transaction||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
            neptun_rx::ownership_fault||
            (neptun_rx::initialized&&(!neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE))||
-           !deferred_.finish(true)||!mb::finish(shared_memory.bb_data.data,id)){
+           !deferred_.finish(true)){
             fault_=true;return;
         }
+        // Only now may the current CORE Request be retired. Its marker is
+        // the physical-owner's proof, never merely the CORE result status.
+        bool retired=false;
+        if(diag::valid(last_diag_))retired=diag::publish(shared_memory.bb_data.data,512,id,last_diag_);
+        else if(rails)retired=neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,rails,true,true);
+        else retired=diag::publish_empty(shared_memory.bb_data.data,512,id);
+        if(!retired){fault_=true;return;}
         // Notification is a hint, never the authoritative retirement.
         // Retry boundedly if the stock application queue is temporarily full.
         const SpecAnCapturedMessage message{uint16_t(id.epoch),id.transaction};
@@ -151,7 +159,7 @@ private:
         cfg::ack(record,id,ok);
         if(!setup_.publish(record,cfg::ready)||!ok)fault_=true;
     }
-    void capture(){
+    void capture(uint32_t& rails){
         if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
         if(producer_.state()==ipc::State::Idle&&!producer_.open(epoch_)){fault_=true;return;}
         uint8_t record[64],payload[36];ipc::IndicatorRequest request{};
@@ -162,7 +170,7 @@ private:
         Channel* selected=nullptr;
         for(uint32_t i=0;i<count_;++i)if(states_[i].state.settings().id==request.channel){selected=&states_[i];break;}
         if(!selected){fault_=true;return;}
-        uint32_t rails=0;
+        rails=0;
         last_diag_={};
         const auto& logical=selected->state.settings().range;
         const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
@@ -192,11 +200,6 @@ private:
             return bt::Capture::Complete;
         };
         if(!bt::serve(producer_,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
-            fault_=true;return;
-        }
-        if(diag::valid(last_diag_)){
-            if(!diag::publish(shared_memory.bb_data.data,512,next,last_diag_)){fault_=true;return;}
-        }else if(rails&&!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,next,rails,true,true)){
             fault_=true;return;
         }
         selected->cursor=bp::advance(slice,logical.stop);

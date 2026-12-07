@@ -30,7 +30,10 @@ inline bool tone_ready(volatile uint8_t* b,size_t extent,w::Identity id){
     uint8_t status=0,request[64];
     if(!rf_diag::completion_status(wire,id,status)||status!=uint8_t(w::Status::Complete))return false;
     if(wire.snapshot(w::Kind::Request,id,request,sizeof request))return true;
-    // Same serialized retired record, no second completion snapshot.
+    // Only a valid Complete with either a clean ADC retirement or an
+    // explicit empty retirement permits tone. Original request path retained.
+    if(rf_diag::read_slot(b,extent,rf_diag::empty_marker,request))
+        return rf_diag::empty_valid(request,id,status);
     rf_diag::Stats raw{};
     return rf_diag::read_slot(b,extent,0xaa,request)&&rf_diag::decode_stats(request,id,raw)&&!raw.rails;
 }
@@ -72,18 +75,28 @@ inline uint16_t overload_count(volatile uint8_t* b,size_t extent,w::Identity id)
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
-inline uint16_t collect_measurement(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t rate,rf_diag::Stats& raw){
-    raw.rate=0;
-    if(!b||extent!=512||!id.epoch||!id.transaction)return 0;
+inline bool collect_retired(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t rate,rf_diag::Stats& raw,uint16_t& rails){
+    raw.rate=0;rails=0;
+    if(!b||extent!=512||!w::valid(id))return false;
     const uint8_t marker=b[w::window_offset+w::request_offset];
-    if(marker!=0xaa&&marker!=0xa9)return 0;
+    if(marker!=0xaa&&marker!=0xa9&&marker!=rf_diag::empty_marker)return false;
     w::SharedWindow wire(b,extent);
     uint8_t status=0,p[size];
-    if(!rf_diag::completion_status(wire,id,status)||
-       (status!=uint8_t(w::Status::Complete)&&status!=uint8_t(w::Status::NoData))||
-       !rf_diag::read_slot(b,extent,marker,p))return 0;
-    if(marker==0xa9)return status==uint8_t(w::Status::NoData)?decode_overload(p,id):0;
-    if(!rf_diag::decode_stats(p,id,raw)||raw.rate!=rate){raw.rate=0;return 0;}
-    return uint16_t(raw.rails);
+    if(!rf_diag::completion_status(wire,id,status)||status==uint8_t(w::Status::Fault)||
+       !rf_diag::read_slot(b,extent,marker,p))return false;
+    if(marker==rf_diag::empty_marker)return rf_diag::empty_valid(p,id,status);
+    if(marker==0xa9){
+        if(status!=uint8_t(w::Status::NoData))return false;
+        rails=decode_overload(p,id);return rails!=0;
+    }
+    if((status!=uint8_t(w::Status::Complete)&&status!=uint8_t(w::Status::NoData))||
+       !rf_diag::decode_stats(p,id,raw)){raw.rate=0;return false;}
+    if(raw.rate!=rate){raw.rate=0;return true;}
+    rails=uint16_t(raw.rails);return true;
+}
+// Compatibility helper for the existing diagnostic-only HOST tests.
+inline uint16_t collect_measurement(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t rate,rf_diag::Stats& raw){
+    uint16_t rails=0;
+    return collect_retired(b,extent,id,rate,raw,rails)?rails:0;
 }
 }

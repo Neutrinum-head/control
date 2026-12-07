@@ -1,48 +1,58 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "private_codec.hpp"
+#include "rf_diag.hpp"
 namespace neptun_indicator::rx_mailbox {
 namespace w=neptun_ipc;
-// INDICATOR-private, after all setup ACKs have been cleared. Not CORE IPC
-// or NIP. Single owner per direction; only M0 clears a retired record.
-constexpr unsigned offset=256,bytes=24;
-constexpr uint8_t request=0xb1,done=0xb2;
+// Phase multiplexing, confined to the negotiated CORE upper half.
+// M0: current Request is committed, previous Completion has been consumed.
+// M4: read delay before capture; producer overwrites this slot with its
+// normal Completion. M4 then publishes a retired Request ONLY after
+// physical quiescence. M0 does not trust notification alone.
+constexpr unsigned offset=w::window_offset+w::completion_offset;
+constexpr unsigned bytes=w::completion_bytes;
+constexpr uint8_t request=0xb1;
+static_assert(bytes==32&&offset==480&&offset+bytes==512,"CORE slot layout");
+static_assert(w::window_offset+w::request_offset+w::request_bytes<=offset,"no Request overlap");
 #if defined(__ARM_ARCH_6M__)
 #define NEPTUN_RX_SHARED __attribute__((noipa))
 #else
 #define NEPTUN_RX_SHARED
 #endif
 NEPTUN_RX_SHARED inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay){
-    if(!b||!id.epoch||!id.transaction)return false;
+    if(!b||!id.epoch||!id.transaction||marker!=request)return false;
     uint8_t r[bytes];
     if(!private_codec::snapshot(b+offset,r,bytes,marker))return false;
     const auto d=private_codec::get32(r+16);
-    if(r[0]!=marker||r[1]!='N'||r[2]!='R'||r[3]!=1||
+    if(r[0]!=request||r[1]!='N'||r[2]!='R'||r[3]!=1||
        private_codec::get32(r+4)!=id.transaction||private_codec::get64(r+8)!=id.epoch||
-       d>200||private_codec::get32(r+20)!=private_codec::checksum(r+1,19))return false;
+       d>200||private_codec::get32(r+20)||private_codec::get32(r+24)||
+       private_codec::get32(r+28)!=private_codec::checksum(r+1,27))return false;
     delay=uint16_t(d);return true;
 }
 NEPTUN_RX_SHARED inline bool publish(volatile uint8_t* b,w::Identity id,uint16_t delay){
     if(!b||!id.epoch||!id.transaction||delay>200)return false;
+    w::SharedWindow wire(b,512);
+    uint8_t req[w::request_bytes];
+    if(!wire.snapshot(w::Kind::Request,id,req,sizeof req))return false;
     auto* p=b+offset;
-    for(unsigned i=0;i<bytes;++i)if(p[i])return false;
-    uint8_t r[bytes];r[0]=request;r[1]='N';r[2]='R';r[3]=1;
+    uint8_t r[bytes];
+    if(id.transaction==1){
+        for(unsigned i=0;i<bytes;++i)if(p[i])return false;
+    }else{
+        if(!wire.snapshot(w::Kind::Completion,{id.epoch,id.transaction-1},r,sizeof r)||
+           r[24]==uint8_t(w::Status::Fault))return false;
+    }
+    r[0]=request;r[1]='N';r[2]='R';r[3]=1;
     private_codec::put32(r+4,id.transaction);private_codec::put64(r+8,id.epoch);
-    private_codec::put32(r+16,delay);private_codec::put32(r+20,private_codec::checksum(r+1,19));
+    private_codec::put32(r+16,delay);private_codec::put32(r+20,0);private_codec::put32(r+24,0);
+    private_codec::put32(r+28,private_codec::checksum(r+1,27));
     private_codec::publish(p,r,bytes);return true;
 }
-NEPTUN_RX_SHARED inline bool finish(volatile uint8_t* b,w::Identity id){
-    uint16_t delay;
-    if(!read(b,id,request,delay))return false;
-    w::shared_barrier();b[offset]=done;w::shared_barrier();return true;
-}
-// Only a hint for deciding when to run full retirement validation.
-inline bool done_hint(const volatile uint8_t* b){return b&&b[offset]==done;}
-NEPTUN_RX_SHARED inline bool clear(volatile uint8_t* b,w::Identity id){
-    uint16_t delay;if(!read(b,id,done,delay))return false;
-    b[offset]=0;w::shared_barrier();
-    for(unsigned i=1;i<bytes;++i)b[offset+i]=0;
-    w::shared_barrier();return true;
+// Marker is only a wake-up hint. Full retirement and CORE validation follow.
+inline bool done_hint(const volatile uint8_t* b){
+    if(!b)return false;
+    const auto marker=b[w::window_offset+w::request_offset];
+    return marker==0xaa||marker==0xa9||marker==rf_diag::empty_marker;
 }
 #undef NEPTUN_RX_SHARED
 }

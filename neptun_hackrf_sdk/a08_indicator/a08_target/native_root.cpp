@@ -333,21 +333,22 @@ private:
     __attribute__((noipa)) bool finish_capture(bool publish,bool recovered=false){
         const uint32_t started=chTimeNow();
         const auto id=controller_.transaction_identity();
-        uint16_t delay;
-        if(!image_idle()||!mb::read(shared_memory.bb_data.data,id,mb::done,delay))return false;
+        if(!image_idle())return false;
         uint64_t now;
         if(!clock_now(now)){fail_live();return false;}
         const size_t j=tuned_index_;const auto& e=entries_[j];auto& state=runtime_[j];
         const auto& s=e.settings;const auto slice=tuned_slice_;const auto rate=tuned_rate_;
         // Snapshot the retired request before collect may emit a tone ACK.
-        const uint16_t measured_rails=publish?
-            aa::collect_measurement(shared_memory.bb_data.data,512,id,rate,state.diag):0;
+        uint16_t measured_rails=0;
+        rd::Stats discarded{};
+        if(!aa::collect_retired(shared_memory.bb_data.data,512,id,rate,publish?state.diag:discarded,measured_rails))
+            return false;
         if(!controller_.pending_sound(publish&&s.audio)){fail_live();return false;}
         // Submission is an oldest bound on capture time, including any
         // deferred settling. No subtraction of unrelated M4/M0 clocks.
         const bool fresh=controller_.collect(true,{true,capture_begin_},now,s.max_age_us);
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
-        if(controller_.pending()||!mb::clear(shared_memory.bb_data.data,id)){fail_live();return false;}
+        if(controller_.pending()){fail_live();return false;}
         if(!publish){tuned_=false;return true;}
         if(fresh)cr::project(state.record,controller_.view());else state.record=empty_record();
         state.rails=fresh?0:measured_rails;

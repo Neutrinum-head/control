@@ -41,6 +41,30 @@ inline bool completion_status(const w::SharedWindow& wire,w::Identity id,uint8_t
     if(!wire.snapshot(w::Kind::Completion,id,done,sizeof done))return false;
     status=done[24];return true;
 }
+// A distinct empty retirement record carries the qualified identity and
+// status when no ADC/overload record exists. No hardware inference here:
+// the serialized M4 owner must establish physical quiescence first.
+constexpr uint8_t empty_marker=0xad;
+inline bool empty_valid(const uint8_t (&p)[64],w::Identity id,uint8_t status){
+    if(p[0]!=empty_marker||!w::valid(id)||!w::status_valid(status)||
+       status==uint8_t(w::Status::Fault)||p[4]!=status||
+       !private_codec::retired_header(p,id,'R'))return false;
+    for(unsigned i=5;i<8;++i)if(p[i])return false;
+    for(unsigned i=20;i<60;++i)if(p[i])return false;
+    return true;
+}
+inline bool publish_empty(volatile uint8_t* b,size_t extent,w::Identity id){
+    if(!b||extent!=512)return false;
+    w::SharedWindow wire(b,extent);
+    uint8_t status=0,p[64];
+    if(!completion_status(wire,id,status)||status==uint8_t(w::Status::Fault)||
+       !wire.snapshot(w::Kind::Request,id,p,sizeof p))return false;
+    for(unsigned i=0;i<64;++i)p[i]=0;
+    p[0]=empty_marker;p[1]='N';p[2]='R';p[3]=1;p[4]=status;
+    private_codec::put32(p+8,id.transaction);private_codec::put64(p+12,id.epoch);
+    private_codec::put32(p+60,private_codec::checksum(p+1,59));
+    write_slot(b,p);return true;
+}
 inline bool completion(const w::SharedWindow& wire,w::Identity id){
     uint8_t status=0;
     return completion_status(wire,id,status)&&
