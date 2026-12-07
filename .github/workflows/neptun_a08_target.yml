@@ -222,27 +222,24 @@ jobs:
           assert len(blob) == report["combined"]["ppma_bytes"] <= 65536
           out = Path("hardware_audit")
           out.mkdir()
-          name = "neptun_indicator_a08_rc1_f7.ppma"
+          name = "neptun_indicator_f8_f17_dev.ppma"
           (out/name).write_bytes(blob)
           (out/"SHA256SUMS.txt").write_text(digest+"  "+name+"\n")
           shutil.copyfile("evidence/A08_combined_report.json", out/"A08_combined_report.json")
           (out/"READ_ME.txt").write_text(
-            "NEPTUN INDICATOR A08-RC1 F7 — combined bench candidate only\n"
-            "Exact F7 binary from current static-qualified build, digest above.\n"
-            "Mayhem PRALINE n_261104 only. HARDWARE NOT TESTED. Not a final release.\n"
-            "Copy only PPMA to /APPS with device powered off; preserve old apps.\n"
-            "Cable-fed generator, external 30 dB attenuation, Bias-T OFF, no antenna.\n"
-            "PROFILE > ADD CHANNEL > MANUAL > ON > MUT > APPLY; default 99.9-100.1 MHz.\n"
-            "SCALE LOW/HIGH independent; CAL ZERO CH accepts only last qualified single-slice MANUAL run with at least 32 valid observations, user must connect 50-ohm termination before run. Active profile autosave to two versioned SD files and last-valid recovery; VOL encoder uses native volume API. Named profile library, global calibration and dBm calibration remain incomplete. Logical bands auto split into physical slices; ~ marks scanning. AVG shows last measured slice, ACT holds observed peaks; MIN BW means effective filter wider than requested. Direct IIR LP4, finite 2048-sample blocks, filter warmup excluded; short pulses outside valid capture may be missed. SET: RF/DSP/SCALE/LAST DIAG/TIMING/CAL; changes while stopped; compare 50-ohm terminator, 5/10/20 MS/s, gains, DC AUTO/OFF/OFFSET, averaging, OVL recovery, START/STOP and sound.\n"
-            "Stop immediately on panic, hang, unexpected tone, or failure to retire.\n"
-            "Known gaps: AUTO/GUARD learning, persistent profile library, continuous DMA, parallel channel filters, exact sub-19.532kHz selectivity, manual LPF, complete timing/threshold/audio modes; LAST DIAG is stopped snapshot only.\n"
-            "Do not report these missing functions as PASS.\n")
-          print("A08_F7_STATIC_PACKAGE",len(blob),digest)
+            "NEPTUN INDICATOR F8-F17 DEVELOPMENT STATIC CANDIDATE\n"
+            "Not a completed F17 release and NOT FOR HARDWARE AUDIT.\n"
+            "Mayhem PRALINE n_261104; static qualification only.\n"
+            "Implemented candidate: ten profile banks, six disabled-by-default slots, separate general A/B settings, independent menu routes.\n"
+            "Incomplete: persisted channel ATT/auto range, full automatic rate, absolute dBm calibration and ATT correction, display options, protected reset, asynchronous RX.\n"
+            "Legacy NIP format remains unchanged; legacy profiles exceeding six channels are not truncated.\n"
+            "Do not replace the qualified F16-F2 device image with this development candidate.\n")
+          print("A08_F17_DEV_STATIC_PACKAGE",len(blob),digest)
           PY
-      - name: Upload combined hardware audit package (not production release)
+      - name: Upload static development evidence (not hardware audit release)
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_A08_RC1_F7
+          name: NEPTUN_A08_F17_DEV_STATIC_NOT_FOR_HW
           path: hardware_audit/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
