@@ -407,7 +407,7 @@ private:
     unsigned active_bank_{1};uint32_t active_revision_{0};
     bool history_full_{false},archive_view_{false};
     unsigned archive_file_{0},archive_row_{0},archive_rows_{0};
-    unsigned visible_page_{5};
+    unsigned visible_page_{6};
     hunter_bench::ActiveSettings active_scratch_[2]{};
     uint8_t active_bytes_[hunter_bench::active_bytes]{};
     const char* live_block_reason() const;
@@ -481,22 +481,17 @@ private:
     Button remove_ignore_{{120,228,112,28},"REMOVE"};
     Button set_{{120,260,54,26},"SET"};
     Button apply_{{120,260,54,26},"APPLY"};
-    Button save_{{4,228,54,28},"SAVE"};
-    Button load_{{62,228,54,28},"LOAD"};
-    Button csv_{{120,228,54,28},"ARCH"};
+    Button panel_a_{{4,228,54,28},"SAVE"};
+    Button panel_b_{{62,228,54,28},"LOAD"};
+    Button panel_c_{{120,228,54,28},"ARCH"};
+    Button panel_d_{{178,228,58,28},"CLR"};
     Button detail_{{4,260,54,26},"DETAIL"};
-    Button check_{{120,228,54,28},"CHECK"};
-    Button clear_{{178,228,58,28},"CLR"};
     Button browse_{{120,260,54,26},"SD"};
-    Button file_prev_{{4,228,54,28},"FILE-"};
-    Button file_next_{{62,228,54,28},"FILE+"};
-    Button row_prev_{{120,228,54,28},"ROW-"};
-    Button row_next_{{178,228,58,28},"ROW+"};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
 };
 M4LabView::M4LabView(NavigationView& nav){
     add_children({&preview_header,&range_,&panorama,&frame_line,&event_list_,&status,&note,&field_,&saved_,
-                  &settings_,&log_panel_,&ignore_list_,&detail_panel_,&panel_message_,&start_button,&stop_button,&log_,&cancel_,&ignore_,&add_ignore_,&remove_ignore_,&set_,&apply_,&save_,&load_,&csv_,&clear_,&detail_,&check_,&browse_,&file_prev_,&file_next_,&row_prev_,&row_next_});
+                  &settings_,&log_panel_,&ignore_list_,&detail_panel_,&panel_message_,&start_button,&stop_button,&log_,&cancel_,&ignore_,&add_ignore_,&remove_ignore_,&set_,&apply_,&panel_a_,&panel_b_,&panel_c_,&panel_d_,&detail_,&browse_});
     draft_=channel_;
     volatile hunter_bench::Profile* initial=&profile_;
     initial->start_khz=channel_.start_khz;initial->stop_khz=channel_.stop_khz;
@@ -512,17 +507,12 @@ M4LabView::M4LabView(NavigationView& nav){
     cancel_.on_select=[this](Button&){close_panel();};
     set_.on_select=[this](Button&){open_settings();};
     apply_.on_select=[this](Button&){apply();};
-    save_.on_select=[this](Button&){save_profile();};
-    load_.on_select=[this](Button&){load_profile();};
-    csv_.on_select=[this](Button&){save_csv();};
-    clear_.on_select=[this](Button&){clear_history();};
     detail_.on_select=[this](Button&){open_detail();};
-    check_.on_select=[this](Button&){check_profile();};
     browse_.on_select=[this](Button&){browse_archive();};
-    file_prev_.on_select=[this](Button&){move_archive(-1,0);};
-    file_next_.on_select=[this](Button&){move_archive(1,0);};
-    row_prev_.on_select=[this](Button&){move_archive(0,-1);};
-    row_next_.on_select=[this](Button&){move_archive(0,1);};
+    panel_a_.on_select=[this](Button&){if(archive_view_)move_archive(-1,0);else if(setup_)save_profile();};
+    panel_b_.on_select=[this](Button&){if(archive_view_)move_archive(1,0);else if(setup_)load_profile();};
+    panel_c_.on_select=[this](Button&){if(archive_view_)move_archive(0,-1);else if(setup_)check_profile();else if(log_view_)save_csv();};
+    panel_d_.on_select=[this](Button&){if(archive_view_)move_archive(0,1);else if(log_view_)clear_history();};
     restore_active();refresh();
 }
 void M4LabView::sync_run_button(){
@@ -533,12 +523,15 @@ void M4LabView::sync_run_button(){
     set_.hidden(other||live_running_);apply_.hidden(!setup_);
     ignore_.hidden(other||live_running_);
     add_ignore_.hidden(!ignore_view_);remove_ignore_.hidden(!ignore_view_);
-    save_.hidden(!setup_);load_.hidden(!setup_);
-    csv_.hidden(!log_view_);clear_.hidden(!log_view_);detail_.hidden(!log_view_);check_.hidden(!setup_);
-    browse_.hidden(!log_view_);file_prev_.hidden(!archive_view_);file_next_.hidden(!archive_view_);row_prev_.hidden(!archive_view_);row_next_.hidden(!archive_view_);
-    const unsigned page=setup_?1u:log_view_?2u:ignore_view_?3u:detail_view_?4u:0u;
+    detail_.hidden(!log_view_);browse_.hidden(!log_view_);
+    const unsigned page=setup_?1u:log_view_?2u:ignore_view_?3u:archive_view_?5u:detail_view_?4u:0u;
     if(visible_page_==page)return;
     visible_page_=page;
+    panel_a_.hidden(!setup_&&!archive_view_);panel_b_.hidden(!setup_&&!archive_view_);
+    panel_c_.hidden(!setup_&&!log_view_&&!archive_view_);panel_d_.hidden(!log_view_&&!archive_view_);
+    if(setup_||archive_view_){panel_a_.set_text(archive_view_?"FILE-":"SAVE");panel_b_.set_text(archive_view_?"FILE+":"LOAD");}
+    if(setup_||log_view_||archive_view_)panel_c_.set_text(archive_view_?"ROW-":setup_?"CHECK":"ARCH");
+    if(log_view_||archive_view_)panel_d_.set_text(archive_view_?"ROW+":"CLR");
     range_.hidden(other);panorama.hidden(other);frame_line.hidden(other);
     event_list_.hidden(other);event_list_.enable(!other);
     status.hidden(other);note.hidden(other);field_.hidden(other);saved_.hidden(other);
@@ -812,7 +805,7 @@ void M4LabView::browse_archive(){
     if(live_running_||!log_view_)return;
     archive_view_=true;log_view_=false;detail_view_=true;archive_row_=0;
     archive_file_=archived_count_?archived_file_no_:file_no_?file_no_-1u:0u;
-    refresh();read_archive();file_next_.focus();
+    refresh();read_archive();panel_b_.focus();
 }
 void M4LabView::move_archive(int file_delta,int row_delta){
     if(live_running_||!archive_view_)return;
