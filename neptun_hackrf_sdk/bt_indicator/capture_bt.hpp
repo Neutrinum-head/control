@@ -9,6 +9,7 @@ constexpr int16_t fir[taps]={-10,-20,-30,-38,-42,-39,-26,0,39,87,136,176,193,174
 struct CaptureLevel {
     uint32_t hits=0, sum=0, peak=0;
     bool clipped=false;
+    uint16_t rf_peak=0;
 };
 inline int32_t round_q15(int32_t x) noexcept {
     return x>=0?(x+16384)/32768:-((-x+16384)/32768);
@@ -28,6 +29,8 @@ CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
         }
     }
     SyncLevel level{};
+    uint32_t rf_sum=0;
+    unsigned rf_count=0;
     for(unsigned n=taps-1;n<raw_samples;n+=5){
         int32_t i=0,q=0;
         for(unsigned k=0;k<taps;++k){
@@ -37,6 +40,12 @@ CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
         i=round_q15(i);q=round_q15(q);
         if(i<=-128||i>=127||q<=-128||q>=127){
             out={};out.clipped=true;return out;
+        }
+        rf_sum+=static_cast<uint32_t>(i*i+q*q);
+        if(++rf_count==16u){
+            const uint32_t mean=(rf_sum+8u)/16u;
+            if(mean>out.rf_peak)out.rf_peak=static_cast<uint16_t>(mean);
+            rf_sum=0;rf_count=0;
         }
         if(detector.push({static_cast<int8_t>(i),static_cast<int8_t>(q)},level)){
             ++out.hits;out.sum+=level.sum;
