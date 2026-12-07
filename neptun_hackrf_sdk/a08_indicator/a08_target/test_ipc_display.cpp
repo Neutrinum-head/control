@@ -23,7 +23,7 @@ int main(){
         for(unsigned mask=0;mask<128;++mask){
             r.valid_mask=mask;
             const auto result=map_compact(true,wire::Status::Complete,r,1,2,7,2,{true,99000},compact);
-            const bool ready=(!(mask&16)||(mask&1))&&(!(mask&32)||(mask&2));
+            const bool ready=mask&&(!(mask&16)||(mask&1))&&(!(mask&32)||(mask&2));
             if(!ready){assert(result==Outcome::Invalid&&compact.quality()!=channel::Quality::Fresh&&compact.row.flags==0);continue;}
             assert(result==Outcome::Ready&&compact.end_us==99000&&compact.quality()==channel::Quality::Fresh);
             assert(compact.primary_unit==(unit==1?screen::Unit::Dbfs:screen::Unit::RelativeDb));
