@@ -105,7 +105,12 @@ private:
         peak_.update(o,settings_.peak);
         if(settings_.mode==Mode::Auto)background_.update(o,settings_.background);
         if(settings_.mode==Mode::Guard&&learning_)reference_.learn(o);
-        Snapshot next{};
+        // Only hysteresis reads the preceding bars. Save those fields before
+        // writing the new observation directly into the serialized state.
+        const Bar previous_avg=continuous?last_.avg_bar:Bar{};
+        const Bar previous_act=continuous?last_.act_bar:Bar{};
+        auto& next=last_;
+        next={};
         next.quality=Quality::Fresh;next.continuous=continuous;
         next.sequence=sequence_;next.end_us=end_us_;
         next.background_ready=background_.power()>0;
@@ -122,14 +127,14 @@ private:
         }
         if(settings_.mode==Mode::Guard)next.comparison=reference_.compare(o,settings_.comparison);
         if constexpr(MayBeContinuous){
-            next.avg_bar=led(next.display_avg,settings_.avg_scale,continuous?last_.avg_bar:Bar{});
-            next.act_bar=led(next.act,settings_.act_scale,continuous?last_.act_bar:Bar{});
+            next.avg_bar=led(next.display_avg,settings_.avg_scale,previous_avg);
+            next.act_bar=led(next.act,settings_.act_scale,previous_act);
         }else{
             next.avg_bar=led_fresh(next.display_avg,settings_.avg_scale);
             next.act_bar=led_fresh(next.act,settings_.act_scale);
         }
         if(settings_.audio)next.level_tone=compact_math::tone(next.display_avg,settings_.tone_scale);
-        last_=next;return Publish::Accepted;
+        return Publish::Accepted;
     }
 public:
     // Borrow the latest fresh observation only while the serialized owner

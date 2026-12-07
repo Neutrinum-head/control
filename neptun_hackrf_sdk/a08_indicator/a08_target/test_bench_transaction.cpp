@@ -262,7 +262,7 @@ int main(){
         ++exact_checks;
     }
     // Full producer/client transactions exercise the actual native branch
-    // (including ACT override, no-data, DMA error and retirement semantics).
+    // (including ACT peak correction, no-data, DMA error and retirement semantics).
     unsigned transaction_checks=0;
     for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
         uint8_t legacy_bytes[512]{},native_bytes[512]{};
@@ -310,6 +310,20 @@ int main(){
         }
         assert(ls.set_running(false)&&ns.set_running(false)&&!ns.fresh_snapshot(512000));
     }
+    unsigned shared_policy_checks=0;
+    for(unsigned k=0;k<=65536;++k){
+        const double held=double(k%1024)/8;
+        const double target=double((k*7)%1024)/8;
+        const double elapsed=double(k%8192)/8192;
+        const double release=0.001+double(k%31)/8;
+        const double expected=target+(held-target)*cm::exp(-elapsed/release);
+        assert(cm::bits(expected)==cm::bits(cm::decay_toward(target,held,elapsed,release)));
+        const policy::Response r{release,release*2};
+        const double smooth=held+(target-held)*(-cm::expm1(-elapsed/(target>held?r.rise:r.fall)));
+        assert(cm::bits(smooth)==cm::bits(target_policy::smooth(held,target,elapsed,r)));
+        shared_policy_checks+=2;
+    }
+    std::printf("A08_M4_F4_SHARED_POLICY_REFERENCE_PASS checks=%u\n",shared_policy_checks);
     std::printf("A08_M4_F3_NATIVE_TRANSACTION_REFERENCE_PASS checks=%u\n",transaction_checks);
     std::printf("A08_M4_F2_EXACT_REFERENCE_PASS checks=%u\n",exact_checks);
     std::printf("A08_FINITE_DIRECT_WIRE_REFERENCE_PASS checks=%u\n",finite_checks);

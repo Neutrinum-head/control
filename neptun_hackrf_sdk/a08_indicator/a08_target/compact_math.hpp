@@ -55,6 +55,11 @@ NEPTUN_MATH_SHARED inline double log(double x){
     return (e*0.69314718036912381649+y)+e*1.90821492927058770002e-10;
 }
 NEPTUN_MATH_SHARED inline double log10(double x){return compact_math::log(x)*0.43429448190325182765;}
+// Identical release law for observation peak and wall-clock pulse peak.
+// Keep multiplication and subtraction order; do not change to an FMA.
+NEPTUN_MATH_SHARED inline double decay_toward(double target,double held,double elapsed,double release){
+    return target+(held-target)*compact_math::exp(-elapsed/release);
+}
 #undef NEPTUN_MATH_SHARED
 inline Level dbfs(double p){
     if(!std::isfinite(p)||p<0)return {};

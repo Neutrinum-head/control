@@ -42,7 +42,7 @@ struct PulseMemory {
             const double age=double(now-peak_us)*1e-6;
             const double dt=double(now-last_us)*1e-6;
             const double release=std::min(dt,std::max<double>(0.0,age-cfg.peak.hold));
-            held=excess+(held-excess)*pulse_decay(release/cfg.peak.release);
+            held=compact_math::decay_toward(excess,held,release,cfg.peak.release);
         }
         last_us=now;valid=true;return held;
     }

@@ -18,6 +18,10 @@ inline bool can_decimate(uint64_t width,uint32_t rate,int32_t shift){
 }
 struct Section {
     float b{},a1{},a2{},i1{},i2{},q1{},q2{};
+    // Both cascaded sections use one implementation with distinct damping.
+#if defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
     void setup(float k,float damping){
         const float k2=k*k, norm=1/(1+damping*k+k2);
         b=k2*norm;a1=2*(k2-1)*norm;a2=(1-damping*k+k2)*norm;

@@ -14,7 +14,7 @@ using policy::Peak;
 using policy::usable;
 using policy::valid;
 inline double smooth(double old,double value,double dt,Response r) {
-    return old+(value-old)*(-compact_math::expm1(-dt/(value>old?r.rise:r.fall)));
+    return compact_math::follow(old,value,dt,{r.rise,r.fall});
 }
 
 inline Relative relative(double value,double reference) {
@@ -92,7 +92,7 @@ public:
         const double held=o.seconds<peak_.remaining?o.seconds:peak_.remaining;
         peak_.remaining-=held;
         const double decay=o.seconds-held;
-        peak_.value=o.activity+(peak_.value-o.activity)*compact_math::exp(-decay/c.release);
+        peak_.value=compact_math::decay_toward(o.activity,peak_.value,decay,c.release);
         return true;
     }
 private:
