@@ -153,7 +153,7 @@ private:
         audio_ready_=audio_.acquire(prior,stopped);return audio_ready_;
     }
     __attribute__((noipa)) bool image_idle()const{
-        return shared_memory.baseband_ready==owned_&&shared_memory.baseband_message==nullptr&&
+        return baseband::is_image_running()==owned_&&shared_memory.baseband_ready==owned_&&shared_memory.baseband_message==nullptr&&
             !shared_memory.m4_panic_msg[0]&&!shared_memory.request_m4_performance_counter;
     }
     __attribute__((noipa)) void fail_live(){
@@ -250,7 +250,7 @@ private:
         }
         baseband::shutdown();
         neptun_ipc::shared_barrier();
-        const bool retired=!shared_memory.baseband_ready&&!shared_memory.baseband_message&&
+        const bool retired=!baseband::is_image_running()&&!shared_memory.baseband_ready&&!shared_memory.baseband_message&&
             !shared_memory.m4_panic_msg[0]&&ps::Window(shared_memory.bb_data.data,512).empty();
         if(!audio_.release(retired)||!retired||
            !controller_.observe({controller_.epoch(),resources,0,resources,resources})||!controller_.close()){
