@@ -24,7 +24,7 @@
 #include <algorithm>
 #include "local_button.cpp"
 #include "native_view.cpp"
-#include "native_profile.cpp"
+#include "/sdk/a08_indicator/a08_target/native_profile.hpp"
 namespace ui::external_app::neptun_indicator {
 #define NEPTUN_REGISTERED_OWNER 1
 #include "/sdk/a08_indicator/a08_target/native_ipc.cpp"
@@ -363,9 +363,7 @@ private:
         if(owned_){if(settings)set_profile("STOP BEFORE SET",running_);return;}
         if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
         const ProfileActions actions{this,stopped,finished};
-        if(settings&&active_.count)
-            show_owned(nav_,new RfMenu(editor_,active_,actions,index,diagnostics_,last_band_,noise_));
-        else show_owned(nav_,new NativeProfile(nav_,editor_,active_,actions,index));
+        show_owned(nav_,new ConfigMenu(nav_,editor_,active_,actions,index,diagnostics_,last_band_,noise_,settings));
     }
     void dispatch_request(Command c,unsigned slot){
         const size_t j=page_+slot;

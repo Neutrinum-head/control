@@ -72,6 +72,19 @@ int main(){
     check(e.commit(active,false)==p::Result::Running,"reset stopped only");
     check(e.commit(active,true)==p::Result::Ok&&active.count==7&&active.name.text()=="NEW"&&
           a[0].lna==16&&!a[0].enabled&&a[0].settings.id==saved.settings.id,"reset commit");
+    // Unified CONFIG edits the one isolated draft across pages.
+    check(e.begin(active,b,10,lo,hi)==p::Result::Ok,"config begin");
+    const auto old_range=a[0].settings.range;
+    b[0].settings.range.start=b[0].settings.range.stop;
+    b[0].lna=32;b[0].settings.audio=true;
+    check(e.commit(active,true)==p::Result::Invalid&&a[0].lna==16&&a[0].settings.range.start==old_range.start,"invalid intermediate range");
+    b[0].settings.range.start=old_range.start;
+    check(e.commit(active,true)==p::Result::Ok&&a[0].lna==32&&a[0].settings.audio,"cross page commit");
+    p::Entry empty_entries[2]{},empty_draft[2]{};
+    p::Profile empty{};empty.name.assign("P2");empty.generation=5;empty.revision=1;empty.entries=empty_entries;empty.capacity=2;
+    check(e.begin(empty,empty_draft,2,lo,hi)==p::Result::Ok&&e.rename("EMPTY BANK")==p::Result::Ok,"empty config rename");
+    check(e.append(entry(1))==p::Result::Ok&&e.remove(0)==p::Result::Ok&&e.append(entry(2))==p::Result::Ok,"empty config add remove");
+    check(e.commit(empty,true)==p::Result::Ok&&empty.count==1&&empty.name.text()=="EMPTY BANK","empty config commit");
     active.revision=UINT64_MAX;
     check(e.begin(active,b,10,lo,hi)==p::Result::Ok&&e.commit(active,true)==p::Result::Exhausted,"revision exhaustion");
     e.cancel();

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "native_profile.hpp"
+#include "ui_receiver.hpp"
+#include "ui_textentry.hpp"
 // One reusable native menu, editing only the existing stopped-profile draft.
 // Raw diagnostics show the last completed block, never a live value after STOP.
 namespace ui::external_app::neptun_indicator {
 namespace bp=neptun_indicator::band_plan;
 namespace rd=neptun_indicator::rf_diag;
+void show_owned(NavigationView&,View*);
 // Explicit app-owned bytes, not a compiler-generated pointer table.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_labels"),used))
 static const char rf_labels[]=
@@ -46,11 +50,12 @@ static const char rf_labels[]=
     "CAL MARGIN\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
 static constexpr uint16_t rf_label_offsets[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,374,388,401,413,424};
-class RfMenu final:public LocalRoot {
+class ConfigMenu final:public LocalRoot {
 public:
-    RfMenu(pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
-           const rd::Stats* diag,const int16_t* band,const cal::Noise* noise)
-      :editor_(editor),active_(active),actions_(actions),index_(index),diag_(diag),band_(band),noise_(noise){
+    ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
+           const rd::Stats* diag,const int16_t* band,const cal::Noise* noise,bool rf)
+      :nav_(nav),editor_(editor),active_(active),actions_(actions),index_(index),page_index_(rf?0:6),diag_(diag),band_(band),noise_(noise){
+        if(!editor_.draft()->count)page_index_=6;
         set_style(&normal_);
         header_.as_label();header_.set_parent_rect({4,4,232,16});add_child(&header_);
         for(unsigned i=0;i<6;++i){
@@ -64,11 +69,12 @@ public:
         bind(cancel_,{124,270,112,28},10,false);cancel_.set_text("CANCEL");
         refresh();
     }
-    std::string title() const override {return "NEPTUN RF / DSP";}
-    void focus() override {cancel_.focus();}
+    std::string title() const override {return "n-INDICATOR CONFIG";}
+    void focus() override {finish_input();refresh();cancel_.focus();}
 private:
-    pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
+    NavigationView& nav_;pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
     size_t index_{};unsigned page_index_{};uint32_t calibrated_{};
+    std::string input_;uint8_t pending_{255};
     const rd::Stats* diag_;const int16_t* band_;const cal::Noise* noise_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
@@ -77,8 +83,8 @@ private:
         b.set_parent_rect(r);b.id=id;b.set_style(value?&value_style_:&normal_);
         b.bind_action(this,select,value?rotate:nullptr);add_child(&b);
     }
-    static void select(void* p,LocalButton& b){static_cast<RfMenu*>(p)->action(b.id,1);}
-    static void rotate(void* p,LocalButton& b,int32_t delta){static_cast<RfMenu*>(p)->action(b.id,delta);}
+    static void select(void* p,LocalButton& b){static_cast<ConfigMenu*>(p)->action(b.id,1);}
+    static void rotate(void* p,LocalButton& b,int32_t delta){auto& self=*static_cast<ConfigMenu*>(p);if(self.page_index_<6||(self.page_index_==6&&b.id>=4))self.action(b.id,delta);}
     static int wrap(int v,int delta,int count){return (v+delta%count+count)%count;}
     static int bounded(int v,int delta,int lo,int hi){
         if(delta>hi-lo)delta=hi-lo;if(delta<lo-hi)delta=lo-hi;
@@ -90,6 +96,7 @@ private:
     }
     pe::Entry& item(){return editor_.draft()->entries[index_];}
     bool same_measurement(size_t j)const{
+        if(j>=active_.count||j>=editor_.draft()->count)return false;
         const auto& a=active_.entries[j];const auto& b=editor_.draft()->entries[j];
         return a.settings.id==b.settings.id&&a.settings.mode==b.settings.mode&&
             a.settings.range.start==b.settings.range.start&&a.settings.range.stop==b.settings.range.stop&&
@@ -102,6 +109,7 @@ private:
         auto& e=item();auto& s=e.settings;const auto& d=diag_[index_];
         const bool edit=n<=5||n==10||(n>=12&&n<=17)||n==33;
         b.set_focusable(edit);
+        if(n>=18&&!same_measurement(index_)){b.set_text(n==33?"RF CHANGED":"---");return;}
         if(n>=30){const auto& z=noise_[index_];
             if(n==30||n==31){decimal(b,z.count?(n==30?z.avg:z.act):neptun_indicator::presentation::unavailable);}
             else if(n==32)number(b,z.count);
@@ -136,25 +144,122 @@ private:
         case 28:b.set_text("LAST / NOT LIVE");break;default:b.set_text("SDK AUTO");break;
         }
     }
+    bool has_channel()const{return index_<editor_.draft()->count;}
+    void set_frequency(unsigned field,int64_t hz){
+        if(!has_channel()||hz<0||hz>7000000000LL)return;
+        auto& range=item().settings.range;
+        if(field==2)range.start=hz;else range.stop=hz;
+    }
+    void finish_input(){
+        if(pending_==255)return;
+        const unsigned field=pending_;pending_=255;
+        bool ok=false;
+        if(field==0)ok=editor_.rename(input_)==pe::Result::Ok;
+        else if(has_channel()){
+            if(field==1)ok=item().name.assign(input_);
+            else {int64_t hz=0;ok=pe::parse_hz(input_,hz)&&hz>=0&&hz<=7000000000LL;if(ok)set_frequency(field,hz);}
+        }
+        input_.clear();
+        if(!ok)header_.set_text("INVALID INPUT");
+    }
+    void prompt(unsigned field,bool exact=false){
+        if(field&&!has_channel())return;
+        if(field>=2&&!exact){
+            auto* v=new FrequencyKeypadView(nav_,field==2?item().settings.range.start:item().settings.range.stop);
+            v->on_changed=[this,field](rf::Frequency hz){set_frequency(field,hz);refresh();};
+            show_owned(nav_,v);return;
+        }
+        if(field==0)input_.assign(editor_.draft()->name.text());
+        else if(field==1)input_.assign(item().name.text());
+        else input_=pe::format_hz(field==2?item().settings.range.start:item().settings.range.stop).data;
+        pending_=uint8_t(field);
+        text_prompt(nav_,input_,field<2?31u:19u,field<2?ENTER_KEYBOARD_MODE_ALPHA:ENTER_KEYBOARD_MODE_DIGITS);
+    }
+    __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
+    void identity_row(unsigned i){
+        auto& b=values_[i];const bool has=has_channel();
+        b.set_focusable(i==0||has);
+        switch(i){
+        case 0:labels_[i].set_text("PROFILE NAME");b.set_text(editor_.draft()->name.text());return;
+        case 1:labels_[i].set_text("CHANNEL NAME");if(has)b.set_text(item().name.text());break;
+        case 2:labels_[i].set_text("START (Hz)");if(has)b.set_text(pe::format_hz(item().settings.range.start).data);break;
+        case 3:labels_[i].set_text("STOP (Hz)");if(has)b.set_text(pe::format_hz(item().settings.range.stop).data);break;
+        case 4:labels_[i].set_text("MODE");if(has){const auto mode=item().settings.mode;b.set_text(mode==pe::c::Mode::Manual?"MANUAL":mode==pe::c::Mode::Auto?"AUTO":"GUARD");}break;
+        case 5:labels_[i].set_text("CHANNEL");if(has)b.set_text(item().enabled?"ON":"OFF");break;
+        }
+        if(!has)b.set_text("---");
+    }
+    __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
+    void manage_row(unsigned i){
+        auto& b=values_[i];b.set_focusable(i==0||(has_channel()&&i<5));
+        switch(i){
+        case 0:labels_[i].set_text("ADD CHANNEL");b.set_text("ADD");break;
+        case 1:labels_[i].set_text("REMOVE CHANNEL");b.set_text("REMOVE");break;
+        case 2:labels_[i].set_text("ALL CHANNELS");b.set_text("DEFAULT ALL");break;
+        case 3:labels_[i].set_text("EXACT START Hz");b.set_text("EDIT");break;
+        case 4:labels_[i].set_text("EXACT STOP Hz");b.set_text("EDIT");break;
+        default:labels_[i].set_text("SOUND");b.set_text("SCALE PAGE");break;
+        }
+    }
     void refresh(){
-        const auto* draft=editor_.draft();
-        if(!draft||!draft->count)return;
+        const auto* draft=editor_.draft();if(!draft)return;
         if(index_>=draft->count)index_=0;
-        header_.set_text(item().name.text());
-        page_.set_text(page_index_==0?"RF >":page_index_==1?"DSP >":page_index_==2?"SCALE >":page_index_==3?"LAST DIAG >":page_index_==4?"TIMING >":"CAL >");
-        for(unsigned i=0;i<6;++i){const unsigned n=6*page_index_+i;labels_[i].set_text(label(n));show_value(n,values_[i]);}
+        header_.set_text(draft->count?item().name.text():draft->name.text());
+        page_.set_text(page_index_==0?"RF >":page_index_==1?"DSP >":page_index_==2?"SCALE >":page_index_==3?"LAST DIAG >":page_index_==4?"TIMING >":page_index_==5?"CAL >":page_index_==6?"CHANNEL >":"PROFILE >");
+        for(unsigned i=0;i<6;++i){
+            if(page_index_==6)identity_row(i);
+            else if(page_index_==7)manage_row(i);
+            else {const unsigned n=6*page_index_+i;labels_[i].set_text(label(n));if(has_channel())show_value(n,values_[i]);else{values_[i].set_text("---");values_[i].set_focusable(false);}}
+        }
+    }
+    void add_channel(){
+        const auto* draft=editor_.draft();uint64_t id=1;
+        for(size_t i=0;i<draft->count;++i)if(draft->entries[i].settings.id>=id){
+            if(draft->entries[i].settings.id==UINT64_MAX){header_.set_text("ID EXHAUSTED");return;}
+            id=draft->entries[i].settings.id+1;
+        }
+        pe::Entry e{};e.name.assign("LAB");e.settings.profile_generation=draft->generation;
+        e.settings.id=id;e.settings.max_age_us=1000000;e.settings.range={99900000,100100000};
+        if(editor_.append(e)!=pe::Result::Ok){header_.set_text("CANNOT ADD");return;}
+        index_=draft->count-1;page_index_=6;refresh();
+    }
+    void profile_action(unsigned id,int delta){
+        if(page_index_==7){
+            if(id==0){add_channel();return;}
+            if(!has_channel())return;
+            if(id==1){
+                if(calibrated_){header_.set_text("APPLY CAL FIRST");return;}
+                if(editor_.remove(index_)!=pe::Result::Ok){header_.set_text("CANNOT REMOVE");return;}
+                if(index_>=editor_.draft()->count&&index_)--index_;
+            }else if(id==2){if(editor_.defaults()!=pe::Result::Ok)return;calibrated_=0;}
+            else if(id==3||id==4){prompt(id-1,true);return;}
+            else return;
+        }else{
+            if(id==0){prompt(0);return;}
+            if(!has_channel())return;
+            if(id<4){prompt(id);return;}
+            if(id==4)item().settings.mode=static_cast<pe::c::Mode>(wrap(int(item().settings.mode),delta,3));
+            else if(id==5)item().enabled=!item().enabled;
+        }
+        refresh();
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void action(int id,int delta){
-        const auto* draft=editor_.draft();if(!draft||!draft->count)return;
-        if(id==10){finish_edit(editor_,active_,actions_,false);return;}
+        finish_input();
+        const auto* draft=editor_.draft();if(!draft)return;
+        if(id==10){editor_.cancel();if(actions_.finished)actions_.finished(actions_.context,false);return;}
         if(id==9){
+            if(!actions_.stopped||!actions_.stopped(actions_.context)){header_.set_text("STOP REQUIRED");return;}
             for(size_t j=0;j<draft->count;++j)if((calibrated_&(1u<<j))&&!same_measurement(j)){header_.set_text("CAL RF CHANGED");return;}
-            if(finish_edit(editor_,active_,actions_,true)!=pe::Result::Ok)header_.set_text("INVALID SETTINGS");
+            if(editor_.commit(active_,true)!=pe::Result::Ok){header_.set_text("INVALID SETTINGS");return;}
+            if(actions_.finished)actions_.finished(actions_.context,true);
             return;
         }
-        if(id==6||id==7){index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
-        if(id==8){page_index_=(page_index_+1)%6;refresh();return;}
+        if(id==6||id==7){if(draft->count)index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
+        if(id==8){page_index_=(page_index_+1)%8;refresh();return;}
+        if(id<0||id>=6)return;
+        if(page_index_>=6){profile_action(unsigned(id),delta);return;}
+        if(!has_channel())return;
         auto& e=item();auto& s=e.settings;
         const unsigned n=6*page_index_+id;
         if(n>=12&&n<=15){
