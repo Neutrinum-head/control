@@ -33,9 +33,9 @@ inline bool read_header(const uint8_t (&b)[header_bytes],pe::Profile& p){
 __attribute__((noipa))
 #endif
 inline bool entry(uint8_t (&b)[entry_bytes],const pe::Profile& p,size_t j){
-    const auto& e=p.entries[j];uint8_t packet[ps::bytes];
-    if(!ps::encode(packet,{p.revision,uint32_t(j),uint32_t(p.count),false,e.rf},e.settings,lo,hi))return false;
-    std::memcpy(b,packet,sizeof packet);
+    const auto& e=p.entries[j];
+    static_assert(ps::bytes==256&&entry_bytes>=ps::bytes,"NIP wire prefix");
+    if(!ps::encode_bytes(b,{p.revision,uint32_t(j),uint32_t(p.count),false,e.rf},e.settings,lo,hi))return false;
     std::memcpy(b+256,e.name.bytes,32);
     b[288]=e.name.length;b[289]=e.enabled;b[290]=e.lna;b[291]=e.vga;b[292]=e.amp;
     b[293]=uint8_t(e.settle_ms);b[294]=uint8_t(e.settle_ms>>8);b[295]=0;
@@ -46,10 +46,9 @@ __attribute__((noipa))
 #endif
 inline bool read_entry(const uint8_t (&b)[entry_bytes],pe::Profile& p,size_t j){
     if(b[289]>1||b[292]>1||b[295]||private_codec::get32(b+296)!=private_codec::checksum(b,296))return false;
-    uint8_t packet[ps::bytes];std::memcpy(packet,b,sizeof packet);
     auto& e=p.entries[j];
-    e.rf=ps::identity(packet).rf;
-    if(!ps::decode(packet,{p.revision,uint32_t(j),uint32_t(p.count),false,e.rf},e.settings,lo,hi))return false;
+    e.rf=ps::identity_bytes(b).rf;
+    if(!ps::decode_bytes(b,{p.revision,uint32_t(j),uint32_t(p.count),false,e.rf},e.settings,lo,hi))return false;
     std::memcpy(e.name.bytes,b+256,32);e.name.length=b[288];
     e.enabled=b[289]!=0;e.lna=b[290];e.vga=b[291];e.amp=b[292]!=0;
     e.settle_ms=uint16_t(b[293]|uint16_t(b[294])<<8);

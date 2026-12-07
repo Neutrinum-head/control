@@ -61,15 +61,27 @@ inline bool fill_slots(pe::Profile& p,const General& g){
 }
 // NIG1 wire bytes unchanged: 24-byte payload + 4-byte checksum.
 constexpr size_t general_bytes=28;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+static_assert(std::is_standard_layout<General>::value&&offsetof(General,lna)==0&&
+    offsetof(General,vga)==1&&offsetof(General,amp)==2&&offsetof(General,rate)==3&&
+    offsetof(General,dc)==4&&offsetof(General,average)==5&&offsetof(General,settle_ms)==6&&
+    offsetof(General,external_att_tenths)==8&&offsetof(General,reference)==10&&
+    offsetof(General,bank)==11&&offsetof(General,volume)==12,"NIG1 contiguous field bytes");
+#endif
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
 inline void encode_general(uint8_t (&b)[general_bytes],const General& g,uint32_t rev){
     b[0]='N';b[1]='I';b[2]='G';b[3]=1;private_codec::put32(b+4,rev);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    std::memcpy(b+8,&g,13);
+#else
     b[8]=g.lna;b[9]=g.vga;b[10]=g.amp;b[11]=g.rate;b[12]=g.dc;b[13]=g.average;
     b[14]=uint8_t(g.settle_ms);b[15]=uint8_t(g.settle_ms>>8);
     b[16]=uint8_t(g.external_att_tenths);b[17]=uint8_t(g.external_att_tenths>>8);
-    b[18]=g.reference;b[19]=g.bank;b[20]=g.volume;b[21]=b[22]=b[23]=0;
+    b[18]=g.reference;b[19]=g.bank;b[20]=g.volume;
+#endif
+    b[21]=b[22]=b[23]=0;
     private_codec::put32(b+24,private_codec::checksum(b,24));
 }
 #if defined(__ARM_ARCH_6M__)
@@ -79,10 +91,16 @@ inline bool decode_general(const uint8_t (&b)[general_bytes],General& g,uint32_t
     if(b[0]!='N'||b[1]!='I'||b[2]!='G'||b[3]!=1||b[21]||b[22]||b[23]||
        private_codec::get32(b+24)!=private_codec::checksum(b,24))return false;
     rev=private_codec::get32(b+4);if(!rev)return false;
-    General t{};t.lna=b[8];t.vga=b[9];t.amp=b[10];t.rate=b[11];t.dc=b[12];t.average=b[13];
+    General t{};
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    // Copy only fields, not the tail padding or any object header.
+    std::memcpy(reinterpret_cast<uint8_t*>(&t),b+8,13);
+#else
+    t.lna=b[8];t.vga=b[9];t.amp=b[10];t.rate=b[11];t.dc=b[12];t.average=b[13];
     t.settle_ms=uint16_t(b[14]|uint16_t(b[15])<<8);
     t.external_att_tenths=uint16_t(b[16]|uint16_t(b[17])<<8);
     t.reference=b[18];t.bank=b[19];t.volume=b[20];
+#endif
     if(!valid_general(t))return false;
     g=t;return true;
 }

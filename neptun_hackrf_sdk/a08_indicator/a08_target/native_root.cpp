@@ -87,7 +87,6 @@ private:
     neptun_indicator::native_storage::General general_{};
     bool dirty_{},general_dirty_{};
     size_t page_{},next_{},tuned_index_{};
-    uint64_t cursor_[capacity]{};
     bool owned_{},running_{},rx_enabled_{},tuned_{},audio_ready_{};
     uint32_t saved_rate_{},saved_bandwidth_{};
     int64_t saved_center_{};
@@ -99,14 +98,8 @@ private:
     uint32_t tuned_rate_{};
     systime_t settle_tick_{},last_tick_{chTimeNow()};
     uint64_t local_us_{};
-    model::ViewRecord records_[capacity]{};
-    uint16_t rails_[capacity]{};
-    neptun_indicator::auto_range::State ranges_[capacity]{};
+    ChannelRuntime runtime_[capacity];
     uint8_t reset_pending_{};
-    neptun_indicator::visual_peak::Pair peaks_[capacity]{};
-    cal::Noise noise_[capacity]{};
-    rd::Stats diagnostics_[capacity]{};
-    int16_t last_band_[capacity]{};
     neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
     neptun_audio::AudioClient audio_;
     ctl::Controller controller_{wire_,{this,audio_command}};
@@ -193,7 +186,7 @@ private:
         rx.enable();rx_enabled_=true;
         running_=true;tuned_=false;next_=0;reset_pending_=0;
         clear_diagnostics();
-        for(size_t j=0;j<capacity;++j){cursor_[j]=0;ranges_[j].reset_run();}
+        for(auto& state:runtime_){state.cursor=0;state.range.reset_run();}
         refresh();
     }
     void stop_live(){
@@ -217,7 +210,7 @@ private:
         }
         owned_=false;audio_ready_=false;
         save_profile();
-        for(size_t j=0;j<capacity;++j){clear_reading(j);peaks_[j].reset();}
+        for(size_t j=0;j<capacity;++j){clear_reading(j);runtime_[j].peaks.reset();}
         refresh();
     }
     __attribute__((noipa)) size_t enabled_from(size_t j)const{
@@ -237,7 +230,7 @@ private:
         reset_pending_&=uint8_t(~(1u<<j));return true;
     }
     __attribute__((noipa)) gs::Applied applied_gain(size_t j)const{
-        return gs::applied(entries_[j].lna,entries_[j].vga,ranges_[j].step);
+        return gs::applied(entries_[j].lna,entries_[j].vga,runtime_[j].range.step);
     }
     __attribute__((noipa)) void prime_next(){
         const size_t j=enabled_from(next_);
@@ -245,7 +238,7 @@ private:
         if(!e.enabled)return;
         if(!reset_gain(j)){fail_live();return;}
         const auto& s=e.settings;
-        const auto slice=bp::slice(s.range.start,s.range.stop,cursor_[j],e.rf);
+        const auto slice=bp::slice(s.range.start,s.range.stop,runtime_[j].cursor,e.rf);
         const auto rf=bp::effective(slice.stop-slice.start,e.rf);
         const auto center=bp::tune(slice.start,slice.stop,rf);
         const auto rate=bp::sample_rate(rf);
@@ -265,13 +258,13 @@ private:
         uint64_t now=0;
         if(!clock_now(now)||!image_idle()){fail_live();return;}
         for(size_t j=0;j<active_.count;++j){
-            auto& v=records_[j];
-            if((v.quality==model::c::Quality::Fresh||rails_[j])&&
+            const auto& state=runtime_[j];const auto& v=state.record;
+            if((v.quality==model::c::Quality::Fresh||state.rails)&&
                (now<v.record.identity.end_us||now-v.record.identity.end_us>entries_[j].settings.max_age_us))
                 clear_reading(j);
         }
         const size_t j=tuned_?tuned_index_:enabled_from(next_);
-        const auto& e=entries_[j];
+        const auto& e=entries_[j];auto& state=runtime_[j];
         if(!e.enabled){
             tuned_=false;next_=enabled_from(next_);
             if(!entries_[next_].enabled)stop_live();else refresh_meters();
@@ -294,30 +287,30 @@ private:
             fail_live();return;
         }
         // Snapshot the retired request before collect may emit a tone ACK.
-        if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),diagnostics_[j])||
-           diagnostics_[j].rate!=rate)diagnostics_[j].rate=0;
+        if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),state.diag)||
+           state.diag.rate!=rate)state.diag.rate=0;
         if(!controller_.sound(s.audio)){fail_live();return;}
         // Completion is synchronous, so capture lies within this local
         // bracket. Use the conservative oldest bound for freshness only.
         const bool fresh=controller_.collect(true,{true,begin},now,s.max_age_us);
         if(controller_.state()==gate::State::Fault){fail_live();return;}
-        records_[j]=fresh?controller_.view():empty_record();
-        rails_[j]=fresh?0:diagnostics_[j].rate?uint16_t(diagnostics_[j].rails):
+        state.record=fresh?controller_.view():empty_record();
+        state.rails=fresh?0:state.diag.rate?uint16_t(state.diag.rails):
             aa::overload_count(shared_memory.bb_data.data,512,controller_.transaction_identity());
-        if(rails_[j])records_[j].record.identity.end_us=begin;
-        last_band_[j]=fresh?records_[j].record.row.absolute:neptun_indicator::presentation::unavailable;
+        if(state.rails)state.record.record.identity.end_us=begin;
+        state.band=fresh?state.record.record.row.absolute:neptun_indicator::presentation::unavailable;
         if(!image_idle()){fail_live();return;}
-        const auto& row=records_[j].record.row;
+        const auto& row=state.record.record.row;
         if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
             const uint32_t tick=chTimeNow();
-            if(row.flags&neptun_indicator::presentation::PrimaryBar)peaks_[j].avg.observe(row.primary_count,tick);
-            if(row.flags&neptun_indicator::presentation::SecondaryBar)peaks_[j].act.observe(row.secondary_count,tick);
+            if(row.flags&neptun_indicator::presentation::PrimaryBar)state.peaks.avg.observe(row.primary_count,tick);
+            if(row.flags&neptun_indicator::presentation::SecondaryBar)state.peaks.act.observe(row.secondary_count,tick);
         }
-        noise_[j].observe(row.absolute,row.secondary,!ranges_[j].automatic&&fresh&&!rails_[j]&&diagnostics_[j].rate==rate&&
+        state.noise.observe(row.absolute,row.secondary,!state.range.automatic&&fresh&&!state.rails&&state.diag.rate==rate&&
             s.mode==pe::c::Mode::Manual&&slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop));
-        const bool changed=ranges_[j].observe(e.lna,e.vga,diagnostics_[j].rate==rate,fresh,rails_[j],diagnostics_[j].peak_power);
+        const bool changed=state.range.observe(e.lna,e.vga,state.diag.rate==rate,fresh,state.rails,state.diag.peak_power);
         if(changed){clear_channel(j);reset_pending_|=uint8_t(1u<<j);}
-        cursor_[j]=bp::advance(slice,s.range.stop);
+        state.cursor=bp::advance(slice,s.range.stop);
         next_=j+1;if(next_==active_.count)next_=0;
         tuned_=!changed&&slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop)&&enabled_from(next_)==j;
         if(!tuned_)prime_next();
@@ -327,13 +320,13 @@ private:
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
     }
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->owned_;}
-    __attribute__((noipa)) void clear_reading(size_t j){records_[j]=empty_record();rails_[j]=0;}
+    __attribute__((noipa)) void clear_reading(size_t j){runtime_[j].record=empty_record();runtime_[j].rails=0;}
     __attribute__((noipa)) void clear_channel(size_t j){
-        diagnostics_[j].rate=0;noise_[j].reset();peaks_[j].reset();
-        clear_reading(j);last_band_[j]=neptun_indicator::presentation::unavailable;
+        auto& state=runtime_[j];state.diag.rate=0;state.noise.reset();state.peaks.reset();
+        clear_reading(j);state.band=neptun_indicator::presentation::unavailable;
     }
     __attribute__((noipa)) void clear_diagnostics(){for(size_t j=0;j<capacity;++j)clear_channel(j);}
-    __attribute__((noipa)) void clear_attenuation(){for(auto& a:ranges_)a.mode(false);reset_pending_=0;}
+    __attribute__((noipa)) void clear_attenuation(){for(auto& state:runtime_)state.range.mode(false);reset_pending_=0;}
     __attribute__((noipa)) void save_profile(){if(!owned_&&dirty_&&storage_.save(active_,draft_))dirty_=false;}
     __attribute__((noipa)) void apply_volume(){
         auto& rx=portapack::receiver_model;
@@ -371,8 +364,8 @@ private:
         const uint32_t tick=chTimeNow();
         for(unsigned i=0;i<geom::visible_rows&&page_+i<active_.count;++i){
             const size_t j=page_+i;
-            const bool enabled=entries_[j].enabled;
-            update_meter(i,enabled?records_[j]:empty_record(),enabled?rails_[j]:0,enabled?peaks_[j].packed(tick):0);
+            const bool enabled=entries_[j].enabled;const auto& state=runtime_[j];
+            update_meter(i,enabled?state.record:empty_record(),enabled?state.rails:0,enabled?state.peaks.packed(tick):0);
         }
     }
     __attribute__((noipa)) void refresh(){
@@ -390,7 +383,8 @@ private:
             for(const char* x=a.data;*x&&n<19;++x)range[n++]=*x;
             range[n++]='-';
             for(const char* x=b.data;*x&&n<39;++x)range[n++]=*x;
-            present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,records_[j],rails_[j],peaks_[j].packed(tick),ranges_[j].automatic);
+            const auto& state=runtime_[j];
+            present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,state.record,state.rails,state.peaks.packed(tick),state.range.automatic);
         }
     }
     void edit(size_t index,bool settings=false,bool overview=false){
@@ -400,7 +394,7 @@ private:
         const ProfileActions actions{this,stopped,finished};
         __attribute__((section(".rodata.ui.external_app.neptun_indicator.config_actions"),used))
         static const ConfigActions config{editor_bank,save_general,current_bank};
-        show_owned(nav_,new ConfigMenu(nav_,editor_,active_,actions,index,diagnostics_,last_band_,noise_,settings,overview,general_,config));
+        show_owned(nav_,new ConfigMenu(nav_,editor_,active_,actions,index,runtime_,settings,overview,general_,config));
     }
     void dispatch_request(Command c,unsigned slot){
         const size_t j=page_+slot;
@@ -420,13 +414,13 @@ private:
         if(c==Command::AutoGain||c==Command::FixedGain){
             const bool on=c==Command::AutoGain;
             if(on&&entries_[j].settings.mode!=pe::c::Mode::Manual)return;
-            if(on==ranges_[j].automatic)return;
-            ranges_[j].mode(on);clear_channel(j);
+            if(on==runtime_[j].range.automatic)return;
+            runtime_[j].range.mode(on);clear_channel(j);
             if(owned_){reset_pending_|=uint8_t(1u<<j);if(tuned_index_==j)tuned_=false;}
             refresh();return;
         }
         if(active_.revision==UINT64_MAX)return;
-        if(c==Command::Enable){entries_[j].enabled=!entries_[j].enabled;peaks_[j].reset();clear_reading(j);}
+        if(c==Command::Enable){entries_[j].enabled=!entries_[j].enabled;runtime_[j].peaks.reset();clear_reading(j);}
         else if(c==Command::Audio)entries_[j].settings.audio=!entries_[j].settings.audio;
         else return;
         ++active_.revision;dirty_=true;save_profile();refresh();

@@ -60,7 +60,7 @@ inline void transfer_fields(uint8_t* dst,const uint8_t* src,bool decode){
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
-inline bool match_header(const uint8_t (&p)[bytes],const Identity& id,uint8_t marker,uint8_t type){
+inline bool match_header(const uint8_t* p,const Identity& id,uint8_t marker,uint8_t type){
     return valid(id)&&p[0]==marker&&p[1]=='N'&&p[2]==type&&p[3]==1&&
         private_codec::get32(p+4)==id.index&&private_codec::get32(p+8)==id.count&&
         private_codec::get64(p+12)==id.epoch&&private_codec::get32(p+252)==private_codec::checksum(p+1,251);
@@ -74,7 +74,7 @@ inline double get_double(const uint8_t* p){
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
-inline bool encode(uint8_t (&p)[bytes],const Identity& id,const c::Settings& s,
+inline bool encode_bytes(uint8_t* p,const Identity& id,const c::Settings& s,
                    neptun_core::Hz lo,neptun_core::Hz hi){
     if(!valid(id)||!settings_validation::valid(s,lo,hi))return false;
     for(size_t i=0;i<bytes;++i)p[i]=0;
@@ -98,7 +98,7 @@ inline bool encode(uint8_t (&p)[bytes],const Identity& id,const c::Settings& s,
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
-inline bool decode(const uint8_t (&p)[bytes],const Identity& expected,c::Settings& out,
+inline bool decode_bytes(const uint8_t* p,const Identity& expected,c::Settings& out,
                    neptun_core::Hz lo,neptun_core::Hz hi){
     if(!match_header(p,expected,ready,'C')||p[60]>2||p[61]>1||p[62]||p[63])return false;
     if(p[240]!=(expected.audio_clock?1:0)||p[241]!=expected.rf.rate||p[242]!=expected.rf.dc||p[243]!=expected.rf.average)return false;
@@ -126,12 +126,21 @@ inline bool decode(const uint8_t (&p)[bytes],const Identity& expected,c::Setting
     out=s;return true;
 }
 
+inline bool encode(uint8_t (&p)[bytes],const Identity& id,const c::Settings& s,
+                   neptun_core::Hz lo,neptun_core::Hz hi){
+    return encode_bytes(p,id,s,lo,hi);
+}
+inline bool decode(const uint8_t (&p)[bytes],const Identity& id,c::Settings& s,
+                   neptun_core::Hz lo,neptun_core::Hz hi){
+    return decode_bytes(p,id,s,lo,hi);
+}
 // All setup access occurs under the exclusive image lease, before the first
 // CORE request. Acknowledgement is distinct from an accepted configuration.
 constexpr uint8_t acknowledged=0xa7;
-inline Identity identity(const uint8_t (&p)[bytes]){
+inline Identity identity_bytes(const uint8_t* p){
     return {private_codec::get64(p+12),private_codec::get32(p+4),private_codec::get32(p+8),p[240]==1,{p[241],p[242],p[243]}};
 }
+inline Identity identity(const uint8_t (&p)[bytes]){return identity_bytes(p);}
 inline void ack(uint8_t (&p)[bytes],const Identity& id,bool ok){
     for(size_t i=0;i<bytes;++i)p[i]=0;
     p[1]='N';p[2]='A';p[3]=1;

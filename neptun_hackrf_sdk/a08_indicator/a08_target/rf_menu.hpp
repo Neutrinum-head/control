@@ -9,6 +9,33 @@ namespace ui::external_app::neptun_indicator {
 namespace bp=neptun_indicator::band_plan;
 namespace rd=neptun_indicator::rf_diag;
 namespace ns=neptun_indicator::native_storage;
+// All live state for one channel. One index calculation per capture, not
+// one per independent array; editor sees the same stopped diagnostics.
+struct ChannelRuntime {
+    uint64_t cursor{};
+    model::ViewRecord record;
+    rd::Stats diag{};
+    neptun_indicator::auto_range::State range{};
+    neptun_indicator::visual_peak::Pair peaks{};
+    cal::Noise noise{};
+    uint16_t rails{};
+    int16_t band{};
+    __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
+};
+struct RfScalar {
+    uint16_t channel_offset,global_offset;
+    uint8_t step,count;
+};
+static_assert(std::is_standard_layout<pe::Entry>::value&&std::is_standard_layout<ns::General>::value,"RF descriptor offsets");
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_scalars"),used))
+static constexpr RfScalar rf_scalars[]={
+    {offsetof(pe::Entry,lna),offsetof(ns::General,lna),8,6},
+    {offsetof(pe::Entry,vga),offsetof(ns::General,vga),2,32},
+    {0,0,1,1}, // amp is handled as a typed boolean
+    {offsetof(pe::Entry,rf.rate),offsetof(ns::General,rate),1,3},
+    {offsetof(pe::Entry,rf.dc),offsetof(ns::General,dc),1,3},
+    {offsetof(pe::Entry,rf.average),offsetof(ns::General,average),1,4}
+};
 struct ConfigActions {
     bool (*bank)(void*,int){};
     bool (*save)(void*,const ns::General&){};
@@ -59,9 +86,9 @@ static constexpr uint16_t rf_label_offsets[]={0,9,18,25,37,51,63,79,90,100,112,1
 class ConfigMenu final:public LocalRoot {
 public:
     ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
-           const rd::Stats* diag,const int16_t* band,const cal::Noise* noise,bool settings,bool overview,
+           const ChannelRuntime* runtime,bool settings,bool overview,
            const ns::General& general,const ConfigActions& config)
-      :nav_(nav),editor_(editor),active_(active),actions_(actions),index_(index),page_index_(settings?0:overview?7:6),diag_(diag),band_(band),noise_(noise),
+      :nav_(nav),editor_(editor),active_(active),actions_(actions),index_(index),page_index_(settings?0:overview?7:6),runtime_(runtime),
        settings_(settings),general_(general),config_(config){
         if(!editor_.draft()->count&&!settings_)page_index_=7;
         set_style(&normal_);
@@ -87,7 +114,7 @@ private:
     NavigationView& nav_;pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
     size_t index_{};unsigned page_index_{};uint32_t calibrated_{};
     std::string input_;uint8_t pending_{255};bool input_error_{};
-    const rd::Stats* diag_;const int16_t* band_;const cal::Noise* noise_;
+    const ChannelRuntime* runtime_;
     bool settings_{},changed_{},general_changed_{};ns::General general_;const ConfigActions& config_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
@@ -125,14 +152,12 @@ private:
             if(delta)v=uint16_t(5*bounded(v/5,delta,1,40));
             return v;
         }
-        uint8_t* p=nullptr;unsigned step=1,count=3;
-        if(n==0){p=settings_?&general_.lna:&item().lna;step=8;count=6;}
-        else if(n==1){p=settings_?&general_.vga:&item().vga;step=2;count=32;}
-        else if(n==3)p=settings_?&general_.rate:&item().rf.rate;
-        else if(n==4)p=settings_?&general_.dc:&item().rf.dc;
-        else if(n==10){p=settings_?&general_.average:&item().rf.average;count=4;}
-        if(!p)return 0;
-        if(delta)*p=uint8_t(step*wrap(*p/step,delta,count));
+        const unsigned k=n==10?5:n;
+        if(k>=6)return 0;
+        const auto& field=rf_scalars[k];
+        auto* p=settings_?reinterpret_cast<uint8_t*>(&general_)+field.global_offset:
+            reinterpret_cast<uint8_t*>(&item())+field.channel_offset;
+        if(delta)*p=uint8_t(field.step*wrap(*p/field.step,delta,field.count));
         return *p;
     }
     __attribute__((noipa)) void show_rf(unsigned n,LocalButton& b){
@@ -157,12 +182,12 @@ private:
     static const char* label(unsigned n){return rf_labels+rf_label_offsets[n<36?n:35];}
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void show_value(unsigned n,LocalButton& b){
-        auto& e=item();auto& s=e.settings;const auto& d=diag_[index_];
+        auto& e=item();auto& s=e.settings;const auto& d=runtime_[index_].diag;
         const bool edit=n<=5||n==10||(n>=12&&n<=17)||n==33;
         b.set_focusable(edit);
         if(n<=5||n==10){show_rf(n,b);return;}
         if(n>=18&&!same_measurement(index_)){b.set_text(n==33?"RF CHANGED":"---");return;}
-        if(n>=30){const auto& z=noise_[index_];
+        if(n>=30){const auto& z=runtime_[index_].noise;
             if(n==30||n==31){decimal(b,z.count?(n==30?z.avg:z.act):neptun_indicator::presentation::unavailable);}
             else if(n==32)number(b,z.count);
             else if(n==33)b.set_text(!same_measurement(index_)?"RF CHANGED":z.ready()?"APPLY ZERO":"NEED 32 BLOCKS");
@@ -184,7 +209,7 @@ private:
         case 19:decimal(b,int16_t(d.sum_q*10/2048));break;
         case 20:decimal(b,int16_t(std::sqrt(float(d.sum_power)/2048.0f)*10.0f+0.5f));break;
         case 21:decimal(b,int16_t(std::sqrt(float(d.peak_power))*10.0f+0.5f));break;
-        case 22:number(b,d.rails);break;case 23:decimal(b,band_[index_]);break;
+        case 22:number(b,d.rails);break;case 23:decimal(b,runtime_[index_].band);break;
         case 24:number(b,d.rate);break;case 25:number(b,d.capture_ms);break;
         case 26:number(b,d.dsp_ms);break;case 27:b.set_text("2048");break;
         case 28:b.set_text("LAST / NOT LIVE");break;default:b.set_text("SDK AUTO");break;
@@ -211,13 +236,8 @@ private:
     static __attribute__((noipa)) void assign_text(std::string& target, std::string_view text) {
         target.assign(text.data(), text.size());
     }
-    void prompt(unsigned field,bool exact=false){
+    void prompt(unsigned field){
         if(field&&!has_channel())return;
-        if(field>=2&&!exact){
-            auto* v=new FrequencyKeypadView(nav_,field==2?item().settings.range.start:item().settings.range.stop);
-            v->on_changed=[this,field](rf::Frequency hz){set_frequency(field,hz);refresh();};
-            show_owned(nav_,v);return;
-        }
         if (field == 0) {
             assign_text(input_, editor_.draft()->name.text());
         } else if (field == 1) {
@@ -306,7 +326,7 @@ private:
         if(editor_.draft()->count!=ns::channel_slots)return;
         if(page_index_==7){if(id<editor_.draft()->count){index_=id;page_index_=6;refresh();}return;}
         if(!has_channel()||id==0)return;
-        if(id<4){prompt(id,id>=2);return;}
+        if(id<4){prompt(id);return;}
         if(id==4)item().settings.mode=static_cast<pe::c::Mode>(wrap(int(item().settings.mode),delta,3));
         else if(id==5)item().enabled=!item().enabled;
         changed_=true;refresh();
@@ -352,7 +372,7 @@ private:
             changed_=true;refresh();return;
         }
         if(n==16){s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);changed_=true;refresh();return;}
-        if(n==33){if(index_>=32||!same_measurement(index_)||!noise_[index_].apply(s))header_.set_text("CAL NOT READY");else{calibrated_|=1u<<index_;refresh();}return;}
+        if(n==33){if(index_>=32||!same_measurement(index_)||!runtime_[index_].noise.apply(s))header_.set_text("CAL NOT READY");else{calibrated_|=1u<<index_;refresh();}return;}
         if(n!=17)return;
         s.audio=!s.audio;
         changed_=true;refresh();
