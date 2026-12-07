@@ -44,7 +44,7 @@ int main(){
     namespace sc=neptun_indicator::screen;
     namespace pv=neptun_indicator::presentation;
     cr::Record cache=cr::empty();
-    if(cache.row.primary!=pv::unavailable||cache.quality!=sc::c::Quality::Unconfigured)return EXIT_FAILURE;
+    if(cache.row.primary!=pv::unavailable||cache.quality()!=sc::c::Quality::Unconfigured)return EXIT_FAILURE;
     unsigned readout_cases=0;
     for(unsigned i=0;i<65536;++i){
         sc::ViewRecord v{};
@@ -54,14 +54,14 @@ int main(){
         r.secondary=static_cast<int16_t>(32767-int(i));
         r.absolute=r.primary;r.primary_count=i%61;r.secondary_count=(i/61)%61;r.flags=uint8_t(i&7);
         v.comparison=r.secondary;v.tone_hz=uint16_t(i);
-        v.quality=(i&8)?sc::c::Quality::Fresh:sc::c::Quality::Unconfigured;
+        v.quality=static_cast<sc::c::Quality>((i/8)%9);
         v.primary_unit=(i&16)?sc::Unit::Dbfs:sc::Unit::RelativeDb;v.extra=uint8_t(i&63);
         cr::project(cache,v);
         const auto& c=cache.row;
         if(cache.end_us!=v.record.identity.end_us||c.primary!=r.primary||c.secondary!=r.secondary||
            c.absolute!=r.absolute||c.primary_count!=r.primary_count||c.secondary_count!=r.secondary_count||
            c.flags!=r.flags||cache.comparison!=v.comparison||cache.tone_hz!=v.tone_hz||
-           cache.quality!=v.quality||cache.primary_unit!=v.primary_unit||cache.extra!=v.extra)return EXIT_FAILURE;
+           cache.quality()!=v.quality||cache.primary_unit!=v.primary_unit||cache.extra!=v.extra)return EXIT_FAILURE;
         for(uint16_t rails:{uint16_t(0),uint16_t(1)}){
             for(int d:{-1,0,1000,1001}){
                 const uint64_t now=d<0?cache.end_us-1:cache.end_us+unsigned(d);

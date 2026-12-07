@@ -22,7 +22,7 @@ void Meter::present(const cr::Record& v,uint16_t rails,uint16_t peaks){
     // anonymous zero template for Readout. Every scalar/byte is assigned.
     char primary[8],secondary[8];
     const auto& r=v.row;
-    bool good=v.quality==model::c::Quality::Fresh&&(r.flags&pv::Fresh);
+    bool good=v.quality()==model::c::Quality::Fresh&&(r.flags&pv::Fresh);
     uint32_t primary_count=good&&(r.flags&pv::PrimaryBar)?r.primary_count:0u;
     uint32_t secondary_count=good&&(r.flags&pv::SecondaryBar)?r.secondary_count:0u;
     if(primary_count>geom::segments||secondary_count>geom::segments){

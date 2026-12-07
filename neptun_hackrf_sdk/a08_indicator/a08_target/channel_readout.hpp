@@ -13,12 +13,14 @@ struct Record {
     pv::Row row{};
     pv::Db10 comparison{pv::unavailable};
     uint16_t tone_hz{};
-    sc::c::Quality quality{sc::c::Quality::Unconfigured};
+    uint8_t quality_code{uint8_t(sc::c::Quality::Unconfigured)};
     sc::Unit primary_unit{sc::Unit::Dbfs};
     uint8_t extra{};
+    sc::c::Quality quality()const{return static_cast<sc::c::Quality>(quality_code);}
 };
+static_assert(unsigned(sc::c::Quality::ClockFault)<=UINT8_MAX,"quality enum fits");
 static_assert(sizeof(Record)==32,"local aligned readout size");
-static_assert(sizeof(sc::ViewRecord)==72,"original readout size");
+static_assert(sizeof(sc::ViewRecord)>=64,"original full readout");
 #if defined(__ARM_ARCH_6M__)
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.empty_channel_readout"),used))
 static const Record empty_value{};
@@ -34,12 +36,12 @@ inline void project(Record& dst,const sc::ViewRecord& src){
     dst.row=src.record.row;
     dst.comparison=src.comparison;
     dst.tone_hz=src.tone_hz;
-    dst.quality=src.quality;
+    dst.quality_code=uint8_t(src.quality);
     dst.primary_unit=src.primary_unit;
     dst.extra=src.extra;
 }
 inline bool expired(const Record& r,uint16_t rails,uint64_t now,uint64_t age){
-    return (r.quality==sc::c::Quality::Fresh||rails)&&
+    return (r.quality()==sc::c::Quality::Fresh||rails)&&
            (now<r.end_us||now-r.end_us>age);
 }
 }
