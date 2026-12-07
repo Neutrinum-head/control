@@ -59,7 +59,13 @@ public:
         active_.name.assign("LAB PROFILE");
         active_.generation=1;active_.revision=1;
         active_.entries=entries_;active_.capacity=capacity;
+        general_.volume=uint8_t(portapack::receiver_model.normalized_headphone_volume());
+        const bool have_general=storage_.load_general(general_);
         storage_.load(active_,draft_);
+        if(have_general&&general_.bank!=0&&!storage_.select(general_.bank,active_,draft_))general_.bank=0;
+        general_.bank=uint8_t(storage_.bank());
+        neptun_indicator::native_storage::fill_slots(active_,general_);
+        if(have_general)apply_volume();
         refresh();
     }
     ~ControllerView() {stop_live();}
@@ -78,7 +84,8 @@ private:
     pe::Profile active_{};
     pe::Editor editor_{};
     neptun_indicator::native_storage::Store storage_{};
-    bool dirty_{};
+    neptun_indicator::native_storage::General general_{};
+    bool dirty_{},general_dirty_{};
     size_t page_{},next_{},tuned_index_{};
     uint64_t cursor_[capacity]{};
     bool owned_{},running_{},rx_enabled_{},tuned_{},audio_ready_{};
@@ -145,7 +152,7 @@ private:
         chDbgPanic("NEPTUN A08 OWNER");
     }
     void start_live(){
-        if(running_||owned_||!active_.count||!controller_.editable()||
+        if(running_||owned_||active_.count!=neptun_indicator::native_storage::channel_slots||!controller_.editable()||
            !image_idle()||!ps::Window(shared_memory.bb_data.data,512).empty()||
            portapack::get_antenna_bias()||portapack::persistent_memory::config_converter()||
            portapack::persistent_memory::config_freq_rx_correction()!=0){
@@ -328,6 +335,33 @@ private:
     __attribute__((noipa)) void clear_diagnostics(){for(size_t j=0;j<capacity;++j)clear_channel(j);}
     __attribute__((noipa)) void clear_attenuation(){for(auto& a:ranges_)a.mode(false);reset_pending_=0;}
     __attribute__((noipa)) void save_profile(){if(!owned_&&dirty_&&storage_.save(active_,draft_))dirty_=false;}
+    __attribute__((noipa)) void apply_volume(){
+        auto& rx=portapack::receiver_model;
+        rx.set_headphone_volume(volume_t::decibel(int(general_.volume)-99)+audio::headphone::volume_range().max);
+    }
+    static bool save_general(void* p,const neptun_indicator::native_storage::General& g){
+        auto& self=*static_cast<ControllerView*>(p);
+        if(self.owned_||!self.storage_.save_general(g))return false;
+        self.general_=g;self.general_dirty_=false;self.apply_volume();return true;
+    }
+    static unsigned current_bank(void* p){return static_cast<ControllerView*>(p)->storage_.bank();}
+    bool change_bank(int delta){
+        if(owned_||!delta)return false;
+        save_profile();if(dirty_)return false;
+        constexpr int banks=neptun_indicator::native_storage::Store::banks;
+        const unsigned bank=unsigned((int(storage_.bank())+delta%banks+banks)%banks);
+        if(!storage_.select(bank,active_,draft_))return false;
+        neptun_indicator::native_storage::fill_slots(active_,general_);
+        general_.bank=uint8_t(bank);
+        general_dirty_=!storage_.save_general(general_);
+        clear_attenuation();clear_diagnostics();page_=0;refresh();return true;
+    }
+    static bool editor_bank(void* p,int delta){
+        auto& self=*static_cast<ControllerView*>(p);self.editor_.cancel();
+        const bool changed=self.change_bank(delta);
+        const bool opened=self.editor_.begin(self.active_,self.draft_,capacity,lo,hi)==pe::Result::Ok;
+        return changed&&opened;
+    }
     static void finished(void* p,bool applied){
         auto& self=*static_cast<ControllerView*>(p);
         if(applied){self.clear_attenuation();self.clear_diagnostics();self.dirty_=true;self.save_profile();}
@@ -344,7 +378,7 @@ private:
     __attribute__((noipa)) void refresh(){
         const uint32_t tick=chTimeNow();
         if(page_>=active_.count)page_=0;
-        set_profile(dirty_&&!owned_?std::string_view("SD SAVE FAILED"):active_.name.text(),running_,storage_.bank());
+        set_profile(active_.count>neptun_indicator::native_storage::channel_slots?std::string_view("LEGACY >6 / F16"):dirty_&&!owned_?std::string_view("SD SAVE FAILED"):general_dirty_?std::string_view("SET SAVE FAILED"):active_.name.text(),running_,storage_.bank());
         for(unsigned i=0;i<geom::visible_rows;++i){
             const size_t j=page_+i;
             if(j>=active_.count){clear(i);continue;}
@@ -359,28 +393,28 @@ private:
             present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,records_[j],rails_[j],peaks_[j].packed(tick),ranges_[j].automatic);
         }
     }
-    void edit(size_t index,bool settings=false){
+    void edit(size_t index,bool settings=false,bool overview=false){
         if(owned_){if(settings)set_profile("STOP BEFORE SET",running_);return;}
+        if(active_.count!=neptun_indicator::native_storage::channel_slots){set_profile("LEGACY >6 / F16",false,storage_.bank());return;}
         if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
         const ProfileActions actions{this,stopped,finished};
-        show_owned(nav_,new ConfigMenu(nav_,editor_,active_,actions,index,diagnostics_,last_band_,noise_,settings));
+        const ConfigActions config{editor_bank,save_general,current_bank};
+        show_owned(nav_,new ConfigMenu(nav_,editor_,active_,actions,index,diagnostics_,last_band_,noise_,settings,overview,general_,config));
     }
     void dispatch_request(Command c,unsigned slot){
         const size_t j=page_+slot;
         if(c==Command::Run){if(running_)stop_live();else start_live();return;}
         if(c==Command::BankNext||c==Command::BankPrev){
             if(owned_){set_profile("STOP BEFORE PROFILE",running_,storage_.bank());return;}
-            save_profile();if(dirty_)return;
-            const unsigned bank=(storage_.bank()+(c==Command::BankNext?1:3))%4;
-            if(!storage_.select(bank,active_,draft_)){set_profile("PROFILE READ FAILED",false,storage_.bank());return;}
-            clear_attenuation();clear_diagnostics();page_=0;refresh();return;
+            if(!change_bank(c==Command::BankNext?1:-1))set_profile("PROFILE READ FAILED",false,storage_.bank());
+            return;
         }
         if(c==Command::Page){
             page_+=geom::visible_rows;if(page_>=active_.count)page_=0;refresh();return;
         }
-        if(c==Command::Profiles){edit(0);return;}
+        if(c==Command::Profiles){edit(0,false,true);return;}
         if(c==Command::Settings){edit(page_,true);return;}
-        if(j>=active_.count)return;
+        if(active_.count!=neptun_indicator::native_storage::channel_slots||j>=active_.count)return;
         if(c==Command::Select){edit(j);return;}
         if(c==Command::AutoGain||c==Command::FixedGain){
             const bool on=c==Command::AutoGain;

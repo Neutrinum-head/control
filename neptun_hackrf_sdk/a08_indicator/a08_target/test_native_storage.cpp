@@ -13,17 +13,19 @@ using UINT=unsigned;
 enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR};
 constexpr unsigned FA_READ=1,FA_WRITE=2,FA_CREATE_ALWAYS=8;
 struct FIL {unsigned slot{};size_t pos{};bool writing{},open{};};
-static std::vector<uint8_t> files[8];
-static bool exists[8]{},sync_fail{},close_fail{};
+static std::vector<uint8_t> files[22];
+static bool exists[22]{},sync_fail{},close_fail{};
 static size_t budget=std::numeric_limits<size_t>::max();
 static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     const std::u16string_view name(path);
     unsigned s=0;
-    if(name==u"/NEPTUN_INDICATOR_B.NIP")s=1;
+    if(name==u"/NEPTUN_INDICATOR_CFG_A.BIN")s=20;
+    else if(name==u"/NEPTUN_INDICATOR_CFG_B.BIN")s=21;
+    else if(name==u"/NEPTUN_INDICATOR_B.NIP")s=1;
     else if(name!=u"/NEPTUN_INDICATOR_A.NIP"){
         if(name.size()!=24||name.substr(0,18)!=u"/NEPTUN_INDICATOR_"||
-           name[18]<u'2'||name[18]>u'4'||name[19]<u'A'||name[19]>u'B'||name.substr(20)!=u".NIP")return FR_NO_FILE;
-        s=2*(name[18]-u'1')+(name[19]-u'A');
+           ((name[18]<u'2'||name[18]>u'9')&&name[18]!=u'A')||name[19]<u'A'||name[19]>u'B'||name.substr(20)!=u".NIP")return FR_NO_FILE;
+        s=2*(name[18]==u'A'?9u:unsigned(name[18]-u'1'))+(name[19]-u'A');
     }
     if(f->open)return FR_DISK_ERR;
     if(mode&FA_CREATE_ALWAYS){exists[s]=true;files[s].clear();}
@@ -52,7 +54,7 @@ static pe::Profile profile(pe::Entry* entries,uint64_t rev){
     pe::Profile p{};p.entries=entries;p.capacity=1;p.generation=1;p.revision=rev;
     assert(p.name.assign("Lab"));return p;
 }
-static void reset(){for(unsigned i=0;i<8;++i){files[i].clear();exists[i]=false;}sync_fail=close_fail=false;budget=std::numeric_limits<size_t>::max();}
+static void reset(){for(unsigned i=0;i<22;++i){files[i].clear();exists[i]=false;}sync_fail=close_fail=false;budget=std::numeric_limits<size_t>::max();}
 int main(){
     pe::Entry e[1]{},scratch[1]{},loaded[1]{};
     auto p=profile(e,1);p.count=1;assert(e[0].name.assign("CW"));
@@ -96,6 +98,34 @@ int main(){
     assert(bank.select(0,active,scratch)&&bank.select(1,active,scratch)&&active.entries[0].lna==32);
     reset();exists[0]=true;files[0]={1,2,3};ns::Store invalid;
     assert(!invalid.load(active,scratch)&&!invalid.save(p,scratch)&&files[0].size()==3);
+    // New banks remain isolated; legacy filenames and records remain unchanged.
+    reset();ns::Store ten;assert(ten.save(p,scratch));const auto first=files[0];
+    active=profile(loaded,1);assert(ten.load(active,scratch));
+    for(unsigned i=1;i<10;++i){
+        assert(ten.select(i,active,scratch)&&active.count==0);
+        active.count=1;active.entries[0]=e[0];active.entries[0].settings.profile_generation=active.generation;
+        active.entries[0].vga=uint8_t(i*2);++active.revision;assert(ten.save(active,scratch));
+    }
+    assert(active.name.text()=="PROFILE 10"&&files[0]==first);
+    for(unsigned i=9;i>0;--i){assert(ten.select(i,active,scratch)&&active.entries[0].vga==i*2);}
+    assert(ten.select(0,active,scratch)&&active.entries[0].vga==16);
+    ns::General defaults{};assert(!ten.load_general(defaults));
+    defaults.lna=32;defaults.vga=26;defaults.external_att_tenths=300;defaults.bank=9;defaults.volume=71;
+    assert(ten.save_general(defaults));const auto config_old=files[20];
+    for(size_t cut=0;cut<28;++cut){
+        ns::Store t;ns::General g{};assert(t.load_general(g)&&g.bank==9&&g.lna==32);
+        g.bank=2;budget=cut;assert(!t.save_general(g));assert(files[20]==config_old);budget=std::numeric_limits<size_t>::max();
+        ns::Store again;ns::General recovered{};assert(again.load_general(recovered)&&recovered.bank==9);
+    }
+    ns::Store t;ns::General g{};assert(t.load_general(g));g.bank=2;assert(t.save_general(g));
+    ns::Store latest;assert(latest.load_general(g)&&g.bank==2&&g.external_att_tenths==300&&g.volume==71);
+    files[21][18]^=1;ns::Store damaged;assert(damaged.load_general(g)&&g.bank==9);
+    pe::Entry six[8]{};auto fixed=profile(six,5);fixed.capacity=8;fixed.count=1;
+    six[0]=e[0];six[0].settings.id=2;six[0].lna=24;
+    assert(ns::fill_slots(fixed,defaults)&&fixed.count==6&&six[0].lna==24&&six[1].lna==32);
+    assert(six[1].settings.id!=six[0].settings.id&&!six[1].enabled&&pe::valid(fixed,0,7000000000LL));
+    fixed.count=7;assert(!ns::fill_slots(fixed,defaults)&&fixed.count==7);
+    std::puts("A08_F17_TEN_BANKS_GENERAL_RECOVERY_HOST_PASS");
     std::puts("A08_PROFILE_BANKS_HOST_PASS");
     std::printf("A08_NATIVE_STORAGE_RECOVERY_PASS cuts=%u\n",cases);
 }

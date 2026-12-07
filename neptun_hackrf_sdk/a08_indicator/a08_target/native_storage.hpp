@@ -5,10 +5,92 @@
 namespace neptun_indicator::native_storage {
 namespace store=profile_storage;
 namespace pe=profiles;
+struct General {
+    uint8_t lna{16},vga{16},amp{},rate{},dc{},average{};
+    uint16_t settle_ms{20},external_att_tenths{};
+    uint8_t reference{},bank{},volume{50};
+};
+inline bool valid_general(const General& g){
+    return g.lna<=40&&g.lna%8==0&&g.vga<=62&&g.vga%2==0&&g.amp<=1&&
+        g.rate<=2&&g.dc<=2&&g.average<=3&&g.settle_ms>=5&&g.settle_ms<=200&&
+        g.external_att_tenths<=1000&&g.reference<=1&&g.bank<10&&g.volume<=99;
+}
+constexpr unsigned channel_slots=6;
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline void set_default_range(pe::Entry& e,int64_t start,int64_t stop){
+    e.settings.range.start=start;e.settings.range.stop=stop;
+}
+// Keep legacy profiles with >6 channels intact; caller must not overwrite them.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool fill_slots(pe::Profile& p,const General& g){
+    if(p.count>channel_slots||p.capacity<channel_slots||!valid_general(g))return false;
+    while(p.count<channel_slots){
+        const size_t j=p.count;uint64_t id=1;
+        for(;;++id){
+            bool used=false;
+            for(size_t i=0;i<j;++i)if(p.entries[i].settings.id==id){used=true;break;}
+            if(!used)break;
+        }
+        auto& e=p.entries[j];e=pe::Entry{};
+        char name[]="CH 1";name[3]=char('1'+j);e.name.assign(name);
+        e.settings.profile_generation=p.generation;e.settings.id=id;e.settings.max_age_us=1000000;
+        set_default_range(e,99900000,100100000);
+        e.lna=g.lna;e.vga=g.vga;e.amp=g.amp!=0;e.rf.rate=g.rate;
+        e.rf.dc=g.dc;e.rf.average=g.average;e.settle_ms=g.settle_ms;
+        ++p.count;
+    }
+    return true;
+}
+// 24-byte versioned independent settings record. No raw C++ object layout.
+inline void encode_general(uint8_t (&b)[24],const General& g,uint32_t rev){
+    b[0]='N';b[1]='I';b[2]='G';b[3]=1;private_codec::put32(b+4,rev);
+    b[8]=g.lna;b[9]=g.vga;b[10]=g.amp;b[11]=g.rate;b[12]=g.dc;b[13]=g.average;
+    b[14]=uint8_t(g.settle_ms);b[15]=uint8_t(g.settle_ms>>8);
+    b[16]=uint8_t(g.external_att_tenths);b[17]=uint8_t(g.external_att_tenths>>8);
+    b[18]=g.reference;b[19]=g.bank;b[20]=g.volume;b[21]=b[22]=b[23]=0;
+}
+// Use 28 bytes on disk; checksum covers the full 24-byte payload.
+inline bool decode_general(const uint8_t (&b)[24],General& g,uint32_t& rev){
+    if(b[0]!='N'||b[1]!='I'||b[2]!='G'||b[3]!=1||b[21]||b[22]||b[23])return false;
+    rev=private_codec::get32(b+4);if(!rev)return false;
+    General t{};t.lna=b[8];t.vga=b[9];t.amp=b[10];t.rate=b[11];t.dc=b[12];t.average=b[13];
+    t.settle_ms=uint16_t(b[14]|uint16_t(b[15])<<8);
+    t.external_att_tenths=uint16_t(b[16]|uint16_t(b[17])<<8);
+    t.reference=b[18];t.bank=b[19];t.volume=b[20];
+    if(!valid_general(t))return false;
+    g=t;return true;
+}
 class Store {
 public:
-    static constexpr unsigned banks=4;
+    static constexpr unsigned banks=10;
     unsigned bank()const{return bank_;}
+    bool load_general(General& g){
+        bool found=false;unsigned missing=0;
+        for(unsigned slot=0;slot<2;++slot){
+            General t{};uint32_t rev=0;
+            if(read_general(slot,t,rev,missing)&&(!found||rev>general_revision_)){
+                g=t;general_revision_=rev;general_slot_=slot;found=true;
+            }
+        }
+        general_writable_=found||missing==2;return found;
+    }
+    bool save_general(const General& g){
+        if(fault_||!general_writable_||!valid_general(g)||general_revision_==UINT32_MAX)return false;
+        const unsigned slot=general_slot_^1u;const uint32_t rev=general_revision_+1;
+        uint8_t b[24],sum[4];encode_general(b,g,rev);private_codec::put32(sum,private_codec::checksum(b,sizeof b));
+        if(f_open(&file_,general_path(slot),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
+        const bool written=write(&file_,b,sizeof b)&&write(&file_,sum,sizeof sum)&&f_sync(&file_)==FR_OK;
+        if(!close()||!written)return false;
+        General check{};uint32_t actual=0;unsigned missing=0;
+        if(!read_general(slot,check,actual,missing)||actual!=rev)return false;
+        uint8_t verify[24];encode_general(verify,check,actual);
+        if(std::memcmp(b,verify,sizeof b))return false;
+        general_revision_=rev;general_slot_=slot;return true;
+    }
     bool load(pe::Profile& active,pe::Entry* scratch_entries){
         pe::Profile scratch{};scratch.entries=scratch_entries;scratch.capacity=active.capacity;
         bool found=false;missing_=0;
@@ -28,7 +110,7 @@ public:
         bank_=bank;slot_=1;
         if(load(active,scratch_entries))return true;
         if(missing_==2&&!fault_){
-            char name[]="PROFILE 1";name[8]=char('1'+bank);
+            char name[]="PROFILE 10";if(bank<9){name[8]=char('1'+bank);name[9]=0;}
             active.name.assign(name);active.generation=bank+1;active.revision=1;active.count=0;
             return true;
         }
@@ -50,12 +132,26 @@ private:
     unsigned slot_{1},bank_{},missing_{};
     bool fault_{},writable_{true};
     TCHAR filename_[25]{};
+    unsigned general_slot_{1};uint32_t general_revision_{};
+    bool general_writable_{};
+    const TCHAR* general_path(unsigned slot)const{
+        return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN_INDICATOR_CFG_B.BIN":u"/NEPTUN_INDICATOR_CFG_A.BIN");
+    }
+    bool read_general(unsigned slot,General& g,uint32_t& rev,unsigned& missing){
+        if(fault_)return false;
+        const auto result=f_open(&file_,general_path(slot),FA_READ);
+        if(result!=FR_OK){if(result==FR_NO_FILE)++missing;return false;}
+        uint8_t b[24],sum[4];
+        const bool ok=f_size(&file_)==28&&read(&file_,b,sizeof b)&&read(&file_,sum,sizeof sum)&&
+            private_codec::get32(sum)==private_codec::checksum(b,sizeof b)&&decode_general(b,g,rev);
+        return close()&&ok;
+    }
     bool close(){if(f_close(&file_)==FR_OK)return true;fault_=true;return false;}
     const TCHAR* path(unsigned slot){
         if(!bank_)return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN_INDICATOR_B.NIP":u"/NEPTUN_INDICATOR_A.NIP");
         const auto* src=u"/NEPTUN_INDICATOR_2A.NIP";
         for(unsigned i=0;i<25;++i)filename_[i]=TCHAR(src[i]);
-        filename_[18]=TCHAR('1'+bank_);filename_[19]=TCHAR('A'+slot);
+        filename_[18]=TCHAR(bank_==9?'A':'1'+bank_);filename_[19]=TCHAR('A'+slot);
         return filename_;
     }
     static bool read(void* ctx,uint8_t* data,size_t n){

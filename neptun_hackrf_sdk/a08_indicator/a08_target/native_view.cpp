@@ -77,10 +77,9 @@ NativeView::NativeView(Actions actions):actions_{actions}{
         row.meter.set_parent_rect(Rect{0,Coord(area.y+14),240,30});add_child(&row.meter);
         clear(i);
     }
-    bind(run_,geom::button(0),18);run_.set_text("START");
-    bind(settings_,geom::button(1),19);settings_.set_text("SET");
-    bind(profiles_,geom::button(2),20);profiles_.set_text("PROFILE");
-    bind(volume_,geom::button(3),21);volume_.bind_action(this,selected,volume_rotated);volume_.set_text("VOL");
+    bind(run_,{1,281,78,22},18);run_.set_text("START");
+    bind(profiles_,{81,281,78,22},20);profiles_.set_text("PROFILE");
+    bind(settings_,{161,281,78,22},19);settings_.set_text("SET");
     profile_.set_text("NO PROFILE");
 }
 void NativeView::bind(LocalButton& button,geom::Region r,int16_t id){
@@ -89,16 +88,6 @@ void NativeView::bind(LocalButton& button,geom::Region r,int16_t id){
     add_child(&button);
 }
 void NativeView::selected(void* owner,LocalButton& b){static_cast<NativeView*>(owner)->dispatch(b);}
-void NativeView::volume_rotated(void*,LocalButton& b,int32_t delta){
-    auto& rx=portapack::receiver_model;
-    if(delta){
-        const int n=int(rx.normalized_headphone_volume())+std::clamp<int32_t>(delta,-99,99);
-        rx.set_headphone_volume(volume_t::decibel(std::clamp(n,0,99)-99)+audio::headphone::volume_range().max);
-    }
-    const unsigned v=rx.normalized_headphone_volume();
-    char label[7]={'V','O','L',' ',char('0'+v/10),char('0'+v%10),0};
-    b.set_text(label);
-}
 void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){
     auto& self=*static_cast<NativeView*>(owner);
     if(!delta||!self.actions_.request)return;
@@ -116,16 +105,16 @@ void NativeView::dispatch(LocalButton& b){
         actions_.request(actions_.context,key==0?Command::Select:key==1?Command::Audio:Command::Enable,slot);
         return;
     }
-    if(id==21){volume_rotated(this,b,0);return;}
     const Command cmd=id==18?Command::Run:id==19?Command::Settings:id==20?Command::Profiles:Command::Page;
     actions_.request(actions_.context,cmd,0);
 }
 std::string NativeView::title() const{return "n-INDICATOR";}
 void NativeView::focus(){run_.focus();}
 void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
-    if(bank<4)bank_=uint8_t(bank);
-    char line[48];line[0]='P';line[1]=char('1'+bank_);line[2]=' ';
-    label(line+3,sizeof line-3,name);profile_.set_text(line);
+    if(bank<10)bank_=uint8_t(bank);
+    const unsigned n=bank_+1;
+    char line[48];line[0]='P';line[1]=char('0'+n/10);line[2]=char('0'+n%10);line[3]=' ';
+    label(line+4,sizeof line-4,name);profile_.set_text(line);
     if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
 }
 void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails,uint16_t peaks,bool automatic){
