@@ -12,6 +12,7 @@
 #include "file.hpp"
 #include "portapack.hpp"
 #include "radio.hpp"
+#include "rtc_time.hpp"
 #include "portapack_persistent_memory.hpp"
 #include <stdint.h>
 #include <stddef.h>
@@ -80,10 +81,10 @@ public:
     void paint(Painter& painter) override {
         const auto r=screen_rect();const auto& font=style().font;
         const int cw=font.char_width(),lh=font.line_height();
-        if(cw<=0||lh<=0||lh>20)return;
+        if(cw<=0||lh<=0||lh>18)return;
         painter.fill_rectangle(r,HunterStyle::background());
         for(unsigned i=0;i<hunter_bench::detail_rows;++i){
-            const int y=r.top()+int(i*23);
+            const int y=r.top()+int(i*18);
             const char* label=hunter_bench::detail_label(i);
             char value[16];if(!hunter_bench::detail_value(event_,i,value,sizeof value))continue;
             unsigned n=0,len=0;while(label[n])++n;while(value[len])++len;
@@ -672,6 +673,8 @@ void M4LabView::capture_live(){
     last_bg_=assessment.background;
     if(last_bg_.state==hunter_bench::BackgroundState::NoBins||
        last_bg_.state==hunter_bench::BackgroundState::HeadroomLimited)pass_usable_=false;
+    bool clock_read=false;
+    hunter_bench::WallStamp received{};
     const bool valid=hunter_bench::detect_regions(bins_,256,assessment,
         [&](hunter_bench::Region region){
             hunter_bench::Measurement measured{};
@@ -679,12 +682,20 @@ void M4LabView::capture_live(){
             const auto hz=grid_.bin(tile,measured.peak);
             if(hz<0)return false;
             const auto shape=hunter_bench::classify_shape(assessment,region,measured);
-            const hunter_bench::Event e{uint64_t(hz)>>11u,tick,measured.level,measured.width,shape,session_,profile_,measured.background};
+            hunter_bench::Event e{uint64_t(hz)>>11u,tick,measured.level,measured.width,shape,session_,profile_,measured.background};
             bool recorded=false;
             for(unsigned j=0;j<history_count_;++j)
                 if(hunter_bench::same_observation(history_[j],e)){recorded=true;break;}
             if(!recorded){
-                if(history_count_<32){history_[history_count_++]=e;}else history_full_=true;
+                if(history_count_<32){
+                    if(!clock_read){
+                        const auto dt=rtc_time::now();
+                        received.year=dt.year();received.month=dt.month();received.day=dt.day();
+                        received.hour=dt.hour();received.minute=dt.minute();received.second=dt.second();
+                        clock_read=true;
+                    }
+                    e.received=received;history_[history_count_++]=e;
+                }else history_full_=true;
             }
             return true;
         });
@@ -914,7 +925,7 @@ bool M4LabView::emit_csv(bool verify){
         }
         return true;
     };
-    const char* head="frequency_hz,m4_tick,level_dbfs_nominal,background_dbfs_nominal,excess_db_nominal,width_bins,shape,class,quality,session,start_khz,stop_khz,lna_db,vga_db,delta_db,profile_kind,step_khz\n";
+    const char* head="frequency_hz,m4_tick,level_dbfs_nominal,background_dbfs_nominal,excess_db_nominal,width_bins,shape,class,quality,session,start_khz,stop_khz,lna_db,vga_db,delta_db,profile_kind,step_khz,rtc_local_date,rtc_local_time\n";
     unsigned n=0;while(head[n])++n;
     bool ok=sink(head,n);
     for(unsigned i=0;i<history_count_&&ok;++i)ok=hunter_bench::csv_row(history_[i],sink);

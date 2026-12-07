@@ -93,7 +93,7 @@ int main(){
     bad.delta_db=81;assert(!encode(bad,data,sizeof data));
     std::string csv;assert(csv_row({7100000000ULL,4294967295u,42,3,Shape::Broad,7,p,20},
         [&](const char* s,size_t n){csv.assign(s,n);return true;}));
-    assert(csv=="7100000000,4294967295,-38,-60,22,3,BROAD,UNKNOWN,NOMINAL,7,6000000,7100000,16,16,15,LAB,10000\n");
+    assert(csv=="7100000000,4294967295,-38,-60,22,3,BROAD,UNKNOWN,NOMINAL,7,6000000,7100000,16,16,15,LAB,10000,UNKNOWN,UNKNOWN\n");
     assert(!csv_row({1,0,81,1,Shape::Unknown,1,p,20},[](const char*,size_t){return true;}));
     char d[20];Line l(d,sizeof d);assert(l.decimal(UINT64_MAX));
     assert(std::string(d,l.size())=="18446744073709551615"&&!l.add('x'));
@@ -216,7 +216,22 @@ int main(){
     assert(detail_value(detail,5,value,sizeof value)&&std::string(value)=="BROAD");
     assert(detail_value(detail,6,value,sizeof value)&&std::string(value)=="4294967295");
     assert(detail_value(detail,7,value,sizeof value)&&std::string(value)=="7");
-    assert(!detail_value(detail,8,value,sizeof value)&&!detail_value(detail,0,value,2));
+    assert(detail_value(detail,8,value,sizeof value)&&std::string(value)=="UNKNOWN");
+    assert(detail_value(detail,9,value,sizeof value)&&std::string(value)=="UNKNOWN");
+    assert(!detail_value(detail,10,value,sizeof value)&&!detail_value(detail,0,value,2));
+    detail.received={2026,12,7,0,9,4};
+    assert(detail_value(detail,8,value,sizeof value)&&std::string(value)=="2026-12-07");
+    assert(detail_value(detail,9,value,sizeof value)&&std::string(value)=="00:09:04");
+    assert(valid_wall({2024,2,29,23,59,59}));
+    assert(valid_wall({2000,2,29,0,0,0}));
+    assert(!valid_wall({2100,2,29,0,0,0}));
+    assert(!valid_wall({2026,4,31,0,0,0}));
+    assert(!valid_wall({2026,0,1,0,0,0}));
+    assert(!valid_wall({2026,12,7,24,0,0}));
+    assert(!valid_wall({2026,12,7,0,60,0}));
+    assert(!valid_wall({2026,12,7,0,0,60}));
+    std::string stamped;assert(csv_row(detail,[&](const char* d,size_t n){stamped.append(d,n);return true;}));
+    assert(stamped=="7100000000,4294967295,-38,-60,22,3,BROAD,UNKNOWN,NOMINAL,7,6000000,7100000,16,16,15,LAB,10000,2026-12-07,00:09:04\n");
     assert(can_clear_archive(0,0)&&can_clear_archive(32,32));
     assert(!can_clear_archive(32,31)&&!can_clear_archive(1,0));
     std::cout<<"HUNTER_NATIVE_LOGIC_HOST_PASS\n";

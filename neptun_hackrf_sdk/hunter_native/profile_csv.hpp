@@ -171,6 +171,23 @@ public:
 private:
     char* data_;size_t capacity_,size_{};
 };
+// Calendar value read from the device RTC on receipt; not synchronized UTC.
+struct WallStamp { uint16_t year{}; uint8_t month{},day{},hour{},minute{},second{}; };
+static_assert(sizeof(WallStamp)==8,"bounded timestamp storage");
+inline bool valid_wall(const WallStamp& s){
+    if(!s.year||s.year>9999||!s.month||s.month>12||!s.day||s.hour>23||s.minute>59||s.second>59)return false;
+    const unsigned days=s.month==2?28u+unsigned(s.year%4==0&&(s.year%100!=0||s.year%400==0)):
+        (s.month==4||s.month==6||s.month==9||s.month==11)?30u:31u;
+    return s.day<=days;
+}
+inline bool two_digits(Line& l,unsigned n){return n<100&&l.add(char('0'+n/10u))&&l.add(char('0'+n%10u));}
+inline bool wall_date(Line& l,const WallStamp& s){
+    if(!valid_wall(s))return l.literal("UNKNOWN");
+    return two_digits(l,s.year/100u)&&two_digits(l,s.year%100u)&&l.add('-')&&two_digits(l,s.month)&&l.add('-')&&two_digits(l,s.day);
+}
+inline bool wall_time(Line& l,const WallStamp& s){
+    return valid_wall(s)?two_digits(l,s.hour)&&l.add(':')&&two_digits(l,s.minute)&&l.add(':')&&two_digits(l,s.second):l.literal("UNKNOWN");
+}
 struct Event {
     uint64_t hz;
     uint32_t tick;
@@ -180,6 +197,7 @@ struct Event {
     uint32_t session;
     Profile profile;
     uint8_t background;
+    WallStamp received{};
 };
 inline unsigned event_projection(const Event* events,unsigned total,unsigned begin,
                                  const IgnoreList& ignore,unsigned slot,uint8_t* indices){
@@ -265,7 +283,7 @@ inline void event_markers(const Event* history,unsigned count,uint32_t session,
     }
 }
 // DETAIL shows only immutable recorded measurements. No current-presence claim.
-constexpr unsigned detail_rows=8;
+constexpr unsigned detail_rows=10;
 inline const char* detail_label(unsigned i){
     if(i==0)return "FREQ Hz";
     if(i==1)return "LEVEL dBFS";
@@ -275,6 +293,8 @@ inline const char* detail_label(unsigned i){
     if(i==5)return "SHAPE";
     if(i==6)return "M4 tick";
     if(i==7)return "SESSION";
+    if(i==8)return "RTC DATE";
+    if(i==9)return "RTC TIME";
     return "";
 }
 inline bool detail_value(const Event& e,unsigned i,char* data,size_t capacity){
@@ -287,7 +307,9 @@ inline bool detail_value(const Event& e,unsigned i,char* data,size_t capacity){
     else if(i==4)ok=l.decimal(e.width);
     else if(i==5)ok=l.literal(shape_name(e.shape));
     else if(i==6)ok=l.decimal(e.tick);
-    else ok=l.decimal(e.session);
+    else if(i==7)ok=l.decimal(e.session);
+    else if(i==8)ok=wall_date(l,e.received);
+    else ok=wall_time(l,e.received);
     return ok&&l.add(0);
 }
 inline bool can_clear_archive(unsigned count,unsigned verified){return count==0||count==verified;}
@@ -314,7 +336,7 @@ inline bool row(const Event& e,char* out,size_t n){
 template<class Sink>
 bool csv_row(const Event& e,Sink sink){
     if(!valid_event(e))return false;
-    char bytes[160];Line l(bytes,sizeof bytes);
+    char bytes[192];Line l(bytes,sizeof bytes);
     return l.decimal(e.hz)&&l.add(',')&&l.decimal(e.tick)&&l.add(',')&&
            (e.level==80||l.add('-'))&&l.decimal(80u-e.level)&&l.add(',')&&
            (e.background==80||l.add('-'))&&l.decimal(80u-e.background)&&l.add(',')&&
@@ -325,6 +347,6 @@ bool csv_row(const Event& e,Sink sink){
            l.decimal(e.profile.stop_khz)&&l.add(',')&&l.decimal(e.profile.lna)&&l.add(',')&&
            l.decimal(e.profile.vga)&&l.add(',')&&l.decimal(e.profile.delta_db)&&
            l.add(',')&&l.literal(profile_name(e.profile.kind))&&l.add(',')&&
-           l.decimal(e.profile.step_khz)&&l.add('\n')&&sink(bytes,l.size());
+           l.decimal(e.profile.step_khz)&&l.add(',')&&wall_date(l,e.received)&&l.add(',')&&wall_time(l,e.received)&&l.add('\n')&&sink(bytes,l.size());
 }
 }
