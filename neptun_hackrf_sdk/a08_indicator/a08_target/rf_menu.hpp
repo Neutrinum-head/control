@@ -69,7 +69,11 @@ public:
         bind(cancel_,{124,270,112,28},10,false);cancel_.set_text("CANCEL");
         refresh();
     }
-    std::string title() const override {return "n-INDICATOR";}
+    std::string title() const override {
+        std::string value;
+        assign_text(value, "n-INDICATOR");
+        return value;
+    }
     void focus() override {finish_input();refresh();cancel_.focus();}
 private:
     NavigationView& nav_;pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
@@ -162,6 +166,9 @@ private:
         input_.clear();
         if(!ok)input_error_=true;
     }
+    static __attribute__((noipa)) void assign_text(std::string& target, std::string_view text) {
+        target.assign(text.data(), text.size());
+    }
     void prompt(unsigned field,bool exact=false){
         if(field&&!has_channel())return;
         if(field>=2&&!exact){
@@ -169,9 +176,15 @@ private:
             v->on_changed=[this,field](rf::Frequency hz){set_frequency(field,hz);refresh();};
             show_owned(nav_,v);return;
         }
-        if(field==0)input_.assign(editor_.draft()->name.text());
-        else if(field==1)input_.assign(item().name.text());
-        else {const auto hz=pe::format_hz(field==2?item().settings.range.start:item().settings.range.stop);input_.assign(std::string_view(hz.data));}
+        if (field == 0) {
+            assign_text(input_, editor_.draft()->name.text());
+        } else if (field == 1) {
+            assign_text(input_, item().name.text());
+        } else {
+            const auto hz = pe::format_hz(field == 2 ? item().settings.range.start
+                                                     : item().settings.range.stop);
+            assign_text(input_, hz.data);
+        }
         pending_=uint8_t(field);
         text_prompt(nav_,input_,field<2?31u:19u,field<2?ENTER_KEYBOARD_MODE_ALPHA:ENTER_KEYBOARD_MODE_DIGITS);
     }
