@@ -1,0 +1,25 @@
+name: NEPTUN BT-01 pre-code plan
+on:
+  push:
+    branches: [work/neptun-bt]
+    paths:
+      - '.github/workflows/neptun_bt_precode.yml'
+      - 'neptun_hackrf_sdk/bt_indicator/PRE_CODE_PLAN.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate baseline and plan
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = 75215620d65e03d1a4e8df50b1d52fd801c96ca0
+          git diff --exit-code f6548aa992ab975794b7b6ea18c6dae4d0557aef -- . ':!neptun_hackrf_sdk/bt_indicator/PRE_CODE_PLAN.json' ':!.github/workflows/neptun_bt_precode.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/bt_indicator/PRE_CODE_PLAN.json
