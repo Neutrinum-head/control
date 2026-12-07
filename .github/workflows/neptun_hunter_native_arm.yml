@@ -10,7 +10,8 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: neptun-sdk-infra01
+  group: neptun-arm-hunter
+  queue: max
   cancel-in-progress: false
 jobs:
   ui-lab:
