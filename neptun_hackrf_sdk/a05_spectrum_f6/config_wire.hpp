@@ -45,15 +45,18 @@ inline bool read(const volatile uint8_t* b,uint32_t seq,Request& r){
 constexpr uint16_t bulk_generation=0x4e34, captured_generation=0x4e35;
 // Preserve F4 sample selection: one block unless the requested FFT/AVG needs more.
 inline unsigned stream_blocks(const Request& r){return valid(r)&&r.stream?(size(r)*r.blocks>2048u?r.blocks:1u):0u;}
-// Bounded pair reuse; consume both samples before arming the next pair.
+// Current slot is immutable during FFT; the other slot alone may be in DMA.
 constexpr unsigned stream_slots=2;
 struct StreamCursor {
     unsigned total,used{0};
-    unsigned batch()const{const auto left=total-used;return left>stream_slots?stream_slots:left;}
-    unsigned slot()const{return used%stream_slots;}
-    bool final_batch()const{return total&&used+batch()==total;}
-    bool advance(){if(used>=total||used+1==total)return false;++used;return true;}
+    unsigned slot()const{return used&1u;}
+    unsigned next_slot()const{return slot()^1u;}
+    bool more()const{return used<total&&total-used>1;}
+    bool advance(){if(!more())return false;++used;return true;}
 };
+// A 1 kHz tick interval of >=3 guarantees at least 2 ms elapsed despite
+// phase quantization. Only a verified early retune to the same next RF qualifies.
+inline bool pretune_settled(uint32_t now,uint32_t tuned){return now-tuned>=3u;}
 constexpr uint32_t bulk_lo=0x10000000u,bulk_hi=0x10020000u;
 struct Bulk {uint32_t seq,address,tick,fft_ticks,count,digest;};
 inline bool bulk_address(uint32_t address,unsigned n){

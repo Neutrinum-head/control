@@ -380,7 +380,7 @@ private:
     void capture_live();
     void finish_live();
     void captured_early();
-    bool pretuned_{false};
+    bool pretuned_{false};uint32_t pretuned_at_{0};
     bool retire_capture(bool wait);
     bool pending_{false};uint32_t requested_at_{0};
     neptun_config::SweepStats speed_{};
@@ -628,7 +628,8 @@ bool M4LabView::prepare_tile(){
     if(!grid_.tile(tile_index_,tile))return false;
     auto& rx=portapack::receiver_model;
     const bool change=rx.target_frequency()!=tile.center_hz;
-    settling_=change||pretuned_;pretuned_=false;
+    settling_=change||(pretuned_&&!neptun_config_wire::pretune_settled(chTimeNow(),pretuned_at_));
+    pretuned_=false;
     if(change){
         // Pinned PRALINE stock spectrum uses this same fast-retune switch.
         // Scope it to a single owned tune; CSV acquisition keeps its old timing.
@@ -751,7 +752,7 @@ void M4LabView::captured_early(){
     radio::set_fast_retune(true);
     rx.set_target_frequency(next.center_hz);
     radio::set_fast_retune(false);
-    pretuned_=true;
+    pretuned_at_=chTimeNow();pretuned_=true;
 }
 void M4LabView::finish_live(){
     if(!live_running_||!pending_)return;

@@ -68,10 +68,11 @@ struct Workspace {
     }
 };
 static_assert(sizeof(Workspace)==32776,"F4 bounded workspace");
-template<class Sample,class Native,class Recapture>
+struct NoPrefetch {bool operator()(unsigned)const{return true;}};
+template<class Sample,class Native,class Recapture,class Before=NoPrefetch>
 bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_power,
              uint8_t (&out)[max_fft],const neptun_config_wire::Request& r,
-             Sample sample,Native native,Recapture recapture){
+             Sample sample,Native native,Recapture recapture,Before before={}){
     if(!neptun_config_wire::valid(r)||r.page)return false;
     const unsigned n=neptun_config_wire::size(r);
     const bool separate=n*r.blocks>2048u;
@@ -89,6 +90,7 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
     const float scale=1.0f/(float(n)*(r.window==0?1.0f:r.window==1?0.5f:0.21557895f));
     for(unsigned j=0;j<r.blocks;++j){
         if(separate&&j&&!recapture())return false;
+        if(!before(j))return false;
         const unsigned first=base+(separate?0u:j*n);
         for(unsigned i=0;i<n;++i)
             ws.work[i]=sample(first+i)*ws.weights[i];

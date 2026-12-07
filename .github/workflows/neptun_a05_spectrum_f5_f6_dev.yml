@@ -860,7 +860,7 @@ jobs:
               armed=source.find("pending_request=r;pending_id=id;")
               event=source.find(launch)
               handler=source.find(guard)
-              capture=source.find("auto result=blocks?neptun_rx::stream::capture(cursor.batch()):neptun_rx::capture();")
+              capture=source.find("auto result=blocks?neptun_rx::stream::capture(1):neptun_rx::capture();")
               fft=source.find("neptun_target::acquire(")
               quiet=source.find("!physical_lifecycle.release_allowed()")
               publish=source.find("neptun_config_wire::publish_bulk(")
@@ -878,7 +878,7 @@ jobs:
           # Negative fixtures retain the previous protection and reject an
           # unguarded, repeated or non-physical deferred producer.
           bad=[p+"\nsynthetic_spectrum();",p+"\nEventDispatcher::events_flag(EVT_MASK_SPECTRUM);",
-               p.replace("||!pending_id",""),p.replace("auto result=blocks?neptun_rx::stream::capture(cursor.batch()):neptun_rx::capture();","auto result=synthetic;"),
+               p.replace("||!pending_id",""),p.replace("auto result=blocks?neptun_rx::stream::capture(1):neptun_rx::capture();","auto result=synthetic;"),
                p.replace("!physical_lifecycle.release_allowed()","false"),
                p.replace("pending_request=r;pending_id=id;",""),p.replace("pending_id=0;","")]
           assert all(not physical_event_only(b,symbols) for b in bad)

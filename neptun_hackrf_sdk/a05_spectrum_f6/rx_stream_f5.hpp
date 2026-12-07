@@ -12,8 +12,11 @@ alignas(4) static dma_hw::channel::LLI chain[2];
 static baseband::sample_t* block(unsigned i){return i?extra:samples;}
 static void done(){complete_irq=true;EventDispatcher::events_flag_isr(done_event);}
 static void error(){error_irq=true;EventDispatcher::events_flag_isr(done_event);}
-static CaptureStatus capture(unsigned n){
-    if(!n||n>2||ownership_fault||!dma_inactive()){
+static bool in_flight=false;
+static systime_t started_at=0;
+// Complete means armed successfully in begin(), retired successfully in wait().
+static CaptureStatus begin(unsigned n,unsigned first=0){
+    if(!n||n>2||first>=2||n+first>2||in_flight||ownership_fault||!dma_inactive()){
         ownership_fault=true;return CaptureStatus::OwnershipFault;
     }
     if(!initialized){sgpio.init();initialized=true;}
@@ -27,10 +30,11 @@ static CaptureStatus capture(unsigned n){
     for(unsigned i=0;i<n;++i){
         const dma_hw::channel::Control control{1024,0,0,2,2,0,1,0,1,0,0,0,unsigned(i+1==n)};
         chain[i]={reinterpret_cast<uint32_t>(&LPC_SGPIO->REG_SS[0]),
-            reinterpret_cast<uint32_t>(block(i)),
+            reinterpret_cast<uint32_t>(block(first+i)),
             i+1<n?reinterpret_cast<uint32_t>(&chain[i+1]):0u,control};
     }
     (void)chEvtWaitAnyTimeout(done_event,TIME_IMMEDIATE);
+    started_at=chTimeNow();
     chSysLock();
     complete_irq=false;error_irq=false;
     channel.configure(chain[0],config);
@@ -39,11 +43,15 @@ static CaptureStatus capture(unsigned n){
     LPC_GPDMA->SYNC |= 1u;
 #endif
     asm volatile("dmb" ::: "memory");
+    in_flight=true;
     channel.enable();sgpio.streaming_enable();
     chSysUnlock();
-    const auto start=chTimeNow();
+    return CaptureStatus::Complete;
+}
+static CaptureStatus wait(){
+    if(!in_flight){ownership_fault=true;return CaptureStatus::OwnershipFault;}
     while(!complete_irq&&!error_irq){
-        const auto elapsed=chTimeNow()-start;
+        const auto elapsed=chTimeNow()-started_at;
         if(elapsed>=MS2ST(100))break;
         (void)chEvtWaitAnyTimeout(done_event,MS2ST(100)-elapsed);
     }
@@ -59,9 +67,14 @@ static CaptureStatus capture(unsigned n){
     channel.set_handlers(nullptr,nullptr);channel.clear_interrupts();
     asm volatile("dsb" ::: "memory");chSysUnlock();
     (void)chEvtWaitAnyTimeout(done_event,TIME_IMMEDIATE);
+    in_flight=false;
     if(!quiet){ownership_fault=true;return CaptureStatus::OwnershipFault;}
     if(failed)return CaptureStatus::DmaError;
     return finished?CaptureStatus::Complete:CaptureStatus::NoData;
+}
+static CaptureStatus capture(unsigned n){
+    const auto result=begin(n);
+    return result==CaptureStatus::Complete?wait():result;
 }
 }
 }

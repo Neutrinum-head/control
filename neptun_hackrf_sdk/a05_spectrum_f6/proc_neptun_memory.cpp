@@ -98,10 +98,10 @@ public:
         if(r.settle)chThdSleep(r.settle==1?MS2ST(2):MS2ST(20));
         const unsigned blocks=neptun_config_wire::stream_blocks(r);
         neptun_config_wire::StreamCursor cursor{blocks};
-        auto result=blocks?neptun_rx::stream::capture(cursor.batch()):neptun_rx::capture();
-        // Retune only after the last pair has been acquired and retired.
+        auto result=blocks?neptun_rx::stream::capture(1):neptun_rx::capture();
+        // Retune only after the last block has been acquired and retired.
         auto notify_captured=[&](){
-            if(cursor.final_batch()&&result==neptun_rx::CaptureStatus::Complete)
+            if(!cursor.more()&&result==neptun_rx::CaptureStatus::Complete)
                 shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::captured_generation,id});
         };
         if(blocks&&result==neptun_rx::CaptureStatus::Complete)notify_captured();
@@ -113,16 +113,24 @@ public:
             },neptun_dsp::native_transform,[&](){
                 if(blocks){
                     if(!cursor.advance())return false;
-                    if(cursor.slot()==0){
-                        result=neptun_rx::stream::capture(cursor.batch());
-                        if(result!=neptun_rx::CaptureStatus::Complete)return false;
-                        notify_captured();
-                    }
+                    result=neptun_rx::stream::wait();
+                    if(result!=neptun_rx::CaptureStatus::Complete)return false;
+                    notify_captured();
                     return true;
                 }
                 result=neptun_rx::capture();return result==neptun_rx::CaptureStatus::Complete;
+            },[&](unsigned){
+                // The other slot is free: start DMA before processing this FFT.
+                if(blocks&&cursor.more()){
+                    result=neptun_rx::stream::begin(1,cursor.next_slot());
+                    return result==neptun_rx::CaptureStatus::Complete;
+                }
+                return true;
             })){
-                if(result==neptun_rx::CaptureStatus::Complete)result=neptun_rx::CaptureStatus::OwnershipFault;
+                // Even a DSP failure must retire any outstanding DMA first.
+                if(neptun_rx::stream::in_flight)(void)neptun_rx::stream::wait();
+                if(result==neptun_rx::CaptureStatus::Complete||neptun_rx::ownership_fault)
+                    result=neptun_rx::CaptureStatus::OwnershipFault;
             }else{
                 frame.fft_ticks=chTimeNow()-before;frame.tick=chTimeNow();
             }

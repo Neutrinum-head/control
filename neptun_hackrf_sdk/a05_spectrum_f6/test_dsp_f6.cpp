@@ -95,22 +95,41 @@ int main(){
          assert(stream_blocks(v)==(size(v)*avg>2048?avg:1));
          const unsigned total=stream_blocks(v);
          StreamCursor cursor{total};
-         unsigned produced=0,consumed=0,early=0;
+         unsigned produced=1,consumed=0,early=0;
          for(unsigned i=0;i<total;++i){
              assert(cursor.used==i&&cursor.slot()==i%2);
-             if(cursor.slot()==0){
-                 assert(produced==consumed);
-                 assert(cursor.batch()==std::min(2u,total-i));
-                 produced+=cursor.batch();
-                 if(cursor.final_batch()){assert(produced==total);++early;}
-             }
-             assert(consumed<produced);++consumed;
+             if(cursor.more()){
+                 assert(cursor.next_slot()!=cursor.slot()&&produced==consumed+1);
+                 ++produced; // DMA arm of alternate slot before FFT
+             }else{assert(produced==total);++early;}
+             ++consumed;
              assert(cursor.advance()==(i+1<total));
          }
          assert(early==1&&produced==total&&consumed==total);
          q.bulk=false;assert(!valid(q));q.bulk=true;q.stream=false;
          assert(publish(wire,42,q)&&read(wire,42,v)&&!v.stream&&stream_blocks(v)==0);
      }
- std::printf("F5 STREAM WIRE AND BLOCK PLAN PASS: 144 configurations\n");
+ // Verify actual DSP hooks run before reading the immutable block, and
+ // recapture retires DMA before the next FFT. Compare bins to legacy path.
+ for(unsigned shift=1;shift<4;++shift)for(unsigned avg:{2u,4u,8u})for(unsigned win=0;win<3;++win){
+     Request q{uint8_t(win),uint8_t(shift),uint8_t(avg),0,0,true,true};
+     if(stream_blocks(q)==1)continue;
+     unsigned pos=0;bool armed=false,processing=false;
+     auto sample=[&](unsigned i){
+         assert(processing&&i<2048);
+         return Complex(float(int((i+pos*13)%127)-63)/128.f,float(int((i*3+pos)%123)-61)/128.f);
+     };
+     assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,[&](){
+         assert(armed&&processing);armed=false;processing=false;++pos;return true;
+     },[&](unsigned j){assert(j==pos&&!armed&&!processing);armed=j+1<avg;processing=true;return true;}));
+     assert(pos==avg-1&&!armed);
+     std::copy(bins,bins+size(q),copy);
+     pos=0;processing=true;
+     assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,[&](){++pos;return true;}));
+     assert(std::equal(bins,bins+size(q),copy));
+ }
+ assert(!pretune_settled(0,UINT32_MAX-1u)&&pretune_settled(1,UINT32_MAX-1u));
+ assert(!pretune_settled(102,100)&&pretune_settled(103,100));
+ std::printf("F5 STREAM WIRE AND BLOCK PLAN PASS: 144 configurations; ping-pong DSP equivalence PASS\n");
  std::printf("F6 POWER AVERAGING AND F4 BULK HOST PASS: %u DSP checks\n",checks);
 }
