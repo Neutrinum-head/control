@@ -32,6 +32,9 @@ struct Stats {
     int32_t sum_i{},sum_q{};
     uint32_t sum_power{},peak_power{},rails{},rate{},capture_ms{},dsp_ms{};
 };
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline bool valid(const Stats& s){
     return s.sum_i>=-262144&&s.sum_i<=260096&&s.sum_q>=-262144&&s.sum_q<=260096&&
         s.peak_power<=32768&&s.sum_power<=2048u*s.peak_power&&s.rails<=2048&&

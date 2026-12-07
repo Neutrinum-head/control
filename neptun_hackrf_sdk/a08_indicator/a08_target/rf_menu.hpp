@@ -137,7 +137,7 @@ private:
     bool settings_{},changed_{},general_changed_{};ns::General general_;const ConfigActions& config_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
-    LocalButton cancel_,labels_[6],values_[6],cancel_;
+    LocalButton edge_[5],labels_[6],values_[6],cancel_;
     __attribute__((noipa)) void bind(LocalButton& b,Rect r,int16_t id,bool value){
         b.set_parent_rect(r);b.id=id;b.set_style(value?&value_style_:&normal_);
         b.bind_action(this,select,value?rotate:nullptr);add_child(&b);
@@ -199,6 +199,21 @@ private:
             a.rf.rate==b.rf.rate&&a.rf.dc==b.rf.dc&&a.rf.average==b.rf.average;
     }
     static const char* label(unsigned n){return rf_labels+rf_label_offsets[n<57?n:35];}
+    __attribute__((noipa)) void show_diag(unsigned n,LocalButton& b,const rd::Stats& d){
+        if(n==23){decimal(b,runtime_[index_].band);return;}
+        static_assert(std::is_standard_layout<rd::Stats>::value&&
+            offsetof(rd::Stats,sum_i)==0&&offsetof(rd::Stats,sum_q)==4&&
+            offsetof(rd::Stats,sum_power)==8&&offsetof(rd::Stats,peak_power)==12&&
+            offsetof(rd::Stats,rails)==16&&offsetof(rd::Stats,rate)==20&&
+            offsetof(rd::Stats,capture_ms)==24&&offsetof(rd::Stats,dsp_ms)==28,"ADC field offsets");
+        if(n<20){
+            decimal(b,int16_t((n==18?d.sum_i:d.sum_q)*10/2048));return;
+        }
+        uint32_t v;
+        std::memcpy(&v,reinterpret_cast<const uint8_t*>(&d)+4*(n-18-(n>23)),sizeof v);
+        if(n<22)decimal(b,neptun_indicator::local_format::adc_db10_counts(v,n==20));
+        else number(b,v);
+    }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void show_value(unsigned n,LocalButton& b){
         auto& e=item();auto& s=e.settings;const auto& d=runtime_[index_].diag;
@@ -214,6 +229,7 @@ private:
             else if(n==34)b.set_text("50 OHM / STOP");else b.set_text("+1.0 dB");return;
         }
         if(n>=18&&!rd::valid(d)){b.set_text("---");return;}
+        if(n>=18&&n<=26){show_diag(n,b,d);return;}
         if(n>=12&&n<=15){const auto& scale=n<14?s.avg_scale:s.act_scale;decimal(b,int16_t(std::round(10*((n&1)?cal::high(scale):scale.low))));return;}
         if(n==16){decimal(b,int16_t(s.tone_scale.squelch*10));return;}
         switch(n){
@@ -225,12 +241,7 @@ private:
             b.set_text(width>bp::max_width(e.rf)?"SCAN / LAST TILE":width<bp::min_width(rf)?"MIN BW":rf.rate!=e.rf.rate?"AUTO RATE":"OK");break;
         }
         case 17:b.set_text(s.audio?"ON":"OFF");break;
-        case 18:decimal(b,int16_t(d.sum_i*10/2048));break;
-        case 19:decimal(b,int16_t(d.sum_q*10/2048));break;
-        case 20:case 21:decimal(b,neptun_indicator::local_format::adc_db10_counts(n==20?d.sum_power:d.peak_power,n==20));break;
-        case 22:number(b,d.rails);break;case 23:decimal(b,runtime_[index_].band);break;
-        case 24:number(b,d.rate);break;case 25:number(b,d.capture_ms);break;
-        case 26:number(b,d.dsp_ms);break;case 27:b.set_text("2048");break;
+        case 27:b.set_text("2048");break;
         case 28:b.set_text("LAST / NOT LIVE");break;default:b.set_text("SDK AUTO");break;
         }
     }

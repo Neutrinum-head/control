@@ -10,7 +10,7 @@ struct Config {uint8_t rate{},dc{},average{};};
 inline bool valid(Config c){return c.rate<=2&&c.dc<=2&&c.average<=3;}
 inline uint32_t sample_rate(Config c){return 20000000u>>c.rate;}
 inline unsigned blocks(Config c){return 1u<<c.average;}
-inline uint32_t max_width(Config c){return sample_rate(c)/(c.dc==2?5u:2u);}
+inline uint32_t max_width(Config c){return (c.dc==2?4000000u:10000000u)>>c.rate;}
 inline uint32_t min_width(Config c){return (sample_rate(c)+255u)/256u;}
 // Configuration is a preferred rate. Narrow measurements use a lower
 // supported rate, without rewriting the user profile.

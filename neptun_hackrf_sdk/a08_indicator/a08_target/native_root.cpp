@@ -306,13 +306,14 @@ private:
             if(row.flags&neptun_indicator::presentation::PrimaryBar)state.peaks.avg.observe(row.primary_count,tick);
             if(row.flags&neptun_indicator::presentation::SecondaryBar)state.peaks.act.observe(row.secondary_count,tick);
         }
+        const bool whole_band=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop);
         state.noise.observe(row.absolute,row.secondary,!state.range.automatic&&fresh&&!state.rails&&state.diag.rate==rate&&
-            s.mode==pe::c::Mode::Manual&&slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop));
+            s.mode==pe::c::Mode::Manual&&whole_band);
         const bool changed=state.range.observe(e.lna,e.vga,state.diag.rate==rate,fresh,state.rails,state.diag.peak_power);
         if(changed){clear_channel(j);reset_pending_|=uint8_t(1u<<j);}
         state.cursor=bp::advance(slice,s.range.stop);
         next_=j+1;if(next_==active_.count)next_=0;
-        tuned_=!changed&&slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop)&&enabled_from(next_)==j;
+        tuned_=!changed&&whole_band&&enabled_from(next_)==j;
         if(!tuned_)prime_next();
         refresh_meters();
     }
