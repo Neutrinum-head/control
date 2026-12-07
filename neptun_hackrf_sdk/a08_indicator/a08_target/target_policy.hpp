@@ -2,6 +2,7 @@
 #pragma once
 #include "../a08_3d/display_policy.hpp"
 #include "compact_math.hpp"
+#include "settings_validation.hpp"
 // Local mirror of reference display_policy.hpp; only scalar math differs.
 namespace neptun_indicator::target_policy {
 using policy::Observation;
@@ -11,27 +12,43 @@ using policy::CompareConfig;
 using policy::CompareResult;
 using policy::PeakConfig;
 using policy::Peak;
-using policy::usable;
+// Nonnegative finite IEEE 754 numbers have ordered unsigned encodings.
+// Treat -0 as zero explicitly; reject all NaNs, infinities and negatives.
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline bool bounded_nonnegative(double x,uint64_t upper){
+    const uint64_t u=compact_math::bits(x);
+    return u<=upper||u==0x8000000000000000ULL;
+}
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline bool usable(const Observation& o){
+    return o.valid&&o.generation&&settings_validation::positive(o.seconds)&&
+        bounded_nonnegative(o.power,0x40e0000000000000ULL)&&
+        bounded_nonnegative(o.activity,0x4066c00000000000ULL);
+}
 using policy::valid;
 inline double smooth(double old,double value,double dt,Response r) {
     return compact_math::follow(old,value,dt,{r.rise,r.fall});
 }
 
 inline Relative relative(double value,double reference) {
-    if(!std::isfinite(value)||value<=0||!std::isfinite(reference)||reference<=0)return {};
+    if(!settings_validation::pair(value,reference))return {};
     return {true,10*(compact_math::log10(value)-compact_math::log10(reference))};
 }
 class AutoBackground {
 public:
     void reset(){*this=AutoBackground{};}
     bool update(const Observation& o,Response r) {
-        if(!usable(o)||!valid(r)||!o.qualified_background||o.rail_hit||o.power<=0||
+        if(!target_policy::usable(o)||!valid(r)||!o.qualified_background||o.rail_hit||o.power<=0||
            (generation_&&generation_!=o.generation))return false;
         power_=generation_?target_policy::smooth(power_,o.power,o.seconds,r):o.power;
         generation_=o.generation;return true;
     }
     Relative level(const Observation& o) const {
-        if(!usable(o)||o.rail_hit||!generation_||o.generation!=generation_)return {};
+        if(!target_policy::usable(o)||o.rail_hit||!generation_||o.generation!=generation_)return {};
         return target_policy::relative(o.power,power_);
     }
     double power() const{return power_;}
@@ -46,7 +63,7 @@ class FrozenReference {
 public:
     void reset(){*this=FrozenReference{};}
     bool learn(const Observation& o) {
-        if(frozen_||!usable(o)||!o.qualified_background||o.rail_hit||
+        if(frozen_||!target_policy::usable(o)||!o.qualified_background||o.rail_hit||
            (generation_&&generation_!=o.generation))return false;
         const double total=seconds_+o.seconds;
         if(!std::isfinite(total))return false;
@@ -57,7 +74,7 @@ public:
     void missing(){previous_={};}
     CompareResult compare(const Observation& o,CompareConfig c) {
         if(!valid(c))return {};
-        if(!usable(o)||o.rail_hit||!frozen_||o.generation!=generation_) {
+        if(!target_policy::usable(o)||o.rail_hit||!frozen_||o.generation!=generation_) {
             missing();return {};
         }
         const auto d=target_policy::relative(o.power,power_);
@@ -85,7 +102,7 @@ public:
     Peak value() const{return peak_;}
     bool update(const Observation& o,PeakConfig c) {
         if(!valid(c))return false;
-        if(!usable(o)||o.rail_hit){missing();return false;}
+        if(!target_policy::usable(o)||o.rail_hit){missing();return false;}
         if(!peak_.valid||!o.contiguous||o.generation!=generation_||o.activity>=peak_.value){
             peak_={true,o.activity,c.hold};generation_=o.generation;return true;
         }

@@ -378,6 +378,28 @@ int main(){
         if(square)sqrt_case(square-1);
         if(square<UINT64_MAX)sqrt_case(square+1);
     }
+    unsigned policy_checks=0;
+    const double inf=std::numeric_limits<double>::infinity();
+    const double endpoints[]={-inf,-1.0,-0.0,0.0,std::numeric_limits<double>::denorm_min(),
+        1.0,std::nextafter(182.0,0.0),182.0,std::nextafter(182.0,inf),
+        std::nextafter(32768.0,0.0),32768.0,std::nextafter(32768.0,inf),
+        std::numeric_limits<double>::max(),inf,std::numeric_limits<double>::quiet_NaN()};
+    assert(cm::bits(32768.0)==0x40e0000000000000ULL);
+    assert(cm::bits(182.0)==0x4066c00000000000ULL);
+    for(double sec:endpoints)for(double pow:endpoints)for(double act:endpoints)for(unsigned mask=0;mask<4;++mask){
+        policy::Observation o{uint64_t(mask&1),sec,pow,act,bool(mask&2),false,true,false};
+        assert(target_policy::usable(o)==policy::usable(o));
+        ++policy_checks;
+    }
+    for(unsigned k=0;k<65536;++k){
+        rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;
+        const double x=cm::number(rng);
+        policy::Observation o{1,1.0,0.0,0.0,true,false,true,false};
+        o.power=x;assert(target_policy::usable(o)==policy::usable(o));++policy_checks;
+        o.power=0;o.activity=x;assert(target_policy::usable(o)==policy::usable(o));++policy_checks;
+        o.activity=0;o.seconds=x;assert(target_policy::usable(o)==policy::usable(o));++policy_checks;
+    }
+    std::printf("A08_M4_F7_POLICY_REFERENCE_PASS checks=%u\n",policy_checks);
     std::printf("A08_M4_F6_BOUNDED_SQRT_REFERENCE_PASS checks=%u\n",sqrt_checks);
     std::printf("A08_M4_F5_INTEGER_QUANTIZER_REFERENCE_PASS checks=%u\n",quantizer_checks);
     std::printf("A08_M4_F4_SHARED_POLICY_REFERENCE_PASS checks=%u\n",shared_policy_checks);
