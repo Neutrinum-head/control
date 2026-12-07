@@ -17,16 +17,15 @@ inline int32_t round_q15(int32_t x) noexcept {
 // Only filtered, decimated samples are passed to the 4 MS/s detector.
 // Edge samples and all discontinuities are discarded, no cross-capture joins.
 template<class Sample>
-CaptureLevel capture_level(Sample sample) noexcept {
+CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
     CaptureLevel out{};
+    detector.configure(4000000u,100u);
     for(unsigned n=0;n<raw_samples;++n){
         const IQ8 x=sample(n);
         if(x.i==-128||x.i==127||x.q==-128||x.q==127){
             out.clipped=true;return out;
         }
     }
-    BleSync detector;
-    detector.configure(4000000u,100u);
     SyncLevel level{};
     for(unsigned n=taps-1;n<raw_samples;n+=5){
         int32_t i=0,q=0;
