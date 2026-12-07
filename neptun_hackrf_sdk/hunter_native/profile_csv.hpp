@@ -363,11 +363,12 @@ inline bool row(const Event& e,char* out,size_t n){
     return l.literal(" +")&&(excess>=10||l.add('0'))&&l.decimal(excess)&&
            (e.background!=0||l.add('*'))&&(e.level!=80||l.add('!'))&&l.add(0);
 }
-template<class Sink>
-bool csv_row(const Event& e,Sink sink,ArchiveLoss loss=ArchiveLoss::Unknown){
-    if(!valid_event(e))return false;
-    char bytes[192];Line l(bytes,sizeof bytes);
-    return l.decimal(e.hz)&&l.add(',')&&l.decimal(e.tick)&&l.add(',')&&
+// One out-of-line canonical encoder shared by export and readback.
+// Prevent per-sink instantiation and compiler cloning of the serialization body.
+__attribute__((noipa)) inline unsigned encode_csv_row(const Event& e,char* bytes,unsigned capacity,ArchiveLoss loss){
+    if(!valid_event(e)||!bytes)return 0;
+    Line l(bytes,capacity);
+    const bool ok=l.decimal(e.hz)&&l.add(',')&&l.decimal(e.tick)&&l.add(',')&&
            (e.level==80||l.add('-'))&&l.decimal(80u-e.level)&&l.add(',')&&
            (e.background==80||l.add('-'))&&l.decimal(80u-e.background)&&l.add(',')&&
            l.decimal(unsigned(e.level)-e.background)&&l.add(',')&&
@@ -377,14 +378,20 @@ bool csv_row(const Event& e,Sink sink,ArchiveLoss loss=ArchiveLoss::Unknown){
            l.decimal(e.profile.stop_khz)&&l.add(',')&&l.decimal(e.profile.lna)&&l.add(',')&&
            l.decimal(e.profile.vga)&&l.add(',')&&l.decimal(e.profile.delta_db)&&
            l.add(',')&&l.literal(profile_name(e.profile.kind))&&l.add(',')&&
-           l.decimal(e.profile.step_khz)&&l.add(',')&&wall_date(l,e.received)&&l.add(',')&&wall_time(l,e.received)&&(loss==ArchiveLoss::Unknown||(l.add(',')&&l.add(loss==ArchiveLoss::Loss?'1':'0')))&&l.add('\n')&&sink(bytes,l.size());
+           l.decimal(e.profile.step_khz)&&l.add(',')&&wall_date(l,e.received)&&l.add(',')&&wall_time(l,e.received)&&(loss==ArchiveLoss::Unknown||(l.add(',')&&l.add(loss==ArchiveLoss::Loss?'1':'0')))&&l.add('\n');
+    return ok?unsigned(l.size()):0;
+}
+template<class Sink>
+bool csv_row(const Event& e,Sink sink,ArchiveLoss loss=ArchiveLoss::Unknown){
+    char bytes[192];const unsigned size=encode_csv_row(e,bytes,sizeof bytes,loss);
+    return size&&sink(bytes,size);
 }
 
 // Strict reader for the application's own canonical CSV, never a general CSV importer.
 class CsvCursor {
 public:
     CsvCursor(const char* data,unsigned size):p_(data),end_(data+size){}
-    bool next(){
+    __attribute__((noipa)) bool next(){
         if(p_==end_)return false;
         first_=p_;
         while(p_!=end_&&*p_!=','&&*p_!='\n')++p_;
@@ -395,7 +402,7 @@ public:
         const char* p=first_;while(p!=last_&&*s&&*p==*s){++p;++s;}
         return p==last_&&!*s;
     }
-    bool number(uint64_t limit,uint64_t& value,bool signed_code=false)const{
+    __attribute__((noipa)) bool number(uint64_t limit,uint64_t& value,bool signed_code=false)const{
         const char* p=first_;const bool negative=signed_code&&p!=last_&&*p=='-';
         if(negative)++p;
         if(p==last_)return false;
@@ -408,7 +415,7 @@ public:
         if(signed_code&&!negative&&n)return false;
         value=n;return true;
     }
-    bool read(uint64_t limit,uint64_t& value){return next()&&number(limit,value);}
+    __attribute__((noipa)) bool read(uint64_t limit,uint64_t& value){return next()&&number(limit,value);}
     bool date(WallStamp& s)const{
         if(equals("UNKNOWN"))return true;
         unsigned y=0,m=0,d=0;
