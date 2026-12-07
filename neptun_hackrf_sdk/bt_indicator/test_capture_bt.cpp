@@ -37,6 +37,22 @@ int main(){
     for(unsigned n=0;n<raw_samples;++n)data[n]={static_cast<int8_t>(n<raw_samples/2?0:40),0};
     r=measure();assert(!r.hits&&!r.clipped&&r.avg_q8>0&&r.act_q8>0);
     assert(r.avg_q8<409600u&&r.act_q8<r.avg_q8);
+    auto native=[&](){return capture_level_fpga(workspace,[&](unsigned n){return data[n];});};
+    for(auto& x:data)x={0,0};
+    r=native();assert(!r.hits&&!r.clipped&&!r.avg_q8&&!r.act_q8&&!r.rf_peak);
+    for(auto& x:data)x={40,0};
+    r=native();assert(!r.hits&&!r.clipped&&r.avg_q8==409600u&&!r.act_q8&&r.rf_peak==1600u);
+    for(unsigned n=0;n<raw_samples;++n)data[n]={static_cast<int8_t>(n<180?0:40),0};
+    r=native();assert(!r.hits&&!r.clipped&&r.avg_q8>0&&r.act_q8>0);
+    phase=0;
+    for(unsigned n=0;n<raw_samples;++n){
+        const unsigned bit=n>=400?(n-400)/4:40;
+        phase+=((bit<40&&((pattern>>bit)&1u))?1:-1)*0.392699081698724;
+        data[n]={static_cast<int8_t>(std::lround(60*std::cos(phase))),
+                 static_cast<int8_t>(std::lround(60*std::sin(phase)))};
+    }
+    r=native();assert(r.hits==1&&!r.clipped&&r.sum>0&&r.sum==r.peak);
+    data[0]={127,0};r=native();assert(r.clipped&&!r.hits&&!r.avg_q8&&!r.act_q8&&!r.rf_peak);
     uint8_t buf[512]{};
     neptun_bt_wire::Result out{};
     assert(!neptun_bt_wire::read(buf,1,out));
@@ -57,5 +73,8 @@ int main(){
     buf[neptun_bt_wire::offset+24]^=1;assert(!neptun_bt_wire::read(buf,2,out));
     assert(neptun_bt_wire::publish(buf,{2,0,0,0,true}));
     assert(neptun_bt_wire::read(buf,2,out)&&out.clipped);
+    assert(neptun_bt_wire::publish(buf,{3,12,12000,1000,false}));
+    assert(neptun_bt_wire::read(buf,3,out)&&out.hits==12);
+    assert(!neptun_bt_wire::publish(buf,{3,13,13000,1000,false}));
     std::puts("BT04A_CAPTURE_WIRE_HOST_PASS");
 }
