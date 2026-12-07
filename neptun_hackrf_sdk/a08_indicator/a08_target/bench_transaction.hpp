@@ -89,8 +89,9 @@ inline bool project(const sc::ViewRecord& v,const Stamp& stamp,wire::IndicatorRe
 }
 // Native wire projection: identical to adapt()+project(), without the
 // intermediate UI-only ViewRecord. Preserve every independent validity bit.
-inline bool project_snapshot(const ch::Snapshot& s,pv::Identity id,ch::Mode mode,
-                             const Stamp& stamp,wire::IndicatorResult& r){
+inline bool project_snapshot_levels(const ch::Snapshot& s,Level act,Bar act_bar,
+                                    pv::Identity id,ch::Mode mode,
+                                    const Stamp& stamp,wire::IndicatorResult& r){
     if(s.quality!=ch::Quality::Fresh||s.sequence!=id.sequence||s.end_us!=id.end_us||
        !id.profile||!id.channel||!id.epoch||!id.sequence||
        !stamp.qualified||!stamp.ticks_per_second)return false;
@@ -99,7 +100,7 @@ inline bool project_snapshot(const ch::Snapshot& s,pv::Identity id,ch::Mode mode
     r.end_ticks=stamp.end_ticks;r.ticks_per_second=stamp.ticks_per_second;
     r.quality=1;r.unit=mode==ch::Mode::Auto?3:1;
     const auto primary=pv::decimal_db(s.display_avg.valid,s.display_avg.db);
-    const auto secondary=pv::decimal_db(s.act.valid,s.act.db);
+    const auto secondary=pv::decimal_db(act.valid,act.db);
     const auto absolute=pv::decimal_db(s.avg.valid,s.avg.db);
     if(pv::finite(primary)){
         r.primary_db10=primary;r.valid_mask|=1u;
@@ -109,8 +110,8 @@ inline bool project_snapshot(const ch::Snapshot& s,pv::Identity id,ch::Mode mode
     }
     if(pv::finite(secondary)){
         r.secondary_db10=secondary;r.valid_mask|=2u;
-        if(s.act_bar.valid&&s.act_bar.lit<=60u){
-            r.secondary_count=s.act_bar.lit;r.valid_mask|=32u;
+        if(act_bar.valid&&act_bar.lit<=60u){
+            r.secondary_count=act_bar.lit;r.valid_mask|=32u;
         }
     }
     if(pv::finite(absolute)){r.absolute_db10=absolute;r.valid_mask|=4u;}
@@ -124,6 +125,10 @@ inline bool project_snapshot(const ch::Snapshot& s,pv::Identity id,ch::Mode mode
         if(r.tone_hz)r.valid_mask|=64u;
     }
     return wire::result_valid(r);
+}
+inline bool project_snapshot(const ch::Snapshot& s,pv::Identity id,ch::Mode mode,
+                             const Stamp& stamp,wire::IndicatorResult& r){
+    return project_snapshot_levels(s,s.act,s.act_bar,id,mode,stamp,r);
 }
 // Only one already-configured laboratory channel. The caller owns the
 // serialized IPC endpoint, applied RX configuration and the clock callback.
@@ -175,21 +180,33 @@ bool serve(wire::IndicatorProducer& producer,State& channel,uint64_t& sequence,
         if(context.pulse)context.pulse->reset();
         return producer.complete(wire::Status::NoData,nullptr,true);
     }
-    auto snapshot=channel.snapshot(stamp.end_us);
-    if(context.pulse&&snapshot.quality==ch::Quality::Fresh){
-        const double peak=context.pulse->update(block,stamp.end_us,cfg);
-        const auto level=compact_math::dbfs(peak*peak);
-        if(level.valid&&(!snapshot.act.valid||level.db>snapshot.act.db)){
-            snapshot.act=level;
-            if constexpr(NativeFinite)snapshot.act_bar=target_state::led_fresh(level,cfg.act_scale);
-            else snapshot.act_bar=neptun_indicator::led(level,cfg.act_scale);
-        }
-    }
     const pv::Identity id{ticket.profile_generation,ticket.id,ticket.epoch,sequence,stamp.end_us};
     wire::IndicatorResult result{};
     bool projected;
-    if constexpr(NativeFinite)projected=project_snapshot(snapshot,id,cfg.mode,stamp,result);
-    else projected=project(sc::adapt(snapshot,id,cfg.mode),stamp,result);
+    if constexpr(NativeFinite){
+        const auto* snapshot=channel.fresh_snapshot(stamp.end_us);
+        if(!snapshot)return producer.complete(wire::Status::NoData,nullptr,true);
+        auto act=snapshot->act;
+        auto bar=snapshot->act_bar;
+        if(context.pulse){
+            const double peak=context.pulse->update(block,stamp.end_us,cfg);
+            const auto level=compact_math::dbfs(peak*peak);
+            if(level.valid&&(!act.valid||level.db>act.db)){
+                act=level;bar=target_state::led_fresh(level,cfg.act_scale);
+            }
+        }
+        projected=project_snapshot_levels(*snapshot,act,bar,id,cfg.mode,stamp,result);
+    }else{
+        auto snapshot=channel.snapshot(stamp.end_us);
+        if(context.pulse&&snapshot.quality==ch::Quality::Fresh){
+            const double peak=context.pulse->update(block,stamp.end_us,cfg);
+            const auto level=compact_math::dbfs(peak*peak);
+            if(level.valid&&(!snapshot.act.valid||level.db>snapshot.act.db)){
+                snapshot.act=level;snapshot.act_bar=neptun_indicator::led(level,cfg.act_scale);
+            }
+        }
+        projected=project(sc::adapt(snapshot,id,cfg.mode),stamp,result);
+    }
     if(!projected)return producer.complete(wire::Status::NoData,nullptr,true);
     return producer.complete(wire::Status::Complete,&result,true);
 }

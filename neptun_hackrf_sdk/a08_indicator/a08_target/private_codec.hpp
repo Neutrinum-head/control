@@ -2,10 +2,10 @@
 #pragma once
 #include "ipc_shared.hpp"
 // Private local byte codec, not a new wire format. Share the exact pinned
-// CORE operations on M0; no volatile/shared access in these helpers.
+// CORE operations on M0 and M4; shared byte operations keep all barriers.
 namespace neptun_indicator::private_codec {
 namespace w=neptun_ipc;
-#if defined(__ARM_ARCH_6M__)
+#if defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__)
 #define NEPTUN_CODEC_SHARED __attribute__((noipa))
 #else
 #define NEPTUN_CODEC_SHARED

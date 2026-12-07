@@ -261,6 +261,56 @@ int main(){
             got.end_us==seconds*1000000u+(ticks%1000)*1000000u/1000);
         ++exact_checks;
     }
+    // Full producer/client transactions exercise the actual native branch
+    // (including ACT override, no-data, DMA error and retirement semantics).
+    unsigned transaction_checks=0;
+    for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
+        uint8_t legacy_bytes[512]{},native_bytes[512]{};
+        neptun_ipc::SharedWindow lw(legacy_bytes,sizeof legacy_bytes),nw(native_bytes,sizeof native_bytes);
+        neptun_ipc::IndicatorClient lc(lw),nc(nw);
+        neptun_ipc::IndicatorProducer lp(lw),np(nw);
+        auto settings=cfg;settings.mode=mode;
+        target_state::State ls,ns;
+        assert(ls.configure(settings,0,7000000000LL)&&ns.configure(settings,0,7000000000LL));
+        assert(ls.set_running(true)&&ns.set_running(true));
+        assert(!ns.fresh_snapshot(0));
+        if(mode==channel::Mode::Guard)assert(ls.begin_reference()&&ns.begin_reference());
+        assert(lc.open(3)&&nc.open(3)&&lp.open(3)&&np.open(3));
+        uint64_t lseq=0,nseq=0;
+        bt::PulseMemory lpeak,npeak;
+        for(unsigned k=1;k<=256;++k){
+            if(k==65&&mode==channel::Mode::Guard)assert(ls.freeze_reference()&&ns.freeze_reference());
+            auto acquire_block=[&](bounded::Block& b){
+                if(k%19==0)return bt::Capture::DmaError;
+                if(k%17==0)return bt::Capture::NoData;
+                IQ8 input[32]{};
+                for(unsigned j=0;j<32;++j)input[j]={int8_t((k+j*7)%97),int8_t((k+j)%31)};
+                if(k%31==0)input[0].i=127;
+                if(k%29==0)for(auto& x:input)x={0,0};
+                return bounded::collect<bounded::Path::FloatCorrected>(input,32,b)?bt::Capture::Complete:bt::Capture::Fault;
+            };
+            auto clock_tick=[&](){return bt::Stamp{true,k*2u,uint64_t(k)*2000,1000};};
+            assert(lc.submit(request)&&nc.submit(request));
+            assert(bt::serve(lp,ls,lseq,{true,true,20000000,&lpeak},acquire_block,clock_tick));
+            assert(bt::serve<true>(np,ns,nseq,{true,true,20000000,&npeak},acquire_block,clock_tick));
+            neptun_ipc::IndicatorResult lr{},nr{};
+            auto lst=neptun_ipc::Status::Fault,nst=lst;
+            assert(lc.collect(true,lr,lst)&&nc.collect(true,nr,nst));
+            assert(lst==nst&&lseq==nseq&&lpeak.valid==npeak.valid&&cm::bits(lpeak.held)==cm::bits(npeak.held));
+            assert(!std::memcmp(legacy_bytes,native_bytes,sizeof legacy_bytes));
+            const uint64_t now=uint64_t(k)*2000;
+            assert(bool(ns.fresh_snapshot(now))==(ns.snapshot(now).quality==channel::Quality::Fresh));
+            assert(!ns.fresh_snapshot(now+settings.max_age_us+1));
+            if(lst==neptun_ipc::Status::Complete){
+                uint8_t aa[68],bb[68];
+                assert(neptun_ipc::pack_result(aa,lr)&&neptun_ipc::pack_result(bb,nr));
+                assert(!std::memcmp(aa,bb,sizeof aa));
+            }
+            ++transaction_checks;
+        }
+        assert(ls.set_running(false)&&ns.set_running(false)&&!ns.fresh_snapshot(512000));
+    }
+    std::printf("A08_M4_F3_NATIVE_TRANSACTION_REFERENCE_PASS checks=%u\n",transaction_checks);
     std::printf("A08_M4_F2_EXACT_REFERENCE_PASS checks=%u\n",exact_checks);
     std::printf("A08_FINITE_DIRECT_WIRE_REFERENCE_PASS checks=%u\n",finite_checks);
     std::printf("A08_TARGET_STATE_REFERENCE_PASS checks=%u\n",state_checks);

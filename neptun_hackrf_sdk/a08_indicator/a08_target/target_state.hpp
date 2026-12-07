@@ -132,6 +132,14 @@ private:
         last_=next;return Publish::Accepted;
     }
 public:
+    // Borrow the latest fresh observation only while the serialized owner
+    // holds the state. All lifecycle/age checks match snapshot().
+    const Snapshot* fresh_snapshot(uint64_t now_us) const {
+        if(!configured_||!running_||!enabled_||!sequence_||
+           now_us<end_us_||now_us-end_us_>settings_.max_age_us||
+           last_.quality!=Quality::Fresh)return nullptr;
+        return &last_;
+    }
     Snapshot snapshot(uint64_t now_us) const {
         if(!configured_)return {};
         if(!running_)return unavailable(Quality::Stopped);

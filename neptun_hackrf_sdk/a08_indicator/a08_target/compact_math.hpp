@@ -16,15 +16,15 @@ static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559,"binary6
 inline uint64_t bits(double x){uint64_t u;std::memcpy(&u,&x,8);return u;}
 inline double number(uint64_t u){double x;std::memcpy(&x,&u,8);return x;}
 inline double pow2(int k){return number(uint64_t(k+1023)<<52);}
-// Preserve the binary64 Horner order, including the final division.
- // One loop replaces two unrolled polynomial bodies on Cortex-M4.
+// Preserve the binary64 Horner order, including the innermost sum.
+// One loop replaces two unrolled polynomial bodies on Cortex-M4.
 NEPTUN_MATH_SHARED inline double horner(double x,double tail,const double* coefficients,unsigned count){
     for(unsigned i=0;i<count;++i)tail=coefficients[i]+x*tail;
     return tail;
 }
 NEPTUN_MATH_SHARED inline double exp_tail(double r){
-    static constexpr double coefficients[]={1.0/39916800,1.0/3628800,1.0/362880,1.0/40320,1.0/5040,1.0/720,1.0/120,1.0/24,1.0/6,1.0/2,1.0};
-    return r*horner(r,r/479001600,coefficients,sizeof coefficients/sizeof *coefficients);
+    static constexpr double coefficients[]={1.0/3628800,1.0/362880,1.0/40320,1.0/5040,1.0/720,1.0/120,1.0/24,1.0/6,1.0/2,1.0};
+    return r*horner(r,1.0/39916800+r/479001600,coefficients,sizeof coefficients/sizeof *coefficients);
 }
 NEPTUN_MATH_SHARED inline double exp(double x){
     if(std::isnan(x))return x;
@@ -50,8 +50,8 @@ NEPTUN_MATH_SHARED inline double log(double x){
     double m=number((u&0x000fffffffffffffULL)|0x3ff0000000000000ULL);
     if(m>1.4142135623730950488){m*=0.5;++e;}
     const double t=(m-1)/(m+1),z=t*t;
-    static constexpr double coefficients[]={1.0/15,1.0/13,1.0/11,1.0/9,1.0/7,1.0/5,1.0/3,1.0};
-    const double y=2*t*horner(z,z/17,coefficients,sizeof coefficients/sizeof *coefficients);
+    static constexpr double coefficients[]={1.0/13,1.0/11,1.0/9,1.0/7,1.0/5,1.0/3,1.0};
+    const double y=2*t*horner(z,1.0/15+z/17,coefficients,sizeof coefficients/sizeof *coefficients);
     return (e*0.69314718036912381649+y)+e*1.90821492927058770002e-10;
 }
 NEPTUN_MATH_SHARED inline double log10(double x){return compact_math::log(x)*0.43429448190325182765;}
