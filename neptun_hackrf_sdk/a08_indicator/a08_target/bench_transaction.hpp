@@ -87,6 +87,36 @@ inline bool project(const sc::ViewRecord& v,const Stamp& stamp,wire::IndicatorRe
     }
     return wire::result_valid(r);
 }
+// Exact signed rounding of finite binary64 values with |x| <= 65536.
+// The rounding bit is in the high word throughout that range. No floating
+// addition of 0.5 (which could round a predecessor onto the half boundary).
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline int32_t round_small(double x){
+    const uint32_t high=uint32_t(compact_math::bits(x)>>32);
+    const int e=int((high>>20)&0x7ffu)-1023;
+    if(e< -1||e>16)return 0; // outside caller's qualified range
+    const uint32_t m=e==-1?1u:
+        ((0x100000u|(high&0xfffffu))+(1u<<(19-e)))>>(20-e);
+    return high&0x80000000u?-int32_t(m):int32_t(m);
+}
+// Same sentinels, exact binary64 multiply and range tests as decimal_db.
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline pv::Db10 decimal_db_native(bool valid,double db){
+    if(!valid)return pv::unavailable;
+    const uint64_t u=compact_math::bits(db);
+    if((u&0x7ff0000000000000ULL)==0x7ff0000000000000ULL)
+        return u==0xfff0000000000000ULL?pv::zero_power:pv::unavailable;
+    if(db<(double(pv::finite_min)-0.5)/10)return pv::below_range;
+    if(db>(double(pv::finite_max)+0.5)/10)return pv::above_range;
+    const int32_t q=round_small(db*10);
+    if(q<pv::finite_min)return pv::below_range;
+    if(q>pv::finite_max)return pv::above_range;
+    return pv::Db10(q);
+}
 // Native wire projection: identical to adapt()+project(), without the
 // intermediate UI-only ViewRecord. Preserve every independent validity bit.
 inline bool project_snapshot_levels(const ch::Snapshot& s,Level act,Bar act_bar,
@@ -99,9 +129,9 @@ inline bool project_snapshot_levels(const ch::Snapshot& s,Level act,Bar act_bar,
     r.profile=id.profile;r.channel=id.channel;r.sequence=id.sequence;
     r.end_ticks=stamp.end_ticks;r.ticks_per_second=stamp.ticks_per_second;
     r.quality=1;r.unit=mode==ch::Mode::Auto?3:1;
-    const auto primary=pv::decimal_db(s.display_avg.valid,s.display_avg.db);
-    const auto secondary=pv::decimal_db(act.valid,act.db);
-    const auto absolute=pv::decimal_db(s.avg.valid,s.avg.db);
+    const auto primary=decimal_db_native(s.display_avg.valid,s.display_avg.db);
+    const auto secondary=decimal_db_native(act.valid,act.db);
+    const auto absolute=decimal_db_native(s.avg.valid,s.avg.db);
     if(pv::finite(primary)){
         r.primary_db10=primary;r.valid_mask|=1u;
         if(s.avg_bar.valid&&s.avg_bar.lit<=60u){
@@ -116,12 +146,12 @@ inline bool project_snapshot_levels(const ch::Snapshot& s,Level act,Bar act_bar,
     }
     if(pv::finite(absolute)){r.absolute_db10=absolute;r.valid_mask|=4u;}
     if(s.comparison.valid){
-        const auto comparison=pv::decimal_db(true,s.comparison.delta_db);
+        const auto comparison=decimal_db_native(true,s.comparison.delta_db);
         if(pv::finite(comparison)){r.comparison_db10=comparison;r.valid_mask|=8u;}
     }
-    if((r.valid_mask&1u)&&s.level_tone.audible&&std::isfinite(s.level_tone.hz)&&
+    if((r.valid_mask&1u)&&s.level_tone.audible&&
        s.level_tone.hz>=1.0&&s.level_tone.hz<=65535.0){
-        r.tone_hz=uint16_t(std::round(s.level_tone.hz));
+        r.tone_hz=uint16_t(round_small(s.level_tone.hz));
         if(r.tone_hz)r.valid_mask|=64u;
     }
     return wire::result_valid(r);

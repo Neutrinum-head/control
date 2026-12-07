@@ -94,8 +94,11 @@ private:
         if(m.moments.rail_count){invalidate(Quality::Rail);return Publish::InvalidMeasurement;}
         const double n=m.moments.count;
         const double raw=double(m.moments.sum_power)/n;
-        const double envelope=double(m.moments.sum_q4)/(16*n);
-        const double sd=std::sqrt(double(variance))/(16*n);
+        // A validated count is <= 131071. Scaling by 16 is exact in
+        // uint32_t (<= 2097136) and in binary64, with no software dmul.
+        const double q4n=double(m.moments.count*16u);
+        const double envelope=double(m.moments.sum_q4)/q4n;
+        const double sd=std::sqrt(double(variance))/q4n;
         const double change=continuous?std::abs(envelope-previous_envelope_):0;
         const double activity=std::max(sd,change);
         avg_=continuous?compact_math::follow(avg_,raw,m.observed_seconds,settings_.response.avg):raw;

@@ -323,6 +323,38 @@ int main(){
         assert(cm::bits(smooth)==cm::bits(target_policy::smooth(held,target,elapsed,r)));
         shared_policy_checks+=2;
     }
+    // All half-integer boundaries of the bounded quantizer, including
+    // the immediately adjacent representable binary64 values.
+    unsigned quantizer_checks=0;
+    for(unsigned k=0;k<65536;++k){
+        const double h=double(k)+0.5;
+        for(double x:{std::nextafter(h,0.0),h,std::nextafter(h,65536.0)}){
+            assert(bt::round_small(x)==int32_t(std::round(x)));
+            assert(bt::round_small(-x)==int32_t(std::round(-x)));
+            quantizer_checks+=2;
+        }
+    }
+    for(int k=presentation::finite_min-1;k<=presentation::finite_max+1;++k){
+        const double h=(double(k)+0.5)/10;
+        for(double x:{std::nextafter(h,-std::numeric_limits<double>::infinity()),h,
+                      std::nextafter(h,std::numeric_limits<double>::infinity())}){
+            assert(bt::decimal_db_native(true,x)==presentation::decimal_db(true,x));
+            assert(bt::decimal_db_native(false,x)==presentation::decimal_db(false,x));
+            quantizer_checks+=2;
+        }
+    }
+    for(double x:values){
+        assert(bt::decimal_db_native(true,x)==presentation::decimal_db(true,x));
+        ++quantizer_checks;
+    }
+    for(uint32_t n=1;n<=bounded::max_count;++n){
+        assert(cm::bits(double(n*16u))==cm::bits(16.0*double(n)));
+        ++quantizer_checks;
+    }
+    for(double x:{-65536.0,-0.0,0.0,65536.0,std::numeric_limits<double>::denorm_min()}){
+        assert(bt::round_small(x)==int32_t(std::round(x)));++quantizer_checks;
+    }
+    std::printf("A08_M4_F5_INTEGER_QUANTIZER_REFERENCE_PASS checks=%u\n",quantizer_checks);
     std::printf("A08_M4_F4_SHARED_POLICY_REFERENCE_PASS checks=%u\n",shared_policy_checks);
     std::printf("A08_M4_F3_NATIVE_TRANSACTION_REFERENCE_PASS checks=%u\n",transaction_checks);
     std::printf("A08_M4_F2_EXACT_REFERENCE_PASS checks=%u\n",exact_checks);
