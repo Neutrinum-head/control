@@ -10,7 +10,8 @@ source=(sdk/"main.cpp").read_text(encoding="utf-8")
 for obsolete in ("SpectrumPlot","configure_trace","plot.trace","neptun_module::Trace","neptun_module::Column"):
     assert obsolete not in source, f"obsolete continuous spectrum code: {obsolete}"
 assert "THR dBFS" not in source and "draft_threshold_" not in source
-assert "hunter_bench::features(" not in source
+assert "hunter_bench::features(" not in source and "hunter_bench::relative_features(" not in source
+assert "struct Feature {" not in (sdk/"lab_features.hpp").read_text(encoding="utf-8")
 for name in ("main.cpp","lab_features.hpp","profile_csv.hpp"):
     shutil.copyfile(sdk/name,m0/name)
 print("HUNTER NATIVE M0 PREPARED; F7 M4 AND WIRE UNCHANGED")

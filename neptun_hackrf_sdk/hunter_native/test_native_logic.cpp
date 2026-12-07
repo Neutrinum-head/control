@@ -5,44 +5,71 @@
 #include <string>
 #include <iostream>
 using namespace hunter_bench;
+// Test-only adapter retains the prior assertion vocabulary while exercising
+// the actual separated production APIs. No legacy algorithm in target code.
+struct TestedFeature { unsigned first,last,peak; uint8_t level,background; Shape shape; };
+template<class Sink>
+bool test_pipeline(const uint8_t* bins,unsigned size,unsigned ref_first,unsigned ref_end,
+                   unsigned first,unsigned end,uint8_t delta,Background& bg,Sink sink){
+    FrameAssessment a{};
+    const bool assessed=assess_frame(bins,size,ref_first,ref_end,first,end,delta,a);
+    bg=a.background;
+    if(!assessed)return false;
+    const bool ok=detect_regions(bins,size,a,[&](Region r){
+        Measurement m{};
+        return measure_region(bins,size,a,r,m)&&sink(TestedFeature{r.first,r.last,m.peak,m.level,m.background,classify_shape(a,r,m)});
+    });
+    if(!ok)bg.state=BackgroundState::Invalid;
+    return ok;
+}
 int main(){
     uint8_t bins[16]={20,20,35,37,20,20,50,50,50,20,20,20,20,20,20,20};
     Background bg{};unsigned count=0;
-    auto record=[&](Feature x){
+    auto record=[&](TestedFeature x){
         ++count;assert(x.background==20);
         if(count==1)assert(x.first==2&&x.last==4&&x.peak==3&&x.shape==Shape::Narrow);
         if(count==2)assert(x.first==6&&x.last==9&&x.shape==Shape::Broad);
         return true;
     };
-    assert(relative_features(bins,16,0,16,0,16,15,bg,record));
+    assert(test_pipeline(bins,16,0,16,0,16,15,bg,record));
     assert(count==2&&bg.code==20&&bg.state==BackgroundState::Nominal);
     for(auto& x:bins)x+=10;
     count=0;
-    assert(relative_features(bins,16,0,16,0,16,15,bg,[&](Feature x){
+    assert(test_pipeline(bins,16,0,16,0,16,15,bg,[&](TestedFeature x){
         ++count;assert(x.background==30);
         if(count==1)assert(x.first==2&&x.last==4);
         if(count==2)assert(x.first==6&&x.last==9);
         return true;
     })&&count==2);
-    count=0;assert(relative_features(bins,16,0,16,2,4,15,bg,[&](Feature x){
+    count=0;assert(test_pipeline(bins,16,0,16,2,4,15,bg,[&](TestedFeature x){
         ++count;assert(x.shape==Shape::Unknown);return true;
     })&&count==1);
-    assert(!relative_features(bins,16,0,16,0,16,15,bg,[](Feature){return false;}));
+    assert(!test_pipeline(bins,16,0,16,0,16,15,bg,[](TestedFeature){return false;}));
     bins[15]=81;
-    assert(!relative_features(bins,16,0,15,0,15,15,bg,[](Feature){return true;}));
+    assert(!test_pipeline(bins,16,0,15,0,15,15,bg,[](TestedFeature){return true;}));
     assert(bg.state==BackgroundState::Invalid);
     for(auto& x:bins)x=0;
     bins[4]=15;
-    count=0;assert(relative_features(bins,16,0,16,0,16,15,bg,[&](Feature x){
+    count=0;assert(test_pipeline(bins,16,0,16,0,16,15,bg,[&](TestedFeature x){
         ++count;assert(x.level==15&&x.background==0);return true;
     })&&count==1&&bg.state==BackgroundState::FloorLimited);
     for(auto& x:bins)x=75;
-    assert(relative_features(bins,16,0,16,0,16,15,bg,[](Feature){assert(false);return true;})&&bg.state==BackgroundState::HeadroomLimited);
-    assert(relative_features(bins,16,0,16,4,4,15,bg,[](Feature){assert(false);return true;})&&bg.state==BackgroundState::NoBins);
-    assert(!relative_features(bins,16,0,16,0,16,0,bg,[](Feature){return true;}));
-    assert(!relative_features(bins,16,1,16,0,16,15,bg,[](Feature){return true;}));
+    assert(test_pipeline(bins,16,0,16,0,16,15,bg,[](TestedFeature){assert(false);return true;})&&bg.state==BackgroundState::HeadroomLimited);
+    assert(test_pipeline(bins,16,0,16,4,4,15,bg,[](TestedFeature){assert(false);return true;})&&bg.state==BackgroundState::NoBins);
+    assert(!test_pipeline(bins,16,0,16,0,16,0,bg,[](TestedFeature){return true;}));
+    assert(!test_pipeline(bins,16,1,16,0,16,15,bg,[](TestedFeature){return true;}));
     for(auto& x:bins)x=40;
-    assert(relative_features(bins,16,0,16,0,16,15,bg,[](Feature){assert(false);return true;})&&bg.code==40);
+    assert(test_pipeline(bins,16,0,16,0,16,15,bg,[](TestedFeature){assert(false);return true;})&&bg.code==40);
+    FrameAssessment assessed{};
+    assert(assess_frame(bins,16,0,16,0,16,15,assessed));
+    unsigned callbacks=0;
+    assert(detect_regions(bins,16,assessed,[&](Region){++callbacks;return true;})&&callbacks==0);
+    Measurement measured{};
+    assert(!measure_region(bins,16,assessed,{4,4},measured));
+    assert(!measure_region(bins,16,assessed,{15,17},measured));
+    assert(!measure_region(bins,16,assessed,{1,2},measured));
+    assert(classify_shape(assessed,{1,2},measured)==Shape::Unknown);
+    assert(!detect_regions(bins,8,assessed,[](Region){return true;}));
     const Profile p{6000000,7100000,16,16,15,ProfileKind::Lab,10000};uint8_t data[profile_bytes];Profile q{};
     assert(encode(p,data,sizeof data)&&decode(data,sizeof data,q));
     assert(q.start_khz==p.start_khz&&q.stop_khz==p.stop_khz&&q.delta_db==p.delta_db&&q.kind==ProfileKind::Lab&&q.step_khz==10000);

@@ -423,12 +423,20 @@ void M4LabView::capture_live(){
         disable_live_radio();status.set("CAPTURE INVALID");return;
     }
     recent_total_=0;
-    const bool valid=hunter_bench::relative_features(bins_,256,64,192,tile.first,tile.end,
-        profile_.delta_db,last_bg_,
-        [&](hunter_bench::Feature f){
-            const auto hz=grid_.bin(tile,f.peak);
+    hunter_bench::FrameAssessment assessment{};
+    if(!hunter_bench::assess_frame(bins_,256,64,192,tile.first,tile.end,profile_.delta_db,assessment)){
+        last_bg_=assessment.background;
+        disable_live_radio();status.set("FEATURE INPUT INVALID");return;
+    }
+    last_bg_=assessment.background;
+    const bool valid=hunter_bench::detect_regions(bins_,256,assessment,
+        [&](hunter_bench::Region region){
+            hunter_bench::Measurement measured{};
+            if(!hunter_bench::measure_region(bins_,256,assessment,region,measured))return false;
+            const auto hz=grid_.bin(tile,measured.peak);
             if(hz<0)return false;
-            const hunter_bench::Event e{uint64_t(hz)>>11u,tick,f.level,f.last-f.first,f.shape,session_,profile_,f.background};
+            const auto shape=hunter_bench::classify_shape(assessment,region,measured);
+            const hunter_bench::Event e{uint64_t(hz)>>11u,tick,measured.level,measured.width,shape,session_,profile_,measured.background};
             bool recorded=false;
             for(unsigned j=0;j<history_count_;++j)
                 if(hunter_bench::same_observation(history_[j],e)){recorded=true;break;}
@@ -445,7 +453,7 @@ void M4LabView::capture_live(){
             recent_[0]=e;
             return true;
         });
-    if(!valid){disable_live_radio();status.set("FEATURE INPUT INVALID");return;}
+    if(!valid){last_bg_={0,hunter_bench::BackgroundState::Invalid};disable_live_radio();status.set("REGION INVALID");return;}
     update_timing();presentation_pending_=true;++tile_index_;
 }
 void M4LabView::show_row(StableText& label,const hunter_bench::Event* e){
