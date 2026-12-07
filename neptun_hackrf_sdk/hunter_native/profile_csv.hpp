@@ -56,23 +56,72 @@ inline bool nominal_rate(uint32_t lo,uint32_t hi,uint32_t ticks,bool complete,ui
     if(!complete||hi<=lo||hi>7100000u||!ticks)return false;
     rate=(hi-lo)/ticks;return true;
 }
-// Active settings journal: separate from explicitly named V3 snapshots.
-constexpr unsigned active_bytes=40;
-struct ActiveSettings { Profile profile; uint32_t slot,revision; };
+// Manual display annotations, scoped to the selected profile slot.
+// An entry is a displayed nominal frequency, not emitter identity.
+constexpr unsigned ignore_capacity=32;
+struct IgnoreEntry { uint32_t slot,khz; };
+struct IgnoreList { unsigned count{}; IgnoreEntry entries[ignore_capacity]{}; };
+inline unsigned find_ignore(const IgnoreList& list,unsigned slot,uint32_t khz){
+    for(unsigned i=0;i<list.count&&i<ignore_capacity;++i)
+        if(list.entries[i].slot==slot&&list.entries[i].khz==khz)return i;
+    return ignore_capacity;
+}
+inline bool add_ignore(IgnoreList& list,unsigned slot,uint32_t khz){
+    if(slot>9999||khz>7100000||list.count>=ignore_capacity||
+       find_ignore(list,slot,khz)!=ignore_capacity)return false;
+    list.entries[list.count++]={slot,khz};return true;
+}
+inline bool remove_ignore(IgnoreList& list,unsigned index){
+    if(list.count>ignore_capacity||index>=list.count)return false;
+    for(unsigned i=index+1;i<list.count;++i)list.entries[i-1]=list.entries[i];
+    --list.count;list.entries[list.count]={0,0};return true;
+}
+inline bool equal_ignore(const IgnoreList& a,const IgnoreList& b){
+    if(a.count!=b.count||a.count>ignore_capacity)return false;
+    for(unsigned i=0;i<a.count;++i)
+        if(a.entries[i].slot!=b.entries[i].slot||a.entries[i].khz!=b.entries[i].khz)return false;
+    return true;
+}
+inline unsigned ignore_projection(const IgnoreList& list,unsigned slot,uint8_t* out){
+    unsigned n=0;
+    for(unsigned i=0;i<list.count&&i<ignore_capacity;++i)
+        if(list.entries[i].slot==slot)out[n++]=uint8_t(i);
+    return n;
+}
+// V2 state journal: V1 input is migrated read-only from legacy ACTIVE files.
+constexpr unsigned legacy_active_bytes=40,active_bytes=44+8*ignore_capacity;
+struct ActiveSettings { Profile profile; uint32_t slot,revision; IgnoreList ignore{}; };
 inline bool encode_active(const ActiveSettings& a,uint8_t* out,size_t n){
-    if(!out||n!=active_bytes||!a.revision||a.slot>9999u)return false;
-    out[0]='N';out[1]='H';out[2]='A';out[3]=1;
+    if(!out||n!=active_bytes||!a.revision||a.slot>9999u||a.ignore.count>ignore_capacity)return false;
+    for(unsigned i=0;i<n;++i)out[i]=0;
+    out[0]='N';out[1]='H';out[2]='A';out[3]=2;
     put32(out+4,a.revision);put32(out+8,a.slot);
     if(!encode(a.profile,out+12,profile_bytes))return false;
-    put32(out+36,hash(out,36));return true;
+    put32(out+36,a.ignore.count);
+    for(unsigned i=0;i<a.ignore.count;++i){
+        const auto& e=a.ignore.entries[i];
+        if(e.slot>9999||e.khz>7100000||find_ignore(a.ignore,e.slot,e.khz)!=i)return false;
+        put32(out+40+8*i,e.slot);put32(out+44+8*i,e.khz);
+    }
+    put32(out+active_bytes-4,hash(out,active_bytes-4));return true;
 }
 inline bool decode_active(const uint8_t* in,size_t n,ActiveSettings& out){
-    if(!in||n!=active_bytes||in[0]!='N'||in[1]!='H'||in[2]!='A'||in[3]!=1||
-       get32(in+36)!=hash(in,36))return false;
-    ActiveSettings a{};
-    a.revision=get32(in+4);a.slot=get32(in+8);
-    if(!a.revision||a.slot>9999u||!decode(in+12,profile_bytes,a.profile))return false;
-    out=a;return true;
+    if(!in||n<legacy_active_bytes||in[0]!='N'||in[1]!='H'||in[2]!='A')return false;
+    const bool legacy=n==legacy_active_bytes&&in[3]==1;
+    if(!legacy&&(n!=active_bytes||in[3]!=2))return false;
+    if(get32(in+n-4)!=hash(in,n-4))return false;
+    const uint32_t revision=get32(in+4),slot=get32(in+8);
+    Profile profile{};
+    if(!revision||slot>9999||!decode(in+12,profile_bytes,profile))return false;
+    IgnoreList list{};
+    if(!legacy){
+        const unsigned count=get32(in+36);
+        if(count>ignore_capacity)return false;
+        for(unsigned i=0;i<count;++i)
+            if(!add_ignore(list,get32(in+40+8*i),get32(in+44+8*i)))return false;
+        for(unsigned i=40+8*count;i<n-4;++i)if(in[i])return false;
+    }
+    out.profile=profile;out.slot=slot;out.revision=revision;out.ignore=list;return true;
 }
 inline bool equal_profile(const Profile& a,const Profile& b){
     return a.start_khz==b.start_khz&&a.stop_khz==b.stop_khz&&a.step_khz==b.step_khz&&
@@ -84,7 +133,7 @@ inline ActiveChoice choose_active(SlotState a,SlotState b,const ActiveSettings& 
     const bool av=a==SlotState::Valid,bv=b==SlotState::Valid;
     const bool safe=a!=SlotState::IoError&&b!=SlotState::IoError;
     if(av&&bv&&x.revision==y.revision&&
-       (x.slot!=y.slot||!equal_profile(x.profile,y.profile)))return {0,false,false};
+       (x.slot!=y.slot||!equal_profile(x.profile,y.profile)||!equal_ignore(x.ignore,y.ignore)))return {0,false,false};
     if(av&&(!bv||x.revision>=y.revision))return {0,true,safe};
     if(bv)return {1,true,safe};
     return {1,false,a==SlotState::Missing&&b==SlotState::Missing};
@@ -132,6 +181,14 @@ struct Event {
     Profile profile;
     uint8_t background;
 };
+inline unsigned event_projection(const Event* events,unsigned total,unsigned begin,
+                                 const IgnoreList& ignore,unsigned slot,uint8_t* indices){
+    unsigned n=0;
+    if(!events||!indices||total>32||begin>total)return 0;
+    for(unsigned i=begin;i<total;++i)
+        if(find_ignore(ignore,slot,uint32_t(events[i].hz/1000u))==ignore_capacity)indices[n++]=uint8_t(i);
+    return n;
+}
 inline bool valid_event(const Event& e){
     return e.hz<=7100000000ULL&&e.session&&e.width&&e.level<=80&&
            e.background<=80&&valid(e.profile)&&unsigned(e.level)>=unsigned(e.background)+e.profile.delta_db;
