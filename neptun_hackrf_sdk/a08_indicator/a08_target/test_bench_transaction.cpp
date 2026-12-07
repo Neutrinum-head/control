@@ -354,6 +354,31 @@ int main(){
     for(double x:{-65536.0,-0.0,0.0,65536.0,std::numeric_limits<double>::denorm_min()}){
         assert(bt::round_small(x)==int32_t(std::round(x)));++quantizer_checks;
     }
+    unsigned sqrt_checks=0;
+    auto sqrt_case=[&](uint64_t x){
+        assert(cm::bits(cm::sqrt_uint(x))==cm::bits(std::sqrt(double(x))));
+        ++sqrt_checks;
+    };
+    // Exhaustive ADC domain and small integer moments.
+    for(uint64_t x=0;x<=131071;++x)sqrt_case(x);
+    for(unsigned e=0;e<64;++e){
+        const uint64_t base=uint64_t(1)<<e;
+        for(unsigned k=0;k<=64;++k){
+            if(base>=k)sqrt_case(base-k);
+            if(base<=UINT64_MAX-k)sqrt_case(base+k);
+            sqrt_case(UINT64_MAX-k);
+        }
+    }
+    uint64_t rng=0xd1b54a32d192ed03ULL;
+    for(unsigned k=0;k<65536;++k){
+        rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;
+        sqrt_case(rng);
+        const uint64_t q=uint32_t(rng),square=q*q;
+        sqrt_case(square);
+        if(square)sqrt_case(square-1);
+        if(square<UINT64_MAX)sqrt_case(square+1);
+    }
+    std::printf("A08_M4_F6_BOUNDED_SQRT_REFERENCE_PASS checks=%u\n",sqrt_checks);
     std::printf("A08_M4_F5_INTEGER_QUANTIZER_REFERENCE_PASS checks=%u\n",quantizer_checks);
     std::printf("A08_M4_F4_SHARED_POLICY_REFERENCE_PASS checks=%u\n",shared_policy_checks);
     std::printf("A08_M4_F3_NATIVE_TRANSACTION_REFERENCE_PASS checks=%u\n",transaction_checks);

@@ -60,6 +60,43 @@ NEPTUN_MATH_SHARED inline double log10(double x){return compact_math::log(x)*0.4
 NEPTUN_MATH_SHARED inline double decay_toward(double target,double held,double elapsed,double release){
     return target+(held-target)*compact_math::exp(-elapsed/release);
 }
+// Correctly rounded sqrt of the SAME binary64 conversion of a nonnegative
+// integer as sqrt(double(n)). This domain has no NaNs, infinities or subnormals.
+// With even exponent e, sqrt significand = sqrt(M * 2^52).
+// Seed its first 24 bits using binary32 sqrt, then restore exact remainder
+// for the remaining 29 bit pairs. Integer radicand never needs 106-bit storage.
+NEPTUN_MATH_SHARED inline double sqrt_uint(uint64_t n){
+    if(!n)return 0;
+    const uint64_t u=bits(double(n));
+    unsigned e=unsigned((u>>52)&2047u)-1023u;
+    uint64_t m=(u&0x000fffffffffffffULL)|0x0010000000000000ULL;
+    if(e&1u){m<<=1;--e;}
+    const uint64_t prefix=m>>6;
+    const float f=float(prefix);
+    float seed;
+#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4)
+    // Scalar VFP instruction, same binary32 operation as the host seed.
+    asm("vsqrt.f32 %0, %1" : "=t"(seed) : "t"(f));
+#else
+    seed=std::sqrt(f);
+#endif
+    uint64_t root=uint32_t(seed);
+    uint64_t square=root*root;
+    while(square>prefix){square-=2*root-1;--root;}
+    while(prefix-square>2*root){square+=2*root+1;++root;}
+    uint64_t rem=prefix-square;
+    uint32_t tail=uint32_t(m&63u)<<26;
+    for(unsigned i=0;i<29;++i){
+        rem=(rem<<2)|(tail>>30);tail<<=2;
+        const uint64_t trial=(root<<2)|1u;
+        root<<=1;
+        if(rem>=trial){rem-=trial;++root;}
+    }
+    // N is integer: midpoint (root+1/2)^2 is never integral.
+    // Round to nearest exactly, including carry into exponent.
+    if(rem>root)++root;
+    return number((uint64_t(e/2+1023u)<<52)+(root-0x0010000000000000ULL));
+}
 #undef NEPTUN_MATH_SHARED
 inline Level dbfs(double p){
     if(!std::isfinite(p)||p<0)return {};
