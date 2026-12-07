@@ -10,6 +10,7 @@
 #include "rx_result.hpp"
 #include "rx_lifecycle.hpp"
 #include "rx_m4_adapter.hpp"
+#include "rx_stream_f5.hpp"
 #include "config_wire.hpp"
 #include "target_dsp.hpp"
 #include "channel_config.hpp"
@@ -95,13 +96,22 @@ public:
         if(msg->id!=Message::ID::UpdateSpectrum||!pending_id)return;
         const auto id=pending_id;const auto r=pending_request;pending_id=0;
         if(r.settle)chThdSleep(r.settle==1?MS2ST(2):MS2ST(20));
-        auto result=neptun_rx::capture();
+        const unsigned blocks=neptun_config_wire::stream_blocks(r);
+        auto result=blocks?neptun_rx::stream::capture(blocks):neptun_rx::capture();
+        unsigned slot=0;
+        // All I/Q for this frequency is immutable and DMA is quiescent.
+        // The optional early event may retune RF during FFT, never during capture.
+        if(blocks&&result==neptun_rx::CaptureStatus::Complete)
+            shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::captured_generation,id});
         if(result==neptun_rx::CaptureStatus::Complete){
             const auto before=chTimeNow();
-            if(!neptun_target::acquire(target_work,work,power,target_bins,r,[](unsigned n){
-                const auto v=neptun_rx::samples[n];
+            if(!neptun_target::acquire(target_work,work,power,target_bins,r,[&](unsigned n){
+                const auto v=blocks?neptun_rx::stream::block(slot)[n]:neptun_rx::samples[n];
                 return neptun_dsp::Complex{v.real()/128.0f,v.imag()/128.0f};
-            },neptun_dsp::native_transform,[&](){result=neptun_rx::capture();return result==neptun_rx::CaptureStatus::Complete;})){
+            },neptun_dsp::native_transform,[&](){
+                if(blocks)return ++slot<blocks;
+                result=neptun_rx::capture();return result==neptun_rx::CaptureStatus::Complete;
+            })){
                 if(result==neptun_rx::CaptureStatus::Complete)result=neptun_rx::CaptureStatus::OwnershipFault;
             }else{
                 frame.fft_ticks=chTimeNow()-before;frame.tick=chTimeNow();
@@ -121,7 +131,12 @@ public:
                 result==neptun_rx::CaptureStatus::NoData?neptun_rx_result::Status::NoData:neptun_rx_result::Status::DmaError;
             neptun_rx_result::publish(shared_memory.bb_data.data,id,status);
         }
-        shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::bulk_generation,id});
+        // Queue contention is recoverable; avoid falling back to a full LCD frame
+        // for a transient failure. The result is already immutable and published.
+        for(unsigned tries=0;tries<3;++tries){
+            if(shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::bulk_generation,id}))break;
+            chThdSleep(1);
+        }
     }
 };
 int main(){

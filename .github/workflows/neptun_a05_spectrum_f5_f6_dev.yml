@@ -860,11 +860,11 @@ jobs:
               armed=source.find("pending_request=r;pending_id=id;")
               event=source.find(launch)
               handler=source.find(guard)
-              capture=source.find("auto result=neptun_rx::capture();")
+              capture=source.find("auto result=blocks?neptun_rx::stream::capture(blocks):neptun_rx::capture();")
               fft=source.find("neptun_target::acquire(")
               quiet=source.find("!physical_lifecycle.release_allowed()")
               publish=source.find("neptun_config_wire::publish_bulk(")
-              completion=source.find("shared_memory.application_queue.push(SpecAnCapturedMessage")
+              completion=source.find("shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::bulk_generation,id})")
               if not 0<=armed<event<handler<capture<fft<quiet<publish<completion:
                   return False
               if source.count("neptun_config_wire::publish_bulk(")!=1 or source.count("pending_id=0;")!=1:
@@ -878,7 +878,7 @@ jobs:
           # Negative fixtures retain the previous protection and reject an
           # unguarded, repeated or non-physical deferred producer.
           bad=[p+"\nsynthetic_spectrum();",p+"\nEventDispatcher::events_flag(EVT_MASK_SPECTRUM);",
-               p.replace("||!pending_id",""),p.replace("auto result=neptun_rx::capture();","auto result=synthetic;"),
+               p.replace("||!pending_id",""),p.replace("auto result=blocks?neptun_rx::stream::capture(blocks):neptun_rx::capture();","auto result=synthetic;"),
                p.replace("!physical_lifecycle.release_allowed()","false"),
                p.replace("pending_request=r;pending_id=id;",""),p.replace("pending_id=0;","")]
           assert all(not physical_event_only(b,symbols) for b in bad)
@@ -961,7 +961,7 @@ jobs:
           for n in measurement.hpp range_export.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
-          for n in proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp channel_config.hpp plot_columns.hpp csv_view.hpp csv_wire.hpp csv_service.hpp; do
+          for n in rx_stream_f5.hpp proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp channel_config.hpp plot_columns.hpp csv_view.hpp csv_wire.hpp csv_service.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/baseband/$n
           done
           cmp neptun_hackrf_sdk/a05_spectrum_f6/windowed_spectrum_f6.hpp mayhem/firmware/baseband/windowed_spectrum.hpp

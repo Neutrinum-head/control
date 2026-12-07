@@ -6,7 +6,7 @@ m0=Path("mayhem/firmware/application/external/neptun_ui_lab")
 m4=Path("mayhem/firmware/baseband")
 for n in ("main.cpp","spectrum_controls.hpp","setup_controls.hpp","settings_codec.hpp","channel_config.hpp","config_wire.hpp","calibration.hpp","calibration_record.hpp","measurement_export.hpp","stream_export.hpp","csv_view.hpp","plot_columns.hpp","csv_wire.hpp","csv_service.hpp","native_number.hpp","setup_cursor.hpp"):
     shutil.copyfile(sdk/n,m0/n)
-for n in ("config_wire.hpp","target_dsp.hpp","proc_neptun_memory.cpp","channel_config.hpp","plot_columns.hpp","csv_view.hpp","csv_wire.hpp","csv_service.hpp"):
+for n in ("rx_stream_f5.hpp","config_wire.hpp","target_dsp.hpp","proc_neptun_memory.cpp","channel_config.hpp","plot_columns.hpp","csv_view.hpp","csv_wire.hpp","csv_service.hpp"):
     shutil.copyfile(sdk/n,m4/n)
 for folder,name in (("neptun_core","trace_tools.hpp"),("spectrum_module","spectrum_module.hpp")):
     (m4/folder).mkdir(exist_ok=True)

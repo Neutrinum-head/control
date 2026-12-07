@@ -87,5 +87,15 @@ int main(){
  }
  assert(weight_error<5e-7&&fft_error<2e-6&&compared==368640);
  std::printf("F4 SIZE DSP DIFFERENTIAL PASS: %u bins; cos %.9g weight %.9g FFT %.9g\n",compared,cos_error,weight_error,fft_error);
+ // F5 stream flag roundtrip and exact block plan across every FFT/AVG/window.
+ for(unsigned shift=0;shift<4;++shift)for(unsigned avg:{1u,2u,4u,8u})
+     for(unsigned win=0;win<3;++win)for(unsigned settle=0;settle<3;++settle){
+         Request q{uint8_t(win),uint8_t(shift),uint8_t(avg),0,uint8_t(settle),true,true},v{};
+         assert(publish(wire,42,q)&&read(wire,42,v)&&v.stream&&v.settle==settle);
+         assert(stream_blocks(v)==(size(v)*avg>2048?avg:1));
+         q.bulk=false;assert(!valid(q));q.bulk=true;q.stream=false;
+         assert(publish(wire,42,q)&&read(wire,42,v)&&!v.stream&&stream_blocks(v)==0);
+     }
+ std::printf("F5 STREAM WIRE AND BLOCK PLAN PASS: 144 configurations\n");
  std::printf("F6 POWER AVERAGING AND F4 BULK HOST PASS: %u DSP checks\n",checks);
 }

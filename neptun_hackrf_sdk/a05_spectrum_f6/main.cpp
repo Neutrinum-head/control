@@ -379,6 +379,8 @@ private:
     bool saved_amp_{false};
     void capture_live();
     void finish_live();
+    void captured_early();
+    bool pretuned_{false};
     bool retire_capture(bool wait);
     bool pending_{false};uint32_t requested_at_{0};
     neptun_config::SweepStats speed_{};
@@ -451,7 +453,9 @@ private:
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
     MessageHandlerRegistration capture_handler{Message::ID::SpecAnCaptured,[this](const Message* const p){
         const auto& v=*static_cast<const SpecAnCapturedMessage*>(p);
-        if(v.gen==neptun_config_wire::bulk_generation&&pending_&&v.seq==live_request_)finish_live();
+        if(!pending_||v.seq!=live_request_)return;
+        if(v.gen==neptun_config_wire::captured_generation)captured_early();
+        else if(v.gen==neptun_config_wire::bulk_generation)finish_live();
     }};
     NavigationView& nav_;
     std::string number_text_{};
@@ -623,8 +627,9 @@ bool M4LabView::prepare_tile(){
     neptun_module::Tile tile{};
     if(!grid_.tile(tile_index_,tile))return false;
     auto& rx=portapack::receiver_model;
-    settling_=rx.target_frequency()!=tile.center_hz;
-    if(settling_){
+    const bool change=rx.target_frequency()!=tile.center_hz;
+    settling_=change||pretuned_;pretuned_=false;
+    if(change){
         // Pinned PRALINE stock spectrum uses this same fast-retune switch.
         // Scope it to a single owned tune; CSV acquisition keeps its old timing.
         const bool fast=neptun_config::fast_wide(channel_,record_open_);
@@ -690,7 +695,7 @@ void M4LabView::measure_live(){
 void M4LabView::disable_live_radio(){
     live_running_=false;
     if(pending_&&!retire_capture(true)){live_fault();return;}
-    tile_ready_=false;settling_=false;plot.trace().freeze();sync_run_button();
+    tile_ready_=false;settling_=false;pretuned_=false;plot.trace().freeze();sync_run_button();
     if(!rx_enabled_){close_record();return;}
     auto& rx=portapack::receiver_model;
     rx.disable();rx_enabled_=false;
@@ -714,7 +719,7 @@ void M4LabView::capture_live(){
         stop_error("RX PLAN / MODEL ERROR");return;
     }
     const uint8_t settle=settling_?(neptun_config::fast_wide(channel_,record_open_)?1:2):0;
-    const neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true};
+    const neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true,neptun_config::fast_wide(channel_,record_open_)};
     ++live_request_;
     if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
     requested_at_=chTimeNow();pending_=true;live_quiet_=false;
@@ -734,6 +739,19 @@ bool M4LabView::retire_capture(bool wait){
     }while(wait);
     return false;
 }
+void M4LabView::captured_early(){
+    if(!live_running_||!pending_||pretuned_||!neptun_config::fast_wide(channel_,record_open_))return;
+    // No next request until the current FFT result has been consumed.
+    neptun_module::Tile next{};
+    const auto index=tile_index_+1<grid_.count()?tile_index_+1:0;
+    if(!grid_.tile(index,next))return;
+    auto& rx=portapack::receiver_model;
+    if(rx.target_frequency()==next.center_hz)return;
+    radio::set_fast_retune(true);
+    rx.set_target_frequency(next.center_hz);
+    radio::set_fast_retune(false);
+    pretuned_=true;
+}
 void M4LabView::finish_live(){
     if(!live_running_||!pending_)return;
     if(!retire_capture(false)){if(!pending_)live_fault();return;}
@@ -748,7 +766,7 @@ void M4LabView::finish_live(){
         neptun_config_wire::read_bulk(shared_memory.bb_data.data,live_request_,n,v)&&
         neptun_config_wire::copy_bulk(shared_memory.bb_data.data,v,reinterpret_cast<const volatile uint8_t*>(uintptr_t(v.address)),captured_bins_);
     if(complete){captured_.seq=v.seq;captured_.tick=v.tick;captured_.fft_ticks=v.fft_ticks;}
-    if(complete&&!tune_checked(tile.center_hz))complete=false;
+    if(complete&&!pretuned_&&!tune_checked(tile.center_hz))complete=false;
     if(complete&&!plot.trace().accept(tile_index_,captured_bins_,n))complete=false;
     if(complete){
         plot.live_changed();
