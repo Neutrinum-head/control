@@ -904,8 +904,9 @@ void M4LabView::save_profile(){
     
     const auto rc=write_record(path,bytes,sizeof bytes,FA_CREATE_NEW);
     if(rc!=FR_OK){report(rc==FR_EXIST?"SLOT EXISTS / SELECT NEW":"PROFILE WRITE ERROR");return;}
-    hunter_bench::Profile check{};
-    const bool verified=read_profile(check)==hunter_bench::SlotState::Valid&&hunter_bench::equal_profile(snapshot,check);
+    uint8_t check[hunter_bench::profile_bytes];
+    bool verified=read_record(path,check,sizeof check)==hunter_bench::SlotState::Valid;
+    if(verified)for(unsigned i=0;i<sizeof check;++i)if(check[i]!=bytes[i])verified=false;
     report(verified?"PROFILE SAVED / VERIFIED":"PROFILE VERIFY ERROR");
 }
 hunter_bench::SlotState M4LabView::read_profile(hunter_bench::Profile& p){
