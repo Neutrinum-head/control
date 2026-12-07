@@ -508,7 +508,7 @@ void M4LabView::refresh(){
     preview_header.palette(live_running_?HunterStyle::success():HunterStyle::selected_text(),HunterStyle::selected());
     preview_header.set(live_running_?"n-HUNTER ACTIVE":"n-HUNTER STOPPED");
     if(!live_running_){status.set("STOPPED / NOT LIVE");note.set("MARKS: SESSION OBS");}
-    show_log_count();
+    show_events();show_log_count();
     saved_.palette(active_saved_?HunterStyle::success():HunterStyle::error(),HunterStyle::background());
     saved_.set(active_saved_?"SAVED":"UNSAVED");
 }
