@@ -19,24 +19,14 @@ constexpr uint8_t ready=0xa6;
 static_assert(sizeof(double)==8 && std::numeric_limits<double>::is_iec559,"binary64");
 struct Identity {uint64_t epoch{};uint32_t index{},count{};bool audio_clock{};band_plan::Config rf{};};
 inline bool valid(const Identity& i){return i.epoch&&i.count&&i.index<i.count&&band_plan::valid(i.rf);}
-static_assert(std::is_standard_layout<c::Settings>::value,"Settings byte offsets");
-template<size_t N,typename T> constexpr uint8_t wire_offset(){
-    static_assert(N<=UINT8_MAX&&std::is_same<T,double>::value,"binary64 offset");return uint8_t(N);
-}
-#define NEPTUN_OFFSET(field) wire_offset<offsetof(c::Settings,field),decltype(c::Settings{}.field)>()
-#if defined(__ARM_ARCH_6M__)
-__attribute__((section(".rodata.ui.external_app.neptun_indicator.wire_offsets"),used))
-#endif
-static constexpr uint8_t wire_offsets[]={NEPTUN_OFFSET(response.avg.attack),NEPTUN_OFFSET(response.avg.release),NEPTUN_OFFSET(response.act.attack),NEPTUN_OFFSET(response.act.release),NEPTUN_OFFSET(background.rise),NEPTUN_OFFSET(background.fall),NEPTUN_OFFSET(comparison.threshold_db),NEPTUN_OFFSET(comparison.hysteresis_db),NEPTUN_OFFSET(peak.hold),NEPTUN_OFFSET(peak.release),NEPTUN_OFFSET(avg_scale.low),NEPTUN_OFFSET(avg_scale.step),NEPTUN_OFFSET(avg_scale.hysteresis),NEPTUN_OFFSET(act_scale.low),NEPTUN_OFFSET(act_scale.step),NEPTUN_OFFSET(act_scale.hysteresis),NEPTUN_OFFSET(tone_scale.low),NEPTUN_OFFSET(tone_scale.high),NEPTUN_OFFSET(tone_scale.min_hz),NEPTUN_OFFSET(tone_scale.max_hz),NEPTUN_OFFSET(tone_scale.squelch)};
-#undef NEPTUN_OFFSET
-static_assert(sizeof wire_offsets==21,"exact wire field count");
+using settings_validation::field_offsets;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 static_assert(offsetof(c::Settings,profile_generation)==0 &&
               offsetof(c::Settings,id)==8 && offsetof(c::Settings,range.start)==16 &&
               offsetof(c::Settings,range.stop)==24 && offsetof(c::Settings,max_age_us)==32,
               "exact contiguous 64-bit prefix");
 constexpr bool contiguous(unsigned start,unsigned count){
-    for(unsigned i=0;i<count;++i)if(wire_offsets[start+i]!=wire_offsets[start]+8*i)return false;
+    for(unsigned i=0;i<count;++i)if(field_offsets[start+i]!=field_offsets[start]+8*i)return false;
     return true;
 }
 static_assert(contiguous(0,10)&&contiguous(10,3)&&contiguous(13,3)&&contiguous(16,5),
@@ -50,7 +40,7 @@ inline void transfer_fields(uint8_t* dst,const uint8_t* src,bool decode){
     unsigned field=0,offset=64;
     for(unsigned run=0;run<4;++run){
         const unsigned count=run==0?10:run==3?5:3;
-        const unsigned n=count*8,setting=wire_offsets[field];
+        const unsigned n=count*8,setting=field_offsets[field];
         if(decode)std::memcpy(dst+setting,src+offset,n);
         else std::memcpy(dst+offset,src+setting,n);
         field+=count;offset+=n;
@@ -86,8 +76,8 @@ inline bool encode_bytes(uint8_t* p,const Identity& id,const c::Settings& s,
     private_codec::put64(p+20,s.profile_generation);private_codec::put64(p+28,s.id);
     private_codec::put64(p+36,uint64_t(s.range.start));private_codec::put64(p+44,uint64_t(s.range.stop));
     private_codec::put64(p+52,s.max_age_us);
-    for(size_t i=0;i<sizeof wire_offsets;++i){
-        double v;std::memcpy(&v,reinterpret_cast<const uint8_t*>(&s)+wire_offsets[i],sizeof v);
+    for(size_t i=0;i<sizeof field_offsets;++i){
+        double v;std::memcpy(&v,reinterpret_cast<const uint8_t*>(&s)+field_offsets[i],sizeof v);
         put_double(p+64+8*i,v);
     }
 #endif
@@ -115,9 +105,9 @@ inline bool decode_bytes(const uint8_t* p,const Identity& expected,c::Settings& 
 #else
     s.profile_generation=private_codec::get64(p+20);s.id=private_codec::get64(p+28);
     s.range={int64_t(private_codec::get64(p+36)),int64_t(private_codec::get64(p+44))};s.max_age_us=private_codec::get64(p+52);
-    for(size_t i=0;i<sizeof wire_offsets;++i){
+    for(size_t i=0;i<sizeof field_offsets;++i){
         const double v=get_double(p+64+8*i);
-        std::memcpy(reinterpret_cast<uint8_t*>(&s)+wire_offsets[i],&v,sizeof v);
+        std::memcpy(reinterpret_cast<uint8_t*>(&s)+field_offsets[i],&v,sizeof v);
     }
 #endif
     s.mode=static_cast<c::Mode>(p[60]);s.audio=p[61]!=0;

@@ -130,7 +130,7 @@ public:
         }
         for(unsigned i=0;i<5;++i){
             auto& b=i<4?edge_[i+1]:cancel_;
-            const auto& d=widget_layout::menu[i];
+            const auto& d=neptun_indicator::widget_layout::menu[i];
             bind(b,{Coord(d.x),Coord(d.y),Dim(d.w),Dim(d.h)},d.id,false);
             b.set_text(i==0?"CH-":i==1?"CH+":i==2?"":i==3?"APPLY":"CANCEL");
         }
@@ -150,7 +150,7 @@ private:
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
     LocalButton edge_[5],labels_[6],values_[6],cancel_;
     __attribute__((noipa)) void bind(LocalButton& b,Rect r,int16_t id,bool value){
-        place_button(b,r,id,value?value_style_:normal_,select,value?rotate:nullptr);
+        place_button(b,r,id,value?value_style_:normal_,this,select,value?rotate:nullptr);
     }
     static void select(void* p,LocalButton& b){static_cast<ConfigMenu*>(p)->action(b.id,1);}
     static void rotate(void* p,LocalButton& b,int32_t delta){

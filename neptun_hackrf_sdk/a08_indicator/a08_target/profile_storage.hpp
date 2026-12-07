@@ -8,6 +8,18 @@ namespace ps=profile_setup;
 namespace w=neptun_ipc;
 constexpr size_t header_bytes=64, entry_bytes=300;
 constexpr int64_t lo=0,hi=7000000000LL;
+static_assert(std::is_standard_layout<pe::Name>::value&&offsetof(pe::Name,bytes)==0&&
+              offsetof(pe::Name,length)==32,"NIP name fields");
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline void write_name(uint8_t* dst,const pe::Name& n){std::memcpy(dst,&n,33);}
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool read_name(const uint8_t* src,pe::Name& n){
+    std::memcpy(&n,src,33);return n.valid();
+}
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
@@ -16,7 +28,7 @@ inline bool header(uint8_t (&b)[header_bytes],const pe::Profile& p){
     std::memset(b,0,sizeof b);
     b[0]='N';b[1]='I';b[2]='P';b[3]=1;
     private_codec::put32(b+4,uint32_t(p.count));private_codec::put64(b+8,p.generation);private_codec::put64(b+16,p.revision);
-    std::memcpy(b+24,p.name.bytes,32);b[56]=p.name.length;
+    write_name(b+24,p.name);
     private_codec::put32(b+60,private_codec::checksum(b,60));return true;
 }
 #if defined(__ARM_ARCH_6M__)
@@ -26,8 +38,7 @@ inline bool read_header(const uint8_t (&b)[header_bytes],pe::Profile& p){
     if(b[0]!='N'||b[1]!='I'||b[2]!='P'||b[3]!=1||b[57]||b[58]||b[59]||
        private_codec::get32(b+60)!=private_codec::checksum(b,60)||private_codec::get32(b+4)>p.capacity)return false;
     p.count=private_codec::get32(b+4);p.generation=private_codec::get64(b+8);p.revision=private_codec::get64(b+16);
-    std::memcpy(p.name.bytes,b+24,32);p.name.length=b[56];
-    return p.generation&&p.revision&&p.name.valid()&&pe::buffer_ok(p.entries,p.capacity);
+    return read_name(b+24,p.name)&&p.generation&&p.revision&&pe::buffer_ok(p.entries,p.capacity);
 }
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
@@ -36,8 +47,8 @@ inline bool entry(uint8_t (&b)[entry_bytes],const pe::Profile& p,size_t j){
     const auto& e=p.entries[j];
     static_assert(ps::bytes==256&&entry_bytes>=ps::bytes,"NIP wire prefix");
     if(!ps::encode_bytes(b,{p.revision,uint32_t(j),uint32_t(p.count),false,e.rf},e.settings,lo,hi))return false;
-    std::memcpy(b+256,e.name.bytes,32);
-    b[288]=e.name.length;b[289]=e.enabled;b[290]=e.lna;b[291]=e.vga;b[292]=e.amp;
+    write_name(b+256,e.name);
+    b[289]=e.enabled;b[290]=e.lna;b[291]=e.vga;b[292]=e.amp;
     b[293]=uint8_t(e.settle_ms);b[294]=uint8_t(e.settle_ms>>8);b[295]=0;
     private_codec::put32(b+296,private_codec::checksum(b,296));return true;
 }
@@ -47,12 +58,12 @@ __attribute__((noipa))
 inline bool read_entry(const uint8_t (&b)[entry_bytes],pe::Profile& p,size_t j){
     if(b[289]>1||b[292]>1||b[295]||private_codec::get32(b+296)!=private_codec::checksum(b,296))return false;
     auto& e=p.entries[j];
-    e.rf=ps::identity_bytes(b).rf;
+    e.rf={b[241],b[242],b[243]};
     if(!ps::decode_bytes(b,{p.revision,uint32_t(j),uint32_t(p.count),false,e.rf},e.settings,lo,hi))return false;
-    std::memcpy(e.name.bytes,b+256,32);e.name.length=b[288];
+    if(!read_name(b+256,e.name))return false;
     e.enabled=b[289]!=0;e.lna=b[290];e.vga=b[291];e.amp=b[292]!=0;
     e.settle_ms=uint16_t(b[293]|uint16_t(b[294])<<8);
-    return e.name.valid()&&pe::valid_gain(e)&&e.settings.profile_generation==p.generation;
+    return pe::valid_gain(e)&&e.settings.profile_generation==p.generation;
 }
 using Read=bool(*)(void*,uint8_t*,size_t);
 using Write=bool(*)(void*,const uint8_t*,size_t);

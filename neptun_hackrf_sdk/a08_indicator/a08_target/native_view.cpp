@@ -76,14 +76,14 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     }
     LocalButton* buttons[]={&run_,&profiles_,&settings_};
     for(unsigned i=0;i<3;++i){
-        const auto& d=widget_layout::footer[i];
+        const auto& d=neptun_indicator::widget_layout::footer[i];
         bind(*buttons[i],d.region(),d.id);
         buttons[i]->set_text(i==0?"START":i==1?"PROFILE":"SET");
     }
     profile_.set_text("NO PROFILE");
 }
 __attribute__((noipa)) void NativeView::bind(LocalButton& button,geom::Region r,int16_t id,bool heading,LocalButton::Rotate rotate){
-    place_button(button,rect(r),id,heading?heading_:small_,selected,rotate);
+    place_button(button,rect(r),id,heading?heading_:small_,this,selected,rotate);
 }
 void NativeView::selected(void* owner,LocalButton& b){static_cast<NativeView*>(owner)->dispatch(b);}
 void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){

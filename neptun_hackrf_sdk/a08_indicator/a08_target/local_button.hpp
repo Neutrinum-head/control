@@ -40,6 +40,6 @@ protected:
     LocalRoot();
     static std::string app_title();
     void place(Widget&,Rect,const Style&);
-    void place_button(LocalButton&,Rect,int16_t,const Style&,LocalButton::Select,LocalButton::Rotate=nullptr);
+    void place_button(LocalButton&,Rect,int16_t,const Style&,void*,LocalButton::Select,LocalButton::Rotate=nullptr);
 };
 }

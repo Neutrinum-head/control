@@ -12,8 +12,8 @@ __attribute__((noipa)) LocalButton::LocalButton():Widget(Rect{0,0,0,0}){
 __attribute__((noipa)) void LocalRoot::place(Widget& w,Rect r,const Style& s){
     w.set_parent_rect(r);w.set_style(&s);add_child(&w);
 }
-__attribute__((noipa)) void LocalRoot::place_button(LocalButton& b,Rect r,int16_t id,const Style& s,LocalButton::Select select,LocalButton::Rotate rotate){
-    b.id=id;b.bind_action(this,select,rotate);place(b,r,s);
+__attribute__((noipa)) void LocalRoot::place_button(LocalButton& b,Rect r,int16_t id,const Style& s,void* owner,LocalButton::Select select,LocalButton::Rotate rotate){
+    b.id=id;b.bind_action(owner,select,rotate);place(b,r,s);
 }
 __attribute__((noipa)) void LocalButton::set_focusable(bool enabled){
     enabled_=enabled;Widget::set_focusable(enabled);if(!enabled)tracking_=armed_=false;

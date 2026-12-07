@@ -105,7 +105,7 @@ int main(){
             assert(settings_validation::compact(s,0,7000000000LL)==channel::valid(s,0,7000000000LL));++compared;}
         *field=saved;
     }
-    for(unsigned i=0;i<10;++i){
+    for(unsigned i=0;i<21;++i){
         double* field=fields[i];const double saved=*field;
         uint64_t base_bits;std::memcpy(&base_bits,field,sizeof base_bits);
         for(unsigned j=0;j<64;++j){
@@ -113,6 +113,13 @@ int main(){
             std::memcpy(field,&changed,sizeof changed);
             assert(settings_validation::compact(s,0,7000000000LL)==channel::valid(s,0,7000000000LL));++compared;
         }
+        *field=saved;
+    }
+    for(unsigned i=0;i<65536;++i){
+        random_bits^=random_bits<<13;random_bits^=random_bits>>7;random_bits^=random_bits<<17;
+        auto* field=fields[i%21];const double saved=*field;
+        std::memcpy(field,&random_bits,sizeof random_bits);
+        assert(settings_validation::compact(s,0,7000000000LL)==channel::valid(s,0,7000000000LL));++compared;
         *field=saved;
     }
     for(auto segments:{0u,1u,60u,UINT32_MAX}){
