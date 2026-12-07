@@ -50,6 +50,12 @@ inline bool decode(const uint8_t* in,size_t n,Profile& out){
     if(!valid(p))return false;
     out=p;return true;
 }
+// Rate from a completed nominal sweep. At the pinned 1kHz clock, kHz/ms equals MHz/s.
+inline bool nominal_rate(uint32_t lo,uint32_t hi,uint32_t ticks,bool complete,uint32_t& rate){
+    rate=0;
+    if(!complete||hi<=lo||hi>7100000u||!ticks)return false;
+    rate=(hi-lo)/ticks;return true;
+}
 // Active settings journal: separate from explicitly named V3 snapshots.
 constexpr unsigned active_bytes=40;
 struct ActiveSettings { Profile profile; uint32_t slot,revision; };

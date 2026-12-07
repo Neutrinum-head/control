@@ -167,5 +167,14 @@ int main(){
     choice=choose_active(SS::Missing,SS::Missing,original,newer);assert(!choice.found&&choice.writable);
     choice=choose_active(SS::Invalid,SS::Missing,original,newer);assert(!choice.found&&!choice.writable);
     newer=original;newer.slot=2;choice=choose_active(SS::Valid,SS::Valid,original,newer);assert(!choice.found&&!choice.writable);
+    uint32_t rate=123;
+    assert(nominal_rate(0,1000000,1250,true,rate)&&rate==800);
+    assert(nominal_rate(0,7100000,1,true,rate)&&rate==7100000);
+    assert(nominal_rate(100,101,2000,true,rate)&&rate==0);
+    assert(!nominal_rate(0,1000000,0,true,rate)&&rate==0);
+    assert(!nominal_rate(0,1000000,1250,false,rate)&&rate==0);
+    assert(!nominal_rate(100,99,1,true,rate)&&rate==0);
+    assert(!nominal_rate(0,7100001,1,true,rate)&&rate==0);
+    assert(uint32_t(3u-uint32_t(UINT32_MAX-6u))==10u);
     std::cout<<"HUNTER_NATIVE_LOGIC_HOST_PASS\n";
 }

@@ -258,8 +258,12 @@ public:
         }
         if(changed)set_dirty();
     }
-    void reset_paint(){rendered_=false;set_dirty();}
-    void invalidate(){for(auto& mark:marks_)mark=0;reset_paint();}
+    void reset_paint(){rendered_=false;rate_dirty_=true;set_dirty();}
+    void invalidate(){for(auto& mark:marks_)mark=0;rate(0,false);reset_paint();}
+    void rate(uint32_t value,bool valid){
+        if(rate_valid_==valid&&rate_==value)return;
+        rate_valid_=valid;rate_=value;rate_dirty_=true;set_dirty();
+    }
     void paint(Painter& p) override {
         const auto r=screen_rect();const int ox=r.left(),oy=r.top();
         if(!rendered_){
@@ -269,15 +273,32 @@ public:
             rendered_=true;
         }
         for(unsigned k=0;k<hunter_bench::marker_columns;++k){
-            const unsigned height=marks_[k];
+            const unsigned height=unsigned(marks_[k])*44u/61u+(marks_[k]==1?1u:0u);
             const auto d=hunter_bench::bar_delta(height_[k],height);
             const int x=ox+1+int(k*229/120);
             if(d.erase_count)p.draw_vline(Point{x,oy+64-int(d.erase_from+d.erase_count-1)},int(d.erase_count),HunterStyle::background());
             if(d.draw_count)p.draw_vline(Point{x,oy+64-int(d.draw_from+d.draw_count-1)},int(d.draw_count),HunterStyle::value());
             height_[k]=uint8_t(height);
         }
+        if(rate_dirty_){
+            const auto& font=style().font;
+            const int cw=font.char_width();
+            char text[24];hunter_bench::Line l(text,sizeof text);
+            bool ok=l.literal("NOM ");
+            if(rate_valid_){
+                if(rate_==0)ok=ok&&l.literal("<1");
+                else ok=ok&&l.decimal(rate_);
+                ok=ok&&l.literal(" MHz/s");
+            }else ok=ok&&l.literal("-- MHz/s");
+            p.fill_rectangle(Rect{ox+1,oy+1,230,18},HunterStyle::background());
+            if(ok&&cw>0&&int(l.size())*cw<=226&&font.line_height()<=18)
+                p.draw_string(Point{ox+229-int(l.size())*cw,oy+1},font,HunterStyle::information(),HunterStyle::background(),std::string_view{text,l.size()});
+            rate_dirty_=false;
+        }
     }
 private:
+    uint32_t rate_{0};
+    bool rate_valid_{false},rate_dirty_{true};
     uint8_t marks_[hunter_bench::marker_columns]{};
     uint8_t height_[hunter_bench::marker_columns]{};
     bool rendered_{false};
@@ -293,6 +314,7 @@ public:
     void paint(Painter& painter) override {View::paint(painter);if(setup_)settings_.reset_paint();else if(!log_view_)panorama.reset_paint();}
 private:
     static constexpr uint32_t live_fs=20000000u;
+    static_assert(CH_FREQUENCY==1000,"scan-rate unit requires 1kHz system tick");
     bool owned_{false},live_running_{false},live_quiet_{false},rx_enabled_{false};
     bool tile_ready_{false},settling_{false},setup_{false},log_view_{false};
     uint32_t live_request_{0},last_{0};
@@ -307,7 +329,7 @@ private:
     hunter_bench::ProfileKind draft_kind_{hunter_bench::ProfileKind::Custom};
     unsigned slot_{0},draft_slot_{0},file_no_{0};
     uint32_t pass_started_{0},pass_ticks_{0},capture_ticks_{0};
-    bool timing_valid_{false},presentation_pending_{false};
+    bool timing_valid_{false},pass_usable_{true},presentation_pending_{false};
     uint32_t last_present_{0};
     neptun_module::Grid grid_{};
     uint64_t tile_index_{0};
@@ -478,7 +500,7 @@ bool M4LabView::tune_checked(int64_t center){
 }
 bool M4LabView::prepare_tile(){
     if(!grid_.count()||tile_index_>grid_.count())return false;
-    if(tile_index_==grid_.count()){tile_index_=0;pass_started_=chTimeNow();}
+    if(tile_index_==grid_.count()){tile_index_=0;pass_usable_=true;}
     neptun_module::Tile tile{};
     if(!grid_.tile(tile_index_,tile))return false;
     auto& rx=portapack::receiver_model;
@@ -511,12 +533,12 @@ void M4LabView::measure_live(){
     if(!tune_checked(tile.center_hz)){disable_live_radio();status.set("RX MODEL ERROR");return;}
     live_running_=true;tile_index_=0;tile_ready_=true;settling_=true;last_=chTimeNow();
     ++session_;log_index_=0;recent_count_=0;recent_total_=0;panorama.invalidate();show_recent();
-    pass_started_=chTimeNow();timing_valid_=false;capture_ticks_=0;
+    pass_started_=chTimeNow();timing_valid_=false;pass_usable_=true;capture_ticks_=0;
     last_present_=pass_started_;presentation_pending_=false;last_bg_={0,hunter_bench::BackgroundState::Invalid};
     preview_header.palette(HunterStyle::success(),HunterStyle::selected());preview_header.set("n-HUNTER ACTIVE");status.set("WAIT FOR FRAME");note.set("MARKS: SESSION OBS");sync_run_button();stop_button.focus();
 }
 void M4LabView::disable_live_radio(){
-    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;update_panorama();preview_header.palette(HunterStyle::selected_text(),HunterStyle::selected());preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
+    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;panorama.rate(0,false);update_panorama();preview_header.palette(HunterStyle::selected_text(),HunterStyle::selected());preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
     if(!rx_enabled_)return;
     auto& rx=portapack::receiver_model;
     rx.disable();rx_enabled_=false;rx.set_target_frequency(saved_center_);
@@ -566,6 +588,8 @@ void M4LabView::capture_live(){
         disable_live_radio();status.set("FEATURE INPUT INVALID");return;
     }
     last_bg_=assessment.background;
+    if(last_bg_.state==hunter_bench::BackgroundState::NoBins||
+       last_bg_.state==hunter_bench::BackgroundState::HeadroomLimited)pass_usable_=false;
     const bool valid=hunter_bench::detect_regions(bins_,256,assessment,
         [&](hunter_bench::Region region){
             hunter_bench::Measurement measured{};
@@ -628,7 +652,11 @@ void M4LabView::show_background(){
 }
 void M4LabView::update_timing(){
     if(tile_index_+1!=grid_.count())return;
-    pass_ticks_=uint32_t(chTimeNow()-pass_started_);timing_valid_=true;
+    const uint32_t now=chTimeNow();
+    pass_ticks_=uint32_t(now-pass_started_);pass_started_=now;
+    uint32_t rate=0;
+    timing_valid_=hunter_bench::nominal_rate(channel_.start_khz,channel_.stop_khz,pass_ticks_,pass_usable_,rate);
+    panorama.rate(rate,timing_valid_);
 }
 void M4LabView::present_if_due(){
     if(!presentation_pending_)return;
@@ -636,10 +664,10 @@ void M4LabView::present_if_due(){
     if(now-last_present_<MS2ST(80))return;
     last_present_=now;presentation_pending_=false;
     show_recent();show_log_count();update_panorama();show_background();
-    if(!timing_valid_)return;
+    if(!timing_valid_){note.set("SW NOT QUALIFIED");return;}
     char line[29];hunter_bench::Line l(line,sizeof line);
-    if(l.literal("SW ")&&l.decimal(pass_ticks_)&&l.literal("t RX ")&&
-       l.decimal(capture_ticks_)&&l.literal("t")&&l.add(0))note.set(std::string_view{line});
+    if(l.literal("SW ")&&l.decimal(pass_ticks_)&&l.literal("ms RX ")&&
+       l.decimal(capture_ticks_)&&l.literal("ms")&&l.add(0))note.set(std::string_view{line});
 }
 void M4LabView::toggle_log(){
     if(live_running_||setup_||log_view_)return;
