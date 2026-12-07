@@ -50,6 +50,16 @@ inline bool decode(const uint8_t* in,size_t n,Profile& out){
     if(!valid(p))return false;
     out=p;return true;
 }
+// Accumulate service intervals using unsigned tick arithmetic, including one wrap.
+// The result measures software transaction wall time, not ADC acquisition time.
+inline bool add_service_ticks(uint32_t& total,uint32_t started,uint32_t ended){
+    const uint32_t delta=ended-started;
+    if(delta>UINT32_MAX-total)return false;
+    total+=delta;return true;
+}
+inline bool valid_service_ticks(uint32_t total,uint32_t elapsed,bool valid){
+    return valid&&elapsed!=0&&total<=elapsed;
+}
 // Rate from a completed nominal sweep. At the pinned 1kHz clock, kHz/ms equals MHz/s.
 inline bool nominal_rate(uint32_t lo,uint32_t hi,uint32_t ticks,bool complete,uint32_t& rate){
     rate=0;

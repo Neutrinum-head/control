@@ -223,6 +223,15 @@ int main(){
     for(unsigned i=ignored.count;i<ignore_capacity;++i)assert(add_ignore(ignored,2,i));
     assert(!add_ignore(ignored,3,1));
     uint32_t rate=123;
+    uint32_t service=0;
+    assert(add_service_ticks(service,10,13)&&service==3);
+    assert(add_service_ticks(service,UINT32_MAX-1u,2u)&&service==7);
+    assert(add_service_ticks(service,20,20)&&service==7);
+    assert(valid_service_ticks(service,7,true));
+    assert(!valid_service_ticks(service,6,true)&&!valid_service_ticks(service,7,false));
+    assert(!valid_service_ticks(0,0,true)&&valid_service_ticks(0,1,true));
+    service=UINT32_MAX-2u;
+    assert(!add_service_ticks(service,0,3)&&service==UINT32_MAX-2u);
     assert(nominal_rate(0,1000000,1250,true,rate)&&rate==800);
     assert(nominal_rate(0,7100000,1,true,rate)&&rate==7100000);
     assert(nominal_rate(100,101,2000,true,rate)&&rate==0);
