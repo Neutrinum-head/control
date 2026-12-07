@@ -8,7 +8,8 @@
 using namespace neptun::bt;
 int main(){
     IQ8 data[raw_samples]{};
-    auto measure=[&](){return capture_level([&](unsigned n){return data[n];});};
+    BleSync workspace;
+    auto measure=[&](){return capture_level(workspace,[&](unsigned n){return data[n];});};
     auto r=measure();assert(!r.hits&&!r.clipped);
     const uint64_t pattern=(UINT64_C(0x8E89BED6)<<8)|0xAA;
     double phase=0;
@@ -19,7 +20,13 @@ int main(){
                  static_cast<int8_t>(std::lround(60*std::sin(phase)))};
     }
     r=measure();assert(r.hits==1&&!r.clipped&&r.sum>0&&r.sum==r.peak);
+    const auto first=r;
+    r=measure();assert(r.hits==first.hits&&r.sum==first.sum&&r.peak==first.peak);
+    const IQ8 saved=data[0];
     data[0]={127,0};r=measure();assert(r.clipped&&!r.hits);
+    data[0]=saved;r=measure();assert(r.hits==first.hits&&r.sum==first.sum&&r.peak==first.peak);
+    for(auto& x:data)x={0,0};
+    r=measure();assert(!r.hits&&!r.clipped);
     uint8_t buf[512]{};
     neptun_bt_wire::Result out{};
     assert(!neptun_bt_wire::read(buf,1,out));
