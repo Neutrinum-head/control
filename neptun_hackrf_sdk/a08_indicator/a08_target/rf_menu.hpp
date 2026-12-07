@@ -69,7 +69,7 @@ public:
         bind(cancel_,{124,270,112,28},10,false);cancel_.set_text("CANCEL");
         refresh();
     }
-    std::string title() const override {return "n-INDICATOR CONFIG";}
+    std::string title() const override {return "n-INDICATOR";}
     void focus() override {finish_input();refresh();cancel_.focus();}
 private:
     NavigationView& nav_;pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
@@ -171,7 +171,7 @@ private:
         }
         if(field==0)input_.assign(editor_.draft()->name.text());
         else if(field==1)input_.assign(item().name.text());
-        else input_=pe::format_hz(field==2?item().settings.range.start:item().settings.range.stop).data;
+        else {const auto hz=pe::format_hz(field==2?item().settings.range.start:item().settings.range.stop);input_.assign(std::string_view(hz.data));}
         pending_=uint8_t(field);
         text_prompt(nav_,input_,field<2?31u:19u,field<2?ENTER_KEYBOARD_MODE_ALPHA:ENTER_KEYBOARD_MODE_DIGITS);
     }
@@ -213,6 +213,9 @@ private:
             else {const unsigned n=6*page_index_+i;labels_[i].set_text(label(n));if(has_channel())show_value(n,values_[i]);else{values_[i].set_text("---");values_[i].set_focusable(false);}}
         }
     }
+    static __attribute__((noipa)) void initial_range(pe::Entry& e,int64_t start,int64_t stop){
+        e.settings.range.start=start;e.settings.range.stop=stop;
+    }
     void add_channel(){
         const auto* draft=editor_.draft();uint64_t id=1;
         for(size_t i=0;i<draft->count;++i)if(draft->entries[i].settings.id>=id){
@@ -220,7 +223,7 @@ private:
             id=draft->entries[i].settings.id+1;
         }
         pe::Entry e{};e.name.assign("LAB");e.settings.profile_generation=draft->generation;
-        e.settings.id=id;e.settings.max_age_us=1000000;e.settings.range={99900000,100100000};
+        e.settings.id=id;e.settings.max_age_us=1000000;initial_range(e,99900000,100100000);
         if(editor_.append(e)!=pe::Result::Ok){header_.set_text("CANNOT ADD");return;}
         index_=draft->count-1;page_index_=6;refresh();
     }
