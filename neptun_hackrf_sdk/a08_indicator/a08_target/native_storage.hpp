@@ -18,7 +18,8 @@ struct General {
 #if defined(__ARM_ARCH_6M__)
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.general_defaults"),used))
 static constexpr General general_template{General::DefaultTag{}};
-inline __attribute__((noipa)) General::General():General(general_template){}
+static __attribute__((noipa)) const General& general_defaults(){return general_template;}
+inline __attribute__((noipa)) General::General():General(general_defaults()){}
 #endif
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
@@ -42,7 +43,7 @@ __attribute__((noipa))
 inline bool fill_slots(pe::Profile& p,const General& g){
     if(p.count>channel_slots||p.capacity<channel_slots||!valid_general(g))return false;
     while(p.count<channel_slots){
-        const size_t j=p.count;uint64_t id=1;
+        const size_t j=p.count;uint32_t id=1;
         for(;;++id){
             bool used=false;
             for(size_t i=0;i<j;++i)if(p.entries[i].settings.id==id){used=true;break;}
@@ -103,9 +104,8 @@ public:
         if(fault_||!general_writable_||!valid_general(g)||general_revision_==UINT32_MAX)return false;
         const unsigned slot=general_slot_^1u;const uint32_t rev=general_revision_+1;
         uint8_t b[general_bytes],verify[general_bytes];encode_general(b,g,rev);
-        if(f_open(&file_,general_path(slot),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
-        const bool written=write(&file_,b,sizeof b)&&f_sync(&file_)==FR_OK;
-        if(!close()||!written)return false;
+        if(!open_write(general_path(slot)))return false;
+        if(!finish_write(write(&file_,b,sizeof b)))return false;
         unsigned missing=0;
         if(!read_general(slot,verify,missing)||std::memcmp(b,verify,sizeof b))return false;
         general_revision_=rev;general_slot_=slot;return true;
@@ -139,9 +139,8 @@ public:
         if(fault_||!writable_)return false;
         const unsigned next=slot_^1u;
         uint32_t expected=0,actual=0;
-        if(f_open(&file_,path(next),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
-        const bool written=store::encode(active,&file_,write,expected)&&f_sync(&file_)==FR_OK;
-        if(!close()||!written)return false;
+        if(!open_write(path(next)))return false;
+        if(!finish_write(store::encode(active,&file_,write,expected)))return false;
         pe::Profile scratch{};scratch.entries=scratch_entries;scratch.capacity=active.capacity;
         if(!read_slot(next,scratch,actual)||expected!=actual||scratch.revision!=active.revision)return false;
         slot_=next;return true;
@@ -157,13 +156,24 @@ private:
         return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN_INDICATOR_CFG_B.BIN":u"/NEPTUN_INDICATOR_CFG_A.BIN");
     }
     __attribute__((noipa)) bool read_general(unsigned slot,uint8_t (&b)[general_bytes],unsigned& missing){
-        if(fault_)return false;
-        const auto result=f_open(&file_,general_path(slot),FA_READ);
-        if(result!=FR_OK){if(result==FR_NO_FILE)++missing;return false;}
+        if(!open_read(general_path(slot),missing))return false;
         const bool ok=f_size(&file_)==sizeof b&&read(&file_,b,sizeof b);
         return close()&&ok;
     }
-    bool close(){if(f_close(&file_)==FR_OK)return true;fault_=true;return false;}
+    __attribute__((noipa)) bool close(){if(f_close(&file_)==FR_OK)return true;fault_=true;return false;}
+    __attribute__((noipa)) bool open_read(const TCHAR* filename,unsigned& missing){
+        if(fault_)return false;
+        const auto result=f_open(&file_,filename,FA_READ);
+        if(result==FR_NO_FILE)++missing;
+        return result==FR_OK;
+    }
+    __attribute__((noipa)) bool open_write(const TCHAR* filename){
+        return !fault_&&f_open(&file_,filename,FA_WRITE|FA_CREATE_ALWAYS)==FR_OK;
+    }
+    __attribute__((noipa)) bool finish_write(bool written){
+        const bool synced=written&&f_sync(&file_)==FR_OK;
+        return close()&&synced;
+    }
     const TCHAR* path(unsigned slot){
         if(!bank_)return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN_INDICATOR_B.NIP":u"/NEPTUN_INDICATOR_A.NIP");
         const auto* src=u"/NEPTUN_INDICATOR_2A.NIP";
@@ -178,9 +188,7 @@ private:
         UINT done=0;return f_write(static_cast<FIL*>(ctx),data,UINT(n),&done)==FR_OK&&done==n;
     }
     bool read_slot(unsigned slot,pe::Profile& p,uint32_t& digest){
-        if(fault_)return false;
-        const auto result=f_open(&file_,path(slot),FA_READ);
-        if(result!=FR_OK){if(result==FR_NO_FILE)++missing_;return false;}
+        if(!open_read(path(slot),missing_))return false;
         const bool valid=store::decode(p,f_size(&file_),&file_,read,digest);
         return close()&&valid;
     }

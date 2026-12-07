@@ -111,7 +111,7 @@ private:
     static __attribute__((noipa)) void decimal(LocalButton& b,int16_t x){
         char s[8];neptun_indicator::local_format::decimal(x,s);b.set_text(s);
     }
-    pe::Entry& item(){return editor_.draft()->entries[index_];}
+    __attribute__((noipa)) pe::Entry& item(){return editor_.draft()->entries[index_];}
     // RF defaults and channel fields have identical legal encodings. This
     // single function handles both read and signed encoder update.
     __attribute__((noipa)) unsigned rf_value(unsigned n,int delta){
@@ -283,14 +283,14 @@ private:
         else if(settings_)header_.set_text("SET / DEFAULTS & DIAG");
         else if(draft->count!=ns::channel_slots)header_.set_text("LEGACY >6 / F16");
         else {
-            const auto name=draft->name.text();const unsigned bank=config_.current?config_.current(actions_.context)+1:1;
-            char line[40];line[0]='P';line[1]=char('0'+bank/10);line[2]=char('0'+bank%10);line[3]=' ';
+            const auto name=draft->name.text();const unsigned bank=config_.current?config_.current(actions_.context):0;
+            char line[40];bank_prefix(line,bank);
             size_t n=4;for(char c:name)if(n<sizeof line-1)line[n++]=c;line[n]=0;header_.set_text(line);
         }
         input_error_=false;
         page_.set_text(page_index_==0?(settings_?"RF DEFAULTS >":"RF / DSP >"):page_index_==1?"GENERAL >":page_index_==2?"SCALE >":page_index_==3?"LAST DIAG >":page_index_==4?"TIMING >":page_index_==5?"CAL >":page_index_==6?"CHANNEL >":"PROFILE >");
-        prev_.set_focusable((settings_&&page_index_>=3)||(!settings_&&page_index_!=7));
-        next_.set_focusable((settings_&&page_index_>=3)||(!settings_&&page_index_!=7));
+        const bool channel_nav=settings_?page_index_>=3:page_index_!=7;
+        prev_.set_focusable(channel_nav);next_.set_focusable(channel_nav);
         for(unsigned i=0;i<6;++i){
             if(settings_&&page_index_<2){general_row(i);continue;}
             if(page_index_==6)identity_row(i);

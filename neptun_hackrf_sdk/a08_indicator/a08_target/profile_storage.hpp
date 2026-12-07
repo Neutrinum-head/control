@@ -8,6 +8,9 @@ namespace ps=profile_setup;
 namespace w=neptun_ipc;
 constexpr size_t header_bytes=64, entry_bytes=300;
 constexpr int64_t lo=0,hi=7000000000LL;
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline bool header(uint8_t (&b)[header_bytes],const pe::Profile& p){
     if(p.count>UINT32_MAX||!pe::valid(p,lo,hi))return false;
     std::memset(b,0,sizeof b);
@@ -16,6 +19,9 @@ inline bool header(uint8_t (&b)[header_bytes],const pe::Profile& p){
     std::memcpy(b+24,p.name.bytes,32);b[56]=p.name.length;
     private_codec::put32(b+60,private_codec::checksum(b,60));return true;
 }
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline bool read_header(const uint8_t (&b)[header_bytes],pe::Profile& p){
     if(b[0]!='N'||b[1]!='I'||b[2]!='P'||b[3]!=1||b[57]||b[58]||b[59]||
        private_codec::get32(b+60)!=private_codec::checksum(b,60)||private_codec::get32(b+4)>p.capacity)return false;
@@ -23,6 +29,9 @@ inline bool read_header(const uint8_t (&b)[header_bytes],pe::Profile& p){
     std::memcpy(p.name.bytes,b+24,32);p.name.length=b[56];
     return p.generation&&p.revision&&p.name.valid()&&pe::buffer_ok(p.entries,p.capacity);
 }
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline bool entry(uint8_t (&b)[entry_bytes],const pe::Profile& p,size_t j){
     const auto& e=p.entries[j];uint8_t packet[ps::bytes];
     if(!ps::encode(packet,{p.revision,uint32_t(j),uint32_t(p.count),false,e.rf},e.settings,lo,hi))return false;
@@ -32,6 +41,9 @@ inline bool entry(uint8_t (&b)[entry_bytes],const pe::Profile& p,size_t j){
     b[293]=uint8_t(e.settle_ms);b[294]=uint8_t(e.settle_ms>>8);b[295]=0;
     private_codec::put32(b+296,private_codec::checksum(b,296));return true;
 }
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline bool read_entry(const uint8_t (&b)[entry_bytes],pe::Profile& p,size_t j){
     if(b[289]>1||b[292]>1||b[295]||private_codec::get32(b+296)!=private_codec::checksum(b,296))return false;
     uint8_t packet[ps::bytes];std::memcpy(packet,b,sizeof packet);
@@ -68,6 +80,9 @@ inline bool decode(pe::Profile& p,uint64_t size,void* ctx,Read read,uint32_t& di
     }
     return pe::valid(p,lo,hi);
 }
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline void adopt(pe::Profile& active,const pe::Profile& scratch){
     for(size_t j=0;j<scratch.count;++j)active.entries[j]=scratch.entries[j];
     active.name=scratch.name;active.generation=scratch.generation;

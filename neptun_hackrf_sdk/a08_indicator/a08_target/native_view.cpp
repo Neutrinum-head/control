@@ -112,8 +112,7 @@ std::string NativeView::title() const{return "n-INDICATOR";}
 void NativeView::focus(){run_.focus();}
 void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
     if(bank<10)bank_=uint8_t(bank);
-    const unsigned n=bank_+1;
-    char line[48];line[0]='P';line[1]=char('0'+n/10);line[2]=char('0'+n%10);line[3]=' ';
+    char line[48];bank_prefix(line,bank_);
     label(line+4,sizeof line-4,name);profile_.set_text(line);
     if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
 }

@@ -9,6 +9,10 @@
 namespace ui::external_app::neptun_indicator {
 namespace model=neptun_indicator::screen;
 namespace geom=neptun_indicator::layout;
+inline __attribute__((noipa)) void bank_prefix(char* line,unsigned bank){
+    const unsigned n=bank+1;
+    line[0]='P';line[1]=char(n==10?'1':'0');line[2]=char(n==10?'0':'0'+n);line[3]=' ';
+}
 enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Page, BankNext, BankPrev, AutoGain, FixedGain };
 struct Actions {
     void* context{};
