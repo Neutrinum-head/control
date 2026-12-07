@@ -45,6 +45,8 @@ inline bool read(const volatile uint8_t* b,uint32_t seq,Request& r){
 constexpr uint16_t bulk_generation=0x4e34, captured_generation=0x4e35;
 // Preserve F4 sample selection: one block unless the requested FFT/AVG needs more.
 inline unsigned stream_blocks(const Request& r){return valid(r)&&r.stream?(size(r)*r.blocks>2048u?r.blocks:1u):0u;}
+// Number of tail samples actually read by target_dsp per capture.
+inline unsigned stream_tail_samples(const Request& r){const unsigned n=size(r);return n*r.blocks>2048u?n:n*r.blocks;}
 // Current slot is immutable during FFT; the other slot alone may be in DMA.
 constexpr unsigned stream_slots=2;
 struct StreamCursor {
@@ -84,6 +86,21 @@ inline void session_status(volatile uint8_t* b,unsigned off,uint32_t id,neptun_r
 }
 inline neptun_rx_result::Status session_read(const volatile uint8_t* b,unsigned off,uint32_t id){
     return neptun_rx_result::read(b+off-neptun_rx_result::offset,id);
+}
+// Independent, sequence-checked failure detail. Does not imply DMA quiet.
+constexpr unsigned ring_diag_offset=492;
+static_assert(stop_ack_offset+16<=ring_diag_offset&&ring_diag_offset+12<=512,"ring diagnostic bounds");
+inline void ring_diag_publish(volatile uint8_t* b,uint32_t id,uint8_t reason){
+    auto p=b+ring_diag_offset;p[0]=0;neptun_spectrum::barrier();
+    p[1]=reason;p[2]=uint8_t(~reason);p[3]=0;
+    neptun_spectrum::put32(p+4,id);neptun_spectrum::put32(p+8,~id);
+    neptun_spectrum::barrier();p[0]=0xd4;neptun_spectrum::barrier();
+}
+inline uint8_t ring_diag_read(const volatile uint8_t* b,uint32_t id){
+    auto p=b+ring_diag_offset;if(!id||p[0]!=0xd4)return 0;
+    neptun_spectrum::barrier();const uint8_t v=p[1];
+    const bool ok=v<=6&&p[2]==uint8_t(~v)&&p[3]==0&&neptun_spectrum::get32(p+4)==id&&neptun_spectrum::get32(p+8)==~id;
+    neptun_spectrum::barrier();return ok&&p[0]==0xd4?v:0;
 }
 struct Prefetch {
     uint32_t id{0};uint8_t slot{0},settings{0},avg{0};

@@ -109,6 +109,25 @@ int main(){
          q.bulk=false;assert(!valid(q));q.bulk=true;q.stream=false;
          assert(publish(wire,42,q)&&read(wire,42,v)&&!v.stream&&stream_blocks(v)==0);
      }
+ // F4-F1: poison the unused prefix by rejecting every access. All FFT/AVG/window
+ // combinations must consume exactly the same tail and produce identical bins.
+ for(unsigned shift=0;shift<4;++shift)for(unsigned avg:{1u,2u,4u,8u})for(unsigned win=0;win<3;++win){
+     Request q{uint8_t(win),uint8_t(shift),uint8_t(avg),0,0,true,true};
+     const unsigned count=stream_tail_samples(q),first=2048-count;
+     assert(count==(size(q)*avg>2048?size(q):size(q)*avg));
+     auto sample=[](unsigned i){return Complex(float(int(i%127)-63)/128.f,float(int(i%123)-61)/128.f);};
+     assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,[](){return true;}));
+     std::copy(bins,bins+size(q),copy);
+     unsigned lo=2048,hi=0;
+     assert(neptun_target::acquire(ws,work,power,bins,q,[&](unsigned i){assert(i>=first&&i<2048);lo=std::min(lo,i);hi=std::max(hi,i);return sample(i);},transform,[](){return true;}));
+     assert(lo==first&&hi==2047&&std::equal(bins,bins+size(q),copy));
+ }
+ for(uint8_t reason=0;reason<=6;++reason){
+     ring_diag_publish(wire,42,reason);assert(ring_diag_read(wire,42)==reason&&!ring_diag_read(wire,43));
+     wire[ring_diag_offset+2]^=1;assert(!ring_diag_read(wire,42));wire[ring_diag_offset+2]^=1;
+     wire[ring_diag_offset+8]^=1;assert(!ring_diag_read(wire,42));wire[ring_diag_offset+8]^=1;
+ }
+ std::puts("F4-F1 exact capture tail and ring failure wire HOST PASS: 48 configurations");
  // Verify actual DSP hooks run before reading the immutable block, and
  // recapture retires DMA before the next FFT. Compare bins to legacy path.
  for(unsigned shift=1;shift<4;++shift)for(unsigned avg:{2u,4u,8u})for(unsigned win=0;win<3;++win){

@@ -10,6 +10,8 @@ alignas(4) static dma_hw::channel::LLI lli[2];
 static bool running=false,clock_owned=false;
 static uint32_t old_demcr=0,old_dwt=0,copy_budget=0;
 static volatile bool fault_irq=false;
+// Failure reason for the current capture, separate from physical STOP ACK.
+static uint8_t diagnostic=0;
 static void fault(){fault_irq=true;}
 // DWT guard prevents an unseen complete LLI wrap during memcpy. Wide LIVE
 // has 20 MS/s, 102.4 us per raw block. SysTick is 1 kHz at core clock.
@@ -32,6 +34,7 @@ static void clock_stop(){
     }
 }
 static CaptureStatus start(){
+    diagnostic=6;
     if(running||ownership_fault||!dma_inactive()){
         ownership_fault=true;return CaptureStatus::OwnershipFault;
     }
@@ -40,7 +43,7 @@ static CaptureStatus start(){
     sgpio.configure(baseband::Direction::Receive);sgpio.streaming_disable();
     asm volatile("dsb" ::: "memory");
     if(!disable_asserted())return gate_fault();
-    if(!clock_start()){clock_stop();return CaptureStatus::NoData;}
+    if(!clock_start()){diagnostic=1;clock_stop();return CaptureStatus::NoData;}
     // Only error interrupts: no 9.8 kHz terminal-count event storm.
     constexpr dma_hw::channel::Control control{1024,0,0,2,2,0,1,0,1,0,0,0,0};
     constexpr dma_hw::channel::Config config{
@@ -56,7 +59,7 @@ static CaptureStatus start(){
 #endif
     asm volatile("dmb" ::: "memory");
     running=true;channel.enable();sgpio.streaming_enable();chSysUnlock();
-    return CaptureStatus::Complete;
+    diagnostic=0;return CaptureStatus::Complete;
 }
 // Stock next_lli convention: completed index=(next+ring_size-2)%ring_size.
 // For a two-block ring this is simply next. Require two observed changes
@@ -65,15 +68,19 @@ static int position(){
     const auto q=channel.next_lli();
     return q==&lli[0]?0:q==&lli[1]?1:-1;
 }
-static CaptureStatus copy(baseband::sample_t* out,unsigned timeout_ms=10){
-    if(!running||!out||ownership_fault)return CaptureStatus::OwnershipFault;
-    int prev=position();unsigned fresh=0;
+static CaptureStatus copy(baseband::sample_t* out,unsigned count,unsigned timeout_ms=10){
+    diagnostic=6;
+    if(!running||!out||ownership_fault||count<256||count>capture_samples||(count&(count-1u)))return CaptureStatus::OwnershipFault;
+    // target_dsp uses only the tail of each 2048-C8 capture. Keep the same
+    // sample indices, DMA geometry and coherence deadline; copy no unused data.
+    const unsigned first=capture_samples-count;
+    int prev=position();unsigned fresh=0;diagnostic=2;
     const auto start_tick=chTimeNow();
     while(chTimeNow()-start_tick<MS2ST(timeout_ms)){
-        if(fault_irq||(LPC_GPDMA->INTERRSTAT&channel_mask))return CaptureStatus::DmaError;
-        if(!channel.is_enabled()||prev<0){ownership_fault=true;return CaptureStatus::OwnershipFault;}
+        if(fault_irq||(LPC_GPDMA->INTERRSTAT&channel_mask)){diagnostic=5;return CaptureStatus::DmaError;}
+        if(!channel.is_enabled()||prev<0){diagnostic=6;ownership_fault=true;return CaptureStatus::OwnershipFault;}
         const int pos=position();
-        if(pos<0){ownership_fault=true;return CaptureStatus::OwnershipFault;}
+        if(pos<0){diagnostic=6;ownership_fault=true;return CaptureStatus::OwnershipFault;}
         if(pos==prev)continue;
         prev=pos;if(fresh<2)++fresh;
         if(fresh<2)continue;
@@ -82,7 +89,7 @@ static CaptureStatus copy(baseband::sample_t* out,unsigned timeout_ms=10){
         const int slot=position();
         if(slot==pos){
             asm volatile("dmb" ::: "memory");
-            std::memcpy(out,raw[unsigned(slot)],sizeof(raw[0]));
+            std::memcpy(out+first,raw[unsigned(slot)]+first,count*sizeof(raw[0][0]));
             asm volatile("dmb" ::: "memory");
         }
         const int after=position();
@@ -90,7 +97,8 @@ static CaptureStatus copy(baseband::sample_t* out,unsigned timeout_ms=10){
         const bool coherent=slot==pos&&after==slot&&elapsed>0&&elapsed<copy_budget&&
             !fault_irq&&!(LPC_GPDMA->INTERRSTAT&channel_mask)&&channel.is_enabled();
         chSysUnlock();
-        if(coherent)return CaptureStatus::Complete;
+        if(coherent){diagnostic=0;return CaptureStatus::Complete;}
+        diagnostic=(slot!=pos||after!=slot)?3:4;
         // Drop uncertain data. The DSP scheduler never sees a rejected copy.
     }
     return CaptureStatus::NoData;

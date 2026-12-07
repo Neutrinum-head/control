@@ -44,16 +44,19 @@ bool ring_session=false;
 uint32_t last_request=0;
 using Capture=neptun_rx::CaptureStatus;
 using RxStatus=neptun_rx_result::Status;
-static Capture ring_grab(neptun_scan::Token& t,unsigned timeout=10){
+static Capture ring_grab(neptun_scan::Token& t,unsigned count,unsigned timeout=10){
     neptun_scan::Token copy{};
     if(!scan.begin_copy(copy))return Capture::OwnershipFault;
-    const auto rc=neptun_rx::ring::copy(neptun_rx::stream::block(copy.slot),timeout);
+    const auto rc=neptun_rx::ring::copy(neptun_rx::stream::block(copy.slot),count,timeout);
     if(!scan.finish_copy(copy,rc==Capture::Complete))return Capture::OwnershipFault;
     if(rc==Capture::Complete)t=copy;
     return rc;
 }
 static void publish_status(uint32_t id,RxStatus st){
-    if(ring_session)neptun_config_wire::session_status(shared_memory.bb_data.data,neptun_config_wire::tile_status_offset,id,st);
+    if(ring_session){
+        if(st!=RxStatus::Complete)neptun_config_wire::ring_diag_publish(shared_memory.bb_data.data,id,neptun_rx::ring::diagnostic);
+        neptun_config_wire::session_status(shared_memory.bb_data.data,neptun_config_wire::tile_status_offset,id,st);
+    }
     else neptun_rx_result::publish(shared_memory.bb_data.data,id,st);
 }
 static bool stop_ring(){
@@ -130,6 +133,7 @@ public:
         if(msg->id!=Message::ID::UpdateSpectrum||!pending_id)return;
         const auto id=pending_id;const auto r=pending_request;pending_id=0;
         const unsigned blocks=neptun_config_wire::stream_blocks(r);
+        const unsigned tail=neptun_config_wire::stream_tail_samples(r);
         neptun_scan::Token current{};
         bool held=false,attempted=false,seen_grant=false,prefetch_fault=false;
         uint32_t grant_tick=0;
@@ -148,7 +152,7 @@ public:
             }else if(result==Capture::Complete){
                 if(r.settle)chThdSleep(r.settle==1?MS2ST(2):MS2ST(20));
                 if(!scan.arm(scan.epoch,scan.next_seq,blocks))result=Capture::OwnershipFault;
-                else if((result=ring_grab(current))==Capture::Complete){
+                else if((result=ring_grab(current,tail))==Capture::Complete){
                     held=scan.take_dsp(current);if(!held)result=Capture::OwnershipFault;
                 }
             }
@@ -176,7 +180,7 @@ public:
             attempted=true;
             if(!scan.arm(scan.epoch,scan.next_seq,1)){prefetch_fault=true;return;}
             neptun_scan::Token next{};
-            const auto rc=ring_grab(next,1);
+            const auto rc=ring_grab(next,tail,1);
             if(rc==Capture::Complete){prefetched.save(id,r,next.slot);flags|=2;}
             else{
                 // Current DSP is still owned. Cancel an empty speculative
@@ -193,7 +197,7 @@ public:
             },neptun_dsp::native_transform,[&](){
                 if(blocks){
                     if(!release_dsp()){result=Capture::OwnershipFault;return false;}
-                    result=ring_grab(current);
+                    result=ring_grab(current,tail);
                     if(result!=Capture::Complete)return false;
                     held=scan.take_dsp(current);
                     if(!held){result=Capture::OwnershipFault;return false;}

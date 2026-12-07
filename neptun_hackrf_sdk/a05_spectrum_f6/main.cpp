@@ -842,8 +842,11 @@ void M4LabView::finish_live(){
         capture_live();return;
     }
     if(gaps_!=UINT32_MAX)++gaps_;
+    const bool was_ring=ring_live_;
+    const auto reason=was_ring?neptun_config_wire::ring_diag_read(shared_memory.bb_data.data,live_request_):0;
     disable_live_radio();plot.clear();text_literal(frame_line,"NO VALID FRAME");
     state_=LabState::Stopped;set_note("");
+    if(was_ring){char note[]="RING E0";note[6]=char('0'+(reason?reason:7));set_note(note);}
     if(result==neptun_rx_result::Status::NoData)set_status("RX NO DATA");
     else if(result==neptun_rx_result::Status::DmaError)set_status("RX DMA ERROR");
     else set_status("RX FRAME INVALID");
