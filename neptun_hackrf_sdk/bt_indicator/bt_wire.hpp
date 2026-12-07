@@ -1,0 +1,46 @@
+#pragma once
+#include <stdint.h>
+// Include after the qualified spectrum_wire and rx_result helpers.
+// This target-private response is deliberately not a spectrum Frame.
+namespace neptun_bt_wire {
+constexpr unsigned offset=256, bytes=32;
+static_assert(offset+bytes<=neptun_rx_result::offset,"BT result overlap");
+struct Result { uint32_t seq,hits,sum,peak; bool clipped; };
+inline bool valid(const Result& r){
+    if(!r.seq||r.hits>2u)return false;
+    if(r.clipped||!r.hits)return !r.hits&&!r.sum&&!r.peak;
+    return r.peak>0&&r.peak<=160u*32768u&&r.sum>=r.peak&&r.sum<=r.hits*r.peak;
+}
+inline uint32_t checksum(const volatile uint8_t* p){
+    uint32_t h=2166136261u;
+    for(unsigned k=1;k<24;++k)h=neptun_spectrum::step(h,p[k]);
+    return h;
+}
+inline bool publish(volatile uint8_t* b,const Result& r){
+    if(!valid(r))return false;
+    auto p=b+offset;p[0]=1;neptun_spectrum::barrier();
+    p[1]=0x42;p[2]=0x54;p[3]=1;
+    neptun_spectrum::put32(p+4,r.seq);
+    neptun_spectrum::put32(p+8,r.hits);
+    neptun_spectrum::put32(p+12,r.sum);
+    neptun_spectrum::put32(p+16,r.peak);
+    p[20]=r.clipped?1:0;p[21]=0;p[22]=0;p[23]=0;
+    neptun_spectrum::put32(p+24,checksum(p));
+    neptun_spectrum::put32(p+28,~r.seq);
+    neptun_spectrum::barrier();p[0]=neptun_spectrum::token(r.seq);neptun_spectrum::barrier();
+    return true;
+}
+inline bool read(const volatile uint8_t* b,uint32_t seq,Result& out){
+    const auto p=b+offset;const uint8_t first=p[0];
+    if(!seq||first!=neptun_spectrum::token(seq))return false;
+    neptun_spectrum::barrier();
+    Result r{neptun_spectrum::get32(p+4),neptun_spectrum::get32(p+8),
+        neptun_spectrum::get32(p+12),neptun_spectrum::get32(p+16),p[20]!=0};
+    const bool ok=p[1]==0x42&&p[2]==0x54&&p[3]==1&&p[20]<=1&&
+        !p[21]&&!p[22]&&!p[23]&&r.seq==seq&&neptun_spectrum::get32(p+28)==~seq&&
+        neptun_spectrum::get32(p+24)==checksum(p)&&valid(r);
+    neptun_spectrum::barrier();
+    if(!ok||p[0]!=first)return false;
+    out=r;return true;
+}
+}
