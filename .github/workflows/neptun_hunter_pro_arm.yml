@@ -83,6 +83,7 @@ jobs:
           set -euo pipefail
           python3 neptun_hackrf_sdk/hunter_pro/fix_prepare_status.py neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_P03/prepare_target.py
           python3 neptun_hackrf_sdk/hunter_pro/fix_config_import.py neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_P03/hunter_pro_p03_m0.hpp
+          python3 neptun_hackrf_sdk/hunter_pro/fix_m0_placement.py neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_P03
           python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_P03/prepare_target.py
           python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_P03/prepare_target.py --apply
       - name: Restore exact qualified compiler cache only
@@ -106,6 +107,11 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/HP03_configure.log
+      - name: Early independent M4 target compile and stack evidence
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/m4_preflight
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro":/sdk:ro -v "$PWD/evidence/m4_preflight":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/preflight_m4.py' 2>&1 | tee evidence/HP03_m4_preflight.log
       - name: Early M0 import and placement checks
         run: |
           set -euo pipefail
