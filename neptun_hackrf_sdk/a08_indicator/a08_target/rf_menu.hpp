@@ -113,22 +113,20 @@ public:
        settings_(settings),general_(general),config_(config){
         if(!editor_.draft()->count&&!settings_)page_index_=7;
         set_style(&normal_);
-        bind(header_,{4,4,232,16},11,true);header_.set_focusable(!settings_);
+        bind(edge_[0],{4,4,232,16},11,true);edge_[0].set_focusable(!settings_);
         for(unsigned i=0;i<6;++i){
             auto& l=labels_[i];l.as_label();l.set_parent_rect({4,Coord(26+34*i),116,30});l.set_style(&normal_);add_child(&l);
             bind(values_[i],{122,Coord(26+34*i),114,30},int16_t(i),true);
         }
-        bind(prev_,{4,234,48,24},6,false);prev_.set_text("CH-");
-        bind(next_,{56,234,48,24},7,false);next_.set_text("CH+");
-        bind(page_,{108,234,128,24},8,false);
-        bind(apply_,{4,270,112,28},9,false);apply_.set_text("APPLY");
+        bind(edge_[1],{4,234,48,24},6,false);edge_[1].set_text("CH-");
+        bind(edge_[2],{56,234,48,24},7,false);edge_[2].set_text("CH+");
+        bind(edge_[3],{108,234,128,24},8,false);
+        bind(edge_[4],{4,270,112,28},9,false);edge_[4].set_text("APPLY");
         bind(cancel_,{124,270,112,28},10,false);cancel_.set_text("CANCEL");
         refresh();
     }
     std::string title() const override {
-        std::string value;
-        assign_text(value, "n-INDICATOR");
-        return value;
+        return app_title();
     }
     void focus() override {finish_input();refresh();cancel_.focus();}
 private:
@@ -139,8 +137,8 @@ private:
     bool settings_{},changed_{},general_changed_{};ns::General general_;const ConfigActions& config_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
-    LocalButton header_,labels_[6],values_[6],prev_,next_,page_,apply_,cancel_;
-    void bind(LocalButton& b,Rect r,int16_t id,bool value){
+    LocalButton cancel_,labels_[6],values_[6],cancel_;
+    __attribute__((noipa)) void bind(LocalButton& b,Rect r,int16_t id,bool value){
         b.set_parent_rect(r);b.id=id;b.set_style(value?&value_style_:&normal_);
         b.bind_action(this,select,value?rotate:nullptr);add_child(&b);
     }
@@ -150,8 +148,8 @@ private:
         if(b.id==11&&!self.settings_){self.change_profile(delta);return;}
         if(self.settings_||self.page_index_==0||self.page_index_==2||(self.page_index_==6&&b.id>=4))self.action(b.id,delta);
     }
-    static int wrap(int v,int delta,int count){return (v+delta%count+count)%count;}
-    static int bounded(int v,int delta,int lo,int hi){
+    static __attribute__((noipa)) int wrap(int v,int delta,int count){return (v+delta%count+count)%count;}
+    static __attribute__((noipa)) int bounded(int v,int delta,int lo,int hi){
         if(delta>hi-lo)delta=hi-lo;if(delta<lo-hi)delta=lo-hi;
         const int n=v+delta;return n<lo?lo:n>hi?hi:n;
     }
@@ -206,6 +204,7 @@ private:
         auto& e=item();auto& s=e.settings;const auto& d=runtime_[index_].diag;
         const bool edit=page_index_!=8&&(n<=5||n==10||(n>=12&&n<=17)||n==33);
         b.set_focusable(edit);
+        if(n==10&&page_index_==8){number(b,bp::blocks(e.rf));return;}
         if(n<=5||n==10){show_rf(n,b);return;}
         if(n>=18&&!same_measurement(index_)){b.set_text(n==33?"RF CHANGED":"---");return;}
         if(n>=30){const auto& z=runtime_[index_].noise;
@@ -313,25 +312,25 @@ private:
     }
     void change_profile(int delta){
         finish_input();
-        if(changed_){header_.set_text("APPLY / CANCEL FIRST");return;}
-        if(!config_.bank||!config_.bank(actions_.context,delta)){header_.set_text("PROFILE READ FAILED");return;}
+        if(changed_){edge_[0].set_text("APPLY / CANCEL FIRST");return;}
+        if(!config_.bank||!config_.bank(actions_.context,delta)){edge_[0].set_text("PROFILE READ FAILED");return;}
         index_=0;page_index_=7;refresh();
     }
     void refresh(){
         const auto* draft=editor_.draft();if(!draft)return;
         if(index_>=draft->count)index_=0;
-        if(input_error_)header_.set_text("INVALID INPUT");
-        else if(settings_)header_.set_text("SET / DEFAULTS & DIAG");
-        else if(draft->count!=ns::channel_slots)header_.set_text("LEGACY >6 / F16");
+        if(input_error_)edge_[0].set_text("INVALID INPUT");
+        else if(settings_)edge_[0].set_text("SET / DEFAULTS & DIAG");
+        else if(draft->count!=ns::channel_slots)edge_[0].set_text("LEGACY >6 / F16");
         else {
             const auto name=draft->name.text();const unsigned bank=config_.current?config_.current(actions_.context):0;
             char line[40];bank_prefix(line,bank);
-            size_t n=4;for(char c:name)if(n<sizeof line-1)line[n++]=c;line[n]=0;header_.set_text(line);
+            size_t n=4;for(char c:name)if(n<sizeof line-1)line[n++]=c;line[n]=0;edge_[0].set_text(line);
         }
         input_error_=false;
-        page_.set_text(label(page_index_==0&&!settings_?56:47+page_index_));
+        edge_[3].set_text(label(page_index_==0&&!settings_?56:47+page_index_));
         const bool channel_nav=settings_?page_index_>=3:page_index_!=7;
-        prev_.set_focusable(channel_nav);next_.set_focusable(channel_nav);
+        edge_[1].set_focusable(channel_nav);edge_[2].set_focusable(channel_nav);
         for(unsigned i=0;i<6;++i){
             if(settings_&&page_index_<2){general_row(i);continue;}
             if(page_index_==6)identity_row(i);
@@ -359,13 +358,13 @@ private:
         if(id==10){editor_.cancel();if(actions_.finished)actions_.finished(actions_.context,false);return;}
         if(id==11){if(!settings_)prompt(0);return;}
         if(id==9){
-            if(!actions_.stopped||!actions_.stopped(actions_.context)){header_.set_text("STOP REQUIRED");return;}
-            for(size_t j=0;j<draft->count;++j)if((calibrated_&(1u<<j))&&!same_measurement(j)){header_.set_text("CAL RF CHANGED");return;}
-            if(draft->count!=ns::channel_slots){header_.set_text("LEGACY >6 / F16");return;}
-            if(settings_&&general_changed_&&(!config_.save||!config_.save(actions_.context,general_))){header_.set_text("SET SAVE FAILED");return;}
+            if(!actions_.stopped||!actions_.stopped(actions_.context)){edge_[0].set_text("STOP REQUIRED");return;}
+            for(size_t j=0;j<draft->count;++j)if((calibrated_&(1u<<j))&&!same_measurement(j)){edge_[0].set_text("CAL RF CHANGED");return;}
+            if(draft->count!=ns::channel_slots){edge_[0].set_text("LEGACY >6 / F16");return;}
+            if(settings_&&general_changed_&&(!config_.save||!config_.save(actions_.context,general_))){edge_[0].set_text("SET SAVE FAILED");return;}
             const bool applied=settings_?calibrated_!=0:changed_;
             if(applied){
-                if(editor_.commit(active_,true)!=pe::Result::Ok){header_.set_text("INVALID SETTINGS");return;}
+                if(editor_.commit(active_,true)!=pe::Result::Ok){edge_[0].set_text("INVALID SETTINGS");return;}
             }else editor_.cancel();
             if(actions_.finished)actions_.finished(actions_.context,applied);
             return;
@@ -394,7 +393,7 @@ private:
             changed_=true;refresh();return;
         }
         if(n==16){s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);changed_=true;refresh();return;}
-        if(n==33){if(index_>=32||!same_measurement(index_)||!runtime_[index_].noise.apply(s))header_.set_text("CAL NOT READY");else{calibrated_|=1u<<index_;refresh();}return;}
+        if(n==33){if(index_>=32||!same_measurement(index_)||!runtime_[index_].noise.apply(s))edge_[0].set_text("CAL NOT READY");else{calibrated_|=1u<<index_;refresh();}return;}
         if(n!=17)return;
         s.audio=!s.audio;
         changed_=true;refresh();

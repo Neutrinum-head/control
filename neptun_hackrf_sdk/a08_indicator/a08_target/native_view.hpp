@@ -44,8 +44,8 @@ public:
 private:
     struct Row {
         Row() {}
-        LocalButton name{{0,0,0,0},""},audio{{0,0,0,0},""},enable{{0,0,0,0},""};
-        LocalButton frequency{{0,0,0,0},""};
+        LocalButton name,audio,enable,frequency;
+        void set_initialized(bool value);
         Meter meter{};
         bool initialized{};
     };
@@ -56,9 +56,9 @@ private:
     Actions actions_{};
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
-    LocalButton profile_{{0,0,0,0},""};
+    LocalButton profile_;
     Row rows_[geom::visible_rows];
-    LocalButton run_{{0,0,0,0},""},settings_{{0,0,0,0},""},profiles_{{0,0,0,0},""};
+    LocalButton run_,settings_,profiles_;
     bool running_{};
     uint8_t bank_{};
 };

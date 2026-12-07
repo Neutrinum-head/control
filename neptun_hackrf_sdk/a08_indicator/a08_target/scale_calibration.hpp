@@ -13,8 +13,16 @@ inline double high(const Scale& s){return s.low+s.step*s.segments;}
 __attribute__((noipa))
 #endif
 inline bool bounds(Scale& s,double lo,double hi){
-    if(!std::isfinite(lo)||!std::isfinite(hi)||lo<-120||hi>3||hi-lo<1||s.segments!=60)return false;
-    s.low=lo;s.step=(hi-lo)/s.segments;return true;
+    if(!std::isfinite(lo)||!std::isfinite(hi)||lo<-120||hi>3||s.segments!=60)return false;
+    const double span=hi-lo;
+    if(span<1)return false;
+    s.low=lo;s.step=span/60.0;return true;
+}
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool apply_base(Scale& s,int16_t code){
+    return bounds(s,std::max<double>(-120,0.1*code+1),std::min<double>(0,high(s)));
 }
 // Explicitly accepted only after user-confirmed terminated run. Max of
 // consecutive observed blocks, not a claimed universal receiver noise floor.
@@ -38,8 +46,7 @@ struct Noise {
     bool apply(channel::Settings& s)const{
         if(!ready()||s.mode!=channel::Mode::Manual)return false;
         auto a=s.avg_scale,b=s.act_scale;
-        if(!bounds(a,std::max<double>(-120,0.1*avg+1),std::min<double>(0,high(a)))||
-           !bounds(b,std::max<double>(-120,0.1*act+1),std::min<double>(0,high(b))))return false;
+        if(!apply_base(a,avg)||!apply_base(b,act))return false;
         s.avg_scale=a;s.act_scale=b;return true;
     }
 };

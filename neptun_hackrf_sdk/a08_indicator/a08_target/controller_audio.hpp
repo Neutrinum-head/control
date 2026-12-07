@@ -9,6 +9,11 @@ namespace wire=neptun_ipc;
 namespace gate=session_gate;
 namespace aud=audio_service;
 namespace sc=neptun_indicator::screen;
+#if defined(__ARM_ARCH_6M__)
+#define NEPTUN_CTL_SHARED __attribute__((noipa))
+#else
+#define NEPTUN_CTL_SHARED
+#endif
 // One serialized, cable-fed bench transaction owner. A nonzero command is
 // a local test tone; zero is silence. The callback returns true ONLY when
 // the owner has accepted the command. It is not a physical drain report.
@@ -76,7 +81,7 @@ public:
         sequence_=r.sequence;
         return update_sound();
     }
-    bool sound(bool enabled){
+    NEPTUN_CTL_SHARED bool sound(bool enabled){
         if(!gate_.usable())return false;
         if(enabled&&!(gate_.requested()&gate::Audio))return false;
         sound_=enabled;return update_sound();
@@ -104,14 +109,14 @@ public:
     }
 private:
     bool silence(){return command(0);}
-    bool invalidate(){received_=ipc_display::empty_received();return silence();}
-    bool update_sound(){
+    NEPTUN_CTL_SHARED bool invalidate(){received_=ipc_display::empty_received();return silence();}
+    NEPTUN_CTL_SHARED bool update_sound(){
         const auto& v=received_.view;
         const uint16_t hz=sound_&&v.quality==channel::Quality::Fresh&&
             (v.extra&sc::ToneValid)?v.tone_hz:0;
         return command(hz);
     }
-    bool command(uint16_t hz){
+    NEPTUN_CTL_SHARED bool command(uint16_t hz){
         if(hz==tone_)return true;
         if(!audio_.apply||!audio_.apply(audio_.context,hz)){
             gate_.fault();received_=ipc_display::empty_received();return false;
@@ -127,4 +132,5 @@ private:
     uint16_t tone_{};
     bool pending_{},sound_{};
 };
+#undef NEPTUN_CTL_SHARED
 }

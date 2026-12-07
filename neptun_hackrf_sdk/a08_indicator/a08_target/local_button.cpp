@@ -3,20 +3,26 @@
 #include <cstring>
 namespace ui::external_app::neptun_indicator {
 LocalRoot::LocalRoot():View(){}
-LocalButton::LocalButton(Rect r,const char* label):Widget(r){
+__attribute__((noipa)) std::string LocalRoot::app_title(){
+    std::string value;value.assign("n-INDICATOR",11);return value;
+}
+__attribute__((noipa)) LocalButton::LocalButton():Widget(Rect{0,0,0,0}){
+    set_focusable(true);
+}
+__attribute__((noipa)) LocalButton::LocalButton(Rect r,const char* label):Widget(r){
     set_focusable(true);set_text(label);
 }
-void LocalButton::set_focusable(bool enabled){
+__attribute__((noipa)) void LocalButton::set_focusable(bool enabled){
     enabled_=enabled;Widget::set_focusable(enabled);if(!enabled)tracking_=armed_=false;
 }
-void LocalButton::as_label(){label_only_=true;set_focusable(false);}
-void LocalButton::bind_action(void* owner,Select select,Rotate rotate){
+__attribute__((noipa)) void LocalButton::as_label(){label_only_=true;set_focusable(false);}
+__attribute__((noipa)) void LocalButton::bind_action(void* owner,Select select,Rotate rotate){
     owner_=owner;select_=select;rotate_=rotate;
 }
-void LocalButton::set_text(const char* s){
+__attribute__((noipa)) void LocalButton::set_text(const char* s){
     set_text(std::string_view{s,std::strlen(s)});
 }
-void LocalButton::set_text(std::string_view s){
+__attribute__((noipa)) void LocalButton::set_text(std::string_view s){
     const size_t n=s.size()<sizeof(label_)-1?s.size():sizeof(label_)-1;
     if(length_==n&&(!n||std::memcmp(label_,s.data(),n)==0))return;
     if(n)std::memcpy(label_,s.data(),n);
@@ -35,7 +41,7 @@ void LocalButton::paint(Painter& p){
     const Style s{font::fixed_5x8,bg,fg};
     p.draw_string(Point{Coord(r.left()+(label_only_?0:(r.width()-5*n)/2)),Coord(r.top()+(r.height()-8)/2)},s,std::string_view(label_,n));
 }
-bool LocalButton::invoke(){
+__attribute__((noipa)) bool LocalButton::invoke(){
     if(!select_||!enabled_)return false;
     auto fn=select_;auto* owner=owner_;
     fn(owner,*this);return true;

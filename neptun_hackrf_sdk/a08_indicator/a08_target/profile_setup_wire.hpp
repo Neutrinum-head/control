@@ -155,6 +155,9 @@ inline bool accept_ack(const uint8_t (&p)[bytes],const Identity& id){
 class Window {
 public:
     explicit Window(volatile uint8_t* data,size_t extent):data_(extent==512?data:nullptr){}
+#if defined(__ARM_ARCH_6M__)
+    __attribute__((noipa))
+#endif
     bool empty() const {
         if(!data_)return false;
         w::shared_barrier();

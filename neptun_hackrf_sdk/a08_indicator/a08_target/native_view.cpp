@@ -82,7 +82,7 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     bind(settings_,{161,281,78,22},19);settings_.set_text("SET");
     profile_.set_text("NO PROFILE");
 }
-void NativeView::bind(LocalButton& button,geom::Region r,int16_t id){
+__attribute__((noipa)) void NativeView::bind(LocalButton& button,geom::Region r,int16_t id){
     button.set_parent_rect(rect(r));button.set_style(&small_);button.id=id;
     button.bind_action(this,selected);
     add_child(&button);
@@ -108,7 +108,7 @@ void NativeView::dispatch(LocalButton& b){
     const Command cmd=id==18?Command::Run:id==19?Command::Settings:id==20?Command::Profiles:Command::Page;
     actions_.request(actions_.context,cmd,0);
 }
-std::string NativeView::title() const{return "n-INDICATOR";}
+std::string NativeView::title() const{return app_title();}
 void NativeView::focus(){run_.focus();}
 void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
     if(bank<10)bank_=uint8_t(bank);
@@ -116,24 +116,25 @@ void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
     label(line+4,sizeof line-4,name);profile_.set_text(line);
     if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
 }
+__attribute__((noipa)) void NativeView::Row::set_initialized(bool value){
+    initialized=value;
+    name.set_focusable(value);audio.set_focusable(value);enable.set_focusable(value);
+}
 void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails,uint16_t peaks,bool automatic){
     if(slot>=geom::visible_rows)return;
     auto& row=rows_[slot];char nm[16],fq[21];label(nm,sizeof nm,name);label(fq,sizeof fq,range);
     row.name.set_text(nm);row.frequency.set_text(fq);
     row.enable.set_text(enabled?(automatic?"AR":"ON"):"OFF");
     row.audio.set_text(audio?"SND":"MUT");
-    if(!row.initialized){
-        row.initialized=true;
-        row.name.set_focusable(true);row.audio.set_focusable(true);row.enable.set_focusable(true);
-    }
+    if(!row.initialized)row.set_initialized(true);
     row.meter.present(enabled?record:empty_record(),enabled?rails:0,enabled?peaks:0);
 }
 void NativeView::clear(unsigned slot){
     if(slot>=geom::visible_rows)return;
-    auto& row=rows_[slot];row.initialized=false;
+    auto& row=rows_[slot];
     row.name.set_text("---");row.frequency.set("");
     row.audio.set_text("---");row.enable.set_text("OFF");
-    row.name.set_focusable(false);row.audio.set_focusable(false);row.enable.set_focusable(false);
+    row.set_initialized(false);
     row.meter.present(empty_record());
 }
 }
