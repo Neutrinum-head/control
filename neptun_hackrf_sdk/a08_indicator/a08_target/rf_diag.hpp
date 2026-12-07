@@ -2,9 +2,6 @@
 #pragma once
 #include "ipc_shared.hpp"
 #include "private_codec.hpp"
-#include <cstring>
-#include <cstddef>
-#include <type_traits>
 namespace neptun_indicator::rf_diag {
 namespace w=neptun_ipc;
 // Only called by the serialized owner after transport retirement.
@@ -28,14 +25,6 @@ struct Stats {
     int32_t sum_i{},sum_q{};
     uint32_t sum_power{},peak_power{},rails{},rate{},capture_ms{},dsp_ms{};
 };
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-static_assert(std::is_standard_layout<Stats>::value&&sizeof(Stats)==32&&
-    offsetof(Stats,sum_i)==0&&offsetof(Stats,sum_q)==4&&
-    offsetof(Stats,sum_power)==8&&offsetof(Stats,peak_power)==12&&
-    offsetof(Stats,rails)==16&&offsetof(Stats,rate)==20&&
-    offsetof(Stats,capture_ms)==24&&offsetof(Stats,dsp_ms)==28&&
-    INT32_MIN==(-2147483647-1),"exact ADC wire representation");
-#endif
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
@@ -56,14 +45,10 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats
     uint8_t p[64];for(unsigned i=0;i<64;++i)p[i]=0;
     p[1]='N';p[2]='D';p[3]=1;
     private_codec::put32(p+8,id.transaction);private_codec::put64(p+12,id.epoch);
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    std::memcpy(p+20,&s,sizeof s);
-#else
     private_codec::put32(p+20,uint32_t(s.sum_i));private_codec::put32(p+24,uint32_t(s.sum_q));
     private_codec::put32(p+28,s.sum_power);private_codec::put32(p+32,s.peak_power);
     private_codec::put32(p+36,s.rails);private_codec::put32(p+40,s.rate);
     private_codec::put32(p+44,s.capture_ms);private_codec::put32(p+48,s.dsp_ms);
-#endif
     private_codec::put32(p+60,private_codec::checksum(p+1,59));
     p[0]=0xaa;write_slot(b,p);return true;
 }
@@ -79,15 +64,11 @@ inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){
     const uint32_t a=private_codec::get32(p+20),q=private_codec::get32(p+24);
     // Decode bounded two's-complement without implementation-defined casts.
     if((a>260096&&a<0xfffc0000u)||(q>260096&&q<0xfffc0000u))return false;
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    std::memcpy(&s,p+20,sizeof s);
-#else
     s.sum_i=a<=260096?int32_t(a):-int32_t(0u-a);
     s.sum_q=q<=260096?int32_t(q):-int32_t(0u-q);
     s.sum_power=private_codec::get32(p+28);s.peak_power=private_codec::get32(p+32);
     s.rails=private_codec::get32(p+36);s.rate=private_codec::get32(p+40);
     s.capture_ms=private_codec::get32(p+44);s.dsp_ms=private_codec::get32(p+48);
-#endif
     return valid(s);
 }
 }

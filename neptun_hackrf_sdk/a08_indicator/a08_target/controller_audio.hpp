@@ -65,20 +65,20 @@ public:
     }
     NEPTUN_CTL_SHARED bool collect(bool transport_done,ipc_display::Timing timing,uint64_t now_us,uint64_t max_age_us){
         if(!gate_.usable()||!pending_)return false;
-        if(!transport_done)return reject(true);
+        if(!transport_done){gate_.fault();invalidate();return false;}
         pending_=false;
         wire::IndicatorResult r{};
         auto status=wire::Status::Fault;
         const bool ok=client_.collect(true,r,status);
-        if(!ok)return reject(true);
+        if(!ok){gate_.fault();invalidate();return false;}
         if(!timing.qualified||!max_age_us||now_us<last_now_||
            timing.end_us>now_us||now_us-timing.end_us>max_age_us){
-            return reject(false);
+            invalidate();return false;
         }
         last_now_=now_us;
         const auto outcome=ipc_display::map(ok,status,r,request_.profile,request_.channel,
             epoch(),sequence_,timing,received_);
-        if(outcome!=ipc_display::Outcome::Ready)return reject(false);
+        if(outcome!=ipc_display::Outcome::Ready){invalidate();return false;}
         sequence_=r.sequence;
         return update_sound();
     }
@@ -114,10 +114,6 @@ public:
         return client_.close(true);
     }
 private:
-    NEPTUN_CTL_SHARED bool reject(bool fault){
-        if(fault)gate_.fault();
-        invalidate();return false;
-    }
     bool silence(){return command(0);}
     NEPTUN_CTL_SHARED bool invalidate(){received_=ipc_display::empty_received();return silence();}
     NEPTUN_CTL_SHARED bool update_sound(){

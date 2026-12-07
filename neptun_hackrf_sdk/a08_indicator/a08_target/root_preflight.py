@@ -19,8 +19,7 @@ def choose_m0(root,rows,row,args):
         return inside,outside,imports,raw,bound
     variants=[(),("-fno-inline-functions",),("-fno-inline-small-functions",),
         ("-fno-inline-functions","-fno-inline-small-functions"),
-        ("-fno-inline-functions","-fno-inline-small-functions","-fno-inline-functions-called-once"),
-        ("-fno-inline-functions-called-once",),("-fno-early-inlining",)]
+        ("-fno-inline-functions","-fno-inline-small-functions","-fno-inline-functions-called-once")]
     reports=[];best=None;baseline=None
     for i,flags in enumerate(variants):
         obj=ev/("m0_size_trial_%d.o"%i)
@@ -93,10 +92,10 @@ def compile_root():
     assert all(args.count(f)==1 for f in ("-fno-ipa-cp","-fno-ipa-sra","-fno-partial-inlining"))
     assert not any(a=="-flto" or a.startswith("-flto=") for a in args)
     selected=inventory=None
-    if os.environ.get("NEPTUN_M0_SIZE_SWEEP","1")=="1":
+    if os.environ.get("NEPTUN_M0_SIZE_SWEEP")=="1":
         row,args,selected,inventory=choose_m0(root,rows,row,args)
     else:
-        print("A08_M0_SIZE_SWEEP_SKIPPED: explicit opt-out")
+        print("A08_M0_SIZE_SWEEP_SKIPPED: F17-F2/F3 measured baseline; explicit opt-in available")
     args=list(args)
     args[args.index("-o")+1]="/evidence/registered_root.o"
     args+=["-fstack-usage"]
