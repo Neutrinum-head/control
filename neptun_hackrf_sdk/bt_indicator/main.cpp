@@ -42,7 +42,7 @@ private:
     bool owned_=false,live_running_=false,live_quiet_=false,rx_enabled_=false;
     bool settling_=false,setup_=false;
     uint32_t live_request_=0,last_=0,last_hit_=0;
-    unsigned index_=0,mode_=0,observed_=0,peak_=0;
+    unsigned index_=0,mode_=0,observed_=0,peak_=0,captures_=0;
     bool has_hit_=false;
     rf::Frequency saved_center_{0};
     uint32_t saved_rate_{0},saved_bandwidth_{0};
@@ -51,7 +51,7 @@ private:
     bool saved_amp_{false};
     unsigned edit_field_=0;
     Text preview_header{{4,0,232,16},"BLE 1M ADV / LAB"};
-    Text frame_line{{4,20,232,16},"SNAPSHOT / NOT CONTINUOUS"};
+    Text frame_line{{4,20,232,16},"RX 000000 / SYNC 000000"};
     Text frequency{{4,44,232,16},"AUTO 37/38/39"};
     Text status{{4,72,232,16},"RF OFF"};
     Text level{{4,104,232,16},"NO OBSERVATION"};
@@ -80,6 +80,7 @@ private:
     void setup_refresh();
     void change_setting(int d);
     void tune();
+    void render_counts();
     int64_t center() const {
         if(index_==0)return 2402000000LL;
         if(index_==1)return 2426000000LL;
@@ -187,7 +188,7 @@ void M4LabView::start(){
     rx.set_sampling_rate(live_fs);rx.set_baseband_bandwidth(12000000u);
     rx.set_rf_amp(false);rx.set_lna(lna_);rx.set_vga(vga_);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;live_running_=true;state_=LabState::Live;
-    has_hit_=false;peak_=99;observed_=0;
+    has_hit_=false;peak_=99;observed_=0;captures_=0;render_counts();
     level.set("NO OBSERVATION");meter.set("[--------------------]");peak_text.set("PEAK --");
     status.set("RX / LE ADV ONLY");note.set("UNCAL / SYNC ENERGY");
     tune();sync_run_button();stop_button.focus();
@@ -219,35 +220,53 @@ void M4LabView::sample(){
     if(!owned_||!live_quiet_||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
     const auto& rx=portapack::receiver_model;
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs){live_fault();return;}
-    ++live_request_;
-    const neptun_config_wire::Request r{0,0,1,0};
-    if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
-    live_quiet_=false;
-    baseband::spectrum_streaming_start();
-    const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
-    live_quiet_=shared_memory.baseband_ready&&shared_memory.baseband_message==nullptr&&
-        !shared_memory.m4_panic_msg[0]&&neptun_rx_result::quiescent(result);
-    if(!live_quiet_){live_fault();return;}
-    neptun_bt_wire::Result m{};
-    if(result!=neptun_rx_result::Status::Complete){
+    const auto batch_started=chTimeNow();
+    uint32_t hits=0,sum=0,batch_peak=0;
+    bool clip=false,gap=false;
+    for(unsigned k=0;k<8u;++k){
+        if(k&&chTimeNow()-batch_started>=MS2ST(12))break;
+        if(live_request_==UINT32_MAX){live_fault();return;}
+        ++live_request_;
+        const neptun_config_wire::Request r{0,0,1,0};
+        if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
+        live_quiet_=false;
+        baseband::spectrum_streaming_start();
+        const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+        live_quiet_=shared_memory.baseband_ready&&shared_memory.baseband_message==nullptr&&
+            !shared_memory.m4_panic_msg[0]&&neptun_rx_result::quiescent(result);
+        if(!live_quiet_){live_fault();return;}
+        if(result!=neptun_rx_result::Status::Complete){gap=true;break;}
+        neptun_bt_wire::Result m{};
+        if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)){live_fault();return;}
+        if(captures_<999999u)++captures_;
+        if(m.clipped){clip=true;continue;}
+        hits+=m.hits;sum+=m.sum;if(m.peak>batch_peak)batch_peak=m.peak;
+    }
+    if(gap){
         status.set("CAPTURE GAP");level.set("NO OBSERVATION");meter.set("[--------------------]");
         has_hit_=false;
-    }else if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)){
-        live_fault();return;
-    }else if(m.clipped){
-        status.set("OVERLOAD / REDUCE GAIN");level.set("INVALID");meter.set("[--------------------]");
-        has_hit_=false;
-    }else if(m.hits){
-        const unsigned loss=db_loss(m.sum,m.hits),p=db_loss(m.peak,1);
+    }else if(hits){
+        const unsigned loss=db_loss(sum,hits),p=db_loss(batch_peak,1);
         if(p<peak_)peak_=p;
         last_hit_=chTimeNow();has_hit_=true;
-        if(observed_<=UINT32_MAX-m.hits)observed_+=m.hits;
-        status.set("BLE ADV SYNC OBSERVED");render_level(loss);
-    }else if(!has_hit_||chTimeNow()-last_hit_>MS2ST(300)){
-        has_hit_=false;status.set("NO SYNC IN SNAPSHOT");
+        observed_=observed_>999999u-hits?999999u:observed_+hits;
+        status.set(clip?"SYNC / SOME RX CLIPPED":"BLE ADV SYNC OBSERVED");render_level(loss);
+    }else if(clip){
+        status.set("OVERLOAD / REDUCE GAIN");level.set("INVALID");meter.set("[--------------------]");
+        has_hit_=false;
+    }else if(!has_hit_||chTimeNow()-last_hit_>MS2ST(2000)){
+        has_hit_=false;status.set("NO SYNC IN SNAPSHOTS");
         level.set("NO OBSERVATION");meter.set("[--------------------]");
-    }else status.set("LAST SYNC / HOLD");
-    if(!mode_){index_=(index_+1u)%3u;tune();}
+    }else status.set("LAST SYNC / HOLD 2s");
+    render_counts();
+    if(!mode_&&chTimeNow()-last_>=MS2ST(500)){index_=(index_+1u)%3u;tune();}
+}
+void M4LabView::render_counts(){
+    char line[]="RX 000000 / SYNC 000000";
+    unsigned n=captures_,h=observed_;
+    for(int k=8;k>=3;--k){line[k]=char('0'+n%10u);n/=10u;}
+    for(int k=22;k>=17;--k){line[k]=char('0'+h%10u);h/=10u;}
+    frame_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::shutdown_owned(){
     disable_live_radio();
