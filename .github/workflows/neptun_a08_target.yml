@@ -154,11 +154,11 @@ jobs:
                   data=p.read_text(errors="replace")
                   (ev/f"m0_application_{i}.map").write_text(data)
                   lines=data.splitlines()
-                  start=next((j for j,l in enumerate(lines) if re.match(r"^\\.external_app_neptun_indicator(?:\\s|$)",l)),None)
+                  start=next((j for j,l in enumerate(lines) if l.split()[:1]==[".external_app_neptun_indicator"] and l.startswith(".")),None)
                   if start is None:
                       print("A08_M0_LINK_MAP_SECTION_NOT_FOUND",p)
                       continue
-                  end=next((j for j in range(start+1,len(lines)) if re.match(r"^\\.[A-Za-z_]",lines[j])),len(lines))
+                  end=next((j for j in range(start+1,len(lines)) if lines[j].startswith(".") and lines[j][1:2].isalpha()),len(lines))
                   excerpt=lines[start:end]
                   (ev/f"m0_indicator_{i}.map.txt").write_text("\n".join(excerpt)+"\n")
                   print("A08_M0_LINK_MAP_SECTION", "\n".join(excerpt[:4]))
