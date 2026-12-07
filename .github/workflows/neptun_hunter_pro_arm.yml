@@ -82,6 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 neptun_hackrf_sdk/hunter_pro/fix_prepare_status.py neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_P03/prepare_target.py
+          python3 neptun_hackrf_sdk/hunter_pro/fix_config_import.py neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_P03/hunter_pro_p03_m0.hpp
           python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_P03/prepare_target.py
           python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_P03/prepare_target.py --apply
       - name: Restore exact qualified compiler cache only
