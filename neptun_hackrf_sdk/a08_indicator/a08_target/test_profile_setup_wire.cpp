@@ -105,6 +105,16 @@ int main(){
             assert(settings_validation::compact(s,0,7000000000LL)==channel::valid(s,0,7000000000LL));++compared;}
         *field=saved;
     }
+    for(unsigned i=0;i<10;++i){
+        double* field=fields[i];const double saved=*field;
+        uint64_t base_bits;std::memcpy(&base_bits,field,sizeof base_bits);
+        for(unsigned j=0;j<64;++j){
+            const uint64_t changed=base_bits^(uint64_t(1)<<j);
+            std::memcpy(field,&changed,sizeof changed);
+            assert(settings_validation::compact(s,0,7000000000LL)==channel::valid(s,0,7000000000LL));++compared;
+        }
+        *field=saved;
+    }
     for(auto segments:{0u,1u,60u,UINT32_MAX}){
         s.avg_scale.segments=segments;
         assert(settings_validation::compact(s,0,7000000000LL)==channel::valid(s,0,7000000000LL));++compared;

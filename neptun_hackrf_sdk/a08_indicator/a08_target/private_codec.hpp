@@ -15,6 +15,10 @@ NEPTUN_CODEC_SHARED inline uint32_t get32(const uint8_t* p){return w::get32(p);}
 NEPTUN_CODEC_SHARED inline void put64(uint8_t* p,uint64_t v){put32(p,uint32_t(v));put32(p+4,uint32_t(v>>32));}
 NEPTUN_CODEC_SHARED inline uint64_t get64(const uint8_t* p){return uint64_t(get32(p))|(uint64_t(get32(p+4))<<32);}
 NEPTUN_CODEC_SHARED inline uint32_t checksum(const uint8_t* p,size_t n){return w::checksum(p,n);}
+NEPTUN_CODEC_SHARED inline bool zero_bytes(const uint8_t* p,size_t n){
+    for(size_t i=0;i<n;++i)if(p[i])return false;
+    return true;
+}
 // All private retired-slot messages have these same fields.
 // Marker, status, reserved bytes and payload range remain caller checks.
 NEPTUN_CODEC_SHARED inline bool retired_header(const uint8_t (&p)[64],w::Identity id,uint8_t type){

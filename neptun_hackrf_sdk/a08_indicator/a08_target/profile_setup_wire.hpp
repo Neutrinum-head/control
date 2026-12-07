@@ -102,7 +102,7 @@ inline bool decode_bytes(const uint8_t* p,const Identity& expected,c::Settings& 
                    neptun_core::Hz lo,neptun_core::Hz hi){
     if(!match_header(p,expected,ready,'C')||p[60]>2||p[61]>1||p[62]||p[63])return false;
     if(p[240]!=(expected.audio_clock?1:0)||p[241]!=expected.rf.rate||p[242]!=expected.rf.dc||p[243]!=expected.rf.average)return false;
-    for(size_t i=244;i<252;++i)if(p[i])return false;
+    if(!private_codec::zero_bytes(p+244,8))return false;
     // Both wire frequencies are nonnegative signed 64-bit values.
     if((p[43]|p[51])&0x80u)return false;
     #if defined(__ARM_ARCH_6M__)
@@ -149,8 +149,7 @@ inline void ack(uint8_t (&p)[bytes],const Identity& id,bool ok){
 }
 inline bool accept_ack(const uint8_t (&p)[bytes],const Identity& id){
     if(!match_header(p,id,acknowledged,'A')||p[20]!=1||p[21]!=(id.audio_clock?1:0)||p[22]!=id.rf.rate||p[23]!=id.rf.dc||p[24]!=id.rf.average)return false;
-    for(size_t i=25;i<252;++i)if(p[i])return false;
-    return true;
+    return private_codec::zero_bytes(p+25,227);
 }
 class Window {
 public:
