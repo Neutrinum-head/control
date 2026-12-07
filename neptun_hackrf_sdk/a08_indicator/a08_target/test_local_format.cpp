@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cmath>
+#include <initializer_list>
 int main(){
     namespace mr=neptun_indicator::menu_routes;
     // Independent legacy route oracle for all reachable page/row pairs.
