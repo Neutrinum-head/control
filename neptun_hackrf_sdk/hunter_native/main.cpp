@@ -368,7 +368,7 @@ public:
     M4LabView& operator=(const M4LabView&)=delete;
     ~M4LabView() override {shutdown_owned();}
     std::string title() const override {return "n-HUNTER DEV";}
-    void focus() override {if(setup_)settings_.focus();else if(log_view_)log_panel_.focus();else if(ignore_view_)ignore_list_.focus();else if(detail_view_)cancel_.focus();else if(live_running_)stop_button.focus();else start_button.focus();}
+    void focus() override {if(setup_)settings_.focus();else if(log_view_)log_panel_.focus();else if(ignore_view_)ignore_list_.focus();else if(detail_view_)nav_button_.focus();else run_button_.focus();}
     void paint(Painter& painter) override {View::paint(painter);if(setup_)settings_.reset_paint();else if(log_view_)log_panel_.reset_paint();else if(ignore_view_)ignore_list_.reset_paint();else if(detail_view_)detail_panel_.set_dirty();else {panorama.reset_paint();event_list_.reset_paint();}}
 private:
     static constexpr uint32_t live_fs=20000000u;
@@ -407,7 +407,7 @@ private:
     unsigned active_bank_{1};uint32_t active_revision_{0};
     bool history_full_{false},archive_view_{false};
     unsigned archive_file_{0},archive_row_{0},archive_rows_{0};
-    unsigned visible_page_{6};
+    unsigned visible_page_{7};
     hunter_bench::ActiveSettings active_scratch_[2]{};
     uint8_t active_bytes_[hunter_bench::active_bytes]{};
     const char* live_block_reason() const;
@@ -472,61 +472,55 @@ private:
     StableText note{{4,208,232,16},"MARKS: SESSION OBS"};
     StableText field_{{4,224,232,16},""};
     StableText saved_{{156,242,80,16},"UNSAVED",HunterStyle::error()};
-    Button start_button{{4,260,54,26},"START"};
-    Button stop_button{{4,260,54,26},"STOP"};
-    Button log_{{62,260,54,26},"LOG"};
-    Button cancel_{{62,260,54,26},"BACK"};
+    Button run_button_{{4,260,54,26},"START"};
+    Button nav_button_{{62,260,54,26},"LOG"};
     Button ignore_{{178,260,58,26},"IGNORE"};
     Button add_ignore_{{4,228,112,28},"ADD SELECTED"};
     Button remove_ignore_{{120,228,112,28},"REMOVE"};
-    Button set_{{120,260,54,26},"SET"};
-    Button apply_{{120,260,54,26},"APPLY"};
+    Button mode_button_{{120,260,54,26},"SET"};
     Button panel_a_{{4,228,54,28},"SAVE"};
     Button panel_b_{{62,228,54,28},"LOAD"};
     Button panel_c_{{120,228,54,28},"ARCH"};
     Button panel_d_{{178,228,58,28},"CLR"};
-    Button detail_{{4,260,54,26},"DETAIL"};
-    Button browse_{{120,260,54,26},"SD"};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
 };
 M4LabView::M4LabView(NavigationView& nav){
     add_children({&preview_header,&range_,&panorama,&frame_line,&event_list_,&status,&note,&field_,&saved_,
-                  &settings_,&log_panel_,&ignore_list_,&detail_panel_,&panel_message_,&start_button,&stop_button,&log_,&cancel_,&ignore_,&add_ignore_,&remove_ignore_,&set_,&apply_,&panel_a_,&panel_b_,&panel_c_,&panel_d_,&detail_,&browse_});
+                  &settings_,&log_panel_,&ignore_list_,&detail_panel_,&panel_message_,&run_button_,&nav_button_,&ignore_,&add_ignore_,&remove_ignore_,&mode_button_,&panel_a_,&panel_b_,&panel_c_,&panel_d_});
     draft_=channel_;
     volatile hunter_bench::Profile* initial=&profile_;
     initial->start_khz=channel_.start_khz;initial->stop_khz=channel_.stop_khz;
     initial->lna=channel_.lna;initial->vga=channel_.vga;initial->delta_db=hunter_bench::default_delta_db;
     initial->kind=hunter_bench::ProfileKind::Custom;initial->step_khz=channel_.step_khz;
-    start_button.on_select=[this](Button&){measure_live();};
-    stop_button.on_select=[this](Button&){disable_live_radio();status.set("STOPPED / NOT LIVE");start_button.focus();};
     (void)nav;
     ignore_.on_select=[this](Button&){open_ignore();};
     add_ignore_.on_select=[this](Button&){edit_ignore(true);};
     remove_ignore_.on_select=[this](Button&){edit_ignore(false);};
-    log_.on_select=[this](Button&){toggle_log();};
-    cancel_.on_select=[this](Button&){close_panel();};
-    set_.on_select=[this](Button&){open_settings();};
-    apply_.on_select=[this](Button&){apply();};
-    detail_.on_select=[this](Button&){open_detail();};
-    browse_.on_select=[this](Button&){browse_archive();};
     panel_a_.on_select=[this](Button&){if(archive_view_)move_archive(-1,0);else if(setup_)save_profile();};
     panel_b_.on_select=[this](Button&){if(archive_view_)move_archive(1,0);else if(setup_)load_profile();};
     panel_c_.on_select=[this](Button&){if(archive_view_)move_archive(0,-1);else if(setup_)check_profile();else if(log_view_)save_csv();};
     panel_d_.on_select=[this](Button&){if(archive_view_)move_archive(0,1);else if(log_view_)clear_history();};
+    run_button_.on_select=[this](Button&){if(log_view_&&!live_running_)open_detail();else if(!setup_&&!log_view_&&!ignore_view_&&!detail_view_){if(live_running_){disable_live_radio();status.set("STOPPED / NOT LIVE");run_button_.focus();}else measure_live();}};
+    nav_button_.on_select=[this](Button&){if(live_running_)return;if(setup_||log_view_||ignore_view_||detail_view_)close_panel();else toggle_log();};
+    mode_button_.on_select=[this](Button&){if(live_running_)return;if(setup_)apply();else if(log_view_)browse_archive();else if(!ignore_view_&&!detail_view_)open_settings();};
     restore_active();refresh();
 }
 void M4LabView::sync_run_button(){
     const bool other=setup_||log_view_||ignore_view_||detail_view_;
-    start_button.hidden(other||live_running_);
-    stop_button.hidden(other||!live_running_);
-    log_.hidden(other||live_running_);cancel_.hidden(!other);
-    set_.hidden(other||live_running_);apply_.hidden(!setup_);
+    const unsigned page=setup_?1u:log_view_?2u:ignore_view_?3u:archive_view_?5u:detail_view_?4u:live_running_?6u:0u;
+    if(visible_page_==page)return;
+    const unsigned previous=visible_page_;
+    visible_page_=page;
+    run_button_.hidden(other&&!log_view_);
+    nav_button_.hidden(live_running_);
+    mode_button_.hidden(live_running_||ignore_view_||detail_view_);
     ignore_.hidden(other||live_running_);
     add_ignore_.hidden(!ignore_view_);remove_ignore_.hidden(!ignore_view_);
-    detail_.hidden(!log_view_);browse_.hidden(!log_view_);
-    const unsigned page=setup_?1u:log_view_?2u:ignore_view_?3u:archive_view_?5u:detail_view_?4u:0u;
-    if(visible_page_==page)return;
-    visible_page_=page;
+    if(!other||log_view_)run_button_.set_text(log_view_?"DETAIL":live_running_?"STOP":"START");
+    if(!live_running_)nav_button_.set_text(other?"BACK":"LOG");
+    if(!live_running_&&!ignore_view_&&!detail_view_)mode_button_.set_text(setup_?"APPLY":log_view_?"SD":"SET");
+    // START/STOP changes only footer labels; do not reset the live plot or list.
+    if((previous==0u&&page==6u)||(previous==6u&&page==0u))return;
     panel_a_.hidden(!setup_&&!archive_view_);panel_b_.hidden(!setup_&&!archive_view_);
     panel_c_.hidden(!setup_&&!log_view_&&!archive_view_);panel_d_.hidden(!log_view_&&!archive_view_);
     if(setup_||archive_view_){panel_a_.set_text(archive_view_?"FILE-":"SAVE");panel_b_.set_text(archive_view_?"FILE+":"LOAD");}
@@ -567,7 +561,7 @@ void M4LabView::open_settings(){
 }
 void M4LabView::close_panel(){
     if(detail_view_){detail_view_=false;archive_view_=false;log_view_=true;refresh();report("RECORDED / NOT LIVE");log_panel_.focus();return;}
-    setup_=false;log_view_=false;ignore_view_=false;refresh();update_panorama();start_button.focus();
+    setup_=false;log_view_=false;ignore_view_=false;refresh();update_panorama();run_button_.focus();
 }
 bool M4LabView::apply(){
     const hunter_bench::Profile p{draft_.start_khz,draft_.stop_khz,draft_.lna,draft_.vga,draft_delta_db_,draft_kind_,draft_.step_khz};
@@ -575,7 +569,7 @@ bool M4LabView::apply(){
     profile_=p;channel_=draft_;slot_=draft_slot_;setup_=false;panorama.invalidate();
     active_saved_=persist_active();
     live_begin_=history_count_;live_index_=0;event_list_.reset_paint();refresh();
-    report(active_saved_?"APPLIED / SAVED":"APPLIED / UNSAVED");start_button.focus();return true;
+    report(active_saved_?"APPLIED / SAVED":"APPLIED / UNSAVED");run_button_.focus();return true;
 }
 const char* M4LabView::live_block_reason() const {
     if(shared_memory.m4_panic_msg[0]!=0)return "BLOCK: M4 PANIC";
@@ -629,7 +623,7 @@ void M4LabView::measure_live(){
     ++session_;log_index_=0;live_begin_=history_count_;live_index_=0;event_list_.reset_paint();panorama.invalidate();show_events();
     pass_started_=chTimeNow();timing_valid_=false;pass_usable_=true;capture_ticks_=0;
     last_present_=pass_started_;presentation_pending_=false;last_bg_={0,hunter_bench::BackgroundState::Invalid};
-    preview_header.palette(HunterStyle::success(),HunterStyle::background());preview_header.set("n-HUNTER ACTIVE");status.palette(HunterStyle::label(),HunterStyle::background());status.set("WAIT FOR FRAME");note.set("MARKS: SESSION OBS");sync_run_button();stop_button.focus();
+    preview_header.palette(HunterStyle::success(),HunterStyle::background());preview_header.set("n-HUNTER ACTIVE");status.palette(HunterStyle::label(),HunterStyle::background());status.set("WAIT FOR FRAME");note.set("MARKS: SESSION OBS");sync_run_button();run_button_.focus();
 }
 void M4LabView::disable_live_radio(){
     live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;panorama.freeze_rate();update_panorama();preview_header.palette(HunterStyle::selected_text(),HunterStyle::background());preview_header.set("n-HUNTER STOPPED");show_events();show_log_count();sync_run_button();
@@ -799,7 +793,7 @@ void M4LabView::open_detail(){
     const unsigned selected=log_panel_.selected();
     if(selected>=history_count_){report("SELECT OBSERVATION");return;}
     detail_event_=history_[selected];log_view_=false;detail_view_=true;
-    refresh();report("NOMINAL / CLASS UNKNOWN");cancel_.focus();
+    refresh();report("NOMINAL / CLASS UNKNOWN");nav_button_.focus();
 }
 void M4LabView::browse_archive(){
     if(live_running_||!log_view_)return;
