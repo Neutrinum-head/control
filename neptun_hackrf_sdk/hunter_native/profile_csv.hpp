@@ -255,6 +255,12 @@ inline unsigned digit_step(unsigned digits,unsigned index){
     for(unsigned i=index+1;i<digits;++i)step*=10u;
     return step;
 }
+// All numbered HUNTER filenames use four decimal digits, with unchanged suffix.
+inline bool slot_digits(char16_t* out,unsigned slot){
+    if(!out||slot>9999)return false;
+    for(int i=3;i>=0;--i){out[i]=char16_t(u'0'+slot%10u);slot/=10u;}
+    return true;
+}
 inline bool frequency_text(uint32_t khz,char (&out)[9]){
     if(khz>7100000u)return false;
     out[8]=0;out[4]='.';

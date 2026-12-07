@@ -156,6 +156,12 @@ int main(){
     assert(frequency_text(89000,freq)&&std::string(freq)=="0089.000");
     assert(frequency_text(1,freq)&&std::string(freq)=="0000.001");
     assert(!frequency_text(7100001,freq));
+    char16_t numbered[]=u"L___0000.csv";
+    assert(slot_digits(numbered+4,0)&&std::u16string(numbered)==u"L___0000.csv");
+    assert(slot_digits(numbered+4,42)&&std::u16string(numbered)==u"L___0042.csv");
+    assert(slot_digits(numbered+4,9999)&&std::u16string(numbered)==u"L___9999.csv");
+    assert(!slot_digits(numbered+4,10000)&&std::u16string(numbered)==u"L___9999.csv");
+    assert(!slot_digits(nullptr,0));
     uint8_t active[active_bytes];ActiveSettings original{p,9999,7},restored{};
     uint8_t canonical_active[active_bytes]{};
     for(auto& b:active)b=0xff;

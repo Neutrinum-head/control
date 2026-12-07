@@ -453,7 +453,7 @@ private:
     bool persist_active();
     bool close_file();
     bool make_dir();
-    void profile_path(char16_t* p);
+    bool number_path(char16_t* p,unsigned number);
     EventPanorama panorama{};
     SetupPanel settings_{draft_,draft_delta_db_,draft_kind_,draft_slot_};
     EventList log_panel_{{4,20,232,184},history_,history_count_,history_begin_,log_index_,7,22,true};
@@ -509,7 +509,7 @@ M4LabView::M4LabView(NavigationView& nav){
     clear_.on_select=[this](Button&){clear_history();};
     detail_.on_select=[this](Button&){open_detail();};
     check_.on_select=[this](Button&){check_profile();};
-    restore_active();refresh();sync_run_button();
+    restore_active();refresh();
 }
 void M4LabView::sync_run_button(){
     const bool other=setup_||log_view_||ignore_view_||detail_view_;
@@ -559,14 +559,14 @@ void M4LabView::open_settings(){
 }
 void M4LabView::close_panel(){
     if(detail_view_){detail_view_=false;log_view_=true;refresh();report("RECORDED / NOT LIVE");log_panel_.focus();return;}
-    setup_=false;log_view_=false;ignore_view_=false;refresh();show_events();update_panorama();show_log_count();start_button.focus();
+    setup_=false;log_view_=false;ignore_view_=false;refresh();update_panorama();start_button.focus();
 }
 bool M4LabView::apply(){
     const hunter_bench::Profile p{draft_.start_khz,draft_.stop_khz,draft_.lna,draft_.vga,draft_delta_db_,draft_kind_,draft_.step_khz};
     if(!hunter_bench::valid(p)||!neptun_config::valid_request(draft_)){report("INVALID RANGE / EDIT");settings_.enable_input();return false;}
     profile_=p;channel_=draft_;slot_=draft_slot_;setup_=false;panorama.invalidate();
     active_saved_=persist_active();
-    live_begin_=history_count_;live_index_=0;event_list_.reset_paint();refresh();show_events();
+    live_begin_=history_count_;live_index_=0;event_list_.reset_paint();refresh();
     report(active_saved_?"APPLIED / SAVED":"APPLIED / UNSAVED");start_button.focus();return true;
 }
 const char* M4LabView::live_block_reason() const {
@@ -893,10 +893,7 @@ bool M4LabView::make_dir(){
     rc=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN/HUNTER"));
     return rc==FR_OK||rc==FR_EXIST;
 }
-void M4LabView::profile_path(char16_t* p){
-    unsigned n=setup_?draft_slot_:slot_;
-    for(int i=22;i>=19;--i){p[i]=char16_t(u'0'+n%10u);n/=10u;}
-}
+bool M4LabView::number_path(char16_t* p,unsigned number){return hunter_bench::slot_digits(p+19,number);}
 void M4LabView::save_profile(){
     if(live_running_||!setup_)return;
     if(sd_fault_){report("SD FAULT / RESTART");return;}
@@ -904,8 +901,7 @@ void M4LabView::save_profile(){
     uint8_t bytes[hunter_bench::profile_bytes];
     if(!neptun_config::valid_request(draft_)||!hunter_bench::encode(snapshot,bytes,sizeof bytes)||!make_dir()){report("PROFILE / SD ERROR");return;}
     char16_t path[]=u"/NEPTUN/HUNTER/P___0000.nh3";
-    profile_path(path);
-    
+    if(!number_path(path,draft_slot_)){report("SLOT INVALID");return;}
     const auto rc=write_record(path,bytes,sizeof bytes,FA_CREATE_NEW);
     if(rc!=FR_OK){report(rc==FR_EXIST?"SLOT EXISTS / SELECT NEW":"PROFILE WRITE ERROR");return;}
     uint8_t check[hunter_bench::profile_bytes];
@@ -917,7 +913,7 @@ hunter_bench::SlotState M4LabView::read_profile(hunter_bench::Profile& p){
     using State=hunter_bench::SlotState;
     if(!setup_||live_running_||sd_fault_)return State::IoError;
     char16_t path[]=u"/NEPTUN/HUNTER/P___0000.nh3";
-    profile_path(path);
+    if(!number_path(path,draft_slot_))return State::Invalid;
     uint8_t bytes[hunter_bench::profile_bytes];
     const auto result=read_record(path,bytes,sizeof bytes);
     if(result!=State::Valid)return result;
@@ -968,8 +964,7 @@ void M4LabView::save_csv(){
     char16_t path[]=u"/NEPTUN/HUNTER/L___0000.csv";
     FRESULT rc=FR_EXIST;
     for(unsigned attempt=0;attempt<128&&file_no_<10000u;++attempt,++file_no_){
-        unsigned n=file_no_;
-        for(int i=22;i>=19;--i){path[i]=char16_t(u'0'+n%10u);n/=10u;}
+        if(!number_path(path,file_no_)){report("CSV OPEN ERROR");return;}
         rc=f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_NEW);
         if(rc!=FR_EXIST)break;
     }
@@ -985,7 +980,7 @@ void M4LabView::save_csv(){
 bool M4LabView::verify_csv(unsigned number){
     if(live_running_||sd_fault_||number>=10000u)return false;
     char16_t path[]=u"/NEPTUN/HUNTER/L___0000.csv";
-    for(int i=22;i>=19;--i){path[i]=char16_t(u'0'+number%10u);number/=10u;}
+    if(!number_path(path,number))return false;
     if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK)return false;
     bool verified=emit_csv(true);
     uint8_t extra=0;UINT got=0;
