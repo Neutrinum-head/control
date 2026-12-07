@@ -28,30 +28,27 @@ namespace ui::external_app::neptun_ui_lab {
 #include "config_wire.hpp"
 #include "bt_wire.hpp"
 enum class LabState { Cold, Live, Error, Stopped };
-// Native INDICATOR Meter pattern: one embedded widget, two independent rows.
-class DualMeter final : public Widget {
+// Native INDICATOR Meter pattern, shared renderer and separate widget bounds.
+class BarMeter final : public Widget {
 public:
-    DualMeter():Widget(Rect{4,86,232,94}){}
-    void present(bool valid,unsigned avg,unsigned act,unsigned peak){
-        if(valid_==valid&&avg_==avg&&act_==act&&peak_==peak)return;
-        valid_=valid;avg_=avg;act_=act;peak_=peak;set_dirty();
+    BarMeter(Rect r,bool activity):Widget(r),activity_{activity}{}
+    void present(bool valid,unsigned count,unsigned peak=0){
+        if(valid_==valid&&count_==count&&peak_==peak)return;
+        valid_=valid;count_=count;peak_=peak;set_dirty();
     }
     void paint(Painter& p) override {
         const auto r=screen_rect();
-        for(unsigned row=0;row<2;++row){
-            const unsigned count=row?act_:avg_;
-            const Color lit=row?Color::yellow():Color::green();
-            const Color dim=valid_?(row?Color::RGB(0x39331b):Color::RGB(0x193826)):Color::dark_grey();
-            for(unsigned k=0;k<56;++k){
-                const bool mark=valid_&&row&&k<peak_&&peak_-k<=2u;
-                p.fill_rectangle(Rect{Coord(r.left()+4+4*k),Coord(r.top()+2+58*row),3,24},
-                    mark?Color::red():valid_&&k<count?lit:dim);
-            }
+        const Color lit=activity_?Color::yellow():Color::green();
+        const Color dim=valid_?(activity_?Color::RGB(0x39331b):Color::RGB(0x193826)):Color::dark_grey();
+        for(unsigned k=0;k<56;++k){
+            const bool mark=valid_&&activity_&&k<peak_&&peak_-k<=2u;
+            p.fill_rectangle(Rect{Coord(r.left()+4+4*k),Coord(r.top()+2),3,24},
+                mark?Color::red():valid_&&k<count_?lit:dim);
         }
     }
 private:
-    bool valid_=false;
-    unsigned avg_=0,act_=0,peak_=0;
+    bool activity_,valid_=false;
+    unsigned count_=0,peak_=0;
 };
 class M4LabView final : public View {
 public:
@@ -82,12 +79,13 @@ private:
     Text frequency{{4,32,232,16},"AUTO / ALL 40 CENTERS"};
     Text status{{4,48,232,16},"RF OFF"};
     Text level{{4,70,232,16},"AVG / NO DATA"};
-    DualMeter meter{};
+    BarMeter meter{{4,86,232,28},false};
     Text act_level{{4,128,232,16},"ACT / NO DATA"};
+    BarMeter act_meter{{4,144,232,28},true};
     Text rf_peak_text{{4,176,232,16},"RF PK --"};
     Text note{{4,192,232,16},"SYNC -- / UNCAL"};
     Text peak_text{{4,208,232,16},"PEAK --"};
-    Text gains{{4,238,232,16},"LNA 24 / VGA 20"};
+    Text gains{{4,230,232,16},"LNA 24 / VGA 20"};
     Button setup_button{{4,252,72,24},"MODE"};
     Button setup_next{{82,252,72,24},"GAIN"};
     Button setup_minus{{160,252,36,24},"-"};
@@ -116,7 +114,7 @@ private:
     void clear_rf(){
         rf_valid_=false;rf_hold_=0;act_hold_=0;
         level.set("AVG / NO DATA");
-        act_level.set("ACT / NO DATA");meter.present(false,0,0,0);
+        act_level.set("ACT / NO DATA");meter.present(false,0);act_meter.present(false,0);
         rf_peak_text.set("RF PK --");
     }
     static unsigned power_loss_q8(uint32_t p){
@@ -148,7 +146,8 @@ private:
         char ac[]="ACT ~-00 dBFS";
         ac[6]=char('0'+xl/10u);ac[7]=char('0'+xl%10u);
         act_level.set(std::string_view{ac,sizeof(ac)-1});
-        meter.present(true,bar_segments(al),bar_segments(xl),bar_segments(held));
+        meter.present(true,bar_segments(al));
+        act_meter.present(true,bar_segments(xl),bar_segments(held));
         char pk[]="RF PK ~-00 dBFS HOLD";
         pk[8]=char('0'+pl/10u);pk[9]=char('0'+pl%10u);
         rf_peak_text.set(std::string_view{pk,sizeof(pk)-1});
@@ -167,7 +166,7 @@ private:
     }
 };
 M4LabView::M4LabView(NavigationView& nav){
-    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&act_level,&rf_peak_text,&note,&peak_text,&gains,
+    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&rf_peak_text,&note,&peak_text,&gains,
                   &setup_button,&setup_next,&setup_minus,&setup_plus,&start_button,&stop_button,&exit_button});
     setup_button.on_select=[this](Button&){setup_open();};
     setup_next.on_select=[this](Button&){edit_field_=(edit_field_+1u)%2u;setup_refresh();};
