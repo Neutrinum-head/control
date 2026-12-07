@@ -71,7 +71,11 @@ int main(){
     assert(classify_shape(assessed,{1,2},measured)==Shape::Unknown);
     assert(!detect_regions(bins,8,assessed,[](Region){return true;}));
     const Profile p{6000000,7100000,16,16,15,ProfileKind::Lab,10000};uint8_t data[profile_bytes];Profile q{};
+    uint8_t canonical_profile[profile_bytes]{};
+    for(auto& b:data)b=0xff;
+    assert(encode(p,canonical_profile,sizeof canonical_profile));
     assert(encode(p,data,sizeof data)&&decode(data,sizeof data,q));
+    for(unsigned i=0;i<profile_bytes;++i)assert(data[i]==canonical_profile[i]);
     assert(q.start_khz==p.start_khz&&q.stop_khz==p.stop_khz&&q.delta_db==p.delta_db&&q.kind==ProfileKind::Lab&&q.step_khz==10000);
     for(unsigned i=0;i<sizeof data;++i){data[i]^=1;assert(!decode(data,sizeof data,q));data[i]^=1;}
     for(uint8_t version:{uint8_t(1),uint8_t(2)}){
@@ -153,6 +157,11 @@ int main(){
     assert(frequency_text(1,freq)&&std::string(freq)=="0000.001");
     assert(!frequency_text(7100001,freq));
     uint8_t active[active_bytes];ActiveSettings original{p,9999,7},restored{};
+    uint8_t canonical_active[active_bytes]{};
+    for(auto& b:active)b=0xff;
+    assert(encode_active(original,canonical_active,sizeof canonical_active));
+    assert(encode_active(original,active,sizeof active));
+    for(unsigned i=0;i<active_bytes;++i)assert(active[i]==canonical_active[i]);
     assert(encode_active(original,active,sizeof active)&&decode_active(active,sizeof active,restored));
     assert(restored.revision==7&&restored.slot==9999&&equal_profile(restored.profile,p));
     for(unsigned i=0;i<sizeof active;++i){active[i]^=1;assert(!decode_active(active,sizeof active,restored));active[i]^=1;}

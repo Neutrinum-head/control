@@ -36,7 +36,7 @@ inline uint32_t hash(const uint8_t* p,unsigned n){
 }
 inline bool encode(Profile p,uint8_t* out,size_t n){
     if(!out||n!=profile_bytes||!valid(p))return false;
-    for(unsigned i=0;i<n;++i)out[i]=0;
+    // Every byte of the canonical record is assigned below.
     out[0]='N';out[1]='H';out[2]='P';out[3]=3;
     put32(out+4,p.start_khz);put32(out+8,p.stop_khz);
     out[12]=p.lna;out[13]=p.vga;out[14]=p.delta_db;
@@ -93,7 +93,6 @@ constexpr unsigned legacy_active_bytes=40,active_bytes=44+8*ignore_capacity;
 struct ActiveSettings { Profile profile; uint32_t slot,revision; IgnoreList ignore{}; };
 inline bool encode_active(const ActiveSettings& a,uint8_t* out,size_t n){
     if(!out||n!=active_bytes||!a.revision||a.slot>9999u||a.ignore.count>ignore_capacity)return false;
-    for(unsigned i=0;i<n;++i)out[i]=0;
     out[0]='N';out[1]='H';out[2]='A';out[3]=2;
     put32(out+4,a.revision);put32(out+8,a.slot);
     if(!encode(a.profile,out+12,profile_bytes))return false;
@@ -103,6 +102,8 @@ inline bool encode_active(const ActiveSettings& a,uint8_t* out,size_t n){
         if(e.slot>9999||e.khz>7100000||find_ignore(a.ignore,e.slot,e.khz)!=i)return false;
         put32(out+40+8*i,e.slot);put32(out+44+8*i,e.khz);
     }
+    // Only unused entries require zero padding; all other fields are assigned.
+    for(unsigned i=40+8*a.ignore.count;i<active_bytes-4;++i)out[i]=0;
     put32(out+active_bytes-4,hash(out,active_bytes-4));return true;
 }
 inline bool decode_active(const uint8_t* in,size_t n,ActiveSettings& out){
