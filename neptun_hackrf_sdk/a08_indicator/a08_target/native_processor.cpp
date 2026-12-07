@@ -45,8 +45,6 @@ public:
             if(mode==SpectrumStreamingConfigMessage::Mode::Stopped){
                 if(!configured_)configure();
                 else if(gr::pending(shared_memory.bb_data.data))reset_gain();
-                else if(transaction_&&producer_.state()==ipc::State::Ready&&diag::valid(last_diag_))
-                    diag::publish(shared_memory.bb_data.data,512,{epoch_,transaction_},last_diag_);
                 return;}
             if(mode==SpectrumStreamingConfigMessage::Mode::Running){capture();return;}
         }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compile exact registered TU; independently reject imports and escaped sections."""
-import hashlib,json,pathlib,shlex,subprocess,sys
+import hashlib,json,pathlib,re,shlex,subprocess,sys
 from pathlib import Path
 def compile_root():
     root=Path("/havoc")
@@ -37,6 +37,7 @@ def compile_root():
     print("\n".join(ranked.splitlines()[-60:]))
     dump=subprocess.check_output(["arm-none-eabi-objdump","-r",str(obj)],text=True)
     Path("/evidence/root_registered_relocations.txt").write_text(dump)
+    audit_unreferenced(obj,dump)
     current=""
     for line in dump.splitlines():
         if line.startswith("RELOCATION RECORDS FOR"):current=line
@@ -46,6 +47,48 @@ def compile_root():
         data=subprocess.check_output(["arm-none-eabi-objdump","-s","-j",".rodata",str(obj)],text=True)
         Path("/evidence/root_anonymous_rodata.txt").write_text(data)
         print(data)
+def audit_unreferenced(obj,dump):
+    # Evidence only: zero inbound relocations is not proof of dead code.
+    # Externally visible entry points, aliases, linker roots and callbacks
+    # may be reached outside this translation unit.
+    table=subprocess.check_output(["arm-none-eabi-objdump","-t",str(obj)],text=True)
+    sizes=subprocess.check_output(["arm-none-eabi-size","-A",str(obj)],text=True)
+    Path("/evidence/root_symbol_table.txt").write_text(table)
+    Path("/evidence/root_section_sizes.txt").write_text(sizes)
+    sections={}
+    for line in sizes.splitlines():
+        f=line.split()
+        if len(f)>=3 and f[0].startswith(".") and f[1].isdigit():
+            sections[f[0]]=int(f[1])
+    symbols={}
+    for line in table.splitlines():
+        f=line.split()
+        if len(f)>=4 and re.fullmatch(r"[0-9a-fA-F]+",f[0]) and f[-3] in sections:
+            symbols.setdefault(f[-1],set()).add(f[-3])
+    inbound={s:set() for s in sections}
+    current=None
+    for line in dump.splitlines():
+        m=re.match(r"RELOCATION RECORDS FOR \\[(.*)\\]:",line)
+        if m:
+            current=m.group(1)
+            continue
+        if not current or current.startswith((".debug",".comment",".ARM.attributes")):
+            continue
+        f=line.split()
+        if len(f)<3 or not f[1].startswith("R_ARM_"):
+            continue
+        target=re.sub(r"[+-]0x[0-9a-fA-F]+$","",f[2])
+        destinations=symbols.get(target,set()) | ({target} if target in sections else set())
+        for dest in destinations:
+            if dest!=current:
+                inbound[dest].add(current)
+    candidates=[{"section":s,"bytes":n} for s,n in sections.items()
+                if s.startswith(".text.") and "neptun_indicator" in s and n and not inbound[s]]
+    candidates.sort(key=lambda x:(-x["bytes"],x["section"]))
+    report={"scope":"registered object only; candidates, not proven dead or linked savings",
+            "candidates":candidates,"candidate_bytes":sum(x["bytes"] for x in candidates)}
+    Path("/evidence/root_unreferenced_candidates.json").write_text(json.dumps(report,indent=2)+"\n")
+    print("A08_M0_ZERO_INBOUND_CANDIDATES",json.dumps(report))
 def audit():
     sdk=Path(__file__).resolve().parents[2]
     sys.path.insert(0,str(sdk/"p06e4c2_f1"))

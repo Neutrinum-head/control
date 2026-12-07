@@ -49,6 +49,9 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz){
     uint8_t p[size];return rf_diag::read_slot(b,extent,committed,p)&&valid(p,id,hz);
 }
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline uint16_t overload_count(volatile uint8_t* b,size_t extent,w::Identity id){
     uint8_t p[size];
     if(!id.epoch||!id.transaction||!rf_diag::read_slot(b,extent,0xa9,p))return 0;

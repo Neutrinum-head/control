@@ -55,6 +55,9 @@ inline bool encode(uint8_t (&p)[bytes],Identity id,const c::Settings& s,
     private_codec::put32(p+232,s.avg_scale.segments);private_codec::put32(p+236,s.act_scale.segments);
     p[240]=id.audio_clock?1:0;p[241]=id.rf.rate;p[242]=id.rf.dc;p[243]=id.rf.average;private_codec::put32(p+252,private_codec::checksum(p+1,251));p[0]=ready;return true;
 }
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline bool decode(const uint8_t (&p)[bytes],Identity expected,c::Settings& out,
                    neptun_core::Hz lo,neptun_core::Hz hi){
     if(!valid(expected)||p[0]!=ready||p[1]!='N'||p[2]!='C'||p[3]!=1||

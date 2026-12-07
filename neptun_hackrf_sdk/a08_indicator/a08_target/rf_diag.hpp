@@ -56,6 +56,9 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats
     private_codec::put32(p+60,private_codec::checksum(p+1,59));
     p[0]=0xaa;write_slot(b,p);return true;
 }
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){
     if(!b||extent!=512)return false;
     w::SharedWindow wire(b,extent);

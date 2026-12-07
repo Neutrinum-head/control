@@ -117,7 +117,7 @@ void NativeView::dispatch(LocalButton& b){
         return;
     }
     if(id==21){volume_rotated(this,b,0);return;}
-    const Command cmd=id==18?Command::Run:id==19?Command::Settings:id==20?Command::Profiles:id==21?Command::Volume:Command::Page;
+    const Command cmd=id==18?Command::Run:id==19?Command::Settings:id==20?Command::Profiles:Command::Page;
     actions_.request(actions_.context,cmd,0);
 }
 std::string NativeView::title() const{return "n-INDICATOR";}

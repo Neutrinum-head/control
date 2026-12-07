@@ -112,7 +112,7 @@ private:
         }
         return true;
     }
-    bool clock_now(uint64_t& value){
+    __attribute__((noipa)) bool clock_now(uint64_t& value){
         static_assert(CH_FREQUENCY==1000,"M0 millisecond clock");
         const auto tick=chTimeNow();
         const uint32_t delta=tick-last_tick_;
@@ -133,11 +133,11 @@ private:
             !(LPC_GPDMA->CH[portapack::i2s0_rx_gpdma_channel_number].CONFIG&((1u<<0)|(1u<<17)));
         audio_ready_=audio_.acquire(prior,stopped);return audio_ready_;
     }
-    bool image_idle()const{
+    __attribute__((noipa)) bool image_idle()const{
         return shared_memory.baseband_ready==owned_&&shared_memory.baseband_message==nullptr&&
             !shared_memory.m4_panic_msg[0]&&!shared_memory.request_m4_performance_counter;
     }
-    void fail_live(){
+    __attribute__((noipa)) void fail_live(){
         if(rx_enabled_){portapack::receiver_model.disable();rx_enabled_=false;}
         audio_.mute_fault();running_=false;
         chDbgPanic("NEPTUN A08 OWNER");
@@ -208,7 +208,7 @@ private:
         }
         owned_=false;audio_ready_=false;
         save_profile();
-        for(size_t j=0;j<capacity;++j){records_[j]=empty_record();rails_[j]=0;peaks_[j].reset();}
+        for(size_t j=0;j<capacity;++j){clear_reading(j);peaks_[j].reset();}
         refresh();
     }
     __attribute__((noipa)) size_t enabled_from(size_t j)const{
@@ -259,7 +259,7 @@ private:
             auto& v=records_[j];
             if((v.quality==model::c::Quality::Fresh||rails_[j])&&
                (now<v.record.identity.end_us||now-v.record.identity.end_us>entries_[j].settings.max_age_us))
-                {v=empty_record();rails_[j]=0;}
+                clear_reading(j);
         }
         const size_t j=tuned_?tuned_index_:enabled_from(next_);
         const auto& e=entries_[j];
@@ -318,19 +318,20 @@ private:
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
     }
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->owned_;}
+    __attribute__((noipa)) void clear_reading(size_t j){records_[j]=empty_record();rails_[j]=0;}
     __attribute__((noipa)) void clear_channel(size_t j){
         diagnostics_[j].rate=0;noise_[j].reset();peaks_[j].reset();
-        records_[j]=empty_record();rails_[j]=0;last_band_[j]=neptun_indicator::presentation::unavailable;
+        clear_reading(j);last_band_[j]=neptun_indicator::presentation::unavailable;
     }
-    void clear_diagnostics(){for(size_t j=0;j<capacity;++j)clear_channel(j);}
-    void clear_attenuation(){for(auto& a:ranges_)a.mode(false);reset_pending_=0;}
-    void save_profile(){if(!owned_&&dirty_&&storage_.save(active_,draft_))dirty_=false;}
+    __attribute__((noipa)) void clear_diagnostics(){for(size_t j=0;j<capacity;++j)clear_channel(j);}
+    __attribute__((noipa)) void clear_attenuation(){for(auto& a:ranges_)a.mode(false);reset_pending_=0;}
+    __attribute__((noipa)) void save_profile(){if(!owned_&&dirty_&&storage_.save(active_,draft_))dirty_=false;}
     static void finished(void* p,bool applied){
         auto& self=*static_cast<ControllerView*>(p);
         if(applied){self.clear_attenuation();self.clear_diagnostics();self.dirty_=true;self.save_profile();}
         self.nav_.pop();
     }
-    void refresh_meters(){
+    __attribute__((noipa)) void refresh_meters(){
         const uint32_t tick=chTimeNow();
         for(unsigned i=0;i<geom::visible_rows&&page_+i<active_.count;++i){
             const size_t j=page_+i;
@@ -338,7 +339,7 @@ private:
             update_meter(i,enabled?records_[j]:empty_record(),enabled?rails_[j]:0,enabled?peaks_[j].packed(tick):0);
         }
     }
-    void refresh(){
+    __attribute__((noipa)) void refresh(){
         const uint32_t tick=chTimeNow();
         if(page_>=active_.count)page_=0;
         set_profile(dirty_&&!owned_?std::string_view("SD SAVE FAILED"):active_.name.text(),running_,storage_.bank());
@@ -367,7 +368,6 @@ private:
     void dispatch_request(Command c,unsigned slot){
         const size_t j=page_+slot;
         if(c==Command::Run){if(running_)stop_live();else start_live();return;}
-        if(c==Command::Volume)return;
         if(c==Command::BankNext||c==Command::BankPrev){
             if(owned_){set_profile("STOP BEFORE PROFILE",running_,storage_.bank());return;}
             save_profile();if(dirty_)return;
@@ -391,7 +391,7 @@ private:
             refresh();return;
         }
         if(active_.revision==UINT64_MAX)return;
-        if(c==Command::Enable){entries_[j].enabled=!entries_[j].enabled;peaks_[j].reset();records_[j]=empty_record();rails_[j]=0;}
+        if(c==Command::Enable){entries_[j].enabled=!entries_[j].enabled;peaks_[j].reset();clear_reading(j);}
         else if(c==Command::Audio)entries_[j].settings.audio=!entries_[j].settings.audio;
         else return;
         ++active_.revision;dirty_=true;save_profile();refresh();

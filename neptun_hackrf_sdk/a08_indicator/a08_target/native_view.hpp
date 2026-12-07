@@ -9,7 +9,7 @@
 namespace ui::external_app::neptun_indicator {
 namespace model=neptun_indicator::screen;
 namespace geom=neptun_indicator::layout;
-enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Volume, Page, BankNext, BankPrev, AutoGain, FixedGain };
+enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Page, BankNext, BankPrev, AutoGain, FixedGain };
 struct Actions {
     void* context{};
     void (*request)(void*,Command,unsigned){};
