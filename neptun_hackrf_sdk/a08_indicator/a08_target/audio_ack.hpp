@@ -18,15 +18,17 @@ inline void encode(uint8_t (&p)[size],w::Identity id,uint32_t hz,bool ok){
 inline bool valid(const uint8_t (&p)[size],w::Identity id,uint32_t hz){
     if(!id.epoch||!id.transaction||hz<100||hz>4000||p[0]!=committed||
        p[4]!=1||!private_codec::retired_header(p,id,'T')||private_codec::get32(p+20)!=hz)return false;
-    return private_codec::zero_bytes(p+5,3)&&private_codec::zero_bytes(p+24,36);
+    for(size_t i=5;i<8;++i)if(p[i])return false;
+    for(size_t i=24;i<60;++i)if(p[i])return false;
+    return true;
 }
 // A completed capture may already have retired its request into a checked
 // diagnostic record. Neither path authorizes sound on NoData or wrong identity.
 inline bool tone_ready(volatile uint8_t* b,size_t extent,w::Identity id){
     if(!b||extent!=512||!id.epoch||!id.transaction)return false;
     w::SharedWindow wire(b,extent);
-    uint8_t status=0,request[64];
-    if(!rf_diag::completion_status(wire,id,status)||status!=uint8_t(w::Status::Complete))return false;
+    uint8_t done[32],request[64];
+    if(!wire.snapshot(w::Kind::Completion,id,done,sizeof done)||done[24]!=uint8_t(w::Status::Complete))return false;
     if(wire.snapshot(w::Kind::Request,id,request,sizeof request))return true;
     rf_diag::Stats raw{};
     return rf_diag::collect(b,extent,id,raw)&&!raw.rails;
@@ -55,7 +57,7 @@ inline uint16_t overload_count(volatile uint8_t* b,size_t extent,w::Identity id)
     if(!id.epoch||!id.transaction||!rf_diag::read_slot(b,extent,0xa9,p))return 0;
     const uint32_t count=private_codec::get32(p+20);
     if(!count||count>2048||p[4]!=1||!private_codec::retired_header(p,id,'O'))return 0;
-    w::SharedWindow wire(b,extent);uint8_t status=0;
-    return rf_diag::completion_status(wire,id,status)&&status==uint8_t(w::Status::NoData)?uint16_t(count):0;
+    w::SharedWindow wire(b,extent);uint8_t done[32];
+    return wire.snapshot(w::Kind::Completion,id,done,sizeof done)&&done[24]==uint8_t(w::Status::NoData)?uint16_t(count):0;
 }
 }

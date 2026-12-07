@@ -9,6 +9,8 @@
 #include "audio_ack.hpp"
 #include "gain_reset.hpp"
 #include "band_moments.hpp"
+#include "rx_cycle.hpp"
+#include "rx_mailbox.hpp"
 #include "/core_pin/core_audio/audio_service.hpp"
 #include <memory>
 #include <new>
@@ -21,6 +23,8 @@ namespace ipc=neptun_ipc;
 namespace bp=neptun_indicator::band_plan;
 namespace diag=neptun_indicator::rf_diag;
 namespace gr=neptun_indicator::gain_reset;
+namespace rc=neptun_indicator::rx_cycle;
+namespace mb=neptun_indicator::rx_mailbox;
 struct Channel {neptun_indicator::target_state::State state;bp::Config rf;bt::PulseMemory pulse;uint64_t cursor{};};
 static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
 bt::Stamp stamp(){
@@ -40,13 +44,22 @@ public:
     void execute(const buffer_c8_t&) override {}
     void on_message(const Message* const msg) override {
         if(!owns_||fault_||!msg)return;
+        if(msg->id==Message::ID::UpdateSpectrum){run_deferred();return;}
         if(msg->id==Message::ID::SpectrumStreamingConfig){
             const auto mode=static_cast<const SpectrumStreamingConfigMessage*>(msg)->mode;
             if(mode==SpectrumStreamingConfigMessage::Mode::Stopped){
                 if(!configured_)configure();
+                else if(!deferred_.idle())run_deferred();
                 else if(gr::pending(shared_memory.bb_data.data))reset_gain();
                 return;}
-            if(mode==SpectrumStreamingConfigMessage::Mode::Running){capture();return;}
+            if(mode==SpectrumStreamingConfigMessage::Mode::Running){
+                uint16_t delay;
+                if(!configured_||transaction_==UINT32_MAX||
+                   !mb::read(shared_memory.bb_data.data,{epoch_,transaction_+1},mb::request,delay)||
+                   !deferred_.queue()){fault_=true;return;}
+                EventDispatcher::events_flag(EVT_MASK_SPECTRUM);
+                return;
+            }
         }
         if(msg->id==Message::ID::AudioBeep){
             const auto* tone=static_cast<const AudioBeepMessage*>(msg);
@@ -73,7 +86,7 @@ public:
         }
     }
     bool retire(){
-        if(!owns_||fault_||!neptun_audio::released()||(audio_clock_&&(LPC_I2S0->STATE&(15u<<16)))||neptun_rx::ownership_fault||
+        if(!owns_||fault_||!deferred_.idle()||!neptun_audio::released()||(audio_clock_&&(LPC_I2S0->STATE&(15u<<16)))||neptun_rx::ownership_fault||
            !neptun_rx::dma_inactive()||
            (neptun_rx::initialized&&(!neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE)))return false;
         if(producer_.state()==ipc::State::Ready&&!producer_.close(true))return false;
@@ -81,6 +94,28 @@ public:
         states_.reset();return wire_.clear_after_release(true);
     }
 private:
+    void run_deferred(){
+        if(!deferred_.claim())return;
+        const ipc::Identity id{epoch_,transaction_+1};
+        uint16_t delay=0;
+        if(!mb::read(shared_memory.bb_data.data,id,mb::request,delay)){fault_=true;return;}
+        if(delay)chThdSleepMilliseconds(delay);
+        capture();
+        if(fault_||transaction_!=id.transaction||!neptun_rx::dma_inactive()||
+           neptun_rx::ownership_fault||
+           (neptun_rx::initialized&&(!neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE))||
+           !deferred_.finish(true)||!mb::finish(shared_memory.bb_data.data,id)){
+            fault_=true;return;
+        }
+        // Notification is a hint, never the authoritative retirement.
+        // Retry boundedly if the stock application queue is temporarily full.
+        const SpecAnCapturedMessage message{uint16_t(id.epoch),id.transaction};
+        for(unsigned retry=0;retry<4;++retry){
+            if(shared_memory.application_queue.push(message))return;
+            chThdSleepMilliseconds(1);
+        }
+    }
+    rc::Deferred deferred_;
     void reset_gain(){
         const ipc::Identity id{epoch_,transaction_};unsigned index=0;
         if(!states_||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||

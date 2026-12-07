@@ -5,6 +5,7 @@
 #include "ipc_display.hpp"
 #include "controller_audio.hpp"
 #include "profile_setup_wire.hpp"
+#include "rx_mailbox.hpp"
 static_assert(sizeof(shared_memory.bb_data.data)==512,"exact SDK shared extent");
 #if !defined(NEPTUN_REGISTERED_OWNER)
 namespace neptun_indicator::native_ipc {
@@ -61,10 +62,11 @@ bool setup_controlled(controller_audio::Controller& controller,
     return window.clear_ack();
 }
 bool dispatch_controlled(controller_audio::Controller& controller,
-    const neptun_ipc::IndicatorRequest& request,bool image_owned){
+    const neptun_ipc::IndicatorRequest& request,bool image_owned,uint16_t delay){
     if(!image_owned || controller.state()!=session_gate::State::Ready ||
        !native_transport_idle())return false;
-    if(!controller.submit(request))return false;
+    if(!controller.submit(request)||
+       !rx_mailbox::publish(shared_memory.bb_data.data,controller.transaction_identity(),delay))return false;
     neptun_ipc::shared_barrier();
     baseband::spectrum_streaming_start();
     if(!native_transport_idle()){

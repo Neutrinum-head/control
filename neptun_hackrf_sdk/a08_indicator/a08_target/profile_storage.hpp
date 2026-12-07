@@ -47,7 +47,7 @@ __attribute__((noipa))
 inline bool read_entry(const uint8_t (&b)[entry_bytes],pe::Profile& p,size_t j){
     if(b[289]>1||b[292]>1||b[295]||private_codec::get32(b+296)!=private_codec::checksum(b,296))return false;
     auto& e=p.entries[j];
-    e.rf.rate=b[241];e.rf.dc=b[242];e.rf.average=b[243];
+    e.rf=ps::identity_bytes(b).rf;
     if(!ps::decode_bytes(b,{p.revision,uint32_t(j),uint32_t(p.count),false,e.rf},e.settings,lo,hi))return false;
     std::memcpy(e.name.bytes,b+256,32);e.name.length=b[288];
     e.enabled=b[289]!=0;e.lna=b[290];e.vga=b[291];e.amp=b[292]!=0;

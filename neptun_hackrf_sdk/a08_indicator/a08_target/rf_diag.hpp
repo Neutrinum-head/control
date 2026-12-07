@@ -40,18 +40,10 @@ inline bool valid(const Stats& s){
         s.peak_power<=32768&&s.sum_power<=2048u*s.peak_power&&s.rails<=2048&&
         (s.rate==5000000||s.rate==10000000||s.rate==20000000);
 }
-#if defined(__ARM_ARCH_6M__)
-__attribute__((noipa))
-#endif
-inline bool completion_status(const w::SharedWindow& wire,w::Identity id,uint8_t& status){
-    uint8_t done[32];
-    if(!wire.snapshot(w::Kind::Completion,id,done,sizeof done))return false;
-    status=done[24];return true;
-}
 inline bool completion(const w::SharedWindow& wire,w::Identity id){
-    uint8_t status=0;
-    return completion_status(wire,id,status)&&
-        (status==uint8_t(w::Status::Complete)||status==uint8_t(w::Status::NoData));
+    uint8_t done[32];
+    return wire.snapshot(w::Kind::Completion,id,done,sizeof done)&&
+        (done[24]==uint8_t(w::Status::Complete)||done[24]==uint8_t(w::Status::NoData));
 }
 inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats& s){
     if(!b||extent!=512||!valid(s))return false;

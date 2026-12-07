@@ -36,6 +36,7 @@ namespace ui::external_app::neptun_indicator {
 #include "/sdk/a08_indicator/a08_target/auto_range.hpp"
 #include "/sdk/a08_indicator/a08_target/scale_calibration.hpp"
 #include "/sdk/a08_indicator/a08_target/native_storage.hpp"
+#include "/sdk/a08_indicator/a08_target/rx_cycle.hpp"
 #include "/core_pin/core_audio/audio_client.hpp"
 namespace ctl=neptun_indicator::controller_audio;
 namespace gate=neptun_indicator::session_gate;
@@ -45,6 +46,8 @@ namespace aa=neptun_indicator::audio_ack;
 namespace cal=neptun_indicator::scale_calibration;
 namespace gr=neptun_indicator::gain_reset;
 namespace gs=neptun_indicator::gain_step;
+namespace rc=neptun_indicator::rx_cycle;
+namespace mb=neptun_indicator::rx_mailbox;
 // One ownership transfer, using the pinned native push_view API.
 __attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
     nav.push_view(std::unique_ptr<View>(v));
@@ -103,7 +106,17 @@ private:
     neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
     neptun_audio::AudioClient audio_;
     ctl::Controller controller_{wire_,{this,audio_command}};
+    rc::Cycle cycle_;
+    uint64_t capture_begin_{};
+    bool next_queued_{};
     MessageHandlerRegistration frame_handler_{Message::ID::DisplayFrameSync,[this](Message* const){sample();}};
+    MessageHandlerRegistration capture_handler_{Message::ID::SpecAnCaptured,[this](Message* const m){
+        const auto& msg=*static_cast<const SpecAnCapturedMessage*>(m);
+        if(cycle_.wake(msg.gen,msg.seq))on_capture();
+    }};
+    MessageHandlerRegistration kick_handler_{Message::ID::UpdateSpectrum,[this](Message* const){
+        next_queued_=false;kick();
+    }};
     static constexpr uint8_t resources=gate::Image|gate::Transport|gate::Audio;
     static bool audio_command(void* p,uint16_t hz){
         auto& self=*static_cast<ControllerView*>(p);
@@ -187,11 +200,14 @@ private:
         running_=true;tuned_=false;next_=0;reset_pending_=0;
         clear_diagnostics();
         for(auto& state:runtime_){state.cursor=0;state.range.reset_run();}
-        refresh();
+        refresh();kick();
     }
     void stop_live(){
         if(!owned_)return;
-        running_=false;tuned_=false;
+        running_=false;next_queued_=false;
+        cycle_.stop();
+        if(!drain_capture(false)){fail_live();return;}
+        tuned_=false;
         if(!controller_.stop()){fail_live();return;}
         auto& rx=portapack::receiver_model;
         if(rx_enabled_){
@@ -209,6 +225,7 @@ private:
             fail_live();return;
         }
         owned_=false;audio_ready_=false;
+        if(!cycle_.reset(true)){fail_live();return;}
         save_profile();
         for(size_t j=0;j<capacity;++j){clear_reading(j);runtime_[j].peaks.reset();}
         refresh();
@@ -253,53 +270,63 @@ private:
         tuned_slice_=slice;tuned_center_=center;tuned_rate_=rate;
         tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();
     }
-    void sample(){
-        if(!running_)return;
-        uint64_t now=0;
-        if(!clock_now(now)||!image_idle()){fail_live();return;}
-        for(size_t j=0;j<active_.count;++j){
-            const auto& state=runtime_[j];const auto& v=state.record;
-            if((v.quality==model::c::Quality::Fresh||state.rails)&&
-               (now<v.record.identity.end_us||now-v.record.identity.end_us>entries_[j].settings.max_age_us))
-                clear_reading(j);
+    bool ready_capture()const{
+        uint16_t delay;return mb::read(shared_memory.bb_data.data,controller_.transaction_identity(),mb::done,delay);
+    }
+    __attribute__((noipa)) void queue_next(){
+        if(!running_||next_queued_||cycle_.phase()!=rc::Phase::Idle)return;
+        UpdateSpectrumMessage msg;
+        if(shared_memory.app_local_queue.push(msg)){
+            next_queued_=true;EventDispatcher::events_flag(EVT_MASK_LOCAL);
         }
-        const size_t j=tuned_?tuned_index_:enabled_from(next_);
-        const auto& e=entries_[j];auto& state=runtime_[j];
-        if(!e.enabled){
-            tuned_=false;next_=enabled_from(next_);
-            if(!entries_[next_].enabled)stop_live();else refresh_meters();
-            return;
-        }
-        if(!tuned_){prime_next();refresh_meters();return;}
-        if(chTimeNow()-settle_tick_<MS2ST(e.settle_ms)){refresh_meters();return;}
-        const auto& s=e.settings;
-        const auto slice=tuned_slice_;
-        const auto center=tuned_center_;
-        const auto rate=tuned_rate_;
-        auto& rx=portapack::receiver_model;
-        const auto g=applied_gain(j);
-        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate||rx.rf_amp()!=e.amp||rx.lna()!=g.lna||rx.vga()!=g.vga||!controller_.sound(false)){
-            fail_live();return;
-        }
-        const auto begin=now;
-        if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,slice.start,slice.stop},owned_)||
-           !clock_now(now)){
-            fail_live();return;
-        }
+    }
+    void kick(){
+        if(!running_||cycle_.phase()!=rc::Phase::Idle)return;
+        if(!image_idle()){fail_live();return;}
+        if(tuned_&&!entries_[tuned_index_].enabled)tuned_=false;
+        if(!tuned_){prime_next();if(!running_)return;}
+        if(!tuned_){stop_live();return;}
+        const auto& e=entries_[tuned_index_];
+        const auto& s=e.settings;auto& rx=portapack::receiver_model;
+        const auto g=applied_gain(tuned_index_);
+        if(uint64_t(rx.target_frequency())!=tuned_center_||rx.sampling_rate()!=tuned_rate_||
+           rx.rf_amp()!=e.amp||rx.lna()!=g.lna||rx.vga()!=g.vga||!controller_.sound(false)||
+           !clock_now(capture_begin_)){fail_live();return;}
+        const auto delay=rc::settle_remaining(chTimeNow(),settle_tick_,MS2ST(e.settle_ms));
+        if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,tuned_slice_.start,tuned_slice_.stop},
+                                    owned_,uint16_t(delay))){fail_live();return;}
+        const auto id=controller_.transaction_identity();
+        if(!cycle_.issue({id.epoch,id.transaction},chTimeNow(),2000)){fail_live();return;}
+    }
+    bool finish_capture(bool publish){
+        if(!ready_capture()||!image_idle())return false;
+        uint64_t now;
+        if(!clock_now(now)){fail_live();return false;}
+        const auto id=controller_.transaction_identity();
+        const size_t j=tuned_index_;const auto& e=entries_[j];auto& state=runtime_[j];
+        const auto& s=e.settings;const auto slice=tuned_slice_;const auto rate=tuned_rate_;
         // Snapshot the retired request before collect may emit a tone ACK.
         if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),state.diag)||
            state.diag.rate!=rate)state.diag.rate=0;
-        if(!controller_.sound(s.audio)){fail_live();return;}
+        if(!controller_.sound(publish&&s.audio)){fail_live();return false;}
         // Completion is synchronous, so capture lies within this local
         // bracket. Use the conservative oldest bound for freshness only.
-        const bool fresh=controller_.collect(true,{true,begin},now,s.max_age_us);
-        if(controller_.state()==gate::State::Fault){fail_live();return;}
+        const bool fresh=controller_.collect(true,{true,capture_begin_},now,s.max_age_us);
+        if(controller_.state()==gate::State::Fault){fail_live();return false;}
+        const auto retired=cycle_.retire({id.epoch,id.transaction},true);
+        if(retired==rc::Result::Ignore||retired==rc::Result::Fault||
+           !mb::clear(shared_memory.bb_data.data,id)){fail_live();return false;}
+        if(!publish||retired==rc::Result::Discard){
+            state.cursor=bp::advance(slice,s.range.stop);
+            next_=j+1;if(next_==active_.count)next_=0;
+            tuned_=false;return true;
+        }
         state.record=fresh?controller_.view():empty_record();
         state.rails=fresh?0:state.diag.rate?uint16_t(state.diag.rails):
             aa::overload_count(shared_memory.bb_data.data,512,controller_.transaction_identity());
-        if(state.rails)state.record.record.identity.end_us=begin;
+        if(state.rails)state.record.record.identity.end_us=capture_begin_;
         state.band=fresh?state.record.record.row.absolute:neptun_indicator::presentation::unavailable;
-        if(!image_idle()){fail_live();return;}
+        if(!image_idle()){fail_live();return false;}
         const auto& row=state.record.record.row;
         if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
             const uint32_t tick=chTimeNow();
@@ -314,7 +341,34 @@ private:
         state.cursor=bp::advance(slice,s.range.stop);
         next_=j+1;if(next_==active_.count)next_=0;
         tuned_=!changed&&whole_band&&enabled_from(next_)==j;
-        if(!tuned_)prime_next();
+        return true;
+    }
+    bool drain_capture(bool publish){
+        if(cycle_.phase()==rc::Phase::Idle)return true;
+        if(!ready_capture())baseband::spectrum_streaming_stop();
+        return finish_capture(publish);
+    }
+    void on_capture(){
+        if(!running_||cycle_.phase()!=rc::Phase::Pending||!ready_capture())return;
+        if(!finish_capture(true)){fail_live();return;}
+        queue_next();
+    }
+    void sample(){
+        if(!running_)return;
+        uint64_t now=0;
+        if(!clock_now(now)){fail_live();return;}
+        // Frame event is only rendering and recovery fallback. Normal RX
+        // progression uses the M4 completion and M0 local queue.
+        if(cycle_.phase()==rc::Phase::Pending){
+            if(ready_capture())on_capture();
+            else if(cycle_.timed_out(chTimeNow())){stop_live();return;}
+        }else if(cycle_.phase()==rc::Phase::Idle)queue_next();
+        for(size_t j=0;j<active_.count;++j){
+            const auto& state=runtime_[j];const auto& v=state.record;
+            if((v.quality==model::c::Quality::Fresh||state.rails)&&
+               (now<v.record.identity.end_us||now-v.record.identity.end_us>entries_[j].settings.max_age_us))
+                clear_reading(j);
+        }
         refresh_meters();
     }
     static void request(void* p,Command c,unsigned slot){
@@ -416,15 +470,19 @@ private:
             const bool on=c==Command::AutoGain;
             if(on&&entries_[j].settings.mode!=pe::c::Mode::Manual)return;
             if(on==runtime_[j].range.automatic)return;
+            if(!drain_capture(true)){fail_live();return;}
             runtime_[j].range.mode(on);clear_channel(j);
             if(owned_){reset_pending_|=uint8_t(1u<<j);if(tuned_index_==j)tuned_=false;}
-            refresh();return;
+            refresh();queue_next();return;
         }
         if(active_.revision==UINT64_MAX)return;
-        if(c==Command::Enable){entries_[j].enabled=!entries_[j].enabled;runtime_[j].peaks.reset();clear_reading(j);}
+        if(c==Command::Enable){
+            if(!drain_capture(true)){fail_live();return;}
+            entries_[j].enabled=!entries_[j].enabled;runtime_[j].peaks.reset();clear_reading(j);
+        }
         else if(c==Command::Audio)entries_[j].settings.audio=!entries_[j].settings.audio;
         else return;
-        ++active_.revision;dirty_=true;save_profile();refresh();
+        ++active_.revision;dirty_=true;save_profile();refresh();queue_next();
     }
 };
 void initialize_app(NavigationView& nav){show_owned(nav,new ControllerView(nav));}
