@@ -40,8 +40,8 @@ for p,raw in changes.items():
 with tempfile.TemporaryDirectory(prefix="hp03_m0_namespace_") as tmp:
     tmp=Path(tmp)
     for name in ("test_measurement","test_iq","test_p02","test_history"):
-        src=tmp/(name+".cpp")
-        src.write_text('#include "history.hpp"\nnamespace hunter_pro=ui::external_app::neptun_ui_lab::hunter_pro;\n#include "'+name+'.cpp"\n')
+        src=tmp/("wrapper_"+name+".cpp")
+        src.write_text('#include "history.hpp"\nnamespace hunter_pro=ui::external_app::neptun_ui_lab::hunter_pro;\n#include "'+(d.resolve()/(name+'.cpp')).as_posix()+'"\n')
         for flags in (["-O2"],["-O1","-g","-fsanitize=undefined","-fno-sanitize-recover=all"]):
             exe=tmp/name
             subprocess.run(["g++","-std=c++17","-Wall","-Wextra","-Werror","-DHP03_M0_NAMESPACE_TEST","-I"+str(d.resolve()),*flags,str(src),"-o",str(exe)],check=True)
