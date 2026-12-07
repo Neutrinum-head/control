@@ -55,6 +55,15 @@ constexpr unsigned settings_row(bool cal,unsigned i){
     return i==0?4u:i==1?5u:i==2?6u:i==3?10u:i==4?14u:i==5?16u:20u+i-6u;
 }
 enum class NumberResult { Ok, Grid, Invalid };
+// Exact 0..7.1 GHz Hz->kHz conversion with bounded 32-bit division.
+// 4 GHz is divisible by 1000; no rounding and no 64-bit divide/modulo.
+inline bool exact_khz(int64_t hz,uint32_t& khz){
+    if(hz<0||hz>int64_t(neptun_config::max_khz)*1000)return false;
+    const bool upper=hz>=4000000000LL;
+    const uint32_t low=uint32_t(upper?hz-4000000000LL:hz);
+    if(low%1000u)return false;
+    khz=low/1000u+(upper?4000000u:0u);return true;
+}
 // Explicit adapter: accepted F7-F3 Channel/Reference/CSV are kHz-based.
 // No rounding. Start/stop drafts may be edited independently.
 __attribute__((noipa)) inline NumberResult apply_number(neptun_config::Channel& c,uint32_t& ref,Markers& markers,unsigned field,int64_t hz){
@@ -62,8 +71,8 @@ __attribute__((noipa)) inline NumberResult apply_number(neptun_config::Channel& 
     if(hz<0||hz>max_hz)return NumberResult::Invalid;
     if(field==17||field==18){(field==17?markers.a_hz:markers.b_hz)=hz;return NumberResult::Ok;}
     if(field==0||field==1||field==12){
-        if(hz%1000)return NumberResult::Grid;
-        const uint32_t khz=uint32_t(hz/1000);
+        uint32_t khz=0;
+        if(!exact_khz(hz,khz))return NumberResult::Grid;
         if(field==0)c.start_khz=khz;
         else if(field==1)c.stop_khz=khz;
         else ref=khz;
@@ -74,8 +83,9 @@ __attribute__((noipa)) inline NumberResult apply_number(neptun_config::Channel& 
     const auto result=neptun_core::edit_range(range,field==8?neptun_core::FrequencyField::CenterTwice:neptun_core::FrequencyField::Span,field==8?hz*2:hz,0,max_hz);
     if(result==neptun_core::EditResult::HalfHzConflict)return NumberResult::Grid;
     if(result!=neptun_core::EditResult::Ok)return NumberResult::Invalid;
-    if(range.start%1000||range.stop%1000)return NumberResult::Grid;
-    c.start_khz=uint32_t(range.start/1000);c.stop_khz=uint32_t(range.stop/1000);
+    uint32_t lo=0,hi=0;
+    if(!exact_khz(range.start,lo)||!exact_khz(range.stop,hi))return NumberResult::Grid;
+    c.start_khz=lo;c.stop_khz=hi;
     return NumberResult::Ok;
 }
 // Import one existing JSON band atomically; no silent Hz-to-kHz rounding.
@@ -108,16 +118,16 @@ __attribute__((noipa)) inline NumberResult apply_quick_number(neptun_config::Cha
     if(id>=field_count||!quick_field(id)||value<0)return NumberResult::Invalid;
     auto next=c;auto mark=m;uint32_t unused=0;
     if(id==19||id==24){
-        if(value>int64_t(c.depth)*1000000||value%1000000)return NumberResult::Invalid;
-        (id==19?mark.level:mark.level2)=-int(value/1000000);
+        if(value>int64_t(c.depth)*1000000||uint32_t(value)%1000000u)return NumberResult::Invalid;
+        (id==19?mark.level:mark.level2)=-int(uint32_t(value)/1000000u);
     }else if(quick_db(id)){
-        if(value>80000000||value%1000000)return NumberResult::Invalid;
-        const auto v=uint8_t(value/1000000);
+        if(value>80000000||uint32_t(value)%1000000u)return NumberResult::Invalid;
+        const auto v=uint8_t(uint32_t(value)/1000000u);
         if(id==2)next.lna=v;else if(id==3)next.vga=v;else next.depth=v;
     }else if(id==9){
         if(value>1000000000)return NumberResult::Invalid;
-        if(value%1000)return NumberResult::Grid;
-        next.step_khz=uint32_t(value/1000);
+        if(uint32_t(value)%1000u)return NumberResult::Grid;
+        next.step_khz=uint32_t(value)/1000u;
     }else{
         const auto r=apply_number(next,unused,mark,id,value);
         if(r!=NumberResult::Ok)return r;
@@ -130,13 +140,15 @@ __attribute__((noipa)) inline NumberResult apply_quick_number(neptun_config::Cha
 // Span changes by one step. Odd-kHz widths use the nearest representable
 // symmetric interval (center displacement at most 0.5 kHz per operation).
 __attribute__((noipa)) inline bool span_step(neptun_config::Channel& c,int sign){
-    const int64_t span=int64_t(c.stop_khz)-c.start_khz;
-    const int64_t width=span+int64_t(sign)*c.step_khz;
-    if(width<neptun_config::min_span||width>neptun_config::max_request_span)return false;
-    const int64_t twice=int64_t(c.start_khz)+c.stop_khz;
-    int64_t lo=(twice-width+(twice&1))/2;
+    // Valid channel endpoints and +/-1 step fit signed 32-bit kHz.
+    if(!neptun_config::valid_request(c)||(sign!=1&&sign!=-1))return false;
+    const int32_t span=int32_t(c.stop_khz)-int32_t(c.start_khz);
+    const int32_t width=span+sign*int32_t(c.step_khz);
+    if(width<int32_t(neptun_config::min_span)||width>int32_t(neptun_config::max_request_span))return false;
+    const int32_t twice=int32_t(c.start_khz+c.stop_khz);
+    int32_t lo=(twice-width+(twice&1))/2;
     if(lo<0)lo=0;
-    if(lo+width>neptun_config::max_khz)lo=neptun_config::max_khz-width;
+    if(lo+width>int32_t(neptun_config::max_khz))lo=int32_t(neptun_config::max_khz)-width;
     auto next=c;next.start_khz=uint32_t(lo);next.stop_khz=uint32_t(lo+width);
     if(!neptun_config::valid_request(next))return false;
     c=next;return true;

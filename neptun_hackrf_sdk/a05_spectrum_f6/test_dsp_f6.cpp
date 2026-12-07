@@ -5,6 +5,8 @@
 #include "target_dsp.hpp"
 #include <cassert>
 #include <cstdio>
+#include <algorithm>
+#include <random>
 using namespace neptun_config_wire;
 static neptun_target::Workspace ws{};
 static neptun_dsp::Block work{};
@@ -48,5 +50,42 @@ int main(){
      assert(!bulk_address(bulk_hi-4,size(q))&&!bulk_address(bulk_lo-4,size(q))&&!bulk_address(bulk_lo+1,size(q)));
      auto bad=q;bad.settle=3;assert(!valid(bad));bad=q;bad.page=1;assert(!valid(bad));
  }
+ // Independent double-reference differential tests of the target-only math.
+ using namespace neptun_measure_core;
+ double cos_error=0,weight_error=0,fft_error=0;
+ for(unsigned i=0;i<2048;++i)
+     cos_error=std::max(cos_error,std::abs(double(neptun_target::phase_cos(i))-std::cos(2*pi*i/2048)));
+ assert(cos_error<4e-7);
+ std::mt19937 rng(42);
+ static Complex input[2048],reference[2048],optimized[2048];
+ unsigned compared=0;
+ for(unsigned n=256;n<=2048;n*=2)for(unsigned w=0;w<3;++w){
+     const auto window=static_cast<Window>(w);
+     for(unsigned i=0;i<n;++i)
+         weight_error=std::max(weight_error,std::abs(double(neptun_target::window_weight(w,i*(2048u/n)))-weight(window,i,n)));
+     ws.prepare(n,w);
+     for(unsigned trial=0;trial<32;++trial){
+         WindowInfo info{};assert(window_info(n,20000000,window,info));
+         for(unsigned i=0;i<n;++i){
+             input[i]=Complex((int(rng()%256)-128)/128.f,(int(rng()%256)-128)/128.f);
+             if(trial<16){
+                 const double x=2*pi*(trial+0.31)*i/n;
+                 input[i]=Complex(float(.25*std::cos(x)),float(.25*std::sin(x)));
+             }
+             reference[i]=input[i]*float(weight(window,i,n));
+             optimized[i]=input[i]*ws.weights[i];
+         }
+         assert(fft(reference,n)&&neptun_target::fft_target(optimized,n));
+         const float s0=float(1.0/info.sum),s1=1.0f/(float(n)*(w==0?1.f:w==1?.5f:.21557895f));
+         for(unsigned i=0;i<n;++i){
+             const auto x=reference[i]*s0,y=optimized[i]*s1;
+             fft_error=std::max(fft_error,double(std::abs(x-y)));
+             assert(std::abs(int(neptun_dsp::quantize(std::norm(x)))-int(neptun_dsp::quantize(std::norm(y))))<=1);
+             ++compared;
+         }
+     }
+ }
+ assert(weight_error<5e-7&&fft_error<2e-6&&compared==368640);
+ std::printf("F4 SIZE DSP DIFFERENTIAL PASS: %u bins; cos %.9g weight %.9g FFT %.9g\n",compared,cos_error,weight_error,fft_error);
  std::printf("F6 POWER AVERAGING AND F4 BULK HOST PASS: %u DSP checks\n",checks);
 }

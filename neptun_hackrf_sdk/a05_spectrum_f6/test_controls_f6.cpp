@@ -53,5 +53,25 @@ int main(){
  assert(adjust_quick(c,m,18,1)&&m.b_hz==100999999);
  c.start_khz=200000;c.stop_khz=201000;keep_markers_visible(c,m);
  assert(m.a_hz==200333333&&m.b_hz==200666666);
+ // Exact integer conversion across the full RF range, especially 4 GHz.
+ for(uint32_t k=0;k<=neptun_config::max_khz;k+=97){
+     uint32_t got=0;const int64_t hz=int64_t(k)*1000;
+     assert(exact_khz(hz,got)&&got==k);
+     if(k<neptun_config::max_khz)assert(!exact_khz(hz+999,got));
+ }
+ for(int64_t hz=3999998000LL;hz<=4000002000LL;++hz){
+     uint32_t got=0;assert(exact_khz(hz,got)==(hz%1000==0));
+     if(hz%1000==0)assert(got==hz/1000);
+ }
+ for(uint32_t lo:{0u,1u,100000u,6000000u,7099000u})for(uint32_t width:{1u,3u,100u,999u})for(uint32_t step:{1u,10u,1000u,1000000u})for(int sign:{-1,1}){
+     neptun_config::Channel p;p.start_khz=lo;p.stop_khz=lo+width;p.step_khz=step;
+     const int64_t wanted=int64_t(width)+int64_t(sign)*step,mid=int64_t(lo)*2+width;
+     int64_t start=(mid-wanted+(mid&1))/2;
+     if(start<0)start=0;
+     if(start+wanted>neptun_config::max_khz)start=neptun_config::max_khz-wanted;
+     const bool valid=wanted>=1&&wanted<=neptun_config::max_khz;
+     assert(span_step(p,sign)==valid);
+     if(valid)assert(p.start_khz==start&&p.stop_khz==start+wanted);
+ }
  std::cout<<"F6_CONTROLS_RATE_CAL_HOST_PASS\\n";
 }
