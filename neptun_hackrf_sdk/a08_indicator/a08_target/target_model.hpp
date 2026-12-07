@@ -12,6 +12,7 @@
 namespace ui::external_app::neptun_indicator {
 #include "../a08_5/layout.hpp"
 #include "widget_layout.hpp"
+#include "rf_lifecycle.hpp"
 #include "../a08_5/presentation_adapter.hpp"
 #include "profile_editor.hpp"
 #include "profile_text.hpp"

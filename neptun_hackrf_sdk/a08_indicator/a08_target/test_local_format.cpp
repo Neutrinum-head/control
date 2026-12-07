@@ -2,6 +2,7 @@
 #include "local_format.hpp"
 #include "menu_routes.hpp"
 #include "widget_layout.hpp"
+#include "rf_lifecycle.hpp"
 #include "channel_readout.hpp"
 #include "visual_peak.hpp"
 #include "gain_step.hpp"
@@ -12,7 +13,57 @@
 #include <cstdio>
 #include <cmath>
 #include <initializer_list>
+struct RfMock {
+    enum class Mode:uint8_t { Other, SpectrumAnalysis };
+    int64_t center=100000000;uint32_t rate=10000000,bw=8000000;
+    uint8_t lg=24,vg=32;bool amp=true,ignore_center=false,ignore_rate=false,enabled=false;
+    Mode mode=Mode::Other;
+    char trace[64]{};unsigned count{};
+    void note(char c){if(count<sizeof(trace)-1){trace[count++]=c;trace[count]=0;}}
+    void reset(){count=0;trace[0]=0;}
+    int64_t target_frequency()const{return center;}
+    uint32_t sampling_rate()const{return rate;}
+    uint32_t baseband_bandwidth()const{return bw;}
+    Mode modulation()const{return mode;}
+    uint8_t lna()const{return lg;}uint8_t vga()const{return vg;}bool rf_amp()const{return amp;}
+    void set_target_frequency(int64_t x){note('F');if(!ignore_center)center=x;}
+    void set_sampling_rate(uint32_t x){note('R');if(!ignore_rate)rate=x;}
+    void set_baseband_bandwidth(uint32_t x){note('B');bw=x;}
+    void set_modulation(Mode x){note('M');mode=x;}
+    void set_rf_amp(bool x){note('A');amp=x;}
+    void set_lna(uint8_t x){note('L');lg=x;}
+    void set_vga(uint8_t x){note('V');vg=x;}
+    void set_hidden_offset(int64_t x){note(x?'X':'H');}
+    void enable(){note('E');enabled=true;}
+    void disable(){note('D');enabled=false;}
+};
 int main(){
+    namespace rfctl=neptun_indicator::rf_lifecycle;
+    RfMock rx;rfctl::Snapshot<RfMock::Mode> saved{};
+    rfctl::save(rx,saved);
+    if(rx.count||saved.center!=100000000||saved.rate!=10000000||saved.bandwidth!=8000000||
+       saved.mode!=RfMock::Mode::Other||saved.gain.lna!=24||saved.gain.vga!=32||!saved.gain.amp)return EXIT_FAILURE;
+    rfctl::start(rx,saved);
+    if(std::strcmp(rx.trace,"MRBALVHE")||!rx.enabled||rx.bw!=12000000||
+       !rfctl::matches(rx,100000000,20000000,{24,32,false}))return EXIT_FAILURE;
+    rx.reset();
+    if(!rfctl::retune(rx,105000000,5000000,{8,16,true})||std::strcmp(rx.trace,"RALVF")||
+       !rfctl::matches(rx,105000000,5000000,{8,16,true}))return EXIT_FAILURE;
+    rx.reset();
+    if(!rfctl::retune(rx,105000000,5000000,{8,16,true})||rx.count)return EXIT_FAILURE;
+    rx.ignore_center=true;
+    if(rfctl::retune(rx,106000000,5000000,{8,16,true}))return EXIT_FAILURE;
+    rx.ignore_center=false;rx.ignore_rate=true;
+    if(rfctl::retune(rx,105000000,10000000,{8,16,true}))return EXIT_FAILURE;
+    rx.ignore_rate=false;
+    if(rfctl::matches(rx,105000000,5000000,{16,16,true})||
+       rfctl::matches(rx,105000000,5000000,{8,18,true})||
+       rfctl::matches(rx,105000000,5000000,{8,16,false}))return EXIT_FAILURE;
+    rx.reset();rfctl::restore(rx,saved);
+    if(std::strcmp(rx.trace,"DFMRBALV")||rx.enabled||rx.bw!=saved.bandwidth||
+       rx.mode!=saved.mode||!rfctl::matches(rx,saved.center,saved.rate,saved.gain))return EXIT_FAILURE;
+    std::puts("A08_RF_LIFECYCLE_HOST_PASS");
+
     namespace mr=neptun_indicator::menu_routes;
     namespace wl=neptun_indicator::widget_layout;
     const unsigned expected_footer[3][5]={{1,281,78,22,18},{81,281,78,22,20},{161,281,78,22,19}};

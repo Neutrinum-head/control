@@ -48,6 +48,7 @@ namespace gr=neptun_indicator::gain_reset;
 namespace gs=neptun_indicator::gain_step;
 namespace rc=neptun_indicator::rx_cycle;
 namespace mb=neptun_indicator::rx_mailbox;
+namespace rfctl=neptun_indicator::rf_lifecycle;
 // One ownership transfer, using the pinned native push_view API.
 __attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
     nav.push_view(std::unique_ptr<View>(v));
@@ -91,11 +92,7 @@ private:
     bool dirty_{},general_dirty_{};
     size_t page_{},next_{},tuned_index_{};
     bool owned_{},running_{},rx_enabled_{},tuned_{},audio_ready_{};
-    uint32_t saved_rate_{},saved_bandwidth_{};
-    int64_t saved_center_{};
-    ReceiverModel::Mode saved_mode_{ReceiverModel::Mode::SpectrumAnalysis};
-    unsigned saved_lna_{},saved_vga_{};
-    bool saved_amp_{};
+    rfctl::Snapshot<ReceiverModel::Mode> saved_rf_;
     bp::Slice tuned_slice_{};
     uint64_t tuned_center_{};
     uint32_t tuned_rate_{};
@@ -201,9 +198,7 @@ private:
         watchdog_thread_=chThdCreateStatic(watchdog_wa_,sizeof watchdog_wa_,NORMALPRIO-1,watchdog_main,nullptr);
         if(!watchdog_thread_){set_profile("WATCHDOG FAILED",false);return;}
         auto& rx=portapack::receiver_model;
-        saved_rate_=rx.sampling_rate();saved_bandwidth_=rx.baseband_bandwidth();
-        saved_mode_=rx.modulation();saved_center_=rx.target_frequency();
-        saved_lna_=rx.lna();saved_vga_=rx.vga();saved_amp_=rx.rf_amp();
+        rfctl::save(rx,saved_rf_);
         baseband::run_image(portapack::spi_flash::image_tag_t{'N','I','N','1'});
         owned_=true;
         if(!image_idle()||!prepare_audio()){fail_live();return;}
@@ -220,10 +215,7 @@ private:
            !controller_.observe({controller_.epoch(),resources,resources,0,0})){
             fail_live();return;
         }
-        rx.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
-        rx.set_sampling_rate(20000000);rx.set_baseband_bandwidth(12000000);
-        rx.set_rf_amp(false);rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);rx.set_hidden_offset(0);
-        rx.enable();rx_enabled_=true;
+        rfctl::start(rx,saved_rf_);rx_enabled_=true;
         running_=true;tuned_=false;next_=0;reset_pending_=0;have_finish_=false;
         clear_diagnostics();
         for(auto& state:runtime_){state.cursor=0;state.range.reset_run();}
@@ -243,10 +235,7 @@ private:
         if(!controller_.stop()){fail_live();return;}
         auto& rx=portapack::receiver_model;
         if(rx_enabled_){
-            rx.disable();rx_enabled_=false;
-            rx.set_target_frequency(saved_center_);rx.set_modulation(saved_mode_);
-            rx.set_sampling_rate(saved_rate_);rx.set_baseband_bandwidth(saved_bandwidth_);
-            rx.set_rf_amp(saved_amp_);rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
+            rfctl::restore(rx,saved_rf_);rx_enabled_=false;
         }
         baseband::shutdown();
         neptun_ipc::shared_barrier();
@@ -278,8 +267,10 @@ private:
         }
         reset_pending_&=uint8_t(~(1u<<j));return true;
     }
-    __attribute__((noipa)) gs::Applied applied_gain(size_t j)const{
-        return gs::applied(entries_[j].lna,entries_[j].vga,runtime_[j].range.step);
+    __attribute__((noipa)) rfctl::Gain applied_gain(size_t j)const{
+        const auto& e=entries_[j];
+        const auto g=gs::applied(e.lna,e.vga,runtime_[j].range.step);
+        return {uint8_t(g.lna),uint8_t(g.vga),e.amp};
     }
     __attribute__((noipa)) void prime_next(){
         const size_t j=enabled_from(next_);
@@ -292,13 +283,7 @@ private:
         const auto center=bp::tune(slice.start,slice.stop,rf);
         const auto rate=bp::sample_rate(rf);
         auto& rx=portapack::receiver_model;
-        if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
-        if(rx.rf_amp()!=e.amp)rx.set_rf_amp(e.amp);
-        const auto g=applied_gain(j);
-        if(rx.lna()!=g.lna)rx.set_lna(g.lna);
-        if(rx.vga()!=g.vga)rx.set_vga(g.vga);
-        if(uint64_t(rx.target_frequency())!=center)rx.set_target_frequency(center);
-        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate){fail_live();return;}
+        if(!rfctl::retune(rx,center,rate,applied_gain(j))){fail_live();return;}
         tuned_slice_=slice;tuned_center_=center;tuned_rate_=rate;
         tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();
     }
@@ -315,9 +300,7 @@ private:
         if(!tuned_){stop_live();return;}
         const auto& e=entries_[tuned_index_];
         const auto& s=e.settings;auto& rx=portapack::receiver_model;
-        const auto g=applied_gain(tuned_index_);
-        if(uint64_t(rx.target_frequency())!=tuned_center_||rx.sampling_rate()!=tuned_rate_||
-           rx.rf_amp()!=e.amp||rx.lna()!=g.lna||rx.vga()!=g.vga||
+        if(!rfctl::matches(rx,tuned_center_,tuned_rate_,applied_gain(tuned_index_))||
            !clock_now(capture_begin_)){fail_live();return;}
         const auto delay=rc::settle_remaining(chTimeNow(),settle_tick_,MS2ST(e.settle_ms));
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,tuned_slice_.start,tuned_slice_.stop},
@@ -337,7 +320,7 @@ private:
         uint64_t now;
         if(!clock_now(now)){fail_live();return false;}
         const size_t j=tuned_index_;const auto& e=entries_[j];auto& state=runtime_[j];
-        const auto& s=e.settings;const auto slice=tuned_slice_;const auto rate=tuned_rate_;
+        const auto& s=e.settings;const auto rate=tuned_rate_;
         // Snapshot the retired request before collect may emit a tone ACK.
         uint16_t measured_rails=0;
         rd::Stats discarded{};
@@ -350,6 +333,17 @@ private:
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
         if(controller_.pending()){fail_live();return false;}
         if(!publish){tuned_=false;return true;}
+        if(!publish_capture(fresh,measured_rails))return false;
+        last_finish_tick_=chTimeNow();have_finish_=true;
+        state.timing[1]=started-issue_end_tick_;
+        state.timing[2]=last_finish_tick_-started;
+        state.timing[5]=recovered?1:0;
+        state.timing_valid=true;
+        return true;
+    }
+    __attribute__((noipa)) bool publish_capture(bool fresh,uint16_t measured_rails){
+        const size_t j=tuned_index_;const auto& e=entries_[j];auto& state=runtime_[j];
+        const auto& s=e.settings;const auto& slice=tuned_slice_;const auto rate=tuned_rate_;
         if(fresh)cr::project(state.record,controller_.view());else state.record=empty_record();
         state.rails=fresh?0:measured_rails;
         if(state.rails)state.record.end_us=capture_begin_;
@@ -369,11 +363,6 @@ private:
         state.cursor=bp::advance(slice,s.range.stop);
         next_=j+1;if(next_==active_.count)next_=0;
         tuned_=!changed&&whole_band&&enabled_from(next_)==j;
-        last_finish_tick_=chTimeNow();have_finish_=true;
-        state.timing[1]=started-issue_end_tick_;
-        state.timing[2]=last_finish_tick_-started;
-        state.timing[5]=recovered?1:0;
-        state.timing_valid=true;
         return true;
     }
     bool drain_capture(bool publish){
