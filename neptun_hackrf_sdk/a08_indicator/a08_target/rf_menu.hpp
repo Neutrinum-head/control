@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "native_profile.hpp"
-#include "menu_routes.hpp"
 #include "ui_receiver.hpp"
 #include "ui_textentry.hpp"
 // One reusable native menu, editing only the existing stopped-profile draft.
@@ -15,7 +14,7 @@ namespace mr=neptun_indicator::menu_routes;
 // one per independent array; editor sees the same stopped diagnostics.
 struct ChannelRuntime {
     uint64_t cursor{};
-    model::ViewRecord record;
+    cr::Record record;
     rd::Stats diag{};
     neptun_indicator::auto_range::State range{};
     neptun_indicator::visual_peak::Pair peaks{};

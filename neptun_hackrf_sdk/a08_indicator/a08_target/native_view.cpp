@@ -6,10 +6,8 @@
 namespace ui::external_app::neptun_indicator {
 namespace pv=neptun_indicator::presentation;
 namespace nu=neptun_indicator::numeric;
-// Named immutable app-owned constant; no aggregate temporary outside PPMA.
-__attribute__((section(".rodata.ui.external_app.neptun_indicator.empty_record"),used))
-static const model::ViewRecord empty_record_value{};
-static __attribute__((noipa)) const model::ViewRecord& empty_record(){return empty_record_value;}
+// One named compact reset value, not a full copy of the IPC presentation.
+static __attribute__((noipa)) const cr::Record& empty_record(){return cr::empty();}
 static Rect rect(geom::Region r){return {Coord(r.x),Coord(r.y),Dim(r.w),Dim(r.h)};}
 static void label(char* out,size_t cap,std::string_view s){
     if(!cap)return;
@@ -19,11 +17,11 @@ static void label(char* out,size_t cap,std::string_view s){
     if(s.size()>n&&n>=3){out[n-3]='.';out[n-2]='.';out[n-1]='.';}
     out[n]=0;
 }
-void Meter::present(const model::ViewRecord& v,uint16_t rails,uint16_t peaks){
+void Meter::present(const cr::Record& v,uint16_t rails,uint16_t peaks){
     // No default-initialized aggregate temporary: GCC9 emitted a 24-byte
     // anonymous zero template for Readout. Every scalar/byte is assigned.
     char primary[8],secondary[8];
-    const auto& r=v.record.row;
+    const auto& r=v.row;
     bool good=v.quality==model::c::Quality::Fresh&&(r.flags&pv::Fresh);
     uint32_t primary_count=good&&(r.flags&pv::PrimaryBar)?r.primary_count:0u;
     uint32_t secondary_count=good&&(r.flags&pv::SecondaryBar)?r.secondary_count:0u;
@@ -120,7 +118,7 @@ __attribute__((noipa)) void NativeView::Row::set_initialized(bool value){
     initialized=value;
     name.set_focusable(value);audio.set_focusable(value);enable.set_focusable(value);
 }
-void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails,uint16_t peaks,bool automatic){
+void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const cr::Record& record,uint16_t rails,uint16_t peaks,bool automatic){
     if(slot>=geom::visible_rows)return;
     auto& row=rows_[slot];char nm[16],fq[21];label(nm,sizeof nm,name);label(fq,sizeof fq,range);
     row.name.set_text(nm);row.frequency.set_text(fq);

@@ -17,4 +17,6 @@ namespace ui::external_app::neptun_indicator {
 #include "draft_input.hpp"
 #include "local_format.hpp"
 #include "visual_peak.hpp"
+#include "menu_routes.hpp"
+#include "channel_readout.hpp"
 }

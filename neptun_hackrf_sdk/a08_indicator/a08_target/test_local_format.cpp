@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "local_format.hpp"
 #include "menu_routes.hpp"
+#include "channel_readout.hpp"
 #include "visual_peak.hpp"
 #include "gain_step.hpp"
 #include "auto_range.hpp"
@@ -39,6 +40,41 @@ int main(){
     }
     if(mr::route(false,10,0)!=mr::blank||mr::route(true,0,6)!=mr::blank)return EXIT_FAILURE;
     std::puts("A08_MENU_ROUTE_HOST_PASS rows=66 page_transitions=11");
+    namespace cr=neptun_indicator::channel_readout;
+    namespace sc=neptun_indicator::screen;
+    namespace pv=neptun_indicator::presentation;
+    cr::Record cache=cr::empty();
+    if(cache.row.primary!=pv::unavailable||cache.quality!=sc::c::Quality::Unconfigured)return EXIT_FAILURE;
+    unsigned readout_cases=0;
+    for(unsigned i=0;i<65536;++i){
+        sc::ViewRecord v{};
+        v.record.identity={1,2,3,uint64_t(i)+1,UINT64_MAX-100000+i};
+        auto& r=v.record.row;
+        r.primary=static_cast<int16_t>(int(i)-32768);
+        r.secondary=static_cast<int16_t>(32767-int(i));
+        r.absolute=r.primary;r.primary_count=i%61;r.secondary_count=(i/61)%61;r.flags=uint8_t(i&7);
+        v.comparison=r.secondary;v.tone_hz=uint16_t(i);
+        v.quality=(i&8)?sc::c::Quality::Fresh:sc::c::Quality::Unconfigured;
+        v.primary_unit=(i&16)?sc::Unit::Dbfs:sc::Unit::RelativeDb;v.extra=uint8_t(i&63);
+        cr::project(cache,v);
+        const auto& c=cache.row;
+        if(cache.end_us!=v.record.identity.end_us||c.primary!=r.primary||c.secondary!=r.secondary||
+           c.absolute!=r.absolute||c.primary_count!=r.primary_count||c.secondary_count!=r.secondary_count||
+           c.flags!=r.flags||cache.comparison!=v.comparison||cache.tone_hz!=v.tone_hz||
+           cache.quality!=v.quality||cache.primary_unit!=v.primary_unit||cache.extra!=v.extra)return EXIT_FAILURE;
+        for(uint16_t rails:{uint16_t(0),uint16_t(1)}){
+            for(int d:{-1,0,1000,1001}){
+                const uint64_t now=d<0?cache.end_us-1:cache.end_us+unsigned(d);
+                const bool expected=(v.quality==sc::c::Quality::Fresh||rails)&&
+                    (now<v.record.identity.end_us||now-v.record.identity.end_us>1000);
+                if(cr::expired(cache,rails,now,1000)!=expected)return EXIT_FAILURE;
+                ++readout_cases;
+            }
+        }
+    }
+    cache=cr::empty();
+    if(cache.row.primary!=pv::unavailable||cr::expired(cache,0,UINT64_MAX,1))return EXIT_FAILURE;
+    std::printf("A08_CHANNEL_READOUT_HOST_PASS old=%zu new=%zu projection=65536 expiry=%u\n",sizeof(sc::ViewRecord),sizeof(cr::Record),readout_cases);
     for(int i=-32768;i<=32767;++i){
         char out[8];
         const auto code=static_cast<neptun_indicator::presentation::Db10>(i);

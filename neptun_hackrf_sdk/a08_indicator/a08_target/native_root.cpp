@@ -349,13 +349,13 @@ private:
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
         if(controller_.pending()||!mb::clear(shared_memory.bb_data.data,id)){fail_live();return false;}
         if(!publish){tuned_=false;return true;}
-        state.record=fresh?controller_.view():empty_record();
+        if(fresh)cr::project(state.record,controller_.view());else state.record=empty_record();
         state.rails=fresh?0:state.diag.rate?uint16_t(state.diag.rails):
             aa::overload_count(shared_memory.bb_data.data,512,id);
-        if(state.rails)state.record.record.identity.end_us=capture_begin_;
-        state.band=fresh?state.record.record.row.absolute:neptun_indicator::presentation::unavailable;
+        if(state.rails)state.record.end_us=capture_begin_;
+        state.band=fresh?state.record.row.absolute:neptun_indicator::presentation::unavailable;
         if(!image_idle()){fail_live();return false;}
-        const auto& row=state.record.record.row;
+        const auto& row=state.record.row;
         if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
             const uint32_t tick=chTimeNow();
             if(row.flags&neptun_indicator::presentation::PrimaryBar)state.peaks.avg.observe(row.primary_count,tick);
@@ -398,9 +398,8 @@ private:
         if(!clock_now(now)){fail_live();return;}
         // Display event only ages and renders. Recovery uses periodic local wake.
         for(size_t j=0;j<active_.count;++j){
-            const auto& state=runtime_[j];const auto& v=state.record;
-            if((v.quality==model::c::Quality::Fresh||state.rails)&&
-               (now<v.record.identity.end_us||now-v.record.identity.end_us>entries_[j].settings.max_age_us))
+            const auto& state=runtime_[j];
+            if(cr::expired(state.record,state.rails,now,entries_[j].settings.max_age_us))
                 clear_reading(j);
         }
         refresh_meters();

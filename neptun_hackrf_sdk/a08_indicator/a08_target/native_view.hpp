@@ -9,6 +9,7 @@
 namespace ui::external_app::neptun_indicator {
 namespace model=neptun_indicator::screen;
 namespace geom=neptun_indicator::layout;
+namespace cr=neptun_indicator::channel_readout;
 inline __attribute__((noipa)) void bank_prefix(char* line,unsigned bank){
     const unsigned n=bank+1;
     line[0]='P';line[1]=char(n==10?'1':'0');line[2]=char(n==10?'0':'0'+n);line[3]=' ';
@@ -23,7 +24,7 @@ struct Actions {
 class Meter final:public Widget {
 public:
     Meter():Widget(Rect{0,0,0,0}){}
-    void present(const model::ViewRecord& v,uint16_t rails=0,uint16_t peaks=0);
+    void present(const cr::Record& v,uint16_t rails=0,uint16_t peaks=0);
     void paint(Painter& p) override;
 private:
     model::Readout values_{};
@@ -36,9 +37,9 @@ public:
     std::string title() const override;
     void focus() override;
     void set_profile(std::string_view name,bool running,unsigned bank=10);
-    void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const model::ViewRecord& record,uint16_t rails=0,uint16_t peaks=0,bool automatic=false);
+    void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const cr::Record& record,uint16_t rails=0,uint16_t peaks=0,bool automatic=false);
     void clear(unsigned slot);
-    void update_meter(unsigned slot,const model::ViewRecord& record,uint16_t rails,uint16_t peaks){
+    void update_meter(unsigned slot,const cr::Record& record,uint16_t rails,uint16_t peaks){
         rows_[slot].meter.present(record,rails,peaks);
     }
 private:
