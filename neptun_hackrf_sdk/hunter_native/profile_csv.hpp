@@ -165,22 +165,22 @@ inline void event_markers(const Event* history,unsigned count,uint32_t session,
 // UI rows are bounded; no inferred modulation or coverage claim.
 inline bool row(const Event& e,char* out,size_t n){
     if(!valid_event(e)||!out)return false;
+    char f[9];if(!frequency_text(uint32_t(e.hz/1000u),f))return false;
     Line l(out,n);
-    const uint32_t khz=uint32_t(e.hz/1000u);
-    const unsigned frac=khz%1000u;
-    return l.decimal(khz/1000u)&&l.add('.')&&l.add(char('0'+frac/100u))&&
-           l.add(char('0'+(frac/10u)%10u))&&l.add(char('0'+frac%10u))&&
-           l.literal(" ")&&l.literal(shape_name(e.shape))&&l.add(' ')&&
-           (e.level==80||l.add('-'))&&l.decimal(80u-e.level)&&
-           l.literal(" +")&&l.decimal(unsigned(e.level)-e.background)&&
+    if(!l.literal(f)||!l.add(' '))return false;
+    const char* shape=shape_name(e.shape);
+    unsigned length=0;while(shape[length])++length;
+    if(!l.literal(shape))return false;
+    for(unsigned i=length;i<7;++i)if(!l.add(' '))return false;
+    const unsigned magnitude=80u-e.level;
+    if(!l.add(' ')||!l.add(' '))return false;
+    if(magnitude){
+        if(magnitude<10&&!l.add(' '))return false;
+        if(!l.add('-')||!l.decimal(magnitude))return false;
+    }else if(!l.literal("  0"))return false;
+    const unsigned excess=unsigned(e.level)-e.background;
+    return l.literal(" +")&&(excess>=10||l.add('0'))&&l.decimal(excess)&&
            (e.background!=0||l.add('*'))&&(e.level!=80||l.add('!'))&&l.add(0);
-}
-inline unsigned log_position(unsigned count,unsigned index,int direction){
-    if(!count)return 0;
-    if(index>=count)index=count-1;
-    if(direction>0)return index+1<count?index+1:index;
-    if(direction<0)return index?index-1:0;
-    return index;
 }
 template<class Sink>
 bool csv_row(const Event& e,Sink sink){

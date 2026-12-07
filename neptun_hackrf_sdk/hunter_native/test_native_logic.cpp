@@ -83,11 +83,11 @@ int main(){
     assert(!encode({1,2,16,16,30,ProfileKind(5),1000},data,sizeof data));
     assert(!encode({1,2,16,16,15,ProfileKind::Lab,123},data,sizeof data));
     char display[30];const Event example{7100000000ULL,1,42,3,Shape::Broad,1,p,20};
-    assert(row(example,display,sizeof display)&&std::string(display)=="7100.000 BROAD -38 +22");
+    assert(row(example,display,sizeof display)&&std::string(display)=="7100.000 BROAD    -38 +22");
     assert(!row(example,display,4));
-    assert(log_position(0,99,1)==0&&log_position(1,99,1)==0);
-    assert(log_position(32,31,1)==31&&log_position(32,0,-1)==0);
-    assert(log_position(32,15,-1)==14&&log_position(32,15,1)==16);
+    assert(bounded_position(99,0,1)==0&&bounded_position(99,1,1)==0);
+    assert(bounded_position(31,32,1)==31&&bounded_position(0,32,-1)==0);
+    assert(bounded_position(15,32,-1)==14&&bounded_position(15,32,1)==16);
     assert(!decode(data,sizeof data-1,q));
     auto bad=p;bad.delta_db=0;assert(!encode(bad,data,sizeof data));
     bad.delta_db=81;assert(!encode(bad,data,sizeof data));

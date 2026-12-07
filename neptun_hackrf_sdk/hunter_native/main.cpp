@@ -34,7 +34,7 @@ namespace ui::external_app::neptun_ui_lab {
 // Display-only fixed cells: settings and log have their own input surfaces.
 class StableText final:public Widget {
 public:
-    StableText(Rect r,const char* initial):Widget(r){set(initial);}
+    StableText(Rect r,const char* initial,Color fg=Color::cyan(),Color bg=Color::black()):Widget(r),fg_(fg),bg_(bg){set(initial);}
     void set(std::string_view s){
         char next[28];
         const size_t len=s.size()>sizeof next?sizeof next:s.size();
@@ -45,17 +45,21 @@ public:
         for(unsigned i=0;i<sizeof next;++i)cache_[i]=next[i];
         valid_=true;set_dirty();
     }
+    void palette(Color fg,Color bg){
+        if(fg_.v!=fg.v||bg_.v!=bg.v){fg_=fg;bg_=bg;set_dirty();}
+    }
     void paint(Painter& painter) override {
         const Rect r=screen_rect();const auto& font=style().font;
         const int cw=font.char_width(),lh=font.line_height();
         if(cw<=0||lh<=0||r.height()<lh)return;
         const unsigned width=unsigned(r.width()/cw);
         const unsigned n=width<sizeof cache_?width:sizeof cache_;
-        painter.draw_string(Point{r.left(),r.top()},font,Color::cyan(),Color::black(),std::string_view{cache_,n});
-        if(int(n)*cw<r.width())painter.fill_rectangle(Rect{r.left()+int(n)*cw,r.top(),r.width()-int(n)*cw,r.height()},Color::black());
+        painter.draw_string(Point{r.left(),r.top()},font,fg_,bg_,std::string_view{cache_,n});
+        if(int(n)*cw<r.width())painter.fill_rectangle(Rect{r.left()+int(n)*cw,r.top(),r.width()-int(n)*cw,r.height()},bg_);
     }
 private:
     char cache_[28]{};
+    Color fg_,bg_;
     bool valid_{false};
 };
 // Independent SET surface. Only stopped draft state is edited, never RX.
@@ -130,7 +134,7 @@ public:
             painter.draw_string(Point{r.left()+4,y+3},font,fg,bg,std::string_view{label,label_len});
             char data[12];unsigned len=0;
             if(i<3){char freq[9];if(hunter_bench::frequency_text(value,freq)){for(unsigned j=0;j<8;++j)data[j]=freq[j];len=8;}}
-            else if(i==6){const char* name=hunter_bench::profile_name(kind_);while(name[len]&&len<sizeof data){data[len]=name[len];++len;}}
+            else if(i==6){const char* name=hunter_bench::profile_name(kind_);while(len<sizeof data&&name[len]){data[len]=name[len];++len;}}
             else {hunter_bench::Line l(data,sizeof data);if(l.decimal(value))len=unsigned(l.size());}
             if(!len)continue;
             const int right=r.left()+228-int(len)*cw;
@@ -144,10 +148,14 @@ public:
     }
 private:
     uint32_t number(unsigned i)const{
-        if(i==0)return draft_.start_khz;if(i==1)return draft_.stop_khz;
-        if(i==2)return draft_.step_khz;if(i==3)return draft_.lna;
-        if(i==4)return draft_.vga;if(i==5)return delta_;
-        if(i==6)return uint8_t(kind_);return slot_;
+        if(i==0)return draft_.start_khz;
+        if(i==1)return draft_.stop_khz;
+        if(i==2)return draft_.step_khz;
+        if(i==3)return draft_.lna;
+        if(i==4)return draft_.vga;
+        if(i==5)return delta_;
+        if(i==6)return uint8_t(kind_);
+        return slot_;
     }
     void change(int d){
         if(!d)return;
@@ -207,7 +215,7 @@ public:
         for(unsigned i=0;i<hunter_bench::log_rows&&begin+i<count_;++i){
             char data[29];
             if(!hunter_bench::row(records_[begin+i],data,sizeof data))continue;
-            unsigned len=0;while(data[len]&&len<sizeof data-1)++len;
+            unsigned len=0;while(len<sizeof data-1&&data[len])++len;
             const unsigned limit=unsigned(r.width()/cw);if(len>limit)len=limit;
             const int y=r.top()+int(i*hunter_bench::log_row_height);
             const bool active=begin+i==index_&&has_focus();
@@ -338,13 +346,13 @@ private:
     SetupPanel settings_{draft_,draft_delta_db_,draft_kind_,draft_slot_};
     LogPanel log_panel_{history_,history_count_,log_index_};
     StableText panel_message_{{4,208,232,16},""};
-    StableText preview_header{{4,0,232,16},"n-HUNTER STOPPED"};
+    StableText preview_header{{4,0,232,16},"n-HUNTER STOPPED",Color::white(),Color::dark_cyan()};
     StableText range_{{4,17,232,16},""};
-    StableText frame_line{{4,104,232,16},"RF EVENTS / LAST SEEN"};
-    StableText event_{{4,121,232,16},"NO OBSERVATION"};
-    StableText row2_{{4,137,232,16},""};
-    StableText row3_{{4,153,232,16},""};
-    StableText row4_{{4,169,232,16},""};
+    StableText frame_line{{4,104,232,16},"MHz      SHAPE   dBFS +dB",Color::white(),Color::dark_cyan()};
+    StableText event_{{4,121,232,16},"NO OBSERVATION",Color::white()};
+    StableText row2_{{4,137,232,16},"",Color::white()};
+    StableText row3_{{4,153,232,16},"",Color::white()};
+    StableText row4_{{4,169,232,16},"",Color::white()};
     StableText status{{4,190,232,16},"RF OFF"};
     StableText note{{4,208,232,16},"MARKS: SESSION OBS"};
     StableText field_{{4,230,232,16},""};
@@ -408,10 +416,11 @@ void M4LabView::report(const char* message){
 }
 void M4LabView::refresh(){
     sync_run_button();
-    if(setup_){preview_header.set("SET / RF OFF");show_settings();return;}
-    if(log_view_){preview_header.set("LOG / HISTORY");show_log();return;}
+    if(setup_){preview_header.palette(Color::white(),Color::dark_cyan());preview_header.set("SET / RF OFF");show_settings();return;}
+    if(log_view_){preview_header.palette(Color::white(),Color::dark_cyan());preview_header.set("LOG MHz SHAPE dBFS +dB");show_log();return;}
     char range[]="0000.000..0000.000M";
     neptun_measure::format_range(range,channel_);range_.set(std::string_view{range});
+    preview_header.palette(live_running_?Color::green():Color::white(),Color::dark_cyan());
     preview_header.set(live_running_?"n-HUNTER ACTIVE":"n-HUNTER STOPPED");
     if(!live_running_){status.set("STOPPED / NOT LIVE");note.set("MARKS: SESSION OBS");}
     show_log_count();
@@ -483,10 +492,10 @@ void M4LabView::measure_live(){
     ++session_;log_index_=0;recent_count_=0;recent_total_=0;panorama.invalidate();show_recent();
     pass_started_=chTimeNow();timing_valid_=false;capture_ticks_=0;
     last_present_=pass_started_;presentation_pending_=false;last_bg_={0,hunter_bench::BackgroundState::Invalid};
-    preview_header.set("n-HUNTER ACTIVE");status.set("WAIT FOR FRAME");note.set("MARKS: SESSION OBS");sync_run_button();stop_button.focus();
+    preview_header.palette(Color::green(),Color::dark_cyan());preview_header.set("n-HUNTER ACTIVE");status.set("WAIT FOR FRAME");note.set("MARKS: SESSION OBS");sync_run_button();stop_button.focus();
 }
 void M4LabView::disable_live_radio(){
-    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;update_panorama();preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
+    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;update_panorama();preview_header.palette(Color::white(),Color::dark_cyan());preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
     if(!rx_enabled_)return;
     auto& rx=portapack::receiver_model;
     rx.disable();rx_enabled_=false;rx.set_target_frequency(saved_center_);
@@ -570,7 +579,7 @@ void M4LabView::show_row(StableText& label,const hunter_bench::Event* e){
 }
 void M4LabView::show_recent(){
     if(setup_||log_view_)return;
-    frame_line.set("MHz SHAPE dBFS +dB");
+    frame_line.set("MHz      SHAPE   dBFS +dB");
     show_row(event_,recent_count_>0?&recent_[0]:nullptr);
     show_row(row2_,recent_count_>1?&recent_[1]:nullptr);
     show_row(row3_,recent_count_>2?&recent_[2]:nullptr);
