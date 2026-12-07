@@ -9,7 +9,20 @@ struct General {
     uint8_t lna{16},vga{16},amp{},rate{},dc{},average{};
     uint16_t settle_ms{20},external_att_tenths{};
     uint8_t reference{},bank{},volume{50};
+#if defined(__ARM_ARCH_6M__)
+    struct DefaultTag {};
+    constexpr explicit General(DefaultTag) {}
+    __attribute__((noipa)) General();
+#endif
 };
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.general_defaults"),used))
+static constexpr General general_template{General::DefaultTag{}};
+inline __attribute__((noipa)) General::General():General(general_template){}
+#endif
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline bool valid_general(const General& g){
     return g.lna<=40&&g.lna%8==0&&g.vga<=62&&g.vga%2==0&&g.amp<=1&&
         g.rate<=2&&g.dc<=2&&g.average<=3&&g.settle_ms>=5&&g.settle_ms<=200&&
@@ -45,17 +58,25 @@ inline bool fill_slots(pe::Profile& p,const General& g){
     }
     return true;
 }
-// 24-byte versioned independent settings record. No raw C++ object layout.
-inline void encode_general(uint8_t (&b)[24],const General& g,uint32_t rev){
+// NIG1 wire bytes unchanged: 24-byte payload + 4-byte checksum.
+constexpr size_t general_bytes=28;
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline void encode_general(uint8_t (&b)[general_bytes],const General& g,uint32_t rev){
     b[0]='N';b[1]='I';b[2]='G';b[3]=1;private_codec::put32(b+4,rev);
     b[8]=g.lna;b[9]=g.vga;b[10]=g.amp;b[11]=g.rate;b[12]=g.dc;b[13]=g.average;
     b[14]=uint8_t(g.settle_ms);b[15]=uint8_t(g.settle_ms>>8);
     b[16]=uint8_t(g.external_att_tenths);b[17]=uint8_t(g.external_att_tenths>>8);
     b[18]=g.reference;b[19]=g.bank;b[20]=g.volume;b[21]=b[22]=b[23]=0;
+    private_codec::put32(b+24,private_codec::checksum(b,24));
 }
-// Use 28 bytes on disk; checksum covers the full 24-byte payload.
-inline bool decode_general(const uint8_t (&b)[24],General& g,uint32_t& rev){
-    if(b[0]!='N'||b[1]!='I'||b[2]!='G'||b[3]!=1||b[21]||b[22]||b[23])return false;
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool decode_general(const uint8_t (&b)[general_bytes],General& g,uint32_t& rev){
+    if(b[0]!='N'||b[1]!='I'||b[2]!='G'||b[3]!=1||b[21]||b[22]||b[23]||
+       private_codec::get32(b+24)!=private_codec::checksum(b,24))return false;
     rev=private_codec::get32(b+4);if(!rev)return false;
     General t{};t.lna=b[8];t.vga=b[9];t.amp=b[10];t.rate=b[11];t.dc=b[12];t.average=b[13];
     t.settle_ms=uint16_t(b[14]|uint16_t(b[15])<<8);
@@ -71,8 +92,8 @@ public:
     bool load_general(General& g){
         bool found=false;unsigned missing=0;
         for(unsigned slot=0;slot<2;++slot){
-            General t{};uint32_t rev=0;
-            if(read_general(slot,t,rev,missing)&&(!found||rev>general_revision_)){
+            General t{};uint32_t rev=0;uint8_t b[general_bytes];
+            if(read_general(slot,b,missing)&&decode_general(b,t,rev)&&(!found||rev>general_revision_)){
                 g=t;general_revision_=rev;general_slot_=slot;found=true;
             }
         }
@@ -81,14 +102,12 @@ public:
     bool save_general(const General& g){
         if(fault_||!general_writable_||!valid_general(g)||general_revision_==UINT32_MAX)return false;
         const unsigned slot=general_slot_^1u;const uint32_t rev=general_revision_+1;
-        uint8_t b[24],sum[4];encode_general(b,g,rev);private_codec::put32(sum,private_codec::checksum(b,sizeof b));
+        uint8_t b[general_bytes],verify[general_bytes];encode_general(b,g,rev);
         if(f_open(&file_,general_path(slot),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
-        const bool written=write(&file_,b,sizeof b)&&write(&file_,sum,sizeof sum)&&f_sync(&file_)==FR_OK;
+        const bool written=write(&file_,b,sizeof b)&&f_sync(&file_)==FR_OK;
         if(!close()||!written)return false;
-        General check{};uint32_t actual=0;unsigned missing=0;
-        if(!read_general(slot,check,actual,missing)||actual!=rev)return false;
-        uint8_t verify[24];encode_general(verify,check,actual);
-        if(std::memcmp(b,verify,sizeof b))return false;
+        unsigned missing=0;
+        if(!read_general(slot,verify,missing)||std::memcmp(b,verify,sizeof b))return false;
         general_revision_=rev;general_slot_=slot;return true;
     }
     bool load(pe::Profile& active,pe::Entry* scratch_entries){
@@ -137,13 +156,11 @@ private:
     const TCHAR* general_path(unsigned slot)const{
         return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN_INDICATOR_CFG_B.BIN":u"/NEPTUN_INDICATOR_CFG_A.BIN");
     }
-    bool read_general(unsigned slot,General& g,uint32_t& rev,unsigned& missing){
+    __attribute__((noipa)) bool read_general(unsigned slot,uint8_t (&b)[general_bytes],unsigned& missing){
         if(fault_)return false;
         const auto result=f_open(&file_,general_path(slot),FA_READ);
         if(result!=FR_OK){if(result==FR_NO_FILE)++missing;return false;}
-        uint8_t b[24],sum[4];
-        const bool ok=f_size(&file_)==28&&read(&file_,b,sizeof b)&&read(&file_,sum,sizeof sum)&&
-            private_codec::get32(sum)==private_codec::checksum(b,sizeof b)&&decode_general(b,g,rev);
+        const bool ok=f_size(&file_)==sizeof b&&read(&file_,b,sizeof b);
         return close()&&ok;
     }
     bool close(){if(f_close(&file_)==FR_OK)return true;fault_=true;return false;}

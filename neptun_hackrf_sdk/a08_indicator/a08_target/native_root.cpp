@@ -398,7 +398,8 @@ private:
         if(active_.count!=neptun_indicator::native_storage::channel_slots){set_profile("LEGACY >6 / F16",false,storage_.bank());return;}
         if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
         const ProfileActions actions{this,stopped,finished};
-        const ConfigActions config{editor_bank,save_general,current_bank};
+        __attribute__((section(".rodata.ui.external_app.neptun_indicator.config_actions"),used))
+        static const ConfigActions config{editor_bank,save_general,current_bank};
         show_owned(nav_,new ConfigMenu(nav_,editor_,active_,actions,index,diagnostics_,last_band_,noise_,settings,overview,general_,config));
     }
     void dispatch_request(Command c,unsigned slot){

@@ -112,6 +112,16 @@ int main(){
     ns::General defaults{};assert(!ten.load_general(defaults));
     defaults.lna=32;defaults.vga=26;defaults.external_att_tenths=300;defaults.bank=9;defaults.volume=71;
     assert(ten.save_general(defaults));const auto config_old=files[20];
+    assert(config_old.size()==ns::general_bytes);
+    const uint8_t expected[24]={'N','I','G',1,1,0,0,0,32,26,0,0,0,0,20,0,44,1,0,9,71,0,0,0};
+    assert(std::memcmp(config_old.data(),expected,sizeof expected)==0);
+    uint8_t packet[ns::general_bytes];ns::encode_general(packet,defaults,1);
+    assert(std::memcmp(config_old.data(),packet,sizeof packet)==0);
+    ns::General unchanged{};uint32_t rev=0;
+    for(size_t i=0;i<sizeof packet;++i){
+        packet[i]^=1;assert(!ns::decode_general(packet,unchanged,rev));packet[i]^=1;
+    }
+    assert(ns::decode_general(packet,unchanged,rev)&&rev==1&&unchanged.bank==9);
     for(size_t cut=0;cut<28;++cut){
         ns::Store t;ns::General g{};assert(t.load_general(g)&&g.bank==9&&g.lna==32);
         g.bank=2;budget=cut;assert(!t.save_general(g));assert(files[20]==config_old);budget=std::numeric_limits<size_t>::max();

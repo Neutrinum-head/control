@@ -60,7 +60,7 @@ class ConfigMenu final:public LocalRoot {
 public:
     ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
            const rd::Stats* diag,const int16_t* band,const cal::Noise* noise,bool settings,bool overview,
-           const ns::General& general,ConfigActions config)
+           const ns::General& general,const ConfigActions& config)
       :nav_(nav),editor_(editor),active_(active),actions_(actions),index_(index),page_index_(settings?0:overview?7:6),diag_(diag),band_(band),noise_(noise),
        settings_(settings),general_(general),config_(config){
         if(!editor_.draft()->count&&!settings_)page_index_=7;
@@ -88,7 +88,7 @@ private:
     size_t index_{};unsigned page_index_{};uint32_t calibrated_{};
     std::string input_;uint8_t pending_{255};bool input_error_{};
     const rd::Stats* diag_;const int16_t* band_;const cal::Noise* noise_;
-    bool settings_{},changed_{},general_changed_{};ns::General general_{};ConfigActions config_{};
+    bool settings_{},changed_{},general_changed_{};ns::General general_;const ConfigActions& config_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
     LocalButton header_,labels_[6],values_[6],prev_,next_,page_,apply_,cancel_;
@@ -112,6 +112,40 @@ private:
         char s[8];neptun_indicator::local_format::decimal(x,s);b.set_text(s);
     }
     pe::Entry& item(){return editor_.draft()->entries[index_];}
+    // RF defaults and channel fields have identical legal encodings. This
+    // single function handles both read and signed encoder update.
+    __attribute__((noipa)) unsigned rf_value(unsigned n,int delta){
+        if(n==2){
+            const bool on=settings_?general_.amp!=0:item().amp;
+            if(delta){if(settings_)general_.amp=uint8_t(!on);else item().amp=!on;}
+            return delta?!on:on;
+        }
+        if(n==5){
+            auto& v=settings_?general_.settle_ms:item().settle_ms;
+            if(delta)v=uint16_t(5*bounded(v/5,delta,1,40));
+            return v;
+        }
+        uint8_t* p=nullptr;unsigned step=1,count=3;
+        if(n==0){p=settings_?&general_.lna:&item().lna;step=8;count=6;}
+        else if(n==1){p=settings_?&general_.vga:&item().vga;step=2;count=32;}
+        else if(n==3)p=settings_?&general_.rate:&item().rf.rate;
+        else if(n==4)p=settings_?&general_.dc:&item().rf.dc;
+        else if(n==10){p=settings_?&general_.average:&item().rf.average;count=4;}
+        if(!p)return 0;
+        if(delta)*p=uint8_t(step*wrap(*p/step,delta,count));
+        return *p;
+    }
+    __attribute__((noipa)) void show_rf(unsigned n,LocalButton& b){
+        const unsigned v=rf_value(n,0);
+        if(n==2)b.set_text(v?"ON":"OFF");
+        else if(n==4)b.set_text(v==0?"AUTO":v==1?"OFF":"OFFSET");
+        else number(b,n==3?20u>>v:n==10?1u<<v:v);
+    }
+    __attribute__((noipa)) void edit_rf(unsigned n,int delta){
+        rf_value(n,delta);
+        if(settings_)general_changed_=true;else changed_=true;
+        refresh();
+    }
     bool same_measurement(size_t j)const{
         if(j>=active_.count||j>=editor_.draft()->count)return false;
         const auto& a=active_.entries[j];const auto& b=editor_.draft()->entries[j];
@@ -126,6 +160,7 @@ private:
         auto& e=item();auto& s=e.settings;const auto& d=diag_[index_];
         const bool edit=n<=5||n==10||(n>=12&&n<=17)||n==33;
         b.set_focusable(edit);
+        if(n<=5||n==10){show_rf(n,b);return;}
         if(n>=18&&!same_measurement(index_)){b.set_text(n==33?"RF CHANGED":"---");return;}
         if(n>=30){const auto& z=noise_[index_];
             if(n==30||n==31){decimal(b,z.count?(n==30?z.avg:z.act):neptun_indicator::presentation::unavailable);}
@@ -137,14 +172,8 @@ private:
         if(n>=12&&n<=15){const auto& scale=n<14?s.avg_scale:s.act_scale;decimal(b,int16_t(std::round(10*((n&1)?cal::high(scale):scale.low))));return;}
         if(n==16){decimal(b,int16_t(s.tone_scale.squelch*10));return;}
         switch(n){
-        case 0:number(b,e.lna);break;case 1:number(b,e.vga);break;
-        case 2:b.set_text(e.amp?"ON":"OFF");break;
-        case 3:number(b,bp::sample_rate(e.rf)/1000000);break;
-        case 4:b.set_text(e.rf.dc==0?"AUTO":e.rf.dc==1?"OFF":"OFFSET");break;
-        case 5:number(b,e.settle_ms);break;
         case 6:b.set_text("2048");break;case 7:b.set_text("IIR LP4");break;
         case 8:b.set_text("AUTO SDK");break;case 9:number(b,2u<<e.rf.rate);break;
-        case 10:number(b,bp::blocks(e.rf));break;
         case 11:{
             const uint64_t width=s.range.stop-s.range.start;
             const auto rf=bp::effective(width,e.rf);
@@ -223,14 +252,9 @@ private:
     void general_row(unsigned i){
         auto& b=values_[i];b.set_focusable(true);
         if(page_index_==0){
-            labels_[i].set_text(label(i));
-            if(i==0)number(b,general_.lna);else if(i==1)number(b,general_.vga);
-            else if(i==2)b.set_text(general_.amp?"ON":"OFF");
-            else if(i==3)number(b,20u>>general_.rate);
-            else if(i==4)b.set_text(general_.dc==0?"AUTO":general_.dc==1?"OFF":"OFFSET");
-            else number(b,general_.settle_ms);
+            labels_[i].set_text(label(i));show_rf(i,b);
         }else{
-            if(i==0){labels_[i].set_text("AVERAGE BLOCKS");number(b,1u<<general_.average);}
+            if(i==0){labels_[i].set_text(label(10));show_rf(10,b);}
             else if(i==1){labels_[i].set_text("EXTERNAL ATT dB");decimal(b,int16_t(general_.external_att_tenths));}
             else if(i==2){labels_[i].set_text("CAL REFERENCE");b.set_text(general_.reference?"ATT INPUT":"RX INPUT");}
             else if(i==3){labels_[i].set_text("VOLUME");number(b,general_.volume);}
@@ -239,21 +263,11 @@ private:
         }
     }
     void general_action(unsigned i,int delta){
-        if(page_index_==0){
-            if(i==0)general_.lna=uint8_t(8*wrap(general_.lna/8,delta,6));
-            else if(i==1)general_.vga=uint8_t(2*wrap(general_.vga/2,delta,32));
-            else if(i==2)general_.amp^=1;
-            else if(i==3)general_.rate=uint8_t(wrap(general_.rate,delta,3));
-            else if(i==4)general_.dc=uint8_t(wrap(general_.dc,delta,3));
-            else if(i==5)general_.settle_ms=uint16_t(5*bounded(general_.settle_ms/5,delta,1,40));
-            else return;
-        }else{
-            if(i==0)general_.average=uint8_t(wrap(general_.average,delta,4));
-            else if(i==1)general_.external_att_tenths=uint16_t(bounded(general_.external_att_tenths,delta,0,1000));
-            else if(i==2)general_.reference^=1;
-            else if(i==3)general_.volume=uint8_t(bounded(general_.volume,delta,0,99));
-            else return;
-        }
+        if(page_index_==0||i==0){edit_rf(page_index_==0?i:10,delta);return;}
+        if(i==1)general_.external_att_tenths=uint16_t(bounded(general_.external_att_tenths,delta,0,1000));
+        else if(i==2)general_.reference^=1;
+        else if(i==3)general_.volume=uint8_t(bounded(general_.volume,delta,0,99));
+        else return;
         general_changed_=true;refresh();
     }
     void change_profile(int delta){
@@ -329,6 +343,7 @@ private:
         if(!has_channel())return;
         auto& e=item();auto& s=e.settings;
         const unsigned n=!settings_&&page_index_==0&&id==4?10:6*page_index_+id;
+        if(n<=5||n==10){edit_rf(n,delta);return;}
         if(n>=12&&n<=15){
             auto& scale=n<14?s.avg_scale:s.act_scale;
             const double lo=scale.low,hi=cal::high(scale);
@@ -338,17 +353,8 @@ private:
         }
         if(n==16){s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);changed_=true;refresh();return;}
         if(n==33){if(index_>=32||!same_measurement(index_)||!noise_[index_].apply(s))header_.set_text("CAL NOT READY");else{calibrated_|=1u<<index_;refresh();}return;}
-        switch(n){
-        case 0:e.lna=uint8_t(8*wrap(e.lna/8,delta,6));break;
-        case 1:e.vga=uint8_t(2*wrap(e.vga/2,delta,32));break;
-        case 2:e.amp=!e.amp;break;
-        case 3:e.rf.rate=uint8_t(wrap(e.rf.rate,delta,3));break;
-        case 4:e.rf.dc=uint8_t(wrap(e.rf.dc,delta,3));break;
-        case 5:e.settle_ms=uint16_t(5*bounded(e.settle_ms/5,delta,1,40));break;
-        case 10:e.rf.average=uint8_t(wrap(e.rf.average,delta,4));break;
-        case 17:s.audio=!s.audio;break;
-        default:return;
-        }
+        if(n!=17)return;
+        s.audio=!s.audio;
         changed_=true;refresh();
     }
 };
