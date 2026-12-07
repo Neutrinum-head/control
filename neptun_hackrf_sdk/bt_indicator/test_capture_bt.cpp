@@ -25,6 +25,9 @@ int main(){
     const IQ8 saved=data[0];
     data[0]={127,0};r=measure();assert(r.clipped&&!r.hits);
     data[0]=saved;r=measure();assert(r.hits==first.hits&&r.sum==first.sum&&r.peak==first.peak);
+    // Low amplitude test, same known synthetic lab waveform.
+    for(auto& x:data){x.i=static_cast<int8_t>(std::lround(x.i/10.0));x.q=static_cast<int8_t>(std::lround(x.q/10.0));}
+    r=measure();assert(r.hits==1&&!r.clipped&&r.sum>0&&r.sum<first.sum);
     for(auto& x:data)x={0,0};
     r=measure();assert(!r.hits&&!r.clipped);
     uint8_t buf[512]{};
