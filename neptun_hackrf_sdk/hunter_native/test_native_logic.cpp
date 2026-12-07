@@ -136,5 +136,21 @@ int main(){
     assert(marks[0]==46);
     event_markers(records,3,3,6000000,7100000,marks);
     for(auto mark:marks)assert(mark==0);
+    assert(panel_row(0,0,setup_rows,setup_row_height)==0);
+    assert(panel_row(231,183,setup_rows,setup_row_height)==7);
+    assert(panel_row(232,183,setup_rows,setup_row_height)==8);
+    assert(panel_row(0,184,setup_rows,setup_row_height)==8);
+    assert(panel_row(0,-1,setup_rows,setup_row_height)==8);
+    assert(panel_row(0,153,log_rows,log_row_height)==6);
+    assert(panel_row(0,154,log_rows,log_row_height)==7);
+    assert(bounded_position(0,8,-1)==0&&bounded_position(7,8,1)==7);
+    assert(bounded_position(2,8,3)==5&&bounded_position(4,8,-3)==1);
+    assert(bounded_position(4,8,INT32_MIN)==0&&bounded_position(1,8,INT32_MAX)==7);
+    assert(digit_step(7,0)==1000000&&digit_step(7,3)==1000&&digit_step(7,6)==1);
+    assert(digit_step(4,0)==1000&&digit_step(4,3)==1&&digit_step(7,7)==0);
+    char freq[9];assert(frequency_text(7100000,freq)&&std::string(freq)=="7100.000");
+    assert(frequency_text(89000,freq)&&std::string(freq)=="0089.000");
+    assert(frequency_text(1,freq)&&std::string(freq)=="0000.001");
+    assert(!frequency_text(7100001,freq));
     std::cout<<"HUNTER_NATIVE_LOGIC_HOST_PASS\n";
 }

@@ -102,6 +102,32 @@ inline const char* shape_name(Shape s){
     if(s==Shape::Broad)return "BROAD";
     return "UNKNOWN";
 }
+// Native SET/LOG input geometry. All coordinates local to their panels.
+// One immutable mapping for rendering and touch, no overlapping row targets.
+constexpr unsigned setup_rows=8,setup_row_height=23,log_rows=7,log_row_height=22;
+inline unsigned panel_row(int x,int y,unsigned rows,unsigned height){
+    return x>=0&&x<232&&y>=0&&height&&unsigned(y)/height<rows
+        ?unsigned(y)/height:rows;
+}
+inline unsigned bounded_position(unsigned current,unsigned count,int delta){
+    if(!count)return 0;
+    if(current>=count)current=count-1;
+    if(delta>0){unsigned d=unsigned(delta);return d>=count-current?count-1:current+d;}
+    if(delta<0){unsigned d=unsigned(-(delta+1))+1u;return d>current?0:current-d;}
+    return current;
+}
+inline unsigned digit_step(unsigned digits,unsigned index){
+    if(!digits||digits>7||index>=digits)return 0;
+    unsigned step=1;
+    for(unsigned i=index+1;i<digits;++i)step*=10u;
+    return step;
+}
+inline bool frequency_text(uint32_t khz,char (&out)[9]){
+    if(khz>7100000u)return false;
+    out[8]=0;out[4]='.';
+    for(int i=7;i>=0;--i){if(i==4)continue;out[i]=char('0'+khz%10u);khz/=10u;}
+    return true;
+}
 // Fixed-width display cells and incremental bar update geometry.
 // All lengths count pixels upward from the plot's bottom row.
 inline bool padded_cell(const char* input,size_t length,char* output,size_t width){
