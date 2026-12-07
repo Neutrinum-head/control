@@ -74,7 +74,7 @@ public:
 private:
     NavigationView& nav_;pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
     size_t index_{};unsigned page_index_{};uint32_t calibrated_{};
-    std::string input_;uint8_t pending_{255};
+    std::string input_;uint8_t pending_{255};bool input_error_{};
     const rd::Stats* diag_;const int16_t* band_;const cal::Noise* noise_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
@@ -160,7 +160,7 @@ private:
             else {int64_t hz=0;ok=pe::parse_hz(input_,hz)&&hz>=0&&hz<=7000000000LL;if(ok)set_frequency(field,hz);}
         }
         input_.clear();
-        if(!ok)header_.set_text("INVALID INPUT");
+        if(!ok)input_error_=true;
     }
     void prompt(unsigned field,bool exact=false){
         if(field&&!has_channel())return;
@@ -204,7 +204,8 @@ private:
     void refresh(){
         const auto* draft=editor_.draft();if(!draft)return;
         if(index_>=draft->count)index_=0;
-        header_.set_text(draft->count?item().name.text():draft->name.text());
+        header_.set_text(input_error_?std::string_view("INVALID INPUT"):draft->count?item().name.text():draft->name.text());
+        input_error_=false;
         page_.set_text(page_index_==0?"RF >":page_index_==1?"DSP >":page_index_==2?"SCALE >":page_index_==3?"LAST DIAG >":page_index_==4?"TIMING >":page_index_==5?"CAL >":page_index_==6?"CHANNEL >":"PROFILE >");
         for(unsigned i=0;i<6;++i){
             if(page_index_==6)identity_row(i);

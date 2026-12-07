@@ -278,7 +278,9 @@
     "abc19bba9ff4d61d533f277b319a64859cbbcb66b3f196c06e0be7c54d42c3d5": "Exact BasebandProcessor::on_message signature, dispatch only from stock EventDispatcher. No global ISR or callback replacement; verify full native compile/link and ownership teardown.",
     "9cc3f59955ca847d2104a8ddcd4a7604d81b6a490bd5cdb14d4b01879b901674": "Exact pinned SDK FrequencyKeypadView::on_changed; navigation owns keypad, parent NativeProfile remains alive below it; callback only edits selected draft field and refreshes draft, validates frequency bounds, no RX access or persistent mutation. Verify native import/placement and actual keypad cancellation/return on hardware.",
     "be8729c632d1ac3be2d4cbae09ef947b7731f97a8cd737ba33fb3bbc3e83b269": "Two bounded SET switches for show_value and action; label lookup now fixed-width explicit app-owned bytes. Both functions disable jump tables and tree switch conversion. Action edits stopped draft only, same guarded editor completion. Full prelink required, no section waiver.",
-    "64328bdfad90a07840955a36b91a57923d888c603dd149902b0f64f971991826": "Exact SDK View title override, static title, no resource acquisition.",
-    "4c994a5e809c7eb97dd35b9846f4882aa6626fa5009fdbd2a87dc18e15234b8f": "Exact SDK View focus override, standard focus to CANCEL after attach, no constructor focus or key interception."
+    "410ba7b291fdedc17d56f90de78442125c171dc3a007a6c9f988bc9898e21889": "Two bounded six-row identity/management switches, both explicitly no-jump-tables and no-tree-switch-conversion; only labels and draft fields, no new external resources. Final native section audit required.",
+    "332102a7c223de70d575890bd85581c502a0c20681d50b546ff406bc681a66b3": "Exact existing SDK View title override, static title string; native vtable and placement checks unchanged.",
+    "3f1bc70fbb921001087094052d2732185afbf5e1bbed2e2bdc4eb783dbf4df95": "Exact SDK focus override handles returned parent-owned input, updates same draft and focuses CANCEL only after attach; no RF or resources, same navigation owner.",
+    "ef1bfb959d72581539955f060a2ffe7160cff9719f186c6cef0e321d028688c8": "Existing FrequencyKeypadView callback API, parent ConfigMenu remains in navigation stack, field captured by value, checked frequency range, only modifies stopped draft. No ownership or CORE changes."
   }
 }
