@@ -20,7 +20,8 @@ using channel::Snapshot;
 __attribute__((noipa))
 #endif
 inline Bar led_fresh(Level l,const Scale& s){
-    if(!l.valid||std::isnan(l.db)||l.db==std::numeric_limits<double>::infinity()||
+    if(!l.valid||(!settings_validation::finite(l.db)&&
+       compact_math::bits(l.db)!=0xfff0000000000000ULL)||
        !settings_validation::scale(s))return {};
     const double x=std::clamp<double>((l.db-s.low)/s.step,0.0,double(s.segments));
     return {true,uint32_t(x+0.5)};
@@ -98,7 +99,7 @@ private:
         // uint32_t (<= 2097136) and in binary64, with no software dmul.
         const double q4n=double(m.moments.count*16u);
         const double envelope=double(m.moments.sum_q4)/q4n;
-        const double sd=std::sqrt(double(variance))/q4n;
+        const double sd=compact_math::sqrt_uint_restoring(variance)/q4n;
         const double change=continuous?std::abs(envelope-previous_envelope_):0;
         const double activity=std::max(sd,change);
         avg_=continuous?compact_math::follow(avg_,raw,m.observed_seconds,settings_.response.avg):raw;

@@ -357,6 +357,7 @@ int main(){
     unsigned sqrt_checks=0;
     auto sqrt_case=[&](uint64_t x){
         assert(cm::bits(cm::sqrt_uint(x))==cm::bits(std::sqrt(double(x))));
+        assert(cm::bits(cm::sqrt_uint_restoring(x))==cm::bits(std::sqrt(double(x))));
         ++sqrt_checks;
     };
     // Exhaustive ADC domain and small integer moments.
@@ -426,6 +427,22 @@ int main(){
             ++f8_checks;
         }
     }
+    // Original F8 dBFS math, including signed zero and invalid input.
+    unsigned dbfs_checks=0;
+    auto dbfs_case=[&](double x){
+        const Level a=(!std::isfinite(x)||x<0)?Level{}:
+            Level{true,x==0?-std::numeric_limits<double>::infinity():10*cm::log10(x/full_scale_power)};
+        const auto b=cm::dbfs(x);
+        assert(a.valid==b.valid&&cm::bits(a.db)==cm::bits(b.db));
+        ++dbfs_checks;
+    };
+    for(double x:endpoints)dbfs_case(x);
+    for(unsigned k=0;k<65536;++k){
+        rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;
+        dbfs_case(cm::number(rng));
+    }
+    std::printf("A08_M4_F9_RESTORING_SQRT_REFERENCE_PASS checks=%u\n",sqrt_checks);
+    std::printf("A08_M4_F9_DBFS_REFERENCE_PASS checks=%u\n",dbfs_checks);
     std::printf("A08_M4_F8_SHARED_VALIDATION_REFERENCE_PASS checks=%u\n",f8_checks);
     std::printf("A08_M4_F7_POLICY_REFERENCE_PASS checks=%u\n",policy_checks);
     std::printf("A08_M4_F6_BOUNDED_SQRT_REFERENCE_PASS checks=%u\n",sqrt_checks);

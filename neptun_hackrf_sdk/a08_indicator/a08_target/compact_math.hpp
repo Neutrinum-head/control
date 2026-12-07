@@ -98,10 +98,31 @@ NEPTUN_MATH_SHARED inline double sqrt_uint(uint64_t n){
     if(rem>root)++root;
     return number((uint64_t(e/2+1023u)<<52)+(root-0x0010000000000000ULL));
 }
+// Exact restoring integer square root of the rounded binary64 input.
+// Consume the 106-bit normalized radicand as 53 pairs: 54 mantissa
+// bits (including leading zero if needed), then 52 zero bits.
+// root and remainder fit in uint64_t throughout. No binary32 conversion.
+NEPTUN_MATH_SHARED inline double sqrt_uint_restoring(uint64_t n){
+    if(!n)return 0;
+    const uint64_t u=bits(double(n));
+    unsigned e=unsigned((u>>52)&2047u)-1023u;
+    uint64_t m=(u&0x000fffffffffffffULL)|0x0010000000000000ULL;
+    if(e&1u){m<<=1;--e;}
+    uint64_t stream=m<<10,root=0,rem=0;
+    for(unsigned i=0;i<53;++i){
+        rem=(rem<<2)|(stream>>62);
+        stream<<=2;
+        const uint64_t trial=(root<<2)|1u;
+        root<<=1;
+        if(rem>=trial){rem-=trial;++root;}
+    }
+    if(rem>root)++root;
+    return number((uint64_t(e/2+1023u)<<52)+(root-0x0010000000000000ULL));
+}
 #undef NEPTUN_MATH_SHARED
 inline Level dbfs(double p){
-    if(!std::isfinite(p)||p<0)return {};
-    return {true,p==0?-std::numeric_limits<double>::infinity():10*compact_math::log10(p/full_scale_power)};
+    if(!settings_validation::nonnegative(p))return {};
+    return {true,(bits(p)&0x7fffffffffffffffULL)==0?-std::numeric_limits<double>::infinity():10*compact_math::log10(p/full_scale_power)};
 }
 inline double follow(double previous,double value,double dt,Response r){
     const double tau=value>previous?r.attack:r.release;
