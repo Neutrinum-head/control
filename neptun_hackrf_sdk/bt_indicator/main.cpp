@@ -224,7 +224,8 @@ public:
     std::string title() const override {return "n-BT";}
     void focus() override {start_button.focus();}
 private:
-    static constexpr uint32_t live_fs=20000000u;
+    bool fpga_rate_=false;
+    uint32_t live_fs()const{return fpga_rate_?4000000u:20000000u;}
     LabState state_{LabState::Cold};
     bool owned_=false,live_running_=false,live_quiet_=false,rx_enabled_=false;
     bool settling_=false,setup_=false;
@@ -240,8 +241,8 @@ private:
     ReceiverModel::Mode saved_mode_{ReceiverModel::Mode::SpectrumAnalysis};
     uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
     bool saved_amp_{false};
-    int mode_delta_=0,lna_delta_=0,vga_delta_=0;
-    Text preview_header{{4,0,232,16},"BLE RF MONITOR / F7"};
+    int mode_delta_=0,lna_delta_=0,vga_delta_=0,rate_delta_=0;
+    Text preview_header{{4,0,232,16},"F8 / 20M LEGACY"};
     QuietText frame_line{{4,16,232,16},"RX 000000 / SYNC 000000",250u};
     QuietText frequency{{4,32,232,16},"AUTO / ALL 40 CENTERS",100u};
     QuietText status{{4,48,232,16},"RF OFF",100u};
@@ -257,6 +258,7 @@ private:
     EncoderField vga_field{{164,250,72,26},"VGA 20",&vga_delta_};
     Button start_button{{4,278,72,26},"START"};
     Button stop_button{{4,278,72,26},"STOP"};
+    EncoderField rate_field{{82,278,78,26},"20M",&rate_delta_};
     Button exit_button{{164,278,72,26},"EXIT"};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
     bool channel_empty() const {return neptun_spectrum::empty(shared_memory.bb_data.data);}
@@ -343,7 +345,7 @@ private:
 };
 M4LabView::M4LabView(NavigationView& nav){
     add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&identification,&rf_peak_text,&gains,
-                  &mode_field,&lna_field,&vga_field,&start_button,&stop_button,&exit_button});
+                  &mode_field,&lna_field,&vga_field,&start_button,&stop_button,&rate_field,&exit_button});
     start_button.on_select=[this](Button&){start();};
     stop_button.on_select=[this](Button&){stop();};
     exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
@@ -366,6 +368,7 @@ void M4LabView::sync_run_button(){
     mode_field.hidden(live_running_);
     lna_field.hidden(live_running_);
     vga_field.hidden(live_running_);
+    rate_field.hidden(live_running_);
 }
 void M4LabView::setup_refresh(){
     if(!mode_){frequency.set("AUTO / ALL 40 CENTERS");mode_field.set_text("AUTO40");}
@@ -380,20 +383,23 @@ void M4LabView::setup_refresh(){
     char l[]="LNA 00";char v[]="VGA 00";
     l[4]=g[4];l[5]=g[5];v[4]=g[13];v[5]=g[14];
     lna_field.set_text(l);vga_field.set_text(v);
+    rate_field.set_text(fpga_rate_?"4M FPGA":"20M");
+    preview_header.set(fpga_rate_?"F8 / 4M FPGA":"F8 / 20M LEGACY");
 }
 void M4LabView::apply_encoder(){
-    if(live_running_||state_==LabState::Error){mode_delta_=lna_delta_=vga_delta_=0;return;}
-    if(!mode_delta_&&!lna_delta_&&!vga_delta_)return;
+    if(live_running_||state_==LabState::Error){mode_delta_=lna_delta_=vga_delta_=rate_delta_=0;return;}
+    if(!mode_delta_&&!lna_delta_&&!vga_delta_&&!rate_delta_)return;
+    if(rate_delta_%2)fpga_rate_=!fpga_rate_;
     const int m=(int(mode_)+mode_delta_)%5;mode_=unsigned(m<0?m+5:m);
     const int l=int(lna_)+8*lna_delta_,v=int(vga_)+2*vga_delta_;
     lna_=uint8_t(l<0?0:l>40?40:l);vga_=uint8_t(v<0?0:v>62?62:v);
-    mode_delta_=lna_delta_=vga_delta_=0;
+    mode_delta_=lna_delta_=vga_delta_=rate_delta_=0;
     setup_refresh();
 }
 void M4LabView::tune(){
     auto& rx=portapack::receiver_model;
     rx.set_target_frequency(center());
-    if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs){live_fault();return;}
+    if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs()){live_fault();return;}
     char freq[]="RF 0000 MHz / SCAN";
     unsigned mhz=2402u+index_*2u;
     for(int k=6;k>=3;--k){freq[k]=char('0'+mhz%10u);mhz/=10u;}
@@ -416,7 +422,7 @@ void M4LabView::start(){
         owned_=true;live_quiet_=true;
     }
     rx.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
-    rx.set_sampling_rate(live_fs);rx.set_baseband_bandwidth(12000000u);
+    rx.set_sampling_rate(live_fs());rx.set_baseband_bandwidth(12000000u);
     rx.set_rf_amp(false);rx.set_lna(lna_);rx.set_vga(vga_);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;live_running_=true;state_=LabState::Live;
     has_hit_=false;peak_=99;observed_=0;captures_=0;render_counts();
@@ -450,7 +456,7 @@ void M4LabView::sample(){
     settling_=false;
     if(!owned_||!live_quiet_||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
     const auto& rx=portapack::receiver_model;
-    if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs){live_fault();return;}
+    if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs()){live_fault();return;}
     const auto batch_started=chTimeNow();
     uint32_t hits=0,sum=0,batch_peak=0;
     bool clip=false,gap=false,rf_seen=false;
@@ -460,7 +466,7 @@ void M4LabView::sample(){
         if(k&&chTimeNow()-batch_started>=MS2ST(12))break;
         if(live_request_==UINT32_MAX){live_fault();return;}
         ++live_request_;
-        const neptun_config_wire::Request r{0,0,1,0};
+        const neptun_config_wire::Request r{0,uint8_t(fpga_rate_?1u:0u),1,0};
         if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
         live_quiet_=false;
         baseband::spectrum_streaming_start();
