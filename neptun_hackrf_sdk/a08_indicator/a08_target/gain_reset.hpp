@@ -11,8 +11,8 @@ inline bool pending(volatile uint8_t* b){return b[w::window_offset+w::request_of
 __attribute__((noipa))
 #endif
 inline bool retired(volatile uint8_t* b,size_t extent,w::Identity id){
-    w::SharedWindow wire(b,extent);uint8_t done[32];
-    return wire.snapshot(w::Kind::Completion,id,done,sizeof done)&&done[24]!=uint8_t(w::Status::Fault);
+    w::SharedWindow wire(b,extent);uint8_t status=0;
+    return rf_diag::completion_status(wire,id,status)&&status!=uint8_t(w::Status::Fault);
 }
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))

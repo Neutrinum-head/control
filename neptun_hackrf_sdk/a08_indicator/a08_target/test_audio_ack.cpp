@@ -35,9 +35,13 @@ int main(){
     assert(a::publish(shared,sizeof shared,id,30,true,true));
     assert(client.collect(true,r,status)&&status==Status::NoData);
     assert(a::overload_count(shared,sizeof shared,id)==30);
+    neptun_indicator::rf_diag::Stats retired_diag{};
+    assert(a::collect_measurement(shared,sizeof shared,id,10000000,retired_diag)==30&&!retired_diag.rate);
+    assert(!a::collect_measurement(shared,sizeof shared,{id.epoch,id.transaction+1},10000000,retired_diag));
     assert(!a::overload_count(shared,sizeof shared,{9,id.transaction+1}));
     assert(!a::collect(shared,sizeof shared,id,30));
-    for(size_t i=0;i<a::size;++i){shared[256+i]^=1;assert(!a::overload_count(shared,sizeof shared,id));shared[256+i]^=1;}
+    for(size_t i=0;i<a::size;++i){shared[256+i]^=1;assert(!a::overload_count(shared,sizeof shared,id));
+        assert(!a::collect_measurement(shared,sizeof shared,id,10000000,retired_diag)&&!retired_diag.rate);shared[256+i]^=1;}
     assert(client.submit(request)&&producer.accept(got));
     assert(!a::overload_count(shared,sizeof shared,client.identity()));
     r.sequence=3;assert(producer.complete(Status::Complete,&r,true)&&client.collect(true,r,status));
@@ -61,8 +65,13 @@ int main(){
     id=client.identity();r.sequence=4;assert(producer.complete(Status::Complete,&r,true));
     raw.rails=0;assert(d::publish(shared,sizeof shared,id,raw));
     assert(d::collect(shared,sizeof shared,id,got_diag)&&a::tone_ready(shared,sizeof shared,id));
+    assert(!a::collect_measurement(shared,sizeof shared,id,10000000,retired_diag)&&retired_diag.rate==raw.rate);
+    assert(retired_diag.sum_i==raw.sum_i&&retired_diag.sum_q==raw.sum_q&&retired_diag.sum_power==raw.sum_power&&
+        retired_diag.peak_power==raw.peak_power&&retired_diag.rails==raw.rails&&retired_diag.capture_ms==raw.capture_ms&&retired_diag.dsp_ms==raw.dsp_ms);
+    assert(!a::collect_measurement(shared,sizeof shared,id,5000000,retired_diag)&&!retired_diag.rate);
     assert(!a::tone_ready(shared,sizeof shared,{id.epoch,id.transaction+1}));
-    for(size_t i=0;i<64;++i){shared[256+i]^=1;assert(!a::tone_ready(shared,sizeof shared,id));shared[256+i]^=1;}
+    for(size_t i=0;i<64;++i){shared[256+i]^=1;assert(!a::tone_ready(shared,sizeof shared,id));
+        assert(!a::collect_measurement(shared,sizeof shared,id,10000000,retired_diag)&&!retired_diag.rate);shared[256+i]^=1;}
     assert(client.collect(true,r,status)&&status==Status::Complete);
     assert(a::publish(shared,sizeof shared,id,900,true)&&a::collect(shared,sizeof shared,id,900));
     assert(!d::collect(shared,sizeof shared,id,got_diag)&&!a::tone_ready(shared,sizeof shared,id));
@@ -71,6 +80,12 @@ int main(){
     assert(producer.complete(Status::NoData,nullptr,true));
     raw.rails=17;assert(d::publish(shared,sizeof shared,id,raw));
     assert(d::collect(shared,sizeof shared,id,got_diag)&&got_diag.rails==17);
+    assert(a::collect_measurement(shared,sizeof shared,id,10000000,retired_diag)==17&&retired_diag.rate==10000000);
+    for(size_t i=0;i<32;++i){
+        shared[neptun_ipc::window_offset+neptun_ipc::completion_offset+i]^=1;
+        assert(!a::collect_measurement(shared,sizeof shared,id,10000000,retired_diag)&&!retired_diag.rate);
+        shared[neptun_ipc::window_offset+neptun_ipc::completion_offset+i]^=1;
+    }
     assert(!a::tone_ready(shared,sizeof shared,id)&&!a::publish(shared,sizeof shared,id,900,true));
     assert(client.collect(true,r,status)&&status==Status::NoData);
     namespace g=neptun_indicator::gain_reset;

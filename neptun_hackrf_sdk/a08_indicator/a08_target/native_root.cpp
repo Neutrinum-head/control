@@ -340,8 +340,8 @@ private:
         const size_t j=tuned_index_;const auto& e=entries_[j];auto& state=runtime_[j];
         const auto& s=e.settings;const auto slice=tuned_slice_;const auto rate=tuned_rate_;
         // Snapshot the retired request before collect may emit a tone ACK.
-        if(publish&&(!rd::collect(shared_memory.bb_data.data,512,id,state.diag)||
-           state.diag.rate!=rate))state.diag.rate=0;
+        const uint16_t measured_rails=publish?
+            aa::collect_measurement(shared_memory.bb_data.data,512,id,rate,state.diag):0;
         if(!controller_.pending_sound(publish&&s.audio)){fail_live();return false;}
         // Submission is an oldest bound on capture time, including any
         // deferred settling. No subtraction of unrelated M4/M0 clocks.
@@ -350,8 +350,7 @@ private:
         if(controller_.pending()||!mb::clear(shared_memory.bb_data.data,id)){fail_live();return false;}
         if(!publish){tuned_=false;return true;}
         if(fresh)cr::project(state.record,controller_.view());else state.record=empty_record();
-        state.rails=fresh?0:state.diag.rate?uint16_t(state.diag.rails):
-            aa::overload_count(shared_memory.bb_data.data,512,id);
+        state.rails=fresh?0:measured_rails;
         if(state.rails)state.record.end_us=capture_begin_;
         state.band=fresh?state.record.row.absolute:neptun_indicator::presentation::unavailable;
         if(!image_idle()){fail_live();return false;}

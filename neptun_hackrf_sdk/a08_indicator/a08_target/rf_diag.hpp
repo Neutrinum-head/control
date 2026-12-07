@@ -33,10 +33,18 @@ inline bool valid(const Stats& s){
         s.peak_power<=32768&&s.sum_power<=2048u*s.peak_power&&s.rails<=2048&&
         (s.rate==5000000||s.rate==10000000||s.rate==20000000);
 }
-inline bool completion(const w::SharedWindow& wire,w::Identity id){
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool completion_status(const w::SharedWindow& wire,w::Identity id,uint8_t& status){
     uint8_t done[32];
-    return wire.snapshot(w::Kind::Completion,id,done,sizeof done)&&
-        (done[24]==uint8_t(w::Status::Complete)||done[24]==uint8_t(w::Status::NoData));
+    if(!wire.snapshot(w::Kind::Completion,id,done,sizeof done))return false;
+    status=done[24];return true;
+}
+inline bool completion(const w::SharedWindow& wire,w::Identity id){
+    uint8_t status=0;
+    return completion_status(wire,id,status)&&
+        (status==uint8_t(w::Status::Complete)||status==uint8_t(w::Status::NoData));
 }
 inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats& s){
     if(!b||extent!=512||!valid(s))return false;
@@ -55,11 +63,7 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
-inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){
-    if(!b||extent!=512)return false;
-    w::SharedWindow wire(b,extent);
-    if(!completion(wire,id))return false;
-    uint8_t p[64];if(!read_slot(b,extent,0xaa,p))return false;
+inline bool decode_stats(const uint8_t (&p)[64],w::Identity id,Stats& s){
     if(p[0]!=0xaa||!private_codec::retired_header(p,id,'D'))return false;
     const uint32_t a=private_codec::get32(p+20),q=private_codec::get32(p+24);
     // Decode bounded two's-complement without implementation-defined casts.
@@ -70,5 +74,12 @@ inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){
     s.rails=private_codec::get32(p+36);s.rate=private_codec::get32(p+40);
     s.capture_ms=private_codec::get32(p+44);s.dsp_ms=private_codec::get32(p+48);
     return valid(s);
+}
+inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){
+    if(!b||extent!=512)return false;
+    w::SharedWindow wire(b,extent);
+    if(!completion(wire,id))return false;
+    uint8_t p[64];
+    return read_slot(b,extent,0xaa,p)&&decode_stats(p,id,s);
 }
 }
