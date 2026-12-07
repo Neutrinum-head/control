@@ -349,7 +349,7 @@ private:
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
         if(controller_.pending()||!mb::clear(shared_memory.bb_data.data,id)){fail_live();return false;}
         if(!publish){tuned_=false;return true;}
-        state.record=fresh?controller_.view():empty_record();
+        assign_record(state,fresh?controller_.view():empty_record());
         state.rails=fresh?0:state.diag.rate?uint16_t(state.diag.rails):
             aa::overload_count(shared_memory.bb_data.data,512,id);
         if(state.rails)state.record.record.identity.end_us=capture_begin_;
@@ -409,7 +409,8 @@ private:
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
     }
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->owned_;}
-    __attribute__((noipa)) void clear_reading(size_t j){runtime_[j].record=empty_record();runtime_[j].rails=0;}
+    static __attribute__((noipa)) void assign_record(ChannelRuntime& state,const model::ViewRecord& record){state.record=record;}
+    __attribute__((noipa)) void clear_reading(size_t j){auto& state=runtime_[j];assign_record(state,empty_record());state.rails=0;}
     __attribute__((noipa)) void clear_channel(size_t j){
         auto& state=runtime_[j];state.diag.rate=0;state.noise.reset();state.peaks.reset();
         clear_reading(j);state.band=neptun_indicator::presentation::unavailable;

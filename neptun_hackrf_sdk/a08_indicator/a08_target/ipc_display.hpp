@@ -25,6 +25,9 @@ inline const Received& empty_received(){static const Received value{};return val
 // A common-clock conversion is supplied by the eventual qualified controller.
 // Never derive measurement age by subtracting unrelated clock domains.
 struct Timing { bool qualified{}; uint64_t end_us{}; };
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline Outcome map(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,
     uint64_t profile,uint64_t channel,uint64_t epoch,uint64_t previous_sequence,
     Timing timing,Received& out){
