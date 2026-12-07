@@ -176,5 +176,10 @@ int main(){
     assert(!nominal_rate(100,99,1,true,rate)&&rate==0);
     assert(!nominal_rate(0,7100001,1,true,rate)&&rate==0);
     assert(uint32_t(3u-uint32_t(UINT32_MAX-6u))==10u);
+    assert(list_count(32,10)==22&&list_count(10,32)==0);
+    assert(list_top(0,4,22)==0&&list_top(3,4,22)==0);
+    assert(list_top(4,4,22)==1&&list_top(21,4,22)==18);
+    assert(list_top(4,4,23)==1&&list_top(99,4,3)==0);
+    assert(list_top(4,0,22)==0&&list_top(4,4,0)==0);
     std::cout<<"HUNTER_NATIVE_LOGIC_HOST_PASS\n";
 }

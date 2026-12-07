@@ -155,6 +155,12 @@ inline unsigned bounded_position(unsigned current,unsigned count,int delta){
     if(delta<0){unsigned d=unsigned(-(delta+1))+1u;return d>current?0:current-d;}
     return current;
 }
+inline unsigned list_count(unsigned total,unsigned begin){return begin<=total?total-begin:0;}
+inline unsigned list_top(unsigned selected,unsigned rows,unsigned count){
+    if(!rows||!count)return 0;
+    if(selected>=count)selected=count-1;
+    return selected>=rows?selected-rows+1u:0u;
+}
 inline unsigned digit_step(unsigned digits,unsigned index){
     if(!digits||digits>7||index>=digits)return 0;
     unsigned step=1;
