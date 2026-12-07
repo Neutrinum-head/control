@@ -181,7 +181,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import hashlib, json, pathlib, re, shutil, struct, subprocess, sys
+          import hashlib, json, os, pathlib, re, shutil, struct, subprocess, sys
           ev=pathlib.Path("evidence")
           root=pathlib.Path("mayhem")
           budget=json.loads((ev/"pro_p0_budget.json").read_text())
@@ -222,12 +222,29 @@ jobs:
           appdir=root/"build/firmware/application"
           elf=appdir/"application.elf"
           mapfile=appdir/"application.map"
+          # Docker creates generated files as root; host Python owns the
+          # diagnostic orchestration. Repair only explicit generated paths.
+          build=(root/"build").resolve()
+          def writable_generated(path):
+              p=path.resolve(strict=True)
+              assert p==path.absolute() and (p==build or build in p.parents)
+              assert not path.is_symlink()
+              if not os.access(p,os.W_OK):
+                  subprocess.run(["sudo","-n","chown",f"{os.getuid()}:{os.getgid()}","--",str(p)],check=True)
+              assert os.access(p,os.W_OK), f"generated path not writable: {p}"
           # No stale ELF may be treated as a successful diagnostic.
           assert not elf.exists(), "unexpected existing application ELF"
+          (ev/"pro_p1_linker_before.ld").write_text(original)
+          (ev/"pro_p1_linker_after.ld").write_text(changed)
+          modified=False
           try:
+              for path in (root/"build",appdir,ld.parent,ld):
+                  writable_generated(path)
+              report["generated_permissions"]="PASS"
+              # Arm rollback before the first write, including partial writes.
+              modified=True
               ld.write_text(changed)
-              (ev/"pro_p1_linker_before.ld").write_text(original)
-              (ev/"pro_p1_linker_after.ld").write_text(changed)
+              assert ld.read_text()==changed
               cmd=["docker","run","--rm","--network","none","-e","VERSION_STRING=n_261104",
                    "-v",str(root.resolve())+":/havoc",
                    "-v",str(pathlib.Path("neptun_hackrf_sdk").resolve())+":/sdk:ro",
@@ -312,12 +329,26 @@ jobs:
               report["error"]=str(exc)
               raise
           finally:
-              if mapfile.exists(): shutil.copyfile(mapfile,ev/"pro_p1_application.map")
-              ld.write_text(original)
-              assert ld.read_text()==original
-              # Force stock link to run independently. Never package this ELF.
-              elf.unlink(missing_ok=True)
-              save()
+              try:
+                  if modified:
+                      # Docker can recreate the script during a build.
+                      writable_generated(ld)
+                      ld.write_text(original)
+                  assert ld.read_text()==original,"stock linker restoration"
+                  report["linker_restore"]="PASS"
+                  # Force stock link to run independently. Never package this ELF.
+                  if elf.exists():
+                      writable_generated(appdir)
+                      elf.unlink()
+                  if mapfile.exists():
+                      shutil.copyfile(mapfile,ev/"pro_p1_application.map")
+              except Exception as cleanup:
+                  report["last_passed_stage"]=report["status"]
+                  report["status"]="PRO_P1_CLEANUP_ERROR"
+                  report["cleanup_error"]=str(cleanup)
+                  raise
+              finally:
+                  save()
           PY
       - name: Full link of PRELINK-qualified internal M0 root
         run: |

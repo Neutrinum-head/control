@@ -231,7 +231,8 @@ def run(limit):
             require(source.count(anchor)==1,"pinned exporter anchor")
             info.write_text(source.replace(anchor,"maximum_application_size = "+str(limit)))
             script="/havoc/"+str((t/"export_external_apps.py").relative_to(root))
-            cmd=["docker","run","--rm","--network","none","-v",str(root)+":/havoc",
+            # No root-owned __pycache__ in the host-owned temporary directory.
+            cmd=["docker","run","--rm","--network","none","-e","PYTHONDONTWRITEBYTECODE=1","-v",str(root)+":/havoc",
                  "--entrypoint","/bin/sh","neptun-toolchain:infra01","-ec",
                  "python3 "+script+" /havoc/build/firmware/application arm-none-eabi-objcopy arm-none-eabi-readelf 65536 "+APP]
             result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
