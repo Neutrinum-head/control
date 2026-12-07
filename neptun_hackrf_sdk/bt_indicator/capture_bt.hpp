@@ -79,4 +79,59 @@ CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
     out.act_q8=static_cast<uint32_t>((var+denom/2u)/denom);
     return out;
 }
+// Native 4 MS/s C8 input: hardware has already decimated the stream.
+// Short unity-gain channel filter retains the nominal 1.25 MHz cutoff.
+// Six equal contiguous windows keep ACT responsive instead of diluting it
+// over the complete, longer snapshot. No cross-capture history.
+template<class Sample>
+CaptureLevel capture_level_fpga(BleSync& detector,Sample sample) noexcept {
+    constexpr int16_t half[8]={110,-154,-202,1138,-852,-3041,9172,20426};
+    constexpr unsigned width=339,blocks=6;
+    static_assert(width*blocks==raw_samples-14,"native geometry");
+    static_assert(uint64_t(width)*2896u*2896u<=UINT32_MAX,"moment bounds");
+    CaptureLevel out{};
+    detector.configure(4000000u,4u);
+    for(unsigned n=0;n<raw_samples;++n){
+        const IQ8 x=sample(n);
+        if(x.i==-128||x.i==127||x.q==-128||x.q==127){out.clipped=true;return out;}
+    }
+    SyncLevel level{};
+    uint32_t total=0,rf_sum=0;
+    unsigned rf_count=0;
+    for(unsigned block=0;block<blocks;++block){
+        uint32_t env_sum=0,env2_sum=0;
+        for(unsigned j=0;j<width;++j){
+            const unsigned n=14+block*width+j;
+            const IQ8 c=sample(n-7);
+            int32_t i=int32_t(c.i)*half[7],q=int32_t(c.q)*half[7];
+            for(unsigned k=0;k<7;++k){
+                const IQ8 a=sample(n-k),b=sample(n-14+k);
+                i+=(int32_t(a.i)+b.i)*half[k];
+                q+=(int32_t(a.q)+b.q)*half[k];
+            }
+            i=round_q15(i);q=round_q15(q);
+            if(i<=-128||i>=127||q<=-128||q>=127){out={};out.clipped=true;return out;}
+            const uint32_t power=static_cast<uint32_t>(i*i+q*q);
+            const uint32_t env=envelope_q4(power);
+            total+=power;env_sum+=env;env2_sum+=env*env;
+            rf_sum+=power;
+            if(++rf_count==16u){
+                const uint32_t mean=(rf_sum+8u)/16u;
+                if(mean>out.rf_peak)out.rf_peak=static_cast<uint16_t>(mean);
+                rf_sum=0;rf_count=0;
+            }
+            if(detector.push({static_cast<int8_t>(i),static_cast<int8_t>(q)},level)){
+                ++out.hits;out.sum+=level.sum;
+                if(level.sum>out.peak)out.peak=level.sum;
+            }
+        }
+        constexpr uint64_t denom=uint64_t(width)*width;
+        const uint64_t var=uint64_t(width)*env2_sum-uint64_t(env_sum)*env_sum;
+        const auto act=static_cast<uint32_t>((var+denom/2u)/denom);
+        if(act>out.act_q8)out.act_q8=act;
+    }
+    constexpr unsigned count=width*blocks;
+    out.avg_q8=static_cast<uint32_t>((uint64_t(total)*256u+count/2u)/count);
+    return out;
+}
 }} // namespace neptun::bt
