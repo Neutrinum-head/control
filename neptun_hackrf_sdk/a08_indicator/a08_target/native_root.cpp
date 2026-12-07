@@ -5,7 +5,6 @@
 #include "ui_navigation.hpp"
 #include "external_app.hpp"
 #include "event_m0.hpp"
-#include "rtc_time.hpp"
 #include "baseband_api.hpp"
 #include "portapack_shared_memory.hpp"
 #include "portapack.hpp"
@@ -71,12 +70,8 @@ public:
         neptun_indicator::native_storage::fill_slots(active_,general_);
         if(have_general)apply_volume();
         refresh();
-        watchdog_token_=rtc_time::signal_tick_second += [this](){watchdog();};
     }
-    ~ControllerView() {
-        rtc_time::signal_tick_second -= watchdog_token_;
-        stop_live();
-    }
+    ~ControllerView() {stop_live();stop_watchdog();}
     void focus() override {
         // Returning from editor by system Back cancels uncommitted draft.
         editor_.cancel();
@@ -111,18 +106,20 @@ private:
     neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
     neptun_audio::AudioClient audio_;
     ctl::Controller controller_{wire_,{this,audio_command}};
-    rc::Cycle cycle_;
-    SignalToken watchdog_token_{};
+    // Embedded working area, no separate allocation or STL callback list.
+    WORKING_AREA(watchdog_wa_,512);
+    Thread* watchdog_thread_{};
     uint64_t capture_begin_{};
     uint32_t issue_end_tick_{},last_finish_tick_{};
     bool next_queued_{},have_finish_{};
     MessageHandlerRegistration frame_handler_{Message::ID::DisplayFrameSync,[this](Message* const){sample();}};
     MessageHandlerRegistration capture_handler_{Message::ID::SpecAnCaptured,[this](Message* const m){
         const auto& msg=*static_cast<const SpecAnCapturedMessage*>(m);
-        if(cycle_.wake(msg.gen,msg.seq))on_capture();
+        const auto id=controller_.transaction_identity();
+        if(controller_.pending()&&msg.gen==uint16_t(id.epoch)&&msg.seq==id.transaction)on_capture();
     }};
     MessageHandlerRegistration kick_handler_{Message::ID::UpdateSpectrum,[this](Message* const){
-        next_queued_=false;kick();
+        next_queued_=false;watchdog();
     }};
     static constexpr uint8_t resources=gate::Image|gate::Transport|gate::Audio;
     static bool audio_command(void* p,uint16_t hz){
@@ -164,6 +161,26 @@ private:
         audio_.mute_fault();running_=false;
         chDbgPanic("NEPTUN A08 OWNER");
     }
+    // The only thread-side action is a stock thread-safe message enqueue.
+    // No access to ControllerView or RF/IPC state from the watchdog worker.
+    static __attribute__((noipa)) bool post_kick(){
+        UpdateSpectrumMessage msg;
+        if(!shared_memory.app_local_queue.push(msg))return false;
+        EventDispatcher::events_flag(EVT_MASK_LOCAL);return true;
+    }
+    static msg_t watchdog_main(void*){
+        while(!chThdShouldTerminate()){
+            chThdSleepMilliseconds(50);
+            if(!chThdShouldTerminate())post_kick();
+        }
+        return 0;
+    }
+    void stop_watchdog(){
+        if(!watchdog_thread_)return;
+        chThdTerminate(watchdog_thread_);
+        chThdWait(watchdog_thread_);
+        watchdog_thread_=nullptr;
+    }
     void start_live(){
         if(running_||owned_||active_.count!=neptun_indicator::native_storage::channel_slots||!controller_.editable()||
            !image_idle()||!ps::Window(shared_memory.bb_data.data,512).empty()||
@@ -180,6 +197,9 @@ private:
             any=true;
         }
         if(!any){set_profile("ENABLE CHANNEL",false);return;}
+        if(watchdog_thread_){set_profile("WATCHDOG BUSY",false);return;}
+        watchdog_thread_=chThdCreateStatic(watchdog_wa_,sizeof watchdog_wa_,NORMALPRIO-1,watchdog_main,nullptr);
+        if(!watchdog_thread_){set_profile("WATCHDOG FAILED",false);return;}
         auto& rx=portapack::receiver_model;
         saved_rate_=rx.sampling_rate();saved_bandwidth_=rx.baseband_bandwidth();
         saved_mode_=rx.modulation();saved_center_=rx.target_frequency();
@@ -212,13 +232,12 @@ private:
     void request_stop(){
         if(!running_)return;
         running_=false;next_queued_=false;
-        if(cycle_.stop())stop_live();
+        if(!controller_.pending())stop_live();
         else set_profile("STOPPING",true,storage_.bank());
     }
     __attribute__((noipa)) void stop_live(){
         if(!owned_)return;
         running_=false;next_queued_=false;
-        cycle_.stop();
         if(!drain_capture(false)){fail_live();return;}
         tuned_=false;
         if(!controller_.stop()){fail_live();return;}
@@ -238,7 +257,7 @@ private:
             fail_live();return;
         }
         owned_=false;audio_ready_=false;
-        if(!cycle_.reset(true)){fail_live();return;}
+        stop_watchdog();
         save_profile();
         for(size_t j=0;j<capacity;++j){clear_reading(j);runtime_[j].peaks.reset();}
         refresh();
@@ -285,14 +304,10 @@ private:
     }
     bool ready_capture()const{return mb::done_hint(shared_memory.bb_data.data);}
     __attribute__((noipa)) void queue_next(){
-        if(!running_||next_queued_||cycle_.phase()!=rc::Phase::Idle)return;
-        UpdateSpectrumMessage msg;
-        if(shared_memory.app_local_queue.push(msg)){
-            next_queued_=true;EventDispatcher::events_flag(EVT_MASK_LOCAL);
-        }
+        if(running_&&!next_queued_&&!controller_.pending())next_queued_=post_kick();
     }
     void kick(){
-        if(!running_||cycle_.phase()!=rc::Phase::Idle)return;
+        if(!running_||controller_.pending())return;
         const uint32_t started=chTimeNow();
         if(!image_idle()){fail_live();return;}
         if(tuned_&&!entries_[tuned_index_].enabled)tuned_=false;
@@ -307,9 +322,8 @@ private:
         const auto delay=rc::settle_remaining(chTimeNow(),settle_tick_,MS2ST(e.settle_ms));
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,tuned_slice_.start,tuned_slice_.stop},
                                     owned_,uint16_t(delay))){fail_live();return;}
-        const auto id=controller_.transaction_identity();
         issue_end_tick_=chTimeNow();
-        if(!cycle_.issue({id.epoch,id.transaction},issue_end_tick_,2000)){fail_live();return;}
+        if(!controller_.pending()){fail_live();return;}
         auto& state=runtime_[tuned_index_];
         state.timing_valid=false;
         state.timing[0]=issue_end_tick_-started;
@@ -333,10 +347,8 @@ private:
         // deferred settling. No subtraction of unrelated M4/M0 clocks.
         const bool fresh=controller_.collect(true,{true,capture_begin_},now,s.max_age_us);
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
-        const auto retired=cycle_.retire({id.epoch,id.transaction},true);
-        if(retired==rc::Result::Ignore||retired==rc::Result::Fault||
-           !mb::clear(shared_memory.bb_data.data,id)){fail_live();return false;}
-        if(!publish||retired==rc::Result::Discard){tuned_=false;return true;}
+        if(controller_.pending()||!mb::clear(shared_memory.bb_data.data,id)){fail_live();return false;}
+        if(!publish){tuned_=false;return true;}
         state.record=fresh?controller_.view():empty_record();
         state.rails=fresh?0:state.diag.rate?uint16_t(state.diag.rails):
             aa::overload_count(shared_memory.bb_data.data,512,id);
@@ -365,27 +377,26 @@ private:
         return true;
     }
     bool drain_capture(bool publish){
-        if(cycle_.phase()==rc::Phase::Idle)return true;
+        if(!controller_.pending())return true;
         if(!ready_capture())baseband::spectrum_streaming_stop();
         return finish_capture(publish);
     }
     __attribute__((noipa)) void on_capture(bool recovered=false){
-        const auto phase=cycle_.phase();
-        if(!owned_||(phase!=rc::Phase::Pending&&phase!=rc::Phase::Drain)||!ready_capture())return;
+        if(!owned_||!controller_.pending()||!ready_capture())return;
         if(!finish_capture(running_,recovered)){fail_live();return;}
         if(running_)queue_next();else stop_live();
     }
     void watchdog(){
         if(!owned_)return;
-        if(cycle_.phase()==rc::Phase::Idle){if(running_)queue_next();return;}
+        if(!controller_.pending()){if(running_)kick();return;}
         if(ready_capture()){on_capture(true);return;}
-        if(cycle_.timed_out(chTimeNow()))stop_live();
+        if(uint32_t(chTimeNow()-issue_end_tick_)>=MS2ST(2000))stop_live();
     }
     void sample(){
         if(!running_)return;
         uint64_t now=0;
         if(!clock_now(now)){fail_live();return;}
-        // Display event only ages and renders. Recovery uses stock RTC.
+        // Display event only ages and renders. Recovery uses periodic local wake.
         for(size_t j=0;j<active_.count;++j){
             const auto& state=runtime_[j];const auto& v=state.record;
             if((v.quality==model::c::Quality::Fresh||state.rails)&&

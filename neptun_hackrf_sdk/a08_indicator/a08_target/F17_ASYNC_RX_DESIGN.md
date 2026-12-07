@@ -34,3 +34,6 @@ Original model results repeated locally after adding non-mutating timed_out(): s
 
 ## F17-F8
 F7 linked M0 35032 B; no PPMA. F8 adds stock RTC recovery independent of frame callbacks, deferred UI STOP and per-channel RX TIMING page. Existing synchronous stop fallback and physical audio ACK remain; no hard timeout or speed claim. One shared checked private slot codec, pending-only sound policy, no duplicate marker snapshot. Exact native imports/size and hardware evidence pending.
+
+## F17-F9
+F8 PRELINK rejected the RTC Signal unique_ptr destructor (28 B escaped section; raw M0 34145 B). F9 removes the Signal subscription completely, adds a stock ChibiOS thread in an embedded 512-byte requested stack working area, posts only a local wake every 50 ms, and uses the existing controller pending bit and full retired identity rather than duplicate native M0 Cycle state. No new heap allocation by worker, no ISR queue call. Normal and recovery wake share post_kick. Stack and heap actual capacity, import and section checks, watchdog timing, remaining synchronous AUDIO and hung-M4 STOP fallback, linked sizes and physical RX remain unqualified.

@@ -45,12 +45,14 @@ int main(){
     uint64_t seq=0,t=1000;
     auto clock=[&](){return bt::Stamp{true,t/1000,t,1000};};
     auto transaction=[&](){assert(controller.submit(req));assert(bt::serve(producer,state,seq,{true,false,20000000},acquire,clock));};
-    assert(!controller.pending_sound(true));
+    assert(!controller.pending_sound(true)&&!controller.pending());
     transaction();
+    assert(controller.pending()&&!controller.submit(req));
     const auto tones=owner.backend.tones,silences=owner.backend.silences;
     assert(controller.pending_sound(false)&&controller.pending_sound(true));
     assert(owner.backend.tones==tones&&owner.backend.silences==silences);
     assert(controller.collect(true,{true,t},t,1000000));
+    assert(!controller.pending());
     assert(controller.view().quality==channel::Quality::Fresh&&controller.acknowledged_tone()>0&&owner.backend.tones==1);
     assert(controller.sound(false)&&controller.acknowledged_tone()==0&&owner.backend.silences==1);
     assert(controller.sound(true)&&controller.acknowledged_tone()>0);
@@ -58,7 +60,7 @@ int main(){
     assert(controller.view().quality!=channel::Quality::Fresh);
     t+=2000000;transaction();
     assert(!controller.collect(true,{true,t},t+1000001,1000000));
-    assert(!controller.acknowledged_tone());
+    assert(!controller.pending()&&!controller.acknowledged_tone());
     t+=2000000;transaction();
     assert(controller.collect(true,{true,t},t,1000000)&&controller.acknowledged_tone()>0);
     assert(controller.stop()&&!controller.acknowledged_tone()&&!controller.close());

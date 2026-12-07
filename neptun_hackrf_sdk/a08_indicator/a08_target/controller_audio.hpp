@@ -38,6 +38,7 @@ public:
     uint64_t epoch()const{return gate_.epoch();}
     wire::Identity transaction_identity()const{return client_.identity();}
     bool editable()const{return gate_.editable();}
+    bool pending()const{return pending_;}
     const sc::ViewRecord& view()const{return received_.view;}
     uint16_t acknowledged_tone()const{return tone_;}
     bool begin(bool audio_requested){
