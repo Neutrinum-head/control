@@ -41,7 +41,7 @@ public:
         const Color lit=activity_?Color::yellow():Color::green();
         const Color dim=valid_?(activity_?Color::RGB(0x39331b):Color::RGB(0x193826)):Color::dark_grey();
         for(unsigned k=0;k<56;++k){
-            const bool mark=valid_&&activity_&&k<peak_&&peak_-k<=2u;
+            const bool mark=valid_&&k<peak_&&peak_-k<=2u;
             p.fill_rectangle(Rect{Coord(r.left()+4+4*k),Coord(r.top()+2),3,24},
                 mark?Color::red():valid_&&k<count_?lit:dim);
         }
@@ -49,6 +49,57 @@ public:
 private:
     bool activity_,valid_=false;
     unsigned count_=0,peak_=0;
+};
+// INDICATOR visual_peak.hpp: wall-clock visual history, not DSP.
+struct VisualPeak {
+    uint32_t at=0;unsigned level=0;
+    void reset(){level=0;}
+    unsigned value(uint32_t now)const{
+        const uint32_t age=now-at;
+        const uint32_t decay=age>MS2ST(500)?(age-MS2ST(500))/MS2ST(50):0;
+        return decay>=level?0u:level-decay;
+    }
+    void observe(unsigned n,uint32_t now){
+        if(n&&n<=56u&&n>=value(now)){level=n;at=now;}
+    }
+};
+class EncoderField final:public Button {
+public:
+    __attribute__((noipa)) EncoderField(Rect r,const char* title,int* direction):Button{r,title,false},direction_{direction}{}
+    __attribute__((noipa)) ~EncoderField() override {}
+    bool on_encoder(const EncoderEvent e) override {
+        if(!direction_)return false;
+        const int d=e>32?32:e< -32?-32:int(e);
+        const int v=*direction_+d;
+        *direction_=v>32?32:v< -32?-32:v;
+        return true;
+    }
+private:
+    int* direction_;
+};
+enum class Identification:uint8_t {Stopped,Missing,Unknown,Match,Recent,Clip};
+class IdentificationPanel final:public Widget {
+public:
+    IdentificationPanel():Widget(Rect{4,176,232,36}){}
+    void present(Identification v){if(value_!=v){value_=v;set_dirty();}}
+    void paint(Painter& p) override {
+        const auto r=screen_rect();
+        const auto bg=Color::RGB(0x102436);
+        p.fill_rectangle(r,bg);
+        const Style heading{style().font,bg,Color::cyan()};
+        p.draw_string(Point{Coord(r.left()+4),Coord(r.top()+1)},heading,"IDENTIFICATION");
+        const bool match=value_==Identification::Match||value_==Identification::Recent;
+        const Style result{style().font,bg,value_==Identification::Clip?Color::red():match?Color::yellow():Color::white()};
+        const char* word="RF OFF";
+        if(value_==Identification::Missing)word="NO DATA";
+        else if(value_==Identification::Unknown)word="UNCLASSIFIED";
+        else if(value_==Identification::Match)word="BLE SYNC MATCH";
+        else if(value_==Identification::Recent)word="BLE SYNC / HOLD";
+        else if(value_==Identification::Clip)word="CLIPPED / INVALID";
+        p.draw_string(Point{Coord(r.left()+4),Coord(r.top()+18)},result,std::string_view{word});
+    }
+private:
+    Identification value_=Identification::Stopped;
 };
 class M4LabView final : public View {
 public:
@@ -63,18 +114,19 @@ private:
     LabState state_{LabState::Cold};
     bool owned_=false,live_running_=false,live_quiet_=false,rx_enabled_=false;
     bool settling_=false,setup_=false;
-    uint32_t live_request_=0,last_=0,last_hit_=0,rf_tick_=0,act_tick_=0;
+    uint32_t live_request_=0,last_=0,last_hit_=0,rf_tick_=0,display_tick_=0;
     unsigned index_=0,mode_=0,observed_=0,peak_=0,captures_=0;
     bool has_hit_=false,rf_valid_=false;
     uint16_t rf_hold_=0;
-    uint32_t act_hold_=0;
+    uint32_t avg_display_=0,act_display_=0;
+    VisualPeak avg_peak_{},act_peak_{};
     rf::Frequency saved_center_{0};
     uint32_t saved_rate_{0},saved_bandwidth_{0};
     ReceiverModel::Mode saved_mode_{ReceiverModel::Mode::SpectrumAnalysis};
     uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
     bool saved_amp_{false};
-    unsigned edit_field_=0;
-    Text preview_header{{4,0,232,16},"BLE RF MONITOR / F5"};
+    int mode_delta_=0,lna_delta_=0,vga_delta_=0;
+    Text preview_header{{4,0,232,16},"BLE RF MONITOR / F6"};
     Text frame_line{{4,16,232,16},"RX 000000 / SYNC 000000"};
     Text frequency{{4,32,232,16},"AUTO / ALL 40 CENTERS"};
     Text status{{4,48,232,16},"RF OFF"};
@@ -82,14 +134,12 @@ private:
     BarMeter meter{{4,86,232,28},false};
     Text act_level{{4,128,232,16},"ACT / NO DATA"};
     BarMeter act_meter{{4,144,232,28},true};
-    Text rf_peak_text{{4,176,232,16},"RF PK --"};
-    Text note{{4,192,232,16},"SYNC -- / UNCAL"};
-    Text peak_text{{4,208,232,16},"PEAK --"};
+    IdentificationPanel identification{};
+    Text rf_peak_text{{4,214,232,16},"RF PK --"};
     Text gains{{4,230,232,16},"LNA 24 / VGA 20"};
-    Button setup_button{{4,252,72,24},"MODE"};
-    Button setup_next{{82,252,72,24},"GAIN"};
-    Button setup_minus{{160,252,36,24},"-"};
-    Button setup_plus{{200,252,36,24},"+"};
+    EncoderField mode_field{{4,250,86,26},"AUTO40",&mode_delta_};
+    EncoderField lna_field{{92,250,70,26},"LNA 24",&lna_delta_};
+    EncoderField vga_field{{164,250,72,26},"VGA 20",&vga_delta_};
     Button start_button{{4,278,72,26},"START"};
     Button stop_button{{4,278,72,26},"STOP"};
     Button exit_button{{164,278,72,26},"EXIT"};
@@ -103,16 +153,16 @@ private:
     void disable_live_radio();
     void live_fault();
     void sync_run_button();
-    void setup_open();
     void setup_refresh();
-    void change_setting(int d);
+    void apply_encoder();
     void tune();
     void render_counts();
     int64_t center() const {
         return int64_t(2402000000u+index_*2000000u);
     }
     void clear_rf(){
-        rf_valid_=false;rf_hold_=0;act_hold_=0;
+        rf_valid_=false;rf_hold_=0;avg_display_=0;act_display_=0;
+        avg_peak_.reset();act_peak_.reset();
         level.set("AVG / NO DATA");
         act_level.set("ACT / NO DATA");meter.present(false,0);act_meter.present(false,0);
         rf_peak_text.set("RF PK --");
@@ -128,17 +178,28 @@ private:
     static unsigned bar_segments(unsigned loss){
         return loss>=60u?0u:((60u-loss)*56u+30u)/60u;
     }
+    // Display-only rational one-pole response. No interpolation of missing RF.
+    static uint32_t follow_display(uint32_t old,uint32_t target,uint32_t dt,uint32_t tau){
+        if(!dt)return old;
+        const uint32_t alpha=(dt*256u)/(tau+dt);
+        const uint32_t diff=target>=old?target-old:old-target;
+        const uint32_t step=(diff*alpha+128u)/256u;
+        return target>=old?old+step:old-step;
+    }
     void render_rf(uint32_t avg,uint32_t act,uint16_t p){
         const auto now=chTimeNow();
         if(!rf_valid_||now-rf_tick_>=MS2ST(2000)||p>rf_hold_){
             rf_hold_=p;rf_tick_=now;
         }
-        if(!rf_valid_||now-act_tick_>=MS2ST(2000)||act>act_hold_){
-            act_hold_=act;act_tick_=now;
+        if(!rf_valid_){avg_display_=avg;act_display_=act;}
+        else{
+            uint32_t dt=now-display_tick_;
+            if(dt>MS2ST(100))dt=MS2ST(100);
+            avg_display_=follow_display(avg_display_,avg,dt,avg>=avg_display_?MS2ST(150):MS2ST(400));
+            act_display_=act>=act_display_?act:follow_display(act_display_,act,dt,MS2ST(100));
         }
-        rf_valid_=true;
-        const unsigned al=power_loss_q8(avg),xl=power_loss_q8(act);
-        const unsigned held=power_loss_q8(act_hold_);
+        display_tick_=now;rf_valid_=true;
+        const unsigned al=power_loss_q8(avg_display_),xl=power_loss_q8(act_display_);
         const unsigned pl=power_loss(rf_hold_);
         char av[]="AVG ~-00 dBFS";
         av[6]=char('0'+al/10u);av[7]=char('0'+al%10u);
@@ -146,8 +207,11 @@ private:
         char ac[]="ACT ~-00 dBFS";
         ac[6]=char('0'+xl/10u);ac[7]=char('0'+xl%10u);
         act_level.set(std::string_view{ac,sizeof(ac)-1});
-        meter.present(true,bar_segments(al));
-        act_meter.present(true,bar_segments(xl),bar_segments(held));
+        const unsigned ab=bar_segments(al),xb=bar_segments(xl);
+        avg_peak_.observe(bar_segments(power_loss_q8(avg)),now);
+        act_peak_.observe(bar_segments(power_loss_q8(act)),now);
+        meter.present(true,ab,avg_peak_.value(now));
+        act_meter.present(true,xb,act_peak_.value(now));
         char pk[]="RF PK ~-00 dBFS HOLD";
         pk[8]=char('0'+pl/10u);pk[9]=char('0'+pl%10u);
         rf_peak_text.set(std::string_view{pk,sizeof(pk)-1});
@@ -157,21 +221,15 @@ private:
         return power_loss(sum/(160u*hits));
     }
     void render_level(unsigned loss){
-        char value[]="SYNC ~-00 dBFS";
-        value[7]=char('0'+loss/10u);value[8]=char('0'+loss%10u);
-        note.set(std::string_view{value,sizeof(value)-1});
-        char p[]="PEAK ~-00 dBFS";
-        p[7]=char('0'+peak_/10u);p[8]=char('0'+peak_%10u);
-        peak_text.set(std::string_view{p,sizeof(p)-1});
+        char value[]="SYNC -00 / PK -00 dBFS";
+        value[6]=char('0'+loss/10u);value[7]=char('0'+loss%10u);
+        value[15]=char('0'+peak_/10u);value[16]=char('0'+peak_%10u);
+        status.set(std::string_view{value,sizeof(value)-1});
     }
 };
 M4LabView::M4LabView(NavigationView& nav){
-    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&rf_peak_text,&note,&peak_text,&gains,
-                  &setup_button,&setup_next,&setup_minus,&setup_plus,&start_button,&stop_button,&exit_button});
-    setup_button.on_select=[this](Button&){setup_open();};
-    setup_next.on_select=[this](Button&){edit_field_=(edit_field_+1u)%2u;setup_refresh();};
-    setup_minus.on_select=[this](Button&){change_setting(-1);};
-    setup_plus.on_select=[this](Button&){change_setting(1);};
+    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&identification,&rf_peak_text,&gains,
+                  &mode_field,&lna_field,&vga_field,&start_button,&stop_button,&exit_button});
     start_button.on_select=[this](Button&){start();};
     stop_button.on_select=[this](Button&){stop();};
     exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
@@ -191,32 +249,31 @@ const char* M4LabView::live_block_reason() const {
 void M4LabView::sync_run_button(){
     start_button.hidden(live_running_);
     stop_button.hidden(!live_running_);
-    setup_button.hidden(live_running_);
-    setup_next.hidden(live_running_);
-    setup_minus.hidden(live_running_);
-    setup_plus.hidden(live_running_);
+    mode_field.hidden(live_running_);
+    lna_field.hidden(live_running_);
+    vga_field.hidden(live_running_);
 }
 void M4LabView::setup_refresh(){
-    if(!mode_)frequency.set("AUTO / ALL 40 CENTERS");
-    else if(mode_==1)frequency.set("AUTO / ADV 37 38 39");
-    else if(mode_==2)frequency.set("CH 37 / 2402 MHz");
-    else if(mode_==3)frequency.set("CH 38 / 2426 MHz");
-    else frequency.set("CH 39 / 2480 MHz");
+    if(!mode_){frequency.set("AUTO / ALL 40 CENTERS");mode_field.set_text("AUTO40");}
+    else if(mode_==1){frequency.set("AUTO / ADV 37 38 39");mode_field.set_text("ADV3");}
+    else if(mode_==2){frequency.set("CH 37 / 2402 MHz");mode_field.set_text("CH37");}
+    else if(mode_==3){frequency.set("CH 38 / 2426 MHz");mode_field.set_text("CH38");}
+    else{frequency.set("CH 39 / 2480 MHz");mode_field.set_text("CH39");}
     char g[]="LNA 00 / VGA 00";
     g[4]=char('0'+lna_/10u);g[5]=char('0'+lna_%10u);
     g[13]=char('0'+vga_/10u);g[14]=char('0'+vga_%10u);
     gains.set(std::string_view{g,sizeof(g)-1});
-    note.set(edit_field_?"VGA EDIT / UNCAL":"LNA EDIT / UNCAL");
+    char l[]="LNA 00";char v[]="VGA 00";
+    l[4]=g[4];l[5]=g[5];v[4]=g[13];v[5]=g[14];
+    lna_field.set_text(l);vga_field.set_text(v);
 }
-void M4LabView::setup_open(){
-    if(live_running_)return;
-    mode_=(mode_+1u)%5u;setup_refresh();
-}
-void M4LabView::change_setting(int d){
-    if(live_running_)return;
-    int v=edit_field_?int(vga_)+2*d:int(lna_)+8*d;
-    if(edit_field_){if(v>=0&&v<=62)vga_=uint8_t(v);}
-    else if(v>=0&&v<=40)lna_=uint8_t(v);
+void M4LabView::apply_encoder(){
+    if(live_running_||state_==LabState::Error){mode_delta_=lna_delta_=vga_delta_=0;return;}
+    if(!mode_delta_&&!lna_delta_&&!vga_delta_)return;
+    const int m=(int(mode_)+mode_delta_)%5;mode_=unsigned(m<0?m+5:m);
+    const int l=int(lna_)+8*lna_delta_,v=int(vga_)+2*vga_delta_;
+    lna_=uint8_t(l<0?0:l>40?40:l);vga_=uint8_t(v<0?0:v>62?62:v);
+    mode_delta_=lna_delta_=vga_delta_=0;
     setup_refresh();
 }
 void M4LabView::tune(){
@@ -231,6 +288,7 @@ void M4LabView::tune(){
 }
 void M4LabView::start(){
     if(live_running_||state_==LabState::Error)return;
+    apply_encoder();
     if(const auto* why=live_block_reason()){status.set(why);return;}
     auto& rx=portapack::receiver_model;
     saved_rate_=rx.sampling_rate();saved_bandwidth_=rx.baseband_bandwidth();
@@ -248,8 +306,8 @@ void M4LabView::start(){
     rx.set_rf_amp(false);rx.set_lna(lna_);rx.set_vga(vga_);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;live_running_=true;state_=LabState::Live;
     has_hit_=false;peak_=99;observed_=0;captures_=0;render_counts();
-    clear_rf();peak_text.set("PEAK --");
-    status.set("RX / CHANNEL ENERGY");note.set("SYNC -- / UNCAL");
+    clear_rf();identification.present(Identification::Missing);
+    status.set("RX / CHANNEL ENERGY");
     tune();sync_run_button();stop_button.focus();
 }
 void M4LabView::disable_live_radio(){
@@ -264,16 +322,16 @@ void M4LabView::disable_live_radio(){
 }
 void M4LabView::live_fault(){
     disable_live_radio();live_quiet_=false;state_=LabState::Error;
-    status.set("RX OWNERSHIP FAULT");note.set("POWER OFF");
+    clear_rf();identification.present(Identification::Missing);status.set("RX FAULT / POWER OFF");
     chDbgPanic("NEPTUN RX OWNERSHIP");
 }
 void M4LabView::stop(){
     if(state_==LabState::Error)return;
     disable_live_radio();state_=LabState::Stopped;
-    status.set("STOPPED / NOT LIVE");clear_rf();setup_refresh();start_button.focus();
+    status.set("STOPPED / NOT LIVE");clear_rf();identification.present(Identification::Stopped);setup_refresh();start_button.focus();
 }
 void M4LabView::sample(){
-    if(!live_running_)return;
+    if(!live_running_){apply_encoder();return;}
     if(settling_&&chTimeNow()-last_<MS2ST(20))return;
     settling_=false;
     if(!owned_||!live_quiet_||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
@@ -310,21 +368,22 @@ void M4LabView::sample(){
     else if(rf_seen&&valid_count)render_rf((avg_sum+valid_count/2u)/valid_count,act_peak,rf_peak);
     else clear_rf();
     if(gap){
-        status.set("CAPTURE GAP");note.set("SYNC -- / GAP");
+        status.set("CAPTURE GAP");identification.present(Identification::Missing);
         has_hit_=false;
     }else if(hits){
         const unsigned loss=db_loss(sum,hits),p=db_loss(batch_peak,1);
         if(p<peak_)peak_=p;
         last_hit_=chTimeNow();has_hit_=true;
         observed_=observed_>999999u-hits?999999u:observed_+hits;
-        status.set(clip?"SYNC / SOME RX CLIPPED":"BLE ADV SYNC OBSERVED");render_level(loss);
+        identification.present(Identification::Match);render_level(loss);
+        if(clip)status.set("SYNC / SOME RX CLIPPED");
     }else if(clip){
-        status.set("OVERLOAD / REDUCE GAIN");note.set("SYNC -- / CLIP");
+        status.set("OVERLOAD / REDUCE GAIN");identification.present(Identification::Clip);
         has_hit_=false;
     }else if(!has_hit_||chTimeNow()-last_hit_>MS2ST(2000)){
         has_hit_=false;status.set("NO SYNC IN SNAPSHOTS");
-        note.set("SYNC -- / UNCAL");
-    }else status.set("LAST SYNC / HOLD 2s");
+        identification.present(Identification::Unknown);
+    }else{status.set("LAST SYNC / HOLD 2s");identification.present(Identification::Recent);}
     render_counts();
     if(!mode_&&chTimeNow()-last_>=MS2ST(100)){
         index_=(index_+1u)%40u;tune();
