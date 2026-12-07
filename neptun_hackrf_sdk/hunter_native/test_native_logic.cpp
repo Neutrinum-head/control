@@ -6,39 +6,68 @@
 #include <iostream>
 using namespace hunter_bench;
 int main(){
-    uint8_t b[8]={0,40,42,0,60,60,60,0};unsigned count=0;
-    assert(features(b,8,0,8,30,[&](Feature f){
-        ++count;
-        if(count==1)assert(f.first==1&&f.last==3&&f.peak==2&&f.shape==Shape::Narrow);
-        if(count==2)assert(f.first==4&&f.last==7&&f.shape==Shape::Broad);
+    uint8_t bins[16]={20,20,35,37,20,20,50,50,50,20,20,20,20,20,20,20};
+    Background bg{};unsigned count=0;
+    auto record=[&](Feature x){
+        ++count;assert(x.background==20);
+        if(count==1)assert(x.first==2&&x.last==4&&x.peak==3&&x.shape==Shape::Narrow);
+        if(count==2)assert(x.first==6&&x.last==9&&x.shape==Shape::Broad);
         return true;
-    }));
-    assert(count==2);
-    assert(features(b,8,1,7,30,[](Feature f){assert(f.shape==Shape::Unknown);return true;}));
-    b[7]=81;assert(!features(b,8,0,7,30,[](Feature){return true;}));b[7]=0;
-    assert(!features(b,8,0,8,30,[](Feature){return false;}));
-    assert(!features(b,8,0,8,0,[](Feature){return true;}));
-    assert(!features(b,8,3,3,30,[](Feature){return true;}));
-    const Profile p{6000000,7100000,16,16,30,ProfileKind::Lab,10000};uint8_t data[profile_bytes];Profile q{};
+    };
+    assert(relative_features(bins,16,0,16,0,16,15,bg,record));
+    assert(count==2&&bg.code==20&&bg.state==BackgroundState::Nominal);
+    for(auto& x:bins)x+=10;
+    count=0;
+    assert(relative_features(bins,16,0,16,0,16,15,bg,[&](Feature x){
+        ++count;assert(x.background==30);
+        if(count==1)assert(x.first==2&&x.last==4);
+        if(count==2)assert(x.first==6&&x.last==9);
+        return true;
+    })&&count==2);
+    count=0;assert(relative_features(bins,16,0,16,2,4,15,bg,[&](Feature x){
+        ++count;assert(x.shape==Shape::Unknown);return true;
+    })&&count==1);
+    assert(!relative_features(bins,16,0,16,0,16,15,bg,[](Feature){return false;}));
+    bins[15]=81;
+    assert(!relative_features(bins,16,0,15,0,15,15,bg,[](Feature){return true;}));
+    assert(bg.state==BackgroundState::Invalid);
+    for(auto& x:bins)x=0;
+    bins[4]=15;
+    count=0;assert(relative_features(bins,16,0,16,0,16,15,bg,[&](Feature x){
+        ++count;assert(x.level==15&&x.background==0);return true;
+    })&&count==1&&bg.state==BackgroundState::FloorLimited);
+    for(auto& x:bins)x=75;
+    assert(relative_features(bins,16,0,16,0,16,15,bg,[](Feature){assert(false);return true;})&&bg.state==BackgroundState::HeadroomLimited);
+    assert(relative_features(bins,16,0,16,4,4,15,bg,[](Feature){assert(false);return true;})&&bg.state==BackgroundState::NoBins);
+    assert(!relative_features(bins,16,0,16,0,16,0,bg,[](Feature){return true;}));
+    assert(!relative_features(bins,16,1,16,0,16,15,bg,[](Feature){return true;}));
+    for(auto& x:bins)x=40;
+    assert(relative_features(bins,16,0,16,0,16,15,bg,[](Feature){assert(false);return true;})&&bg.code==40);
+    const Profile p{6000000,7100000,16,16,15,ProfileKind::Lab,10000};uint8_t data[profile_bytes];Profile q{};
     assert(encode(p,data,sizeof data)&&decode(data,sizeof data,q));
-    assert(q.start_khz==p.start_khz&&q.stop_khz==p.stop_khz&&q.threshold==p.threshold&&q.kind==ProfileKind::Lab&&q.step_khz==10000);
+    assert(q.start_khz==p.start_khz&&q.stop_khz==p.stop_khz&&q.delta_db==p.delta_db&&q.kind==ProfileKind::Lab&&q.step_khz==10000);
     for(unsigned i=0;i<sizeof data;++i){data[i]^=1;assert(!decode(data,sizeof data,q));data[i]^=1;}
-    data[3]=1;for(unsigned i=15;i<20;++i)data[i]=0;put32(data+20,hash(data,20));
-    assert(decode(data,sizeof data,q)&&q.kind==ProfileKind::Custom&&q.step_khz==1000);
+    for(uint8_t version:{uint8_t(1),uint8_t(2)}){
+        data[3]=version;put32(data+20,hash(data,20));
+        assert(!decode(data,sizeof data,q));
+    }
+    assert(encode(p,data,sizeof data));
     assert(!encode({1,2,7,16,30},data,sizeof data));
     assert(!encode({1,2,16,16,30,ProfileKind(5),1000},data,sizeof data));
-    assert(!encode({1,2,16,16,30,ProfileKind::Lab,123},data,sizeof data));
-    char display[30];const Event example{7100000000ULL,1,42,3,Shape::Broad,1,p};
-    assert(row(example,display,sizeof display)&&std::string(display)=="7100.000 BROAD -38 NOM");
+    assert(!encode({1,2,16,16,15,ProfileKind::Lab,123},data,sizeof data));
+    char display[30];const Event example{7100000000ULL,1,42,3,Shape::Broad,1,p,20};
+    assert(row(example,display,sizeof display)&&std::string(display)=="7100.000 BROAD -38 +22");
     assert(!row(example,display,4));
     assert(log_position(0,99,1)==0&&log_position(1,99,1)==0);
     assert(log_position(32,31,1)==31&&log_position(32,0,-1)==0);
     assert(log_position(32,15,-1)==14&&log_position(32,15,1)==16);
     assert(!decode(data,sizeof data-1,q));
-    std::string csv;assert(csv_row({7100000000ULL,4294967295u,42,3,Shape::Broad,7,p},
+    auto bad=p;bad.delta_db=0;assert(!encode(bad,data,sizeof data));
+    bad.delta_db=81;assert(!encode(bad,data,sizeof data));
+    std::string csv;assert(csv_row({7100000000ULL,4294967295u,42,3,Shape::Broad,7,p,20},
         [&](const char* s,size_t n){csv.assign(s,n);return true;}));
-    assert(csv=="7100000000,4294967295,-38,3,BROAD,UNKNOWN,NOMINAL,7,6000000,7100000,16,16,-50,LAB,10000\n");
-    assert(!csv_row({1,0,81,1,Shape::Unknown,1,p},[](const char*,size_t){return true;}));
+    assert(csv=="7100000000,4294967295,-38,-60,22,3,BROAD,UNKNOWN,NOMINAL,7,6000000,7100000,16,16,15,LAB,10000\n");
+    assert(!csv_row({1,0,81,1,Shape::Unknown,1,p,20},[](const char*,size_t){return true;}));
     char d[20];Line l(d,sizeof d);assert(l.decimal(UINT64_MAX));
     assert(std::string(d,l.size())=="18446744073709551615"&&!l.add('x'));
     for(uint64_t value:{0ULL,1ULL,9ULL,10ULL,99ULL,100ULL,999ULL,1000ULL,
@@ -68,7 +97,7 @@ int main(){
     assert(!marker_index(7100000001ULL,6000000,7100000,col));
     assert(!marker_index(5999999999ULL,6000000,7100000,col));
     assert(!marker_index(1,0,0,col));
-    Event a{6000000000ULL,1,40,1,Shape::Narrow,1,p};
+    Event a{6000000000ULL,1,40,1,Shape::Narrow,1,p,20};
     Event repeat=a;repeat.tick=2;repeat.level=60;
     assert(same_observation(a,repeat));repeat.session=2;assert(!same_observation(a,repeat));
     Event records[3]={a,repeat,example};records[2].session=1;

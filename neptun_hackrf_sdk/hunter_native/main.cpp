@@ -148,7 +148,7 @@ private:
     bool saved_amp_{false};
     neptun_config::Channel channel_{},draft_{};
     hunter_bench::Profile profile_{};
-    uint8_t draft_threshold_{30};
+    uint8_t draft_delta_db_{hunter_bench::default_delta_db};
     hunter_bench::ProfileKind draft_kind_{hunter_bench::ProfileKind::Custom};
     unsigned edit_field_{0},slot_{0},file_no_{0};
     unsigned pending_setting_{8};int pending_delta_{0};
@@ -158,6 +158,7 @@ private:
     neptun_module::Grid grid_{};
     uint64_t tile_index_{0};
     uint8_t bins_[256]{};
+    hunter_bench::Background last_bg_{};
     hunter_bench::Event history_[32]{};
     unsigned history_count_{0},log_index_{0};
     hunter_bench::Event recent_[4]{};
@@ -190,8 +191,9 @@ private:
     void show_settings();
     void show_row(StableText& label,const hunter_bench::Event* e);
     void select_setting(unsigned index);
-    void setting_row(StableText& label,unsigned index,const char* name,uint32_t value,bool negative=false);
+    void setting_row(StableText& label,unsigned index,const char* name,uint32_t value);
     void show_log_count();
+    void show_background();
     void update_timing();
     void present_if_due();
     bool close_file();
@@ -229,7 +231,7 @@ M4LabView::M4LabView(NavigationView& nav){
     draft_=channel_;
     volatile hunter_bench::Profile* initial=&profile_;
     initial->start_khz=channel_.start_khz;initial->stop_khz=channel_.stop_khz;
-    initial->lna=channel_.lna;initial->vga=channel_.vga;initial->threshold=30;
+    initial->lna=channel_.lna;initial->vga=channel_.vga;initial->delta_db=hunter_bench::default_delta_db;
     initial->kind=hunter_bench::ProfileKind::Custom;initial->step_khz=channel_.step_khz;
     start_button.on_select=[this](Button&){measure_live();};
     stop_button.on_select=[this](Button&){disable_live_radio();status.set("STOPPED / NOT LIVE");};
@@ -239,7 +241,7 @@ M4LabView::M4LabView(NavigationView& nav){
     set_.on_select=[this](Button&){
         if(live_running_)return;
         if(setup_){apply();return;}
-        setup_=true;draft_=channel_;draft_threshold_=profile_.threshold;draft_kind_=profile_.kind;refresh();
+        setup_=true;draft_=channel_;draft_delta_db_=profile_.delta_db;draft_kind_=profile_.kind;refresh();
     };
     next_.on_select=[this](Button&){if(setup_){edit_field_=(edit_field_+1u)%8u;refresh();}else show_log();};
     minus_.on_select=[this](Button&){edit(-1);};
@@ -309,7 +311,7 @@ void M4LabView::edit(int d){
     for(unsigned step=0;step<steps;++step){
     if(edit_field_==0||edit_field_==1)neptun_config::edit_draft(draft_,edit_field_,d);
     if(edit_field_==2||edit_field_==3)neptun_config::edit_draft(draft_,edit_field_,d);
-    if(edit_field_==4)draft_threshold_=uint8_t(neptun_config::adjust(draft_threshold_,d,1,1,79));
+    if(edit_field_==4)draft_delta_db_=uint8_t(neptun_config::adjust(draft_delta_db_,d,1,1,80));
     if(edit_field_==5)neptun_config::edit_draft(draft_,9,d);
     if(edit_field_==6)draft_kind_=hunter_bench::ProfileKind((uint8_t(draft_kind_)+(d>0?1u:4u))%5u);
     if(edit_field_==7)slot_=d>0?(slot_+1)%10000u:(slot_?slot_-1:9999u);
@@ -317,7 +319,7 @@ void M4LabView::edit(int d){
     refresh();
 }
 bool M4LabView::apply(){
-    const hunter_bench::Profile p{draft_.start_khz,draft_.stop_khz,draft_.lna,draft_.vga,draft_threshold_,draft_kind_,draft_.step_khz};
+    const hunter_bench::Profile p{draft_.start_khz,draft_.stop_khz,draft_.lna,draft_.vga,draft_delta_db_,draft_kind_,draft_.step_khz};
     if(!hunter_bench::valid(p)||!neptun_config::valid_request(draft_)){field_.set("INVALID / EDIT");return false;}
     profile_=p;channel_=draft_;setup_=false;panorama.invalidate();
     recent_count_=0;recent_total_=0;status.set("APPLIED / RF OFF");refresh();show_recent();return true;
@@ -373,8 +375,8 @@ void M4LabView::measure_live(){
     live_running_=true;tile_index_=0;tile_ready_=true;settling_=true;last_=chTimeNow();
     ++session_;log_index_=0;recent_count_=0;recent_total_=0;panorama.invalidate();show_recent();
     pass_started_=chTimeNow();timing_valid_=false;capture_ticks_=0;
-    last_present_=pass_started_;presentation_pending_=false;
-    preview_header.set("n-HUNTER ACTIVE");status.set("RX / UNCAL dBFS");note.set("MARKS: SESSION OBS");sync_run_button();
+    last_present_=pass_started_;presentation_pending_=false;last_bg_={0,hunter_bench::BackgroundState::Invalid};
+    preview_header.set("n-HUNTER ACTIVE");status.set("WAIT FOR FRAME");note.set("MARKS: SESSION OBS");sync_run_button();
 }
 void M4LabView::disable_live_radio(){
     live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;update_panorama();preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
@@ -420,16 +422,13 @@ void M4LabView::capture_live(){
     if(!tune_checked(tile.center_hz)){
         disable_live_radio();status.set("CAPTURE INVALID");return;
     }
-    for(unsigned k=0;k<256;++k)if(bins_[k]>80){
-        disable_live_radio();status.set("CAPTURE INVALID");return;
-    }
     recent_total_=0;
-    if(tile.first==tile.end){update_timing();presentation_pending_=true;++tile_index_;return;}
-    const bool valid=hunter_bench::features(bins_,256,tile.first,tile.end,profile_.threshold,
+    const bool valid=hunter_bench::relative_features(bins_,256,64,192,tile.first,tile.end,
+        profile_.delta_db,last_bg_,
         [&](hunter_bench::Feature f){
             const auto hz=grid_.bin(tile,f.peak);
             if(hz<0)return false;
-            const hunter_bench::Event e{uint64_t(hz)>>11u,tick,f.level,f.last-f.first,f.shape,session_,profile_};
+            const hunter_bench::Event e{uint64_t(hz)>>11u,tick,f.level,f.last-f.first,f.shape,session_,profile_,f.background};
             bool recorded=false;
             for(unsigned j=0;j<history_count_;++j)
                 if(hunter_bench::same_observation(history_[j],e)){recorded=true;break;}
@@ -456,7 +455,7 @@ void M4LabView::show_row(StableText& label,const hunter_bench::Event* e){
 }
 void M4LabView::show_recent(){
     if(setup_||log_view_)return;
-    frame_line.set("RF EVENTS / LAST SEEN");
+    frame_line.set("MHz SHAPE dBFS +dB");
     show_row(event_,recent_count_>0?&recent_[0]:nullptr);
     show_row(row2_,recent_count_>1?&recent_[1]:nullptr);
     show_row(row3_,recent_count_>2?&recent_[2]:nullptr);
@@ -471,6 +470,17 @@ void M4LabView::show_log_count(){
     if(l.literal(history_full_?"FULL ":"LOG ")&&l.decimal(history_count_)&&l.literal("/32 TILE ")&&
        l.decimal(recent_total_)&&l.add(0))field_.set(std::string_view{line});
 }
+void M4LabView::show_background(){
+    using State=hunter_bench::BackgroundState;
+    if(last_bg_.state==State::Invalid){status.set("BG NOT OBSERVED");return;}
+    if(last_bg_.state==State::NoBins){status.set("NO BINS OBSERVED");return;}
+    char line[29];hunter_bench::Line l(line,sizeof line);
+    const char* suffix=last_bg_.state==State::HeadroomLimited?" NO ROOM":
+        last_bg_.state==State::FloorLimited?" FLOOR":" NOM";
+    if(l.literal("BG ")&&(last_bg_.code==80||l.add('-'))&&l.decimal(80u-last_bg_.code)&&
+       l.literal(" THR +")&&l.decimal(profile_.delta_db)&&l.literal(suffix)&&l.add(0))
+        status.set(std::string_view{line});
+}
 void M4LabView::update_timing(){
     if(tile_index_+1!=grid_.count())return;
     pass_ticks_=uint32_t(chTimeNow()-pass_started_);timing_valid_=true;
@@ -480,7 +490,7 @@ void M4LabView::present_if_due(){
     const uint32_t now=chTimeNow();
     if(now-last_present_<MS2ST(80))return;
     last_present_=now;presentation_pending_=false;
-    show_recent();show_log_count();update_panorama();
+    show_recent();show_log_count();update_panorama();show_background();
     if(!timing_valid_)return;
     char line[29];hunter_bench::Line l(line,sizeof line);
     if(l.literal("SW ")&&l.decimal(pass_ticks_)&&l.literal("t RX ")&&
@@ -493,7 +503,7 @@ void M4LabView::toggle_log(){
 }
 void M4LabView::show_log(){
     if(!log_view_||live_running_)return;
-    frame_line.set("LOG MHz SHAPE dBFS");
+    frame_line.set("LOG MHz dBFS +dB *!");
     log_index_=hunter_bench::log_position(history_count_,log_index_,0);
     const unsigned i=log_index_;
     show_row(event_,i<history_count_?&history_[i]:nullptr);
@@ -507,11 +517,11 @@ void M4LabView::show_log(){
     if(l.literal("#")&&l.decimal(i+1)&&l.literal(" S")&&l.decimal(e.session)&&
        l.literal(" W")&&l.decimal(e.width)&&l.literal(" bins")&&l.add(0))note.set(std::string_view{line});
 }
-void M4LabView::setting_row(StableText& label,unsigned index,const char* name,uint32_t value,bool negative){
+void M4LabView::setting_row(StableText& label,unsigned index,const char* name,uint32_t value){
     char line[29];hunter_bench::Line l(line,sizeof line);
     if(!l.add(edit_field_==index?'>':' ')||!l.literal(name))return;
     while(l.size()<14)if(!l.add(' '))return;
-    if((!negative||l.add('-'))&&l.decimal(value)&&l.add(0))label.set(std::string_view{line});
+    if(l.decimal(value)&&l.add(0))label.set(std::string_view{line});
 }
 void M4LabView::show_settings(){
     setting_row(range_,0,"START kHz",draft_.start_khz);
@@ -519,7 +529,7 @@ void M4LabView::show_settings(){
     setting_row(event_,5,"STEP kHz",draft_.step_khz);
     setting_row(row2_,2,"LNA dB",draft_.lna);
     setting_row(row3_,3,"VGA dB",draft_.vga);
-    setting_row(row4_,4,"THR dBFS",80u-draft_threshold_,true);
+    setting_row(row4_,4,"THR +dB",draft_delta_db_);
     char line[29];hunter_bench::Line l(line,sizeof line);
     if(l.add(edit_field_==6?'>':' ')&&l.literal("PROFILE")){
         while(l.size()<14)if(!l.add(' '))return;
@@ -549,7 +559,7 @@ void M4LabView::save_profile(){
     if(setup_&&!apply())return;
     uint8_t bytes[hunter_bench::profile_bytes];
     if(!hunter_bench::encode(profile_,bytes,sizeof bytes)||!make_dir()){status.set("PROFILE / SD ERROR");return;}
-    char16_t path[]=u"/NEPTUN/HUNTER/P___0000.nhp";
+    char16_t path[]=u"/NEPTUN/HUNTER/P___0000.nh3";
     profile_path(path);
     
     if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_NEW)!=FR_OK){status.set("SLOT EXISTS / SD ERROR");return;}
@@ -569,7 +579,7 @@ void M4LabView::save_profile(){
 void M4LabView::load_profile(){
     if(live_running_||log_view_)return;
     if(sd_fault_){field_.set("SD FAULT / RESTART");return;}
-    char16_t path[]=u"/NEPTUN/HUNTER/P___0000.nhp";
+    char16_t path[]=u"/NEPTUN/HUNTER/P___0000.nh3";
     profile_path(path);
     if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK){status.set("PROFILE OPEN ERROR");return;}
     uint8_t bytes[hunter_bench::profile_bytes];UINT read=0;
@@ -577,7 +587,7 @@ void M4LabView::load_profile(){
     const bool closed=close_file();hunter_bench::Profile p{};
     if(!ok||!closed||!hunter_bench::decode(bytes,sizeof bytes,p)){status.set("PROFILE INVALID");return;}
     draft_=channel_;draft_.start_khz=p.start_khz;draft_.stop_khz=p.stop_khz;draft_.lna=p.lna;draft_.vga=p.vga;
-    draft_threshold_=p.threshold;draft_kind_=p.kind;draft_.step_khz=p.step_khz;if(apply())status.set("PROFILE LOADED");
+    draft_delta_db_=p.delta_db;draft_kind_=p.kind;draft_.step_khz=p.step_khz;if(apply())status.set("PROFILE LOADED");
 }
 void M4LabView::save_csv(){
     if(live_running_||setup_||!history_count_)return;
@@ -594,7 +604,7 @@ void M4LabView::save_csv(){
     auto sink=[this](const char* data,size_t size){
         UINT written=0;return f_write(&io_file_,data,size,&written)==FR_OK&&written==size;
     };
-    const char* head="frequency_hz,m4_tick,dbfs,width_bins,shape,class,coverage,session,start_khz,stop_khz,lna_db,vga_db,threshold_dbfs,profile_kind,step_khz\n";
+    const char* head="frequency_hz,m4_tick,level_dbfs_nominal,background_dbfs_nominal,excess_db_nominal,width_bins,shape,class,quality,session,start_khz,stop_khz,lna_db,vga_db,delta_db,profile_kind,step_khz\n";
     unsigned n=0;while(head[n])++n;
     bool ok=sink(head,n);
     for(unsigned i=0;i<history_count_&&ok;++i)ok=hunter_bench::csv_row(history_[i],sink);

@@ -7,7 +7,7 @@ namespace hunter_bench {
 enum class ProfileKind:uint8_t { Custom, Home, Lab, Auto, Garage };
 struct Profile {
     uint32_t start_khz,stop_khz;
-    uint8_t lna,vga,threshold;
+    uint8_t lna,vga,delta_db;
     ProfileKind kind=ProfileKind::Custom;
     uint32_t step_khz=0;
 };
@@ -25,7 +25,7 @@ constexpr unsigned profile_bytes=24;
 inline bool valid(Profile p){
     return p.start_khz<p.stop_khz&&p.stop_khz<=7100000u&&
            p.lna<=40&&p.lna%8==0&&p.vga<=62&&p.vga%2==0&&
-           p.threshold>0&&p.threshold<80&&uint8_t(p.kind)<=4&&valid_step(p.step_khz);
+           valid_delta(p.delta_db)&&uint8_t(p.kind)<=4&&valid_step(p.step_khz);
 }
 inline void put32(uint8_t* p,uint32_t v){for(unsigned i=0;i<4;++i)p[i]=uint8_t(v>>(i*8));}
 inline uint32_t get32(const uint8_t* p){
@@ -37,18 +37,16 @@ inline uint32_t hash(const uint8_t* p,unsigned n){
 inline bool encode(Profile p,uint8_t* out,size_t n){
     if(!out||n!=profile_bytes||!valid(p))return false;
     for(unsigned i=0;i<n;++i)out[i]=0;
-    out[0]='N';out[1]='H';out[2]='P';out[3]=2;
+    out[0]='N';out[1]='H';out[2]='P';out[3]=3;
     put32(out+4,p.start_khz);put32(out+8,p.stop_khz);
-    out[12]=p.lna;out[13]=p.vga;out[14]=p.threshold;
+    out[12]=p.lna;out[13]=p.vga;out[14]=p.delta_db;
     out[15]=uint8_t(p.kind);put32(out+16,p.step_khz);
     put32(out+20,hash(out,20));return true;
 }
 inline bool decode(const uint8_t* in,size_t n,Profile& out){
     if(!in||n!=profile_bytes||in[0]!='N'||in[1]!='H'||in[2]!='P'||
-       (in[3]!=1&&in[3]!=2)||get32(in+20)!=hash(in,20))return false;
-    Profile p{get32(in+4),get32(in+8),in[12],in[13],in[14],ProfileKind::Custom,1000};
-    if(in[3]==1){for(unsigned i=15;i<20;++i)if(in[i])return false;}
-    else {p.kind=ProfileKind(in[15]);p.step_khz=get32(in+16);}
+       in[3]!=3||get32(in+20)!=hash(in,20))return false;
+    const Profile p{get32(in+4),get32(in+8),in[12],in[13],in[14],ProfileKind(in[15]),get32(in+16)};
     if(!valid(p))return false;
     out=p;return true;
 }
@@ -93,7 +91,12 @@ struct Event {
     Shape shape;
     uint32_t session;
     Profile profile;
+    uint8_t background;
 };
+inline bool valid_event(const Event& e){
+    return e.hz<=7100000000ULL&&e.session&&e.width&&e.level<=80&&
+           e.background<=80&&valid(e.profile)&&unsigned(e.level)>=unsigned(e.background)+e.profile.delta_db;
+}
 inline const char* shape_name(Shape s){
     if(s==Shape::Narrow)return "NARROW";
     if(s==Shape::Broad)return "BROAD";
@@ -135,7 +138,7 @@ inline void event_markers(const Event* history,unsigned count,uint32_t session,
 }
 // UI rows are bounded; no inferred modulation or coverage claim.
 inline bool row(const Event& e,char* out,size_t n){
-    if(e.hz>7100000000ULL||e.level>80||!out)return false;
+    if(!valid_event(e)||!out)return false;
     Line l(out,n);
     const uint32_t khz=uint32_t(e.hz/1000u);
     const unsigned frac=khz%1000u;
@@ -143,7 +146,8 @@ inline bool row(const Event& e,char* out,size_t n){
            l.add(char('0'+(frac/10u)%10u))&&l.add(char('0'+frac%10u))&&
            l.literal(" ")&&l.literal(shape_name(e.shape))&&l.add(' ')&&
            (e.level==80||l.add('-'))&&l.decimal(80u-e.level)&&
-           l.literal(e.level==80?" LIMIT":" NOM")&&l.add(0);
+           l.literal(" +")&&l.decimal(unsigned(e.level)-e.background)&&
+           (e.background!=0||l.add('*'))&&(e.level!=80||l.add('!'))&&l.add(0);
 }
 inline unsigned log_position(unsigned count,unsigned index,int direction){
     if(!count)return 0;
@@ -154,15 +158,17 @@ inline unsigned log_position(unsigned count,unsigned index,int direction){
 }
 template<class Sink>
 bool csv_row(const Event& e,Sink sink){
-    if(e.level>80||!e.width||!e.session||!valid(e.profile))return false;
+    if(!valid_event(e))return false;
     char bytes[160];Line l(bytes,sizeof bytes);
     return l.decimal(e.hz)&&l.add(',')&&l.decimal(e.tick)&&l.add(',')&&
            (e.level==80||l.add('-'))&&l.decimal(80u-e.level)&&l.add(',')&&
+           (e.background==80||l.add('-'))&&l.decimal(80u-e.background)&&l.add(',')&&
+           l.decimal(unsigned(e.level)-e.background)&&l.add(',')&&
            l.decimal(e.width)&&l.add(',')&&l.literal(shape_name(e.shape))&&
-           l.literal(",UNKNOWN,")&&l.literal(e.level==80?"LIMIT":"NOMINAL")&&l.add(',')&&
+           l.literal(",UNKNOWN,")&&l.literal(!e.background?(e.level==80?"FLOOR_LIMIT":"FLOOR"):(e.level==80?"LIMIT":"NOMINAL"))&&l.add(',')&&
            l.decimal(e.session)&&l.add(',')&&l.decimal(e.profile.start_khz)&&l.add(',')&&
            l.decimal(e.profile.stop_khz)&&l.add(',')&&l.decimal(e.profile.lna)&&l.add(',')&&
-           l.decimal(e.profile.vga)&&l.add(',')&&l.add('-')&&l.decimal(80u-e.profile.threshold)&&
+           l.decimal(e.profile.vga)&&l.add(',')&&l.decimal(e.profile.delta_db)&&
            l.add(',')&&l.literal(profile_name(e.profile.kind))&&l.add(',')&&
            l.decimal(e.profile.step_khz)&&l.add('\n')&&sink(bytes,l.size());
 }
