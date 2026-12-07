@@ -69,9 +69,9 @@ int main(){
     assert(!marker_index(5999999999ULL,6000000,7100000,col));
     assert(!marker_index(1,0,0,col));
     Event a{6000000000ULL,1,40,1,Shape::Narrow,1,p};
-    Event b=a;b.tick=2;b.level=60;
-    assert(same_observation(a,b));b.session=2;assert(!same_observation(a,b));
-    Event records[3]={a,b,example};records[2].session=1;
+    Event repeat=a;repeat.tick=2;repeat.level=60;
+    assert(same_observation(a,repeat));repeat.session=2;assert(!same_observation(a,repeat));
+    Event records[3]={a,repeat,example};records[2].session=1;
     uint8_t marks[marker_columns]{};
     event_markers(records,3,1,6000000,7100000,marks);
     assert(marks[0]==31&&marks[119]==32);
