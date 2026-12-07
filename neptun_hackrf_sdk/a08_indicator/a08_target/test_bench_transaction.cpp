@@ -292,11 +292,16 @@ int main(){
             auto clock_tick=[&](){return bt::Stamp{true,k*2u,uint64_t(k)*2000,1000};};
             assert(lc.submit(request)&&nc.submit(request));
             assert(bt::serve(lp,ls,lseq,{true,true,20000000,&lpeak},acquire_block,clock_tick));
-            assert(bt::serve<true>(np,ns,nseq,{true,true,20000000,&npeak},acquire_block,clock_tick));
+            neptun_ipc::IndicatorRequest accepted_request{};
+            assert(np.accept(accepted_request));
+            assert(bt::serve_accepted<true>(np,accepted_request,ns,nseq,{true,true,20000000,&npeak},acquire_block,clock_tick));
             neptun_ipc::IndicatorResult lr{},nr{};
             auto lst=neptun_ipc::Status::Fault,nst=lst;
             assert(lc.collect(true,lr,lst)&&nc.collect(true,nr,nst));
             assert(lst==nst&&lseq==nseq&&lpeak.valid==npeak.valid&&cm::bits(lpeak.held)==cm::bits(npeak.held));
+            assert(!std::memcmp(legacy_bytes,native_bytes,sizeof legacy_bytes));
+            // A retired transaction cannot be served a second time.
+            assert(!bt::serve_accepted<true>(np,accepted_request,ns,nseq,{true,true,20000000,&npeak},acquire_block,clock_tick));
             assert(!std::memcmp(legacy_bytes,native_bytes,sizeof legacy_bytes));
             const uint64_t now=uint64_t(k)*2000;
             assert(bool(ns.fresh_snapshot(now))==(ns.snapshot(now).quality==channel::Quality::Fresh));

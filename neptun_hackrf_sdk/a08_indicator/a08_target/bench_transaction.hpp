@@ -164,11 +164,13 @@ inline bool project_snapshot(const ch::Snapshot& s,pv::Identity id,ch::Mode mode
 // serialized IPC endpoint, applied RX configuration and the clock callback.
 // The capture callback's non-Fault returns certify physical retirement;
 // a Fault must never be converted into an ordinary no-data response.
+// Precondition: request is the exact local value returned by accept()
+// for this producer, with no concurrent writer. The pinned producer still
+// checks the accepted identity on completion. All context checks follow.
 template<bool NativeFinite=false,class State,class Acquire,class Clock>
-bool serve(wire::IndicatorProducer& producer,State& channel,uint64_t& sequence,
-           Context context,Acquire acquire,Clock clock){
-    wire::IndicatorRequest request{};
-    if(!producer.accept(request))return false;
+bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorRequest& request,
+                    State& channel,uint64_t& sequence,Context context,Acquire acquire,Clock clock){
+    if(producer.state()!=wire::State::Pending)return false;
     const auto ticket=channel.ticket();
     const auto& cfg=channel.settings();
     if(!context.owned_and_authorized||!context.applied_sample_rate||
@@ -239,5 +241,12 @@ bool serve(wire::IndicatorProducer& producer,State& channel,uint64_t& sequence,
     }
     if(!projected)return producer.complete(wire::Status::NoData,nullptr,true);
     return producer.complete(wire::Status::Complete,&result,true);
+}
+template<bool NativeFinite=false,class State,class Acquire,class Clock>
+bool serve(wire::IndicatorProducer& producer,State& channel,uint64_t& sequence,
+           Context context,Acquire acquire,Clock clock){
+    wire::IndicatorRequest request{};
+    if(!producer.accept(request))return false;
+    return serve_accepted<NativeFinite>(producer,request,channel,sequence,context,acquire,clock);
 }
 }

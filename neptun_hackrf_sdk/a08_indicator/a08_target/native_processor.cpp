@@ -160,11 +160,10 @@ private:
     void capture(uint32_t& rails){
         if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
         if(producer_.state()==ipc::State::Idle&&!producer_.open(epoch_)){fault_=true;return;}
-        uint8_t record[64],payload[36];ipc::IndicatorRequest request{};
-        const ipc::Identity next{epoch_,transaction_+1};
-        if(!wire_.snapshot(ipc::Kind::Request,next,record,sizeof record)||
-           !ipc::decode(record,sizeof record,ipc::Kind::Request,next,payload,sizeof payload)||
-           !ipc::unpack_request(payload,request)){fault_=true;return;}
+        // One authoritative snapshot and acceptance by the pinned CORE
+        // producer; the serialized request cannot change while Pending.
+        ipc::IndicatorRequest request{};
+        if(!producer_.accept(request)){fault_=true;return;}
         Channel* selected=nullptr;
         for(uint32_t i=0;i<count_;++i)if(states_[i].state.settings().id==request.channel){selected=&states_[i];break;}
         if(!selected){fault_=true;return;}
@@ -197,7 +196,7 @@ private:
             }
             return bt::Capture::Complete;
         };
-        if(!bt::serve<true>(producer_,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
+        if(!bt::serve_accepted<true>(producer_,request,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
             fault_=true;return;
         }
         selected->cursor=bp::advance(slice,logical.stop);
