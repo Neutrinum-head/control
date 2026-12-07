@@ -11,6 +11,7 @@ permissions:
   actions: read
 concurrency:
   group: neptun-sdk-infra01
+  queue: max
   cancel-in-progress: false
 jobs:
   ui-lab:
