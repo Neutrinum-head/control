@@ -161,6 +161,13 @@ int main(){
     assert(!decode_active(active,sizeof active-1,restored));
     auto newer=original;newer.revision=8;
     using SS=SlotState;
+    // Transport failures must not be treated as missing or valid data.
+    assert(record_read_state(true,true,true,24,24)==SS::Valid);
+    assert(record_read_state(false,true,true,0,24)==SS::Invalid);
+    assert(record_read_state(true,true,true,23,24)==SS::IoError);
+    assert(record_read_state(true,false,true,0,24)==SS::IoError);
+    assert(record_read_state(true,true,false,24,24)==SS::IoError);
+    assert(record_read_state(false,true,false,0,24)==SS::IoError);
     using LR=LegacyRestore;
     for(unsigned ai=0;ai<4;++ai)for(unsigned bi=0;bi<4;++bi){
         const auto sa=SS(ai),sb=SS(bi);

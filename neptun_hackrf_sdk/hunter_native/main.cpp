@@ -424,7 +424,9 @@ private:
     void close_panel();
     void report(const char* message);
     bool apply();
-    bool read_profile(hunter_bench::Profile& p);
+    hunter_bench::SlotState read_profile(hunter_bench::Profile& p);
+    hunter_bench::SlotState read_record(const char16_t* path,uint8_t* data,unsigned size);
+    FRESULT write_record(const char16_t* path,const uint8_t* data,unsigned size,BYTE mode);
     void check_profile();
     void save_profile();
     void load_profile();
@@ -804,18 +806,12 @@ void M4LabView::adopt_profile(const hunter_bench::Profile& p,unsigned slot){
 }
 hunter_bench::SlotState M4LabView::read_active(unsigned bank,hunter_bench::ActiveSettings& out,bool legacy){
     using State=hunter_bench::SlotState;
-    if(sd_fault_)return State::IoError;
     const auto* path=legacy?(bank?u"/NEPTUN/HUNTER/ACTIVE_B.NHA":u"/NEPTUN/HUNTER/ACTIVE_A.NHA"):
         (bank?u"/NEPTUN/HUNTER/STATE_B.NHA":u"/NEPTUN/HUNTER/STATE_A.NHA");
-    const auto rc=f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ);
-    if(rc==FR_NO_FILE||rc==FR_NO_PATH)return State::Missing;
-    if(rc!=FR_OK)return State::IoError;
     const unsigned size=legacy?hunter_bench::legacy_active_bytes:hunter_bench::active_bytes;
-    UINT got=0;const bool size_ok=f_size(&io_file_)==size;
-    const auto read=size_ok?f_read(&io_file_,active_bytes_,size,&got):FR_OK;
-    const bool closed=close_file();
-    if(!closed||read!=FR_OK||(size_ok&&got!=size))return State::IoError;
-    return size_ok&&hunter_bench::decode_active(active_bytes_,size,out)?State::Valid:State::Invalid;
+    const auto result=read_record(path,active_bytes_,size);
+    if(result!=State::Valid)return result;
+    return hunter_bench::decode_active(active_bytes_,size,out)?State::Valid:State::Invalid;
 }
 void M4LabView::restore_active(){
     auto& a=active_scratch_[0];auto& b=active_scratch_[1];
@@ -849,18 +845,35 @@ bool M4LabView::persist_active(){
     auto& state=active_scratch_[0];state.profile=profile_;state.slot=slot_;state.revision=active_revision_+1u;state.ignore=ignore_entries_;
     if(!hunter_bench::encode_active(state,active_bytes_,sizeof active_bytes_))return false;
     const auto* path=next?u"/NEPTUN/HUNTER/STATE_B.NHA":u"/NEPTUN/HUNTER/STATE_A.NHA";
-    if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
-    UINT done=0;
-    const bool written=f_write(&io_file_,active_bytes_,sizeof active_bytes_,&done)==FR_OK&&done==sizeof active_bytes_;
-    const bool synced=f_sync(&io_file_)==FR_OK;
-    const bool closed=close_file();
-    if(!written||!synced||!closed)return false;
+    if(write_record(path,active_bytes_,sizeof active_bytes_,FA_CREATE_ALWAYS)!=FR_OK)return false;
     auto& check=active_scratch_[1];
     if(read_active(next,check)!=hunter_bench::SlotState::Valid||check.revision!=state.revision||
        check.slot!=state.slot||!hunter_bench::equal_profile(check.profile,state.profile)||!hunter_bench::equal_ignore(check.ignore,state.ignore)){
         active_writable_=false;return false;
     }
     active_bank_=next;active_revision_=state.revision;recovery_pending_=false;return true;
+}
+hunter_bench::SlotState M4LabView::read_record(const char16_t* path,uint8_t* data,unsigned size){
+    using State=hunter_bench::SlotState;
+    if(live_running_||sd_fault_)return State::IoError;
+    const auto rc=f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ);
+    if(rc==FR_NO_FILE||rc==FR_NO_PATH)return State::Missing;
+    if(rc!=FR_OK)return State::IoError;
+    UINT got=0;
+    const bool size_ok=f_size(&io_file_)==size;
+    const bool read_ok=!size_ok||f_read(&io_file_,data,size,&got)==FR_OK;
+    const bool closed=close_file();
+    return hunter_bench::record_read_state(size_ok,read_ok,closed,got,size);
+}
+FRESULT M4LabView::write_record(const char16_t* path,const uint8_t* data,unsigned size,BYTE mode){
+    if(live_running_||sd_fault_)return FR_DISK_ERR;
+    const auto opened=f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_WRITE|mode);
+    if(opened!=FR_OK)return opened;
+    UINT done=0;
+    const bool written=f_write(&io_file_,data,size,&done)==FR_OK&&done==size;
+    const bool synced=f_sync(&io_file_)==FR_OK;
+    const bool closed=close_file();
+    return written&&synced&&closed?FR_OK:FR_DISK_ERR;
 }
 bool M4LabView::close_file(){
     if(f_close(&io_file_)==FR_OK)return true;
@@ -886,38 +899,35 @@ void M4LabView::save_profile(){
     char16_t path[]=u"/NEPTUN/HUNTER/P___0000.nh3";
     profile_path(path);
     
-    if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_NEW)!=FR_OK){report("SLOT EXISTS / SD ERROR");return;}
-    UINT written=0;const bool ok=f_write(&io_file_,bytes,sizeof bytes,&written)==FR_OK&&written==sizeof bytes;
-    const bool synced=f_sync(&io_file_)==FR_OK,closed=close_file();
-    if(!ok||!synced||!closed){report("PROFILE INCOMPLETE");return;}
-    if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK){
-        report("PROFILE VERIFY ERROR");return;
-    }
-    uint8_t check[hunter_bench::profile_bytes];UINT got=0;
-    bool verified=f_size(&io_file_)==sizeof check&&
-        f_read(&io_file_,check,sizeof check,&got)==FR_OK&&got==sizeof check;
-    const bool verified_close=close_file();
+    const auto rc=write_record(path,bytes,sizeof bytes,FA_CREATE_NEW);
+    if(rc!=FR_OK){report(rc==FR_EXIST?"SLOT EXISTS / SELECT NEW":"PROFILE WRITE ERROR");return;}
+    uint8_t check[hunter_bench::profile_bytes];
+    bool verified=read_record(path,check,sizeof check)==hunter_bench::SlotState::Valid;
     if(verified)for(unsigned i=0;i<sizeof check;++i)if(check[i]!=bytes[i])verified=false;
-    report(verified&&verified_close?"PROFILE SAVED / VERIFIED":"PROFILE VERIFY ERROR");
+    report(verified?"PROFILE SAVED / VERIFIED":"PROFILE VERIFY ERROR");
 }
-bool M4LabView::read_profile(hunter_bench::Profile& p){
-    if(!setup_||live_running_||sd_fault_)return false;
+hunter_bench::SlotState M4LabView::read_profile(hunter_bench::Profile& p){
+    using State=hunter_bench::SlotState;
+    if(!setup_||live_running_||sd_fault_)return State::IoError;
     char16_t path[]=u"/NEPTUN/HUNTER/P___0000.nh3";
     profile_path(path);
-    if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK)return false;
-    uint8_t bytes[hunter_bench::profile_bytes];UINT read=0;
-    const bool ok=f_size(&io_file_)==sizeof bytes&&f_read(&io_file_,bytes,sizeof bytes,&read)==FR_OK&&read==sizeof bytes;
-    const bool closed=close_file();
-    return ok&&closed&&hunter_bench::decode(bytes,sizeof bytes,p);
+    uint8_t bytes[hunter_bench::profile_bytes];
+    const auto result=read_record(path,bytes,sizeof bytes);
+    if(result!=State::Valid)return result;
+    return hunter_bench::decode(bytes,sizeof bytes,p)?State::Valid:State::Invalid;
 }
 void M4LabView::check_profile(){
+    using State=hunter_bench::SlotState;
     hunter_bench::Profile p{};
-    report(read_profile(p)?"SLOT VALID / LOAD OR COPY":"SLOT MISSING / INVALID");
+    const auto result=read_profile(p);
+    report(result==State::Valid?"SLOT VALID / LOAD OR COPY":result==State::Missing?"SLOT EMPTY":result==State::Invalid?"SLOT INVALID":"SD READ ERROR");
 }
 void M4LabView::load_profile(){
     if(live_running_||!setup_)return;
+    using State=hunter_bench::SlotState;
     hunter_bench::Profile p{};
-    if(!read_profile(p)){report("PROFILE OPEN / DATA ERROR");return;}
+    const auto result=read_profile(p);
+    if(result!=State::Valid){report(result==State::Missing?"SLOT EMPTY":result==State::Invalid?"SLOT INVALID":"SD READ ERROR");return;}
     draft_=channel_;draft_.start_khz=p.start_khz;draft_.stop_khz=p.stop_khz;draft_.lna=p.lna;draft_.vga=p.vga;
     draft_delta_db_=p.delta_db;draft_kind_=p.kind;draft_.step_khz=p.step_khz;
     show_settings();report("LOADED DRAFT / APPLY");

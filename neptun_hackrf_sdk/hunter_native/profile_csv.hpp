@@ -128,6 +128,11 @@ inline bool equal_profile(const Profile& a,const Profile& b){
            a.lna==b.lna&&a.vga==b.vga&&a.delta_db==b.delta_db&&a.kind==b.kind;
 }
 enum class SlotState:uint8_t { Missing,Valid,Invalid,IoError };
+// Exact file transport, distinct from record codec validation.
+constexpr SlotState record_read_state(bool size_ok,bool read_ok,bool closed,unsigned got,unsigned expected){
+    if(!closed||!read_ok||(size_ok&&got!=expected))return SlotState::IoError;
+    return size_ok?SlotState::Valid:SlotState::Invalid;
+}
 // A first interrupted migration must not hide the intact V1 settings.
 enum class LegacyRestore:uint8_t { None, Initial, InterruptedA, InterruptedB };
 constexpr LegacyRestore legacy_restore(SlotState a,SlotState b){
