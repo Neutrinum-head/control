@@ -2,6 +2,7 @@
 #include "audio_ack.hpp"
 #include "rf_diag.hpp"
 #include "gain_reset.hpp"
+#include <cstring>
 #include "ipc_transaction.hpp"
 #include <cassert>
 #include <cstdio>
@@ -88,6 +89,23 @@ int main(){
     assert(!g::receive(shared,sizeof shared,id,g::ack,index));
     assert(producer.complete(Status::DmaError,nullptr,true)&&client.collect(true,r,status));
     assert(g::send(shared,sizeof shared,id,1,g::request)&&g::receive(shared,sizeof shared,id,g::request,index)&&index==1);
+    namespace pc=neptun_indicator::private_codec;
+    uint64_t rng=0x9e3779b97f4a7c15ULL;
+    for(unsigned j=0;j<4096;++j){
+        rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;
+        const uint64_t v=j==0?0:j==1?UINT64_MAX:j==2?0x8000000000000000ULL:rng;
+        for(unsigned off=0;off<8;++off){
+            uint8_t a[16]{},b[16]{};
+            pc::put64(a+off,v);neptun_ipc::put64(b+off,v);
+            assert(!std::memcmp(a,b,sizeof a)&&pc::get64(a+off)==v);
+            pc::put32(a+off,uint32_t(v));neptun_ipc::put32(b+off,uint32_t(v));
+            assert(!std::memcmp(a,b,sizeof a)&&pc::get32(a+off)==uint32_t(v));
+        }
+    }
+    uint8_t bytes[256];
+    for(unsigned j=0;j<256;++j)bytes[j]=uint8_t(j^0xa5);
+    for(unsigned n=0;n<=256;++n)assert(pc::checksum(bytes,n)==neptun_ipc::checksum(bytes,n));
+    std::puts("A08_PRIVATE_CODEC_REFERENCE_PASS");
     std::puts("A08_GAIN_RESET_HOST_PASS");
     std::puts("A08_DIAGNOSTIC_PIGGYBACK_HOST_PASS");
     std::puts("A08_AUDIO_ACK_HOST_PASS");

@@ -12,14 +12,12 @@ constexpr size_t size=64;
 inline void encode(uint8_t (&p)[size],w::Identity id,uint32_t hz,bool ok){
     for(size_t i=0;i<size;++i)p[i]=0;
     p[1]='N';p[2]='T';p[3]=1;p[4]=ok?1:2;
-    w::put32(p+8,id.transaction);w::put64(p+12,id.epoch);w::put32(p+20,hz);
-    w::put32(p+60,w::checksum(p+1,59));p[0]=committed;
+    private_codec::put32(p+8,id.transaction);private_codec::put64(p+12,id.epoch);private_codec::put32(p+20,hz);
+    private_codec::put32(p+60,private_codec::checksum(p+1,59));p[0]=committed;
 }
 inline bool valid(const uint8_t (&p)[size],w::Identity id,uint32_t hz){
     if(!id.epoch||!id.transaction||hz<100||hz>4000||p[0]!=committed||
-       p[1]!='N'||p[2]!='T'||p[3]!=1||p[4]!=1||
-       w::get32(p+8)!=id.transaction||w::get64(p+12)!=id.epoch||
-       w::get32(p+20)!=hz||w::get32(p+60)!=w::checksum(p+1,59))return false;
+       p[4]!=1||!private_codec::retired_header(p,id,'T')||private_codec::get32(p+20)!=hz)return false;
     for(size_t i=5;i<8;++i)if(p[i])return false;
     for(size_t i=24;i<60;++i)if(p[i])return false;
     return true;
@@ -45,7 +43,7 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz
            done[24]!=uint8_t(w::Status::NoData))return false;
     }else if(!tone_ready(b,extent,id))return false;
     uint8_t p[size];encode(p,id,hz,ok);
-    if(overload){if(!hz||hz>2048)return false;p[2]='O';w::put32(p+60,w::checksum(p+1,59));p[0]=0xa9;}
+    if(overload){if(!hz||hz>2048)return false;p[2]='O';private_codec::put32(p+60,private_codec::checksum(p+1,59));p[0]=0xa9;}
     rf_diag::write_slot(b,p);return true;
 }
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz){
@@ -54,8 +52,8 @@ inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz
 inline uint16_t overload_count(volatile uint8_t* b,size_t extent,w::Identity id){
     uint8_t p[size];
     if(!id.epoch||!id.transaction||!rf_diag::read_slot(b,extent,0xa9,p))return 0;
-    const uint32_t count=w::get32(p+20);
-    if(!count||count>2048||p[1]!='N'||p[2]!='O'||p[3]!=1||p[4]!=1||w::get32(p+8)!=id.transaction||w::get64(p+12)!=id.epoch||w::get32(p+60)!=w::checksum(p+1,59))return 0;
+    const uint32_t count=private_codec::get32(p+20);
+    if(!count||count>2048||p[4]!=1||!private_codec::retired_header(p,id,'O'))return 0;
     w::SharedWindow wire(b,extent);uint8_t done[32];
     return wire.snapshot(w::Kind::Completion,id,done,sizeof done)&&done[24]==uint8_t(w::Status::NoData)?uint16_t(count):0;
 }

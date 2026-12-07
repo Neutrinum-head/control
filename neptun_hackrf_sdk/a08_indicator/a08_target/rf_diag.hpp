@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "ipc_shared.hpp"
+#include "private_codec.hpp"
 namespace neptun_indicator::rf_diag {
 namespace w=neptun_ipc;
 // Only called by the serialized owner after transport retirement.
@@ -47,12 +48,12 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats
     if(!completion(wire,id))return false;
     uint8_t p[64];for(unsigned i=0;i<64;++i)p[i]=0;
     p[1]='N';p[2]='D';p[3]=1;
-    w::put32(p+8,id.transaction);w::put64(p+12,id.epoch);
-    w::put32(p+20,uint32_t(s.sum_i));w::put32(p+24,uint32_t(s.sum_q));
-    w::put32(p+28,s.sum_power);w::put32(p+32,s.peak_power);
-    w::put32(p+36,s.rails);w::put32(p+40,s.rate);
-    w::put32(p+44,s.capture_ms);w::put32(p+48,s.dsp_ms);
-    w::put32(p+60,w::checksum(p+1,59));
+    private_codec::put32(p+8,id.transaction);private_codec::put64(p+12,id.epoch);
+    private_codec::put32(p+20,uint32_t(s.sum_i));private_codec::put32(p+24,uint32_t(s.sum_q));
+    private_codec::put32(p+28,s.sum_power);private_codec::put32(p+32,s.peak_power);
+    private_codec::put32(p+36,s.rails);private_codec::put32(p+40,s.rate);
+    private_codec::put32(p+44,s.capture_ms);private_codec::put32(p+48,s.dsp_ms);
+    private_codec::put32(p+60,private_codec::checksum(p+1,59));
     p[0]=0xaa;write_slot(b,p);return true;
 }
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){
@@ -60,17 +61,15 @@ inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){
     w::SharedWindow wire(b,extent);
     if(!completion(wire,id))return false;
     uint8_t p[64];if(!read_slot(b,extent,0xaa,p))return false;
-    if(p[0]!=0xaa||p[1]!='N'||p[2]!='D'||p[3]!=1||
-       w::get32(p+8)!=id.transaction||w::get64(p+12)!=id.epoch||
-       w::get32(p+60)!=w::checksum(p+1,59))return false;
-    const uint32_t a=w::get32(p+20),q=w::get32(p+24);
+    if(p[0]!=0xaa||!private_codec::retired_header(p,id,'D'))return false;
+    const uint32_t a=private_codec::get32(p+20),q=private_codec::get32(p+24);
     // Decode bounded two's-complement without implementation-defined casts.
     if((a>260096&&a<0xfffc0000u)||(q>260096&&q<0xfffc0000u))return false;
     s.sum_i=a<=260096?int32_t(a):-int32_t(0u-a);
     s.sum_q=q<=260096?int32_t(q):-int32_t(0u-q);
-    s.sum_power=w::get32(p+28);s.peak_power=w::get32(p+32);
-    s.rails=w::get32(p+36);s.rate=w::get32(p+40);
-    s.capture_ms=w::get32(p+44);s.dsp_ms=w::get32(p+48);
+    s.sum_power=private_codec::get32(p+28);s.peak_power=private_codec::get32(p+32);
+    s.rails=private_codec::get32(p+36);s.rate=private_codec::get32(p+40);
+    s.capture_ms=private_codec::get32(p+44);s.dsp_ms=private_codec::get32(p+48);
     return valid(s);
 }
 }
