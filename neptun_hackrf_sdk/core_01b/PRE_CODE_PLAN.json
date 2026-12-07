@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "CORE-01B isolated raster arithmetic differential diagnostic; not production or release",
+  "baseline": "b3f0f391049c976be5e5af45e5ddaba62930427a",
+  "sdk_toolchain": "Mayhem 834076356ef40c1cd5160a920ce6d912e83db427; GCC 9.2.1 existing infra01 cache only, image ID and tar hash verified; diagnostic uses archived Cortex-M0 code generation flags, not complete prepared target TU",
+  "api_evidence": "trace_tools.hpp blob 971c948f1b7a49a4ea5ee7c6f919a1ed4c4ab782; SPECTRUM fef3e821413d5e8e4fd41e5b358860be59d89eff uses plot_columns.hpp raster_columns -> visit_trace -> raster_line; no new Mayhem API; reference is unmodified raster_line",
+  "memory_lifecycle": "Pure unsigned quotient/remainder computed once, overflow-safe error recurrence via comparison to dx-rem; no heap, IPC, RF, profile or UI ownership changes; preserve full unsigned 32-bit coordinate domain, callback ordering and inclusive runs, invalid reverse x; probe caller owns output",
+  "placement_review": "R03/R05: inspect allocated sections, symbols and undefined runtime helpers; no new table or linkage or API; compare isolated objects with identical compiler flags; integrated target import/placement/ABI not inferred from probe",
+  "test_plan": "Plan-only CI before code. Host normal and UBSan differential across all 205x208 slopes, both directions and translated extreme coordinates; compare actual legacy header with candidate; then use existing cached GCC9.2.1 to compile two probe objects with Cortex-M0 Os codegen flags, nm/readelf/size evidence, no release. Full exact target build and all historical gates required after coordination; no hardware test for diagnostic",
+  "rollback": "No production modifications; retain F7-F3 d51286a8056d064b92606024ef27b9e99b9fff3b and shared CORE 61737ec0f0356acc54701a18c80daa39fdc53078",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/core_01b/raster_probe.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
