@@ -624,7 +624,7 @@ void M4LabView::measure_live(){
     preview_header.palette(HunterStyle::success(),HunterStyle::background());preview_header.set("n-HUNTER ACTIVE");status.palette(HunterStyle::label(),HunterStyle::background());status.set("WAIT FOR FRAME");note.set("MARKS: SESSION OBS");sync_run_button();stop_button.focus();
 }
 void M4LabView::disable_live_radio(){
-    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;panorama.freeze_rate();update_panorama();preview_header.palette(HunterStyle::selected_text(),HunterStyle::background());preview_header.set("n-HUNTER STOPPED");show_events();sync_run_button();
+    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;panorama.freeze_rate();update_panorama();preview_header.palette(HunterStyle::selected_text(),HunterStyle::background());preview_header.set("n-HUNTER STOPPED");show_events();show_log_count();sync_run_button();
     if(!rx_enabled_)return;
     auto& rx=portapack::receiver_model;
     rx.disable();rx_enabled_=false;rx.set_target_frequency(saved_center_);
@@ -716,7 +716,10 @@ void M4LabView::update_panorama(){
 }
 void M4LabView::show_log_count(){
     char line[29];hunter_bench::Line l(line,sizeof line);
-    if(l.literal(history_full_?"FULL ":"LOG ")&&l.decimal(history_count_)&&l.literal("/32 SHOW ")&&
+    using State=hunter_bench::JournalState;
+    const auto state=hunter_bench::journal_state(history_count_,history_full_);
+    field_.palette(state==State::Available?HunterStyle::label():HunterStyle::error(),HunterStyle::background());
+    if(l.literal(state==State::Loss?"LOSS ":state==State::Full?"FULL ":"LOG ")&&l.decimal(history_count_)&&l.literal("/32 SHOW ")&&
        l.decimal(event_list_.count())&&l.literal(" IGN ")&&l.decimal(hunter_bench::list_count(history_count_,live_begin_)-event_list_.count())&&l.add(0))field_.set(std::string_view{line});
 }
 void M4LabView::show_background(){
@@ -753,7 +756,7 @@ void M4LabView::present_if_due(){
 }
 void M4LabView::toggle_log(){
     if(live_running_||setup_||log_view_||ignore_view_||detail_view_)return;
-    log_view_=true;refresh();report("DIAL / DETAIL / ARCH");log_panel_.focus();
+    log_view_=true;refresh();report(history_full_?"LOSS / PARTIAL ARCHIVE":"DIAL / DETAIL / ARCH");log_panel_.focus();
 }
 void M4LabView::refresh_ignore(){
     ignore_count_=hunter_bench::ignore_projection(ignore_entries_,slot_,ignore_indices_);
@@ -795,10 +798,11 @@ void M4LabView::clear_history(){
     if(history_count_&&history_count_!=archived_count_){report("ARCHIVE FIRST / NO LOSS");return;}
     const bool verified=history_count_==0||verify_csv(archived_file_no_);
     if(!hunter_bench::can_clear_archive(history_count_,archived_count_,verified)){report("ARCHIVE VERIFY ERROR");return;}
+    const bool dropped=history_full_;
     history_count_=0;archived_count_=0;archived_file_no_=0;log_index_=0;history_full_=false;
     live_begin_=0;live_index_=0;visible_count_=0;
     event_list_.reset_paint();log_panel_.reset_paint();panorama.invalidate();
-    show_log();report("RAM CLEARED / SD KEPT");
+    show_log();report(dropped?"RAM CLEARED / PRIOR LOSS":"RAM CLEARED / SD KEPT");
 }
 void M4LabView::show_log(){if(log_view_&&!live_running_)log_panel_.changed();}
 void M4LabView::show_settings(){if(setup_&&!live_running_)settings_.changed();}
@@ -957,6 +961,9 @@ bool M4LabView::emit_csv(bool verify){
 }
 void M4LabView::save_csv(){
     if(live_running_||!log_view_||!history_count_)return;
+    if(history_count_==archived_count_&&hunter_bench::archive_reusable(history_count_,archived_count_,verify_csv(archived_file_no_))){
+        report(history_full_?"PARTIAL / CLR AVAILABLE":"ARCHIVED / CLR AVAILABLE");return;
+    }
     if(!make_dir()){report("CSV DIR ERROR");return;}
     char16_t path[]=u"/NEPTUN/HUNTER/L___0000.csv";
     FRESULT rc=FR_EXIST;
@@ -973,7 +980,7 @@ void M4LabView::save_csv(){
     const unsigned number=file_no_-1u;
     if(!verify_csv(number)){report("ARCHIVE VERIFY ERROR");return;}
     archived_count_=history_count_;archived_file_no_=number;
-    report("ARCHIVED / CLR AVAILABLE");
+    report(history_full_?"PARTIAL / CLR AVAILABLE":"ARCHIVED / CLR AVAILABLE");
 }
 bool M4LabView::verify_csv(unsigned number){
     if(live_running_||sd_fault_||number>=10000u)return false;

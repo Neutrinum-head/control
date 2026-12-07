@@ -256,6 +256,13 @@ int main(){
     assert(!valid_wall({2026,12,7,0,0,60}));
     std::string stamped;assert(csv_row(detail,[&](const char* d,size_t n){stamped.append(d,n);return true;}));
     assert(stamped=="7100000000,4294967295,-38,-60,22,3,BROAD,UNKNOWN,NOMINAL,7,6000000,7100000,16,16,15,LAB,10000,2026-12-07,00:09:04\n");
+    assert(journal_state(0,false)==JournalState::Available);
+    assert(journal_state(31,false)==JournalState::Available);
+    assert(journal_state(32,false)==JournalState::Full);
+    assert(journal_state(32,true)==JournalState::Loss);
+    assert(journal_state(0,true)==JournalState::Loss);
+    assert(!archive_reusable(0,0,true)&&!archive_reusable(32,31,true));
+    assert(archive_reusable(32,32,true)&&!archive_reusable(32,32,false));
     assert(can_clear_archive(0,0,false)&&can_clear_archive(32,32,true));
     assert(!can_clear_archive(32,31,true)&&!can_clear_archive(1,0,true));
     assert(!can_clear_archive(32,32,false)&&!can_clear_archive(1,1,false));
