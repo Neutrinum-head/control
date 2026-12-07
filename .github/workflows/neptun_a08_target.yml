@@ -132,6 +132,50 @@ jobs:
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_m4.py
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
+      - name: PRO P0 independent NIN1 link and physical budget evidence
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake --build build --target baseband_neptun_indicator.elf -- -j2 && arm-none-eabi-objcopy -O binary build/firmware/baseband/baseband_neptun_indicator.elf build/firmware/baseband/NIN1.bin'
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          ev=Path("evidence")
+          m4=json.loads((ev/"m4_linked.json").read_text())
+          raw=json.loads((ev/"root_preflight.json").read_text())
+          assert m4["status"]=="A08_M4_LINKED_IMAGE_PASS"
+          assert raw["status"]=="PRELINK_PASS"
+          image=Path("mayhem/build/firmware/baseband/NIN1.bin").read_bytes()
+          assert len(image)==m4["image_bytes"] and len(image)%4==0
+          assert hashlib.sha256(image).hexdigest()==m4["sha256"]
+          # Keep existing 32 KiB acceptance gate unchanged; this is diagnostic.
+          # F18 linked size is historical, not a measurement of this build.
+          physical=65536
+          reserve=2048
+          historical_m0=34924
+          max_m0=physical-len(image)-4-reserve
+          report={
+              "status":"PRO_P0_BUDGET_MEASURED",
+              "scope":"independent NIN1 link; no extended PPMA or hardware claim",
+              "physical_code_bytes":physical,
+              "current_raw_m0_bytes":raw["raw_target_bytes"],
+              "historical_f18_linked_m0_bytes":historical_m0,
+              "m4_image_bytes":len(image),
+              "m4_sha256":m4["sha256"],
+              "m4_nominal_heap":m4["m4_nominal_heap"],
+              "m4_static_ram":m4["m4_static_ram"],
+              "checksum_accounted_bytes":4,
+              "target_shared_reserve_bytes":reserve,
+              "max_m0_with_reserve_bytes":max_m0,
+              "projected_shared_reserve_f18_bytes":physical-len(image)-historical_m0-4,
+              "f18_fits_target_reserve":historical_m0<=max_m0,
+              "stock_m0_link_limit_bytes":32768,
+              "extended_linker_changed":False,
+              "release_allowed":False
+          }
+          (ev/"pro_p0_budget.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report,indent=2))
+          PY
       - name: Full link of PRELINK-qualified internal M0 root
         run: |
           set -euo pipefail
