@@ -17,6 +17,13 @@ struct Stamp {
     uint64_t end_ticks{},end_us{};
     uint32_t ticks_per_second{};
 };
+// Exact equivalent of the old 1000 Hz seconds/remainder conversion.
+ // Keep its conservative overflow rejection boundary unchanged.
+inline Stamp stamp_milliseconds(uint64_t ticks){
+    constexpr uint64_t max_ticks=(UINT64_MAX/1000000u)*1000u-1u;
+    if(ticks>max_ticks)return {};
+    return {true,ticks,ticks*1000u,1000};
+}
 // Peak excess above the mean envelope, not raw CW power. Keep only
 // qualified observations; elapsed wall time ages the display, not RF samples.
 inline double pulse_decay(double x){return compact_math::exp(-x);}
@@ -173,7 +180,9 @@ bool serve(wire::IndicatorProducer& producer,State& channel,uint64_t& sequence,
         const double peak=context.pulse->update(block,stamp.end_us,cfg);
         const auto level=compact_math::dbfs(peak*peak);
         if(level.valid&&(!snapshot.act.valid||level.db>snapshot.act.db)){
-            snapshot.act=level;snapshot.act_bar=neptun_indicator::led(level,cfg.act_scale);
+            snapshot.act=level;
+            if constexpr(NativeFinite)snapshot.act_bar=target_state::led_fresh(level,cfg.act_scale);
+            else snapshot.act_bar=neptun_indicator::led(level,cfg.act_scale);
         }
     }
     const pv::Identity id{ticket.profile_generation,ticket.id,ticket.epoch,sequence,stamp.end_us};

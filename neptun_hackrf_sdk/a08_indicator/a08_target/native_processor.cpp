@@ -33,10 +33,8 @@ bt::Stamp stamp(){
     const uint32_t now=chTimeNow(),delta=now-previous;
     if(delta>0x7fffffffu||ticks>UINT64_MAX-delta)return {};
     ticks+=delta;previous=now;
-    const uint64_t seconds=ticks/CH_FREQUENCY;
-    if(seconds>UINT64_MAX/1000000u-1)return {};
-    const uint64_t us=seconds*1000000u+(ticks%CH_FREQUENCY)*1000000u/CH_FREQUENCY;
-    return {true,ticks,us,CH_FREQUENCY};
+    static_assert(CH_FREQUENCY==1000,"qualified millisecond clock");
+    return bt::stamp_milliseconds(ticks);
 }
 class Processor final:public BasebandProcessor {
 public:

@@ -209,6 +209,59 @@ int main(){
         s.level_tone={bool(mask&4),mask&8?65535.0:0.5};
         compare_projection(s,{7,9,1,1,1000},channel::Mode::Auto,{true,1,1000,1000});
     }
+    // Exact binary64 Horner oracle: previous F1 expression, not libm alone.
+    auto exp_tail_reference=[](double r){return r*(1+r*(1.0/2+r*(1.0/6+r*(1.0/24+r*(1.0/120+r*(1.0/720+r*(1.0/5040+r*(1.0/40320+r*(1.0/362880+r*(1.0/3628800+r*(1.0/39916800+r/479001600)))))))))));};
+    auto log_reference=[](double x){
+        if(x==0)return -std::numeric_limits<double>::infinity();
+        if(x<0)return std::numeric_limits<double>::quiet_NaN();
+        if(!std::isfinite(x))return x;
+        uint64_t u=cm::bits(x);int e=int((u>>52)&2047)-1023;
+        if(e==-1023){u=cm::bits(x*0x1p54);e=int((u>>52)&2047)-1023-54;}
+        double m=cm::number((u&0x000fffffffffffffULL)|0x3ff0000000000000ULL);
+        if(m>1.4142135623730950488){m*=0.5;++e;}
+        const double t=(m-1)/(m+1),z=t*t;
+        const double y=2*t*(1+z*(1.0/3+z*(1.0/5+z*(1.0/7+z*(1.0/9+z*(1.0/11+z*(1.0/13+z*(1.0/15+z/17))))))));
+        return (e*0.69314718036912381649+y)+e*1.90821492927058770002e-10;
+    };
+    unsigned exact_checks=0;
+    for(unsigned k=0;k<=65536;++k){
+        const double x=-0.34657359027997265+0.6931471805599453*k/65536;
+        assert(cm::bits(cm::exp_tail(x))==cm::bits(exp_tail_reference(x)));
+        const double y=1.0+k/65536.0;
+        assert(cm::bits(cm::log(y))==cm::bits(log_reference(y)));
+        exact_checks+=2;
+    }
+    for(int e=-1074;e<=1023;++e){
+        const double x=std::ldexp(1.0,e);
+        assert(cm::bits(cm::log(x))==cm::bits(log_reference(x)));
+        ++exact_checks;
+    }
+    for(unsigned k=0;k<65536;++k){
+        const Scale scale{-60.0,0.5+double(k%17)/16,0.5,1u+k%60};
+        const Level level{true,-100.0+double(k)/512};
+        const auto a=led(level,scale),b=target_state::led_fresh(level,scale);
+        assert(a.valid==b.valid&&a.lit==b.lit);++exact_checks;
+    }
+    for(double x:values)for(unsigned mask=0;mask<8;++mask){
+        Scale scale{-50,1,0.5,mask&1?UINT32_MAX:60u};
+        if(mask&2)scale.step=0;
+        const Level level{bool(mask&4),x};
+        const auto a=led(level,scale),b=target_state::led_fresh(level,scale);
+        assert(a.valid==b.valid&&a.lit==b.lit);++exact_checks;
+    }
+    constexpr uint64_t boundary=(UINT64_MAX/1000000u)*1000u-1u;
+    const uint64_t ticks_cases[]={0,1,999,1000,1001,UINT32_MAX,UINT64_C(0x100000000),
+        boundary-1,boundary,boundary+1,UINT64_MAX};
+    for(auto ticks:ticks_cases){
+        const auto got=bt::stamp_milliseconds(ticks);
+        const auto seconds=ticks/1000;
+        const bool valid=seconds<=UINT64_MAX/1000000u-1;
+        assert(got.qualified==valid);
+        if(valid)assert(got.end_ticks==ticks&&got.ticks_per_second==1000&&
+            got.end_us==seconds*1000000u+(ticks%1000)*1000000u/1000);
+        ++exact_checks;
+    }
+    std::printf("A08_M4_F2_EXACT_REFERENCE_PASS checks=%u\n",exact_checks);
     std::printf("A08_FINITE_DIRECT_WIRE_REFERENCE_PASS checks=%u\n",finite_checks);
     std::printf("A08_TARGET_STATE_REFERENCE_PASS checks=%u\n",state_checks);
     std::puts("A08_BENCH_TRANSACTION_HOST_PASS");

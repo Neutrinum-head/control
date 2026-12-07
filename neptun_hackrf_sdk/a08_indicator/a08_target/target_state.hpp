@@ -14,6 +14,17 @@ using channel::Publish;
 using channel::Ticket;
 using channel::Measurement;
 using channel::Snapshot;
+// With no prior LED sample, x is nonnegative and bounded by uint32_t.
+ // Truncation of x+0.5 is exactly floor(x+0.5); no libm floor is required.
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline Bar led_fresh(Level l,const Scale& s){
+    if(!l.valid||std::isnan(l.db)||l.db==std::numeric_limits<double>::infinity()||
+       !settings_validation::scale(s))return {};
+    const double x=std::clamp<double>((l.db-s.low)/s.step,0.0,double(s.segments));
+    return {true,uint32_t(x+0.5)};
+}
 class State {
 public:
     bool configure(const Settings& s,neptun_core::Hz lo,neptun_core::Hz hi) {
@@ -110,8 +121,13 @@ private:
             }
         }
         if(settings_.mode==Mode::Guard)next.comparison=reference_.compare(o,settings_.comparison);
-        next.avg_bar=led(next.display_avg,settings_.avg_scale,continuous?last_.avg_bar:Bar{});
-        next.act_bar=led(next.act,settings_.act_scale,continuous?last_.act_bar:Bar{});
+        if constexpr(MayBeContinuous){
+            next.avg_bar=led(next.display_avg,settings_.avg_scale,continuous?last_.avg_bar:Bar{});
+            next.act_bar=led(next.act,settings_.act_scale,continuous?last_.act_bar:Bar{});
+        }else{
+            next.avg_bar=led_fresh(next.display_avg,settings_.avg_scale);
+            next.act_bar=led_fresh(next.act,settings_.act_scale);
+        }
         if(settings_.audio)next.level_tone=compact_math::tone(next.display_avg,settings_.tone_scale);
         last_=next;return Publish::Accepted;
     }
