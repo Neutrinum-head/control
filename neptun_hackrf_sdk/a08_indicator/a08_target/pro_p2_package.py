@@ -14,6 +14,12 @@ RESERVE=2048
 BASE=0x10080000
 APP="neptun_indicator"
 TAG=b"NIN1"
+def region_limit(image_bytes):
+    # Physical bank, checksum and mandatory reserve; four-byte PPMA geometry.
+    require(isinstance(image_bytes,int) and 8<=image_bytes<=65536-4-RESERVE and image_bytes%4==0,
+            "M4 image extent")
+    return (65536-image_bytes-4-RESERVE)&~3
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -157,7 +163,35 @@ def selftest():
         count+=1
     else:
         raise ValueError("stock region accepted extended image")
+    # Exact byte budget: exercise every aligned M4 extent, including
+    # one-word edges on both sides of historical M0 and stock limits.
+    geometry=0
+    for size in range(8,65536-4-RESERVE+1,4):
+        exact=region_limit(size)
+        require(exact%4==0 and exact+size+4+RESERVE==65536,"exact region")
+        require(exact+4+size+4+RESERVE>65536,"one-word overflow")
+        geometry+=1
+    require(region_limit(28560)==34924 and region_limit(28564)==34920,"F18 boundary")
+    # An exactly filled physical budget may pass; a one-word larger image must fail.
+    edge_limit=region_limit(len(image))
+    edge=bytearray(edge_limit+len(image)+4)
+    struct.pack_into("<4I",edge,0,base,base+85,3,0x1021a7a0)
+    edge[76:80]=TAG
+    struct.pack_into("<I",edge,80,edge_limit)
+    edge=fixed_checksum(edge)
+    require(check_package(edge,edge,image,edge_limit)["shared_reserve_bytes"]==RESERVE,"exact reserve")
+    oversized=bytearray(edge_limit+4+len(image)+4)
+    oversized[:84]=edge[:84]
+    struct.pack_into("<I",oversized,80,edge_limit+4)
+    oversized=fixed_checksum(oversized)
+    try:
+        check_package(oversized,oversized,image,edge_limit+4)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("one-word reserve violation accepted")
     print(json.dumps({"status":"PRO_P2_SYNTHETIC_PASS","negative_fixtures":count,
+                      "geometry_checks":geometry,
                       "scope":"synthetic package geometry only"}))
 
 def run(limit):
@@ -175,11 +209,11 @@ def run(limit):
     image=(root/"build/firmware/baseband/NIN1.bin").read_bytes()
     reconstructed,_=m4.inspect_elf((root/"build/firmware/baseband/baseband_neptun_indicator.elf").read_bytes())
     require(image==reconstructed and sha(image)==p0["m4_sha256"],"M4 image evidence")
-    require(limit==((65536-len(image)-4-RESERVE)//1024)*1024 and 32768<limit<65536,"bounded PRO region")
+    require(limit==region_limit(len(image)) and 32768<limit<65536,"bounded PRO region")
     require(re.search(r"^BOARD:[^=]+=PRALINE$", (root/"build/CMakeCache.txt").read_text(),re.M),"PRALINE required")
     ld=(appdir/"external/external.ld").read_text()
-    hits=re.findall(r"^\s*ram_external_app_neptun_indicator\s+\(rwx\)\s*:\s*org\s*=\s*0x[0-9A-Fa-f]+,\s*len\s*=\s*(\d+)k\s*$",ld,re.M)
-    require(hits==[str(limit//1024)],"extended linker mismatch")
+    hits=re.findall(r"^\s*ram_external_app_neptun_indicator\s+\(rwx\)\s*:\s*org\s*=\s*0x[0-9A-Fa-f]+,\s*len\s*=\s*(\d+)[ \t]*$",ld,re.M)
+    require(hits==[str(limit)],"extended linker mismatch")
     a,b=arm.ELF(ref),arm.ELF(elf)
     expected,details=reexport(a,b,APP,image,TAG,limit)
     require(len(expected)<=65536-RESERVE,"expected package budget")

@@ -29,7 +29,11 @@ inline bool usable(const Observation& o){
         bounded_nonnegative(o.power,0x40e0000000000000ULL)&&
         bounded_nonnegative(o.activity,0x4066c00000000000ULL);
 }
-using policy::valid;
+// Reuse exact scalar classifiers for each policy configuration.
+inline bool valid(Response r){return settings_validation::pair(r.rise,r.fall);}
+inline bool valid(PeakConfig c){return settings_validation::nonnegative(c.hold)&&settings_validation::positive(c.release);}
+inline bool valid(CompareConfig c){return settings_validation::positive(c.threshold_db)&&
+    settings_validation::nonnegative(c.hysteresis_db)&&c.hysteresis_db<c.threshold_db;}
 inline double smooth(double old,double value,double dt,Response r) {
     return compact_math::follow(old,value,dt,{r.rise,r.fall});
 }
@@ -42,7 +46,7 @@ class AutoBackground {
 public:
     void reset(){*this=AutoBackground{};}
     bool update(const Observation& o,Response r) {
-        if(!target_policy::usable(o)||!valid(r)||!o.qualified_background||o.rail_hit||o.power<=0||
+        if(!target_policy::usable(o)||!target_policy::valid(r)||!o.qualified_background||o.rail_hit||o.power<=0||
            (generation_&&generation_!=o.generation))return false;
         power_=generation_?target_policy::smooth(power_,o.power,o.seconds,r):o.power;
         generation_=o.generation;return true;
@@ -73,7 +77,7 @@ public:
     bool freeze(){if(!generation_||power_<=0)return false;frozen_=true;return true;}
     void missing(){previous_={};}
     CompareResult compare(const Observation& o,CompareConfig c) {
-        if(!valid(c))return {};
+        if(!target_policy::valid(c))return {};
         if(!target_policy::usable(o)||o.rail_hit||!frozen_||o.generation!=generation_) {
             missing();return {};
         }
@@ -101,7 +105,7 @@ public:
     void missing(){reset();}
     Peak value() const{return peak_;}
     bool update(const Observation& o,PeakConfig c) {
-        if(!valid(c))return false;
+        if(!target_policy::valid(c))return false;
         if(!target_policy::usable(o)||o.rail_hit){missing();return false;}
         if(!peak_.valid||!o.contiguous||o.generation!=generation_||o.activity>=peak_.value){
             peak_={true,o.activity,c.hold};generation_=o.generation;return true;

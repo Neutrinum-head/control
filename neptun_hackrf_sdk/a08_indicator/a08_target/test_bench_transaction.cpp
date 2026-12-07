@@ -399,6 +399,34 @@ int main(){
         o.power=0;o.activity=x;assert(target_policy::usable(o)==policy::usable(o));++policy_checks;
         o.activity=0;o.seconds=x;assert(target_policy::usable(o)==policy::usable(o));++policy_checks;
     }
+    unsigned f8_checks=0;
+    for(double x:endpoints)for(double y:endpoints){
+        const policy::Response r{x,y};
+        const policy::PeakConfig p{x,y};
+        const policy::CompareConfig c{x,y};
+        assert(target_policy::valid(r)==policy::valid(r));
+        assert(target_policy::valid(p)==policy::valid(p));
+        assert(target_policy::valid(c)==policy::valid(c));
+        f8_checks+=3;
+        for(unsigned field=0;field<6;++field){
+            ToneConfig cfg{-60,0,300,2500,-70};
+            Level l{true,-20};
+            if(field==0)l.db=x;
+            if(field==1)cfg.low=x;
+            if(field==2)cfg.high=x;
+            if(field==3)cfg.min_hz=x;
+            if(field==4)cfg.max_hz=x;
+            if(field==5)cfg.squelch=x;
+            // Independent reference uses the original libm implementation.
+            const auto a=neptun_indicator::tone(l,cfg),b=cm::tone(l,cfg);
+            assert(a.audible==b.audible);
+            // Finite results: relative tolerance as used for compact math.
+            if(a.audible&&std::isfinite(a.hz)&&std::isfinite(b.hz))
+                assert(std::abs(a.hz-b.hz)<=std::max(1e-8,std::abs(a.hz)*2e-12));
+            ++f8_checks;
+        }
+    }
+    std::printf("A08_M4_F8_SHARED_VALIDATION_REFERENCE_PASS checks=%u\n",f8_checks);
     std::printf("A08_M4_F7_POLICY_REFERENCE_PASS checks=%u\n",policy_checks);
     std::printf("A08_M4_F6_BOUNDED_SQRT_REFERENCE_PASS checks=%u\n",sqrt_checks);
     std::printf("A08_M4_F5_INTEGER_QUANTIZER_REFERENCE_PASS checks=%u\n",quantizer_checks);

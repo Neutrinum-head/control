@@ -5,6 +5,7 @@
 #include <cstring>
 #include <limits>
 #include "../indicator_math.hpp"
+#include "settings_validation.hpp"
 // Target-local binary64 scalar functions. No libm symbol replacement.
 namespace neptun_indicator::compact_math {
 static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559,"binary64 required");
@@ -107,10 +108,10 @@ inline double follow(double previous,double value,double dt,Response r){
     return previous+(value-previous)*(-compact_math::expm1(-dt/tau));
 }
 inline Tone tone(Level l,ToneConfig c) {
-    if (!l.valid||!std::isfinite(l.db)||!std::isfinite(c.low)||!std::isfinite(c.high)||
-        c.high<=c.low||!std::isfinite(c.high-c.low)||!std::isfinite(c.min_hz)||
-        !std::isfinite(c.max_hz)||c.min_hz<=0||c.max_hz<c.min_hz||
-        !std::isfinite(c.squelch)||l.db<c.squelch) return {};
+    if (!l.valid||!settings_validation::finite(l.db)||!settings_validation::finite(c.low)||
+        !settings_validation::finite(c.high)||c.high<=c.low||!settings_validation::finite(c.high-c.low)||
+        !settings_validation::positive(c.min_hz)||!settings_validation::finite(c.max_hz)||
+        c.max_hz<c.min_hz||!settings_validation::finite(c.squelch)||l.db<c.squelch) return {};
     const double x=std::clamp<double>((l.db-c.low)/(c.high-c.low),0.0,1.0);
     return {true,compact_math::exp((1-x)*compact_math::log(c.min_hz)+x*compact_math::log(c.max_hz))};
 }

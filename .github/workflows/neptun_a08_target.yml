@@ -189,7 +189,9 @@ jobs:
           image=(root/"build/firmware/baseband/NIN1.bin").read_bytes()
           assert len(image)==budget["m4_image_bytes"]
           assert hashlib.sha256(image).hexdigest()==budget["m4_sha256"]
-          limit=((65536-len(image)-4-2048)//1024)*1024
+          sys.path.insert(0,"neptun_hackrf_sdk/a08_indicator/a08_target")
+          from pro_p2_package import region_limit
+          limit=region_limit(len(image))
           report={"status":"PRO_P1_NOT_RUN","m4_bytes":len(image),"m0_link_region_bytes":limit,
                   "scope":"PRALINE diagnostic ELF only; stock release gates unchanged",
                   "release_allowed":False}
@@ -201,7 +203,7 @@ jobs:
               report["status"]="PRO_P1_INSUFFICIENT_BUDGET_FOR_F18"
               save()
               sys.exit(0)
-          assert 32768<limit<65536 and limit%1024==0
+          assert 32768<limit<65536 and limit%4==0
           cache=(root/"build/CMakeCache.txt").read_text()
           assert re.search(r"^BOARD:[^=]+=PRALINE$",cache,re.M), "not PRALINE"
           ld=root/"build/firmware/application/external/external.ld"
@@ -214,7 +216,8 @@ jobs:
           vma=int(m[2],16)
           assert all(vma+limit<int(x[2],16) or int(x[2],16)+int(x[4])*1024<=vma
                      for x in regions if x is not m), "virtual region overlap"
-          changed=original[:m.start(4)]+str(limit//1024)+original[m.end(4):]
+          assert original[m.end(4)]=='k'
+          changed=original[:m.start(4)]+str(limit)+original[m.end(4)+1:]
           assert changed!=original
           appdir=root/"build/firmware/application"
           elf=appdir/"application.elf"

@@ -87,7 +87,7 @@ private:
             m.sequence-sequence_==1&&m.end_us-end_us_<=settings_.max_age_us;
         sequence_=m.sequence;end_us_=m.end_us;
         uint64_t variance=0;
-        if(!std::isfinite(m.observed_seconds)||m.observed_seconds<=0||
+        if(!settings_validation::positive(m.observed_seconds)||
            !bm::variance_numerator(m.moments,variance)){
             invalidate(Quality::Invalid);return Publish::InvalidMeasurement;
         }
