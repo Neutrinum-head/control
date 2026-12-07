@@ -128,6 +128,14 @@ inline bool equal_profile(const Profile& a,const Profile& b){
            a.lna==b.lna&&a.vga==b.vga&&a.delta_db==b.delta_db&&a.kind==b.kind;
 }
 enum class SlotState:uint8_t { Missing,Valid,Invalid,IoError };
+// A first interrupted migration must not hide the intact V1 settings.
+enum class LegacyRestore:uint8_t { None, Initial, InterruptedA, InterruptedB };
+constexpr LegacyRestore legacy_restore(SlotState a,SlotState b){
+    if(a==SlotState::Missing&&b==SlotState::Missing)return LegacyRestore::Initial;
+    if(a==SlotState::Invalid&&b==SlotState::Missing)return LegacyRestore::InterruptedA;
+    if(a==SlotState::Missing&&b==SlotState::Invalid)return LegacyRestore::InterruptedB;
+    return LegacyRestore::None;
+}
 struct ActiveChoice { unsigned bank; bool found,writable; };
 inline ActiveChoice choose_active(SlotState a,SlotState b,const ActiveSettings& x,const ActiveSettings& y){
     const bool av=a==SlotState::Valid,bv=b==SlotState::Valid;

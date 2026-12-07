@@ -403,7 +403,7 @@ private:
     unsigned ignore_count_{0},ignore_index_{0};uint32_t ignore_candidate_{0};bool candidate_valid_{false};
     uint32_t session_{0};
     FIL io_file_{};
-    bool sd_fault_{false},active_writable_{false},active_saved_{false};
+    bool sd_fault_{false},active_writable_{false},active_saved_{false},recovery_pending_{false};
     unsigned active_bank_{1};uint32_t active_revision_{0};
     bool history_full_{false};
     unsigned visible_page_{5};
@@ -546,7 +546,7 @@ void M4LabView::refresh(){
     if(!live_running_){status.palette(HunterStyle::label(),HunterStyle::background());status.set("STOPPED / NOT LIVE");note.set("MARKS: SESSION OBS");}
     show_events();show_log_count();
     saved_.palette(active_saved_?HunterStyle::success():HunterStyle::error(),HunterStyle::background());
-    saved_.set(active_saved_?"SAVED":"UNSAVED");
+    saved_.set(active_saved_?"SAVED":recovery_pending_?"RECOVER":"UNSAVED");
 }
 void M4LabView::open_settings(){
     if(live_running_||setup_||log_view_||ignore_view_||detail_view_)return;
@@ -819,17 +819,28 @@ hunter_bench::SlotState M4LabView::read_active(unsigned bank,hunter_bench::Activ
 }
 void M4LabView::restore_active(){
     auto& a=active_scratch_[0];auto& b=active_scratch_[1];
-    auto sa=read_active(0,a),sb=read_active(1,b);
-    if(sa==hunter_bench::SlotState::Missing&&sb==hunter_bench::SlotState::Missing){
-        sa=read_active(0,a,true);sb=read_active(1,b,true);
+    const auto sa=read_active(0,a),sb=read_active(1,b);
+    auto choice=hunter_bench::choose_active(sa,sb,a,b);
+    using Mode=hunter_bench::LegacyRestore;
+    const auto mode=hunter_bench::legacy_restore(sa,sb);
+    if(mode!=Mode::None){
+        const auto la=read_active(0,a,true),lb=read_active(1,b,true);
+        const auto legacy=hunter_bench::choose_active(la,lb,a,b);
+        if(mode==Mode::Initial)choice=legacy;
+        else if(legacy.found&&legacy.writable&&!sd_fault_){
+            choice=legacy;recovery_pending_=true;
+        }
     }
-    const auto choice=hunter_bench::choose_active(sa,sb,a,b);
     active_writable_=choice.writable&&!sd_fault_;
     active_bank_=choice.bank;
     if(!choice.found)return;
     const auto& restored=choice.bank?b:a;
     adopt_profile(restored.profile,restored.slot);
-    ignore_entries_=restored.ignore;active_revision_=restored.revision;active_saved_=true;
+    ignore_entries_=restored.ignore;active_revision_=restored.revision;
+    active_saved_=!recovery_pending_;
+    // During recovery, next write uses the missing STATE bank, preserving
+    // the interrupted bank and both legacy files.
+    if(recovery_pending_)active_bank_=mode==Mode::InterruptedA?0u:1u;
 }
 bool M4LabView::persist_active(){
     if(live_running_||sd_fault_||!active_writable_||active_revision_==UINT32_MAX)return false;
@@ -849,7 +860,7 @@ bool M4LabView::persist_active(){
        check.slot!=state.slot||!hunter_bench::equal_profile(check.profile,state.profile)||!hunter_bench::equal_ignore(check.ignore,state.ignore)){
         active_writable_=false;return false;
     }
-    active_bank_=next;active_revision_=state.revision;return true;
+    active_bank_=next;active_revision_=state.revision;recovery_pending_=false;return true;
 }
 bool M4LabView::close_file(){
     if(f_close(&io_file_)==FR_OK)return true;

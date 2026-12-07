@@ -161,6 +161,14 @@ int main(){
     assert(!decode_active(active,sizeof active-1,restored));
     auto newer=original;newer.revision=8;
     using SS=SlotState;
+    using LR=LegacyRestore;
+    for(unsigned ai=0;ai<4;++ai)for(unsigned bi=0;bi<4;++bi){
+        const auto sa=SS(ai),sb=SS(bi);
+        const LR expected=sa==SS::Missing&&sb==SS::Missing?LR::Initial:
+            sa==SS::Invalid&&sb==SS::Missing?LR::InterruptedA:
+            sa==SS::Missing&&sb==SS::Invalid?LR::InterruptedB:LR::None;
+        assert(legacy_restore(sa,sb)==expected);
+    }
     auto choice=choose_active(SS::Valid,SS::Valid,original,newer);assert(choice.found&&choice.writable&&choice.bank==1);
     choice=choose_active(SS::Valid,SS::Invalid,original,newer);assert(choice.found&&choice.writable&&choice.bank==0);
     choice=choose_active(SS::IoError,SS::Valid,original,newer);assert(choice.found&&!choice.writable&&choice.bank==1);
