@@ -20,6 +20,8 @@ struct ChannelRuntime {
     cal::Noise noise{};
     uint16_t rails{};
     int16_t band{};
+    uint32_t timing[6]{};
+    bool timing_valid{};
     __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
 };
 struct RfScalar {
@@ -101,9 +103,16 @@ static const char rf_labels[]=
     "CHANNEL >\0"
     "PROFILE >\0"
     "DSP DIAG >\0"
-    "RF / DSP >\0";
+    "RF / DSP >\0"
+    "ISSUE ms\0"
+    "WAIT ms\0"
+    "COLLECT ms\0"
+    "GAP ms\0"
+    "SETTLE ms\0"
+    "RECOVERED\0"
+    "RX TIMING >\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
-static constexpr uint16_t rf_label_offsets[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,374,388,401,413,424,435,446,459,470,480,485,493,509,523,530,542,550,564,574,582,594,603,609,619,629,640};
+static constexpr uint16_t rf_label_offsets[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,374,388,401,413,424,435,446,459,470,480,485,493,509,523,530,542,550,564,574,582,594,603,609,619,629,640,651,660,668,679,686,696,706};
 class ConfigMenu final:public LocalRoot {
 public:
     ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
@@ -198,7 +207,7 @@ private:
             a.lna==b.lna&&a.vga==b.vga&&a.amp==b.amp&&a.settle_ms==b.settle_ms&&
             a.rf.rate==b.rf.rate&&a.rf.dc==b.rf.dc&&a.rf.average==b.rf.average;
     }
-    static const char* label(unsigned n){return rf_labels+rf_label_offsets[n<57?n:35];}
+    static const char* label(unsigned n){return rf_labels+rf_label_offsets[n<64?n:35];}
     __attribute__((noipa)) void show_diag(unsigned n,LocalButton& b,const rd::Stats& d){
         if(n==23){decimal(b,runtime_[index_].band);return;}
         static_assert(std::is_standard_layout<rd::Stats>::value&&
@@ -339,12 +348,17 @@ private:
             size_t n=4;for(char c:name)if(n<sizeof line-1)line[n++]=c;line[n]=0;edge_[0].set_text(line);
         }
         input_error_=false;
-        edge_[3].set_text(label(page_index_==0&&!settings_?56:47+page_index_));
+        edge_[3].set_text(label(page_index_==9?63:page_index_==0&&!settings_?56:47+page_index_));
         const bool channel_nav=settings_?page_index_>=3:page_index_!=7;
         edge_[1].set_focusable(channel_nav);edge_[2].set_focusable(channel_nav);
         for(unsigned i=0;i<6;++i){
             if(settings_&&page_index_<2){general_row(i);continue;}
-            if(page_index_==6)identity_row(i);
+            if(page_index_==9){
+                auto& b=values_[i];labels_[i].set_text(label(57+i));b.set_focusable(false);
+                if(has_channel()&&runtime_[index_].timing_valid)number(b,runtime_[index_].timing[i]);
+                else b.set_text("---");
+            }
+            else if(page_index_==6)identity_row(i);
             else if(page_index_==7)manage_row(i);
             else {
                 const unsigned n=page_index_==8?6+i:!settings_&&page_index_==0&&i==4?10:6*page_index_+i;
@@ -382,13 +396,13 @@ private:
         }
         if(id==6||id==7){if(draft->count)index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
         if(id==8){
-            if(settings_)page_index_=page_index_==0?1:page_index_==1?8:page_index_==8?3:page_index_==3?4:page_index_==4?5:0;
+            if(settings_)page_index_=page_index_==0?1:page_index_==1?8:page_index_==8?3:page_index_==3?4:page_index_==4?9:page_index_==9?5:0;
             else page_index_=page_index_==7?6:page_index_==6?0:page_index_==0?2:7;
             refresh();return;
         }
         if(id<0||id>=6)return;
         if(settings_&&page_index_<2){general_action(unsigned(id),delta);return;}
-        if(page_index_==8)return;
+        if(page_index_==8||page_index_==9)return;
         if(page_index_>=6){profile_action(unsigned(id),delta);return;}
         if(!settings_&&page_index_==0&&id==5)return;
         if(settings_&&page_index_>=3&&page_index_!=5)return;

@@ -168,19 +168,12 @@ public:
         if(!data_)return false;
         auto* dst=data_+256;
         if(prior==0?!empty():dst[0]!=prior)return false;
-        dst[0]=0;w::shared_barrier();
-        for(size_t i=1;i<bytes;++i)dst[i]=p[i];
-        w::shared_barrier();dst[0]=p[0];w::shared_barrier();return true;
+        private_codec::publish(dst,p,bytes);return true;
     }
     bool snapshot(uint8_t (&p)[bytes],uint8_t marker)const{
         if(!data_)return false;
         const auto* src=data_+256;
-        if(src[0]!=marker)return false;
-        w::shared_barrier();
-        for(size_t i=0;i<bytes;++i)p[i]=src[i];
-        w::shared_barrier();
-        for(size_t i=0;i<bytes;++i)if(src[i]!=p[i])return false;
-        return p[0]==marker;
+        return private_codec::snapshot(src,p,bytes,marker);
     }
     bool clear_ack(){
         if(!data_||data_[256]!=acknowledged)return false;

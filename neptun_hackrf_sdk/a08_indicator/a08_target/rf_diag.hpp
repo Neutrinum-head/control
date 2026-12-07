@@ -13,18 +13,11 @@ namespace w=neptun_ipc;
 NEPTUN_SLOT_SHARED inline bool read_slot(volatile uint8_t* b,size_t extent,uint8_t marker,uint8_t (&p)[64]){
     if(!b||extent!=512)return false;
     const auto* src=b+w::window_offset+w::request_offset;
-    if(src[0]!=marker)return false;
-    w::shared_barrier();
-    for(unsigned i=0;i<64;++i)p[i]=src[i];
-    w::shared_barrier();
-    for(unsigned i=0;i<64;++i)if(src[i]!=p[i])return false;
-    return p[0]==marker;
+    return private_codec::snapshot(src,p,sizeof p,marker);
 }
 NEPTUN_SLOT_SHARED inline void write_slot(volatile uint8_t* b,const uint8_t (&p)[64]){
     auto* dst=b+w::window_offset+w::request_offset;
-    dst[0]=0;w::shared_barrier();
-    for(unsigned i=1;i<64;++i)dst[i]=p[i];
-    w::shared_barrier();dst[0]=p[0];w::shared_barrier();
+    private_codec::publish(dst,p,sizeof p);
 }
 #undef NEPTUN_SLOT_SHARED
 // Last single 2048-sample raw block; values in ADC counts, not dBm.

@@ -62,7 +62,7 @@ public:
         if(!client_.submit(request)){gate_.fault();return false;}
         request_=request;pending_=true;return true;
     }
-    bool collect(bool transport_done,ipc_display::Timing timing,uint64_t now_us,uint64_t max_age_us){
+    NEPTUN_CTL_SHARED bool collect(bool transport_done,ipc_display::Timing timing,uint64_t now_us,uint64_t max_age_us){
         if(!gate_.usable()||!pending_)return false;
         if(!transport_done){gate_.fault();invalidate();return false;}
         pending_=false;
@@ -80,6 +80,11 @@ public:
         if(outcome!=ipc_display::Outcome::Ready){invalidate();return false;}
         sequence_=r.sequence;
         return update_sound();
+    }
+    bool pending_sound(bool enabled){
+        if(!gate_.usable()||!pending_||tone_||
+           (enabled&&!(gate_.requested()&gate::Audio)))return false;
+        sound_=enabled;return true;
     }
     NEPTUN_CTL_SHARED bool sound(bool enabled){
         if(!gate_.usable())return false;
