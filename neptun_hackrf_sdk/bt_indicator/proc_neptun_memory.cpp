@@ -74,7 +74,7 @@ public:
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
-                if(r.window||r.shift||r.blocks!=1||r.page){
+                if(r.window||r.shift>1||r.blocks!=1||r.page){
                     physical_lifecycle.fault(id);
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
@@ -87,10 +87,11 @@ public:
                 }
                 if(result==neptun_rx::CaptureStatus::Complete){
                     static_assert(neptun_rx::capture_samples==neptun::bt::raw_samples,"capture extent");
-                    const auto measurement=neptun::bt::capture_level(bt_workspace,[](unsigned n){
+                    const auto sample=[](unsigned n){
                         const auto v=neptun_rx::samples[n];
                         return neptun::bt::IQ8{v.real(),v.imag()};
-                    });
+                    };
+                    const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample):neptun::bt::capture_level(bt_workspace,sample);
                     if(!physical_lifecycle.ready(id)||
                        !neptun_bt_wire::publish(shared_memory.bb_data.data,
                            {id,measurement.hits,measurement.sum,measurement.peak,measurement.clipped,measurement.rf_peak,measurement.avg_q8,measurement.act_q8})){
