@@ -89,40 +89,42 @@ private:
     int* delta_{nullptr};
     unsigned field_{0};
 };
-class SpectrumPlot final:public Widget {
+// Event-only panorama. It never consumes FFT bins or renders a noise trace.
+class EventPanorama final:public Widget {
 public:
-    SpectrumPlot(){set_parent_rect({4,34,232,90});}
-    bool configure_trace(const neptun_module::Grid& g){
-        reset_paint();return trace_.configure(g,columns_,120)&&trace_.begin_pass();
+    EventPanorama(){set_parent_rect({4,34,232,66});}
+    void observations(const hunter_bench::Event* events,unsigned count,uint32_t session,
+                      uint32_t lo,uint32_t hi){
+        uint8_t next[hunter_bench::marker_columns];
+        hunter_bench::event_markers(events,count,session,lo,hi,next);
+        bool changed=false;
+        for(unsigned k=0;k<hunter_bench::marker_columns;++k){
+            if(marks_[k]!=next[k]){marks_[k]=next[k];changed=true;}
+        }
+        if(changed)set_dirty();
     }
-    neptun_module::Trace& trace(){return trace_;}
-    void live_changed(){set_dirty();}
     void reset_paint(){rendered_=false;set_dirty();}
-    void invalidate(){trace_.freeze();for(auto& c:columns_)c.valid=false;reset_paint();}
+    void invalidate(){for(auto& mark:marks_)mark=0;reset_paint();}
     void paint(Painter& p) override {
         const auto r=screen_rect();const int ox=r.left(),oy=r.top();
         if(!rendered_){
             p.fill_rectangle(r,Color::black());
-            p.draw_rectangle(Rect{ox,oy,232,90},Color::grey());
-            for(unsigned k=0;k<120;++k){height_[k]=0;fresh_[k]=false;}
+            p.draw_rectangle(Rect{ox,oy,232,66},Color::grey());
+            for(auto& v:height_)v=0;
             rendered_=true;
         }
-        for(unsigned k=0;k<120;++k){
-            const auto& c=columns_[k];
-            const bool fresh=c.valid&&c.generation==trace_.generation();
-            const unsigned height=c.valid?unsigned(c.level)*86u/80u:0u;
-            const auto d=hunter_bench::bar_delta(height_[k],height,fresh!=fresh_[k]);
+        for(unsigned k=0;k<hunter_bench::marker_columns;++k){
+            const unsigned height=marks_[k];
+            const auto d=hunter_bench::bar_delta(height_[k],height);
             const int x=ox+1+int(k*229/120);
-            if(d.erase_count)p.draw_vline(Point{x,oy+88-int(d.erase_from+d.erase_count-1)},int(d.erase_count),Color::black());
-            if(d.draw_count)p.draw_vline(Point{x,oy+88-int(d.draw_from+d.draw_count-1)},int(d.draw_count),fresh?Color::cyan():Color::grey());
-            height_[k]=uint8_t(height);fresh_[k]=fresh;
+            if(d.erase_count)p.draw_vline(Point{x,oy+64-int(d.erase_from+d.erase_count-1)},int(d.erase_count),Color::black());
+            if(d.draw_count)p.draw_vline(Point{x,oy+64-int(d.draw_from+d.draw_count-1)},int(d.draw_count),Color::yellow());
+            height_[k]=uint8_t(height);
         }
     }
 private:
-    neptun_module::Trace trace_{};
-    neptun_module::Column columns_[120]{};
-    uint8_t height_[120]{};
-    bool fresh_[120]{};
+    uint8_t marks_[hunter_bench::marker_columns]{};
+    uint8_t height_[hunter_bench::marker_columns]{};
     bool rendered_{false};
 };
 class M4LabView final : public View {
@@ -133,7 +135,7 @@ public:
     ~M4LabView() override {shutdown_owned();}
     std::string title() const override {return "n-HUNTER DEV";}
     void focus() override {start_button.focus();}
-    void paint(Painter& painter) override {View::paint(painter);plot.reset_paint();}
+    void paint(Painter& painter) override {View::paint(painter);panorama.reset_paint();}
 private:
     static constexpr uint32_t live_fs=20000000u;
     bool owned_{false},live_running_{false},live_quiet_{false},rx_enabled_{false};
@@ -184,6 +186,7 @@ private:
     void show_log();
     void toggle_log();
     void show_recent();
+    void update_panorama();
     void show_settings();
     void show_row(StableText& label,const hunter_bench::Event* e);
     void select_setting(unsigned index);
@@ -194,34 +197,34 @@ private:
     bool close_file();
     bool make_dir();
     void profile_path(char16_t* p);
-    SpectrumPlot plot{};
+    EventPanorama panorama{};
     StableText preview_header{{4,0,232,16},"n-HUNTER STOPPED"};
     StableText range_{{4,17,232,16},""};
-    StableText frame_line{{4,126,232,16},"LAST SEEN MHz dBFS"};
-    StableText event_{{4,143,232,16},"NO OBSERVATION"};
-    StableText row2_{{4,159,232,16},""};
-    StableText row3_{{4,175,232,16},""};
-    StableText row4_{{4,191,232,16},""};
-    StableText status{{4,207,232,16},"RF OFF"};
-    StableText note{{4,224,232,16},"CYAN NEW / GRAY OLD"};
-    StableText field_{{4,241,232,16},""};
-    Button start_button{{4,278,54,26},"START"};
-    Button stop_button{{4,278,54,26},"STOP"};
-    Button log_{{62,278,54,26},"LOG"};
-    Button cancel_{{62,278,54,26},"BACK"};
-    Button exit_button{{178,278,58,26},"EXIT"};
-    Button set_{{120,278,54,26},"SET"};
-    Button next_{{4,212,72,28},"NEXT"};
-    Button minus_{{82,212,72,28},"-"};
-    Button plus_{{164,212,72,28},"+"};
-    Button save_{{4,244,54,28},"SAVE"};
-    Button load_{{62,244,54,28},"LOAD"};
-    Button csv_{{120,244,54,28},"CSV"};
-    Button clear_{{178,244,58,28},"CLR"};
+    StableText frame_line{{4,104,232,16},"RF EVENTS / LAST SEEN"};
+    StableText event_{{4,121,232,16},"NO OBSERVATION"};
+    StableText row2_{{4,137,232,16},""};
+    StableText row3_{{4,153,232,16},""};
+    StableText row4_{{4,169,232,16},""};
+    StableText status{{4,190,232,16},"RF OFF"};
+    StableText note{{4,208,232,16},"MARKS: SESSION OBS"};
+    StableText field_{{4,230,232,16},""};
+    Button start_button{{4,260,54,26},"START"};
+    Button stop_button{{4,260,54,26},"STOP"};
+    Button log_{{62,260,54,26},"LOG"};
+    Button cancel_{{62,260,54,26},"BACK"};
+    Button exit_button{{178,260,58,26},"EXIT"};
+    Button set_{{120,260,54,26},"SET"};
+    Button next_{{4,196,72,28},"NEXT"};
+    Button minus_{{82,196,72,28},"-"};
+    Button plus_{{164,196,72,28},"+"};
+    Button save_{{4,228,54,28},"SAVE"};
+    Button load_{{62,228,54,28},"LOAD"};
+    Button csv_{{120,228,54,28},"CSV"};
+    Button clear_{{178,228,58,28},"CLR"};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
 };
 M4LabView::M4LabView(NavigationView& nav){
-    add_children({&preview_header,&range_,&plot,&frame_line,&event_,&row2_,&row3_,&row4_,&status,&note,&field_,
+    add_children({&preview_header,&range_,&panorama,&frame_line,&event_,&row2_,&row3_,&row4_,&status,&note,&field_,
                   &start_button,&stop_button,&log_,&cancel_,&exit_button,&set_,&next_,&minus_,&plus_,&save_,&load_,&csv_,&clear_});
     draft_=channel_;
     volatile hunter_bench::Profile* initial=&profile_;
@@ -244,7 +247,7 @@ M4LabView::M4LabView(NavigationView& nav){
     save_.on_select=[this](Button&){save_profile();};
     load_.on_select=[this](Button&){load_profile();};
     csv_.on_select=[this](Button&){save_csv();};
-    clear_.on_select=[this](Button&){if(!live_running_&&!setup_){history_count_=0;log_index_=0;history_full_=false;note.set("LOG CLEARED");show_log();}};
+    clear_.on_select=[this](Button&){if(!live_running_&&!setup_){history_count_=0;log_index_=0;history_full_=false;recent_count_=0;recent_total_=0;panorama.invalidate();note.set("LOG CLEARED");show_log();}};
     range_.bind_setting(setup_,pending_setting_,pending_delta_,0);
     frame_line.bind_setting(setup_,pending_setting_,pending_delta_,1);
     event_.bind_setting(setup_,pending_setting_,pending_delta_,5);
@@ -261,7 +264,7 @@ void M4LabView::sync_run_button(){
     stop_button.hidden(other||!live_running_);
     log_.hidden(other);cancel_.hidden(!other);
     set_.hidden(log_view_);
-    plot.hidden(other);
+    panorama.hidden(other);
     next_.hidden(!setup_);minus_.hidden(!other);plus_.hidden(!other);
     save_.hidden(!setup_);load_.hidden(!setup_);
     csv_.hidden(!log_view_);clear_.hidden(!log_view_);
@@ -274,15 +277,15 @@ void M4LabView::sync_run_button(){
     status.enable_setting(setup_);
     note.enable_setting(setup_);
     if(layout_known_&&layout_other_==other)return;
-    layout_known_=true;layout_other_=other;plot.reset_paint();set_dirty();
-    frame_line.set_parent_rect(other?Rect{4,34,232,16}:Rect{4,126,232,16});
-    event_.set_parent_rect(other?Rect{4,52,232,16}:Rect{4,143,232,16});
-    row2_.set_parent_rect(other?Rect{4,70,232,16}:Rect{4,159,232,16});
-    row3_.set_parent_rect(other?Rect{4,88,232,16}:Rect{4,175,232,16});
-    row4_.set_parent_rect(other?Rect{4,106,232,16}:Rect{4,191,232,16});
-    status.set_parent_rect(other?Rect{4,126,232,16}:Rect{4,207,232,16});
-    note.set_parent_rect(other?Rect{4,146,232,16}:Rect{4,224,232,16});
-    field_.set_parent_rect(other?Rect{4,176,232,16}:Rect{4,241,232,16});
+    layout_known_=true;layout_other_=other;panorama.reset_paint();set_dirty();
+    frame_line.set_parent_rect(other?Rect{4,34,232,16}:Rect{4,104,232,16});
+    event_.set_parent_rect(other?Rect{4,52,232,16}:Rect{4,121,232,16});
+    row2_.set_parent_rect(other?Rect{4,70,232,16}:Rect{4,137,232,16});
+    row3_.set_parent_rect(other?Rect{4,88,232,16}:Rect{4,153,232,16});
+    row4_.set_parent_rect(other?Rect{4,106,232,16}:Rect{4,169,232,16});
+    status.set_parent_rect(other?Rect{4,104,232,16}:Rect{4,190,232,16});
+    note.set_parent_rect(other?Rect{4,146,232,16}:Rect{4,208,232,16});
+    field_.set_parent_rect(other?Rect{4,176,232,16}:Rect{4,230,232,16});
 }
 void M4LabView::refresh(){
     sync_run_button();
@@ -291,7 +294,7 @@ void M4LabView::refresh(){
     neptun_measure::format_range(range,channel_);range_.set(std::string_view{range});
     if(log_view_){preview_header.set("n-HUNTER LOG");show_log();return;}
     preview_header.set(live_running_?"n-HUNTER ACTIVE":"n-HUNTER STOPPED");
-    if(!live_running_){status.set("STOPPED / NOT LIVE");note.set("CYAN LAST / GRAY OLD");}
+    if(!live_running_){status.set("STOPPED / NOT LIVE");note.set("MARKS: SESSION OBS");}
     show_log_count();
 }
 void M4LabView::select_setting(unsigned index){
@@ -316,7 +319,7 @@ void M4LabView::edit(int d){
 bool M4LabView::apply(){
     const hunter_bench::Profile p{draft_.start_khz,draft_.stop_khz,draft_.lna,draft_.vga,draft_threshold_,draft_kind_,draft_.step_khz};
     if(!hunter_bench::valid(p)||!neptun_config::valid_request(draft_)){field_.set("INVALID / EDIT");return false;}
-    profile_=p;channel_=draft_;setup_=false;plot.invalidate();
+    profile_=p;channel_=draft_;setup_=false;panorama.invalidate();
     recent_count_=0;recent_total_=0;status.set("APPLIED / RF OFF");refresh();show_recent();return true;
 }
 const char* M4LabView::live_block_reason() const {
@@ -335,10 +338,8 @@ bool M4LabView::tune_checked(int64_t center){
     return rx.target_frequency()==center&&rx.sampling_rate()==live_fs;
 }
 bool M4LabView::prepare_tile(){
-    if(!plot.trace().collecting()){
-        if(!plot.trace().complete()||!plot.trace().begin_pass())return false;
-        tile_index_=0;pass_started_=chTimeNow();
-    }
+    if(!grid_.count()||tile_index_>grid_.count())return false;
+    if(tile_index_==grid_.count()){tile_index_=0;pass_started_=chTimeNow();}
     neptun_module::Tile tile{};
     if(!grid_.tile(tile_index_,tile))return false;
     auto& rx=portapack::receiver_model;
@@ -353,7 +354,7 @@ void M4LabView::measure_live(){
     neptun_module::Tile tile{};
     if(!grid_.configure(int64_t(channel_.start_khz)*1000,int64_t(channel_.stop_khz)*1000,
         int64_t(neptun_config::max_khz)*1000,live_fs,256u,10000000u)||
-       !plot.configure_trace(grid_)||!grid_.tile(0,tile)){status.set("RANGE ERROR");return;}
+       !grid_.tile(0,tile)){status.set("RANGE ERROR");return;}
     auto& rx=portapack::receiver_model;
     saved_rate_=rx.sampling_rate();saved_bandwidth_=rx.baseband_bandwidth();
     saved_mode_=rx.modulation();saved_lna_=rx.lna();saved_vga_=rx.vga();
@@ -370,13 +371,13 @@ void M4LabView::measure_live(){
     rx.enable();rx_enabled_=true;
     if(!tune_checked(tile.center_hz)){disable_live_radio();status.set("RX MODEL ERROR");return;}
     live_running_=true;tile_index_=0;tile_ready_=true;settling_=true;last_=chTimeNow();
-    ++session_;log_index_=0;recent_count_=0;recent_total_=0;show_recent();
+    ++session_;log_index_=0;recent_count_=0;recent_total_=0;panorama.invalidate();show_recent();
     pass_started_=chTimeNow();timing_valid_=false;capture_ticks_=0;
     last_present_=pass_started_;presentation_pending_=false;
-    preview_header.set("n-HUNTER ACTIVE");status.set("RX / UNCAL dBFS");note.set("CYAN NEW / GRAY OLD");sync_run_button();
+    preview_header.set("n-HUNTER ACTIVE");status.set("RX / UNCAL dBFS");note.set("MARKS: SESSION OBS");sync_run_button();
 }
 void M4LabView::disable_live_radio(){
-    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;plot.trace().freeze();plot.live_changed();preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
+    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;update_panorama();preview_header.set("n-HUNTER STOPPED");recent_total_=0;show_recent();sync_run_button();
     if(!rx_enabled_)return;
     auto& rx=portapack::receiver_model;
     rx.disable();rx_enabled_=false;rx.set_target_frequency(saved_center_);
@@ -416,7 +417,10 @@ void M4LabView::capture_live(){
         for(unsigned k=0;k<128;++k)bins_[i*128u+k]=page.bars[k];
     }
     capture_ticks_=uint32_t(chTimeNow()-capture_started);
-    if(!tune_checked(tile.center_hz)||!plot.trace().accept(tile_index_,bins_,256)){
+    if(!tune_checked(tile.center_hz)){
+        disable_live_radio();status.set("CAPTURE INVALID");return;
+    }
+    for(unsigned k=0;k<256;++k)if(bins_[k]>80){
         disable_live_radio();status.set("CAPTURE INVALID");return;
     }
     recent_total_=0;
@@ -426,7 +430,12 @@ void M4LabView::capture_live(){
             const auto hz=grid_.bin(tile,f.peak);
             if(hz<0)return false;
             const hunter_bench::Event e{uint64_t(hz)>>11u,tick,f.level,f.last-f.first,f.shape,session_,profile_};
-            if(history_count_<32){history_[history_count_++]=e;}else history_full_=true;
+            bool recorded=false;
+            for(unsigned j=0;j<history_count_;++j)
+                if(hunter_bench::same_observation(history_[j],e)){recorded=true;break;}
+            if(!recorded){
+                if(history_count_<32){history_[history_count_++]=e;}else history_full_=true;
+            }
             ++recent_total_;
             // Keep last observed rows, not a claim of continuing presence.
             unsigned at=recent_count_;
@@ -447,12 +456,15 @@ void M4LabView::show_row(StableText& label,const hunter_bench::Event* e){
 }
 void M4LabView::show_recent(){
     if(setup_||log_view_)return;
-    frame_line.set("LAST SEEN MHz dBFS");
+    frame_line.set("RF EVENTS / LAST SEEN");
     show_row(event_,recent_count_>0?&recent_[0]:nullptr);
     show_row(row2_,recent_count_>1?&recent_[1]:nullptr);
     show_row(row3_,recent_count_>2?&recent_[2]:nullptr);
     show_row(row4_,recent_count_>3?&recent_[3]:nullptr);
     if(!recent_count_)event_.set("NO OBSERVATION");
+}
+void M4LabView::update_panorama(){
+    panorama.observations(history_,history_count_,session_,channel_.start_khz,channel_.stop_khz);
 }
 void M4LabView::show_log_count(){
     char line[29];hunter_bench::Line l(line,sizeof line);
@@ -460,7 +472,7 @@ void M4LabView::show_log_count(){
        l.decimal(recent_total_)&&l.add(0))field_.set(std::string_view{line});
 }
 void M4LabView::update_timing(){
-    if(!plot.trace().complete())return;
+    if(tile_index_+1!=grid_.count())return;
     pass_ticks_=uint32_t(chTimeNow()-pass_started_);timing_valid_=true;
 }
 void M4LabView::present_if_due(){
@@ -468,7 +480,7 @@ void M4LabView::present_if_due(){
     const uint32_t now=chTimeNow();
     if(now-last_present_<MS2ST(80))return;
     last_present_=now;presentation_pending_=false;
-    show_recent();show_log_count();plot.live_changed();
+    show_recent();show_log_count();update_panorama();
     if(!timing_valid_)return;
     char line[29];hunter_bench::Line l(line,sizeof line);
     if(l.literal("SW ")&&l.decimal(pass_ticks_)&&l.literal("t RX ")&&

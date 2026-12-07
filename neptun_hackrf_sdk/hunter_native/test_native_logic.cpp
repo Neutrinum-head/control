@@ -53,8 +53,8 @@ int main(){
     char cell[5];assert(padded_cell("AB",2,cell,5)&&std::string(cell,5)=="AB   ");
     assert(padded_cell("",0,cell,5)&&std::string(cell,5)=="     ");
     assert(!padded_cell("123456",6,cell,5));
-    for(unsigned a=0;a<=86;++a)for(unsigned b=0;b<=86;++b)for(bool recolor:{false,true}){
-        const auto d=bar_delta(a,b,recolor);
+    for(unsigned a=0;a<=86;++a)for(unsigned b=0;b<=86;++b){
+        const auto d=bar_delta(a,b);
         bool pixels[86]{};for(unsigned y=0;y<a;++y)pixels[y]=true;
         assert(!d.erase_count||d.erase_from+d.erase_count<=86);
         assert(!d.draw_count||d.draw_from+d.draw_count<=86);
@@ -62,5 +62,23 @@ int main(){
         for(unsigned y=d.draw_from;y<d.draw_from+d.draw_count;++y)pixels[y]=true;
         for(unsigned y=0;y<86;++y)assert(pixels[y]==(y<b));
     }
+    unsigned col=0;
+    assert(marker_index(6000000000ULL,6000000,7100000,col)&&col==0);
+    assert(marker_index(7100000000ULL,6000000,7100000,col)&&col==119);
+    assert(!marker_index(7100000001ULL,6000000,7100000,col));
+    assert(!marker_index(5999999999ULL,6000000,7100000,col));
+    assert(!marker_index(1,0,0,col));
+    Event a{6000000000ULL,1,40,1,Shape::Narrow,1,p};
+    Event b=a;b.tick=2;b.level=60;
+    assert(same_observation(a,b));b.session=2;assert(!same_observation(a,b));
+    Event records[3]={a,b,example};records[2].session=1;
+    uint8_t marks[marker_columns]{};
+    event_markers(records,3,1,6000000,7100000,marks);
+    assert(marks[0]==31&&marks[119]==32);
+    records[1].session=1;
+    event_markers(records,3,1,6000000,7100000,marks);
+    assert(marks[0]==46);
+    event_markers(records,3,3,6000000,7100000,marks);
+    for(auto mark:marks)assert(mark==0);
     std::cout<<"HUNTER_NATIVE_LOGIC_HOST_PASS\n";
 }

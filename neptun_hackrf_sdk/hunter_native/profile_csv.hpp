@@ -107,10 +107,31 @@ inline bool padded_cell(const char* input,size_t length,char* output,size_t widt
     return true;
 }
 struct BarDelta { unsigned erase_from,erase_count,draw_from,draw_count; };
-inline BarDelta bar_delta(unsigned before,unsigned after,bool recolor){
-    const unsigned erase=before>after?before-after:0;
-    const unsigned draw=recolor?after:(after>before?after-before:0);
-    return {after,erase,recolor?0u:before,draw};
+inline BarDelta bar_delta(unsigned before,unsigned after){
+    return {after,before>after?before-after:0,before,after>before?after-before:0};
+}
+// Presentation geometry only; a marker is a historical observation, not evidence of current RF presence.
+constexpr unsigned marker_columns=120;
+inline bool marker_index(uint64_t hz,uint32_t lo_khz,uint32_t hi_khz,unsigned& out){
+    if(hi_khz<=lo_khz||hi_khz>7100000u||
+       hz<uint64_t(lo_khz)*1000u||hz>uint64_t(hi_khz)*1000u)return false;
+    const uint32_t k=uint32_t(hz/1000u);
+    out=unsigned((k-lo_khz)*(marker_columns-1u)/(hi_khz-lo_khz));
+    return true;
+}
+inline bool same_observation(const Event& a,const Event& b){
+    return a.session==b.session&&a.hz==b.hz;
+}
+inline void event_markers(const Event* history,unsigned count,uint32_t session,
+                          uint32_t lo,uint32_t hi,uint8_t (&marks)[marker_columns]){
+    for(unsigned i=0;i<marker_columns;++i)marks[i]=0;
+    if(!history||!session)return;
+    for(unsigned i=0;i<count;++i){
+        const auto& e=history[i];unsigned column=0;
+        if(e.session!=session||e.level>80||!marker_index(e.hz,lo,hi,column))continue;
+        const uint8_t height=uint8_t(1u+unsigned(e.level)*60u/80u);
+        if(height>marks[column])marks[column]=height;
+    }
 }
 // UI rows are bounded; no inferred modulation or coverage claim.
 inline bool row(const Event& e,char* out,size_t n){
