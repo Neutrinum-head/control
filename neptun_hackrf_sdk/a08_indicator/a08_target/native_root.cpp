@@ -309,8 +309,8 @@ private:
         if(!rd::collect(shared_memory.bb_data.data,512,controller_.transaction_identity(),state.diag)||
            state.diag.rate!=rate)state.diag.rate=0;
         if(!controller_.sound(publish&&s.audio)){fail_live();return false;}
-        // Completion is synchronous, so capture lies within this local
-        // bracket. Use the conservative oldest bound for freshness only.
+        // Submission is an oldest bound on capture time, including any
+        // deferred settling. No subtraction of unrelated M4/M0 clocks.
         const bool fresh=controller_.collect(true,{true,capture_begin_},now,s.max_age_us);
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
         const auto retired=cycle_.retire({id.epoch,id.transaction},true);
