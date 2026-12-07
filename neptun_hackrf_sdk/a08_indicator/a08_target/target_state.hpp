@@ -58,12 +58,21 @@ public:
         if(!learning_||!reference_.freeze())return false;
         learning_=false;last_.guard_frozen=true;last_.comparison={};return true;
     }
-    Publish accept(const Measurement& m) {
+    Publish accept(const Measurement& m) {return accept_impl<true>(m);}
+    // The current finite DMA acquisition always declares gaps. Reject an
+    // accidental continuous measurement; the general path remains intact.
+    Publish accept_finite(const Measurement& m) {
+        if(m.contiguous)return Publish::Rejected;
+        return accept_impl<false>(m);
+    }
+private:
+    template<bool MayBeContinuous>
+    Publish accept_impl(const Measurement& m) {
         const auto t=ticket();
         if(!t.epoch||m.ticket.epoch!=t.epoch||m.ticket.id!=t.id||
            m.ticket.profile_generation!=t.profile_generation||!m.sequence||
            m.sequence<=sequence_||(sequence_&&m.end_us<end_us_))return Publish::Rejected;
-        const bool continuous=last_.quality==Quality::Fresh&&m.contiguous&&
+        const bool continuous=MayBeContinuous&&last_.quality==Quality::Fresh&&m.contiguous&&
             m.sequence-sequence_==1&&m.end_us-end_us_<=settings_.max_age_us;
         sequence_=m.sequence;end_us_=m.end_us;
         uint64_t variance=0;
@@ -106,6 +115,7 @@ public:
         if(settings_.audio)next.level_tone=compact_math::tone(next.display_avg,settings_.tone_scale);
         last_=next;return Publish::Accepted;
     }
+public:
     Snapshot snapshot(uint64_t now_us) const {
         if(!configured_)return {};
         if(!running_)return unavailable(Quality::Stopped);

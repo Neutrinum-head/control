@@ -147,6 +147,69 @@ int main(){
         assert(original.set_running(false)&&compact.set_running(false));
         assert(original.snapshot(0).quality==compact.snapshot(0).quality);
     }
+    // Same binary64 state math and exact 68-byte CORE result for the finite
+    // acquisition specialization; reference path remains available.
+    unsigned finite_checks=0;
+    auto compare_projection=[&](const channel::Snapshot& snap,presentation::Identity id,
+                                channel::Mode mode,const bt::Stamp& stamp){
+        neptun_ipc::IndicatorResult a{},b{};
+        const bool ra=bt::project(screen::adapt(snap,id,mode),stamp,a);
+        const bool rb=bt::project_snapshot(snap,id,mode,stamp,b);
+        assert(ra==rb);
+        if(ra){
+            uint8_t aa[68],bb[68];
+            assert(neptun_ipc::pack_result(aa,a)&&neptun_ipc::pack_result(bb,b));
+            for(unsigned j=0;j<68;++j)assert(aa[j]==bb[j]);
+        }
+        ++finite_checks;
+    };
+    for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
+        auto config=cfg;config.mode=mode;
+        target_state::State general,finite;
+        assert(general.configure(config,0,7000000000LL)&&finite.configure(config,0,7000000000LL));
+        assert(general.set_running(true)&&finite.set_running(true));
+        if(mode==channel::Mode::Guard)assert(general.begin_reference()&&finite.begin_reference());
+        for(unsigned k=1;k<=256;++k){
+            if(k==65&&mode==channel::Mode::Guard)assert(general.freeze_reference()&&finite.freeze_reference());
+            IQ8 input[32];bounded::Block block{};
+            for(unsigned j=0;j<32;++j)input[j]={int8_t((k+j*7)%97),int8_t((k+j)%31)};
+            if(k%31==0)input[0].i=127;
+            if(k%29==0)for(auto& x:input)x={0,0};
+            assert(bounded::collect<bounded::Path::FloatCorrected>(input,32,block));
+            channel::Measurement m{general.ticket(),k,uint64_t(k)*2000,0.002,false,true,block};
+            auto wrong=m;wrong.contiguous=true;
+            assert(finite.accept_finite(wrong)==channel::Publish::Rejected);
+            assert(general.accept(m)==finite.accept_finite(m));
+            const auto a=general.snapshot(m.end_us),b=finite.snapshot(m.end_us);
+            const presentation::Identity id{m.ticket.profile_generation,m.ticket.id,m.ticket.epoch,k,m.end_us};
+            const bt::Stamp stamp{true,k*2u,m.end_us,1000};
+            compare_projection(a,id,mode,stamp);
+            compare_projection(b,id,mode,stamp);
+            neptun_ipc::IndicatorResult ra{},rb{};
+            assert(a.quality==b.quality&&a.continuous==b.continuous&&a.background_ready==b.background_ready&&a.guard_frozen==b.guard_frozen);
+            const bool ok=bt::project(screen::adapt(a,id,mode),stamp,ra);
+            assert(ok==bt::project_snapshot(b,id,mode,stamp,rb));
+            if(ok){
+                uint8_t aa[68],bb[68];
+                assert(neptun_ipc::pack_result(aa,ra)&&neptun_ipc::pack_result(bb,rb));
+                for(unsigned j=0;j<68;++j)assert(aa[j]==bb[j]);
+            }
+        }
+    }
+    // Boundary combinations for independent level, count, comparison and tone.
+    const double values[]={-std::numeric_limits<double>::infinity(),-4000,-1.25,0,1.25,4000,
+                           std::numeric_limits<double>::infinity(),std::numeric_limits<double>::quiet_NaN()};
+    for(double primary:values)for(double secondary:values)for(unsigned mask=0;mask<64;++mask){
+        channel::Snapshot s{};
+        s.quality=channel::Quality::Fresh;s.sequence=1;s.end_us=1000;
+        s.display_avg={bool(mask&1),primary};s.act={bool(mask&2),secondary};
+        s.avg={bool(mask&4),secondary};s.avg_bar={bool(mask&8),unsigned(mask&1?60:61)};
+        s.act_bar={bool(mask&16),unsigned(mask&2?60:61)};
+        s.comparison={bool(mask&32),false,primary};
+        s.level_tone={bool(mask&4),mask&8?65535.0:0.5};
+        compare_projection(s,{7,9,1,1,1000},channel::Mode::Auto,{true,1,1000,1000});
+    }
+    std::printf("A08_FINITE_DIRECT_WIRE_REFERENCE_PASS checks=%u\n",finite_checks);
     std::printf("A08_TARGET_STATE_REFERENCE_PASS checks=%u\n",state_checks);
     std::puts("A08_BENCH_TRANSACTION_HOST_PASS");
 }

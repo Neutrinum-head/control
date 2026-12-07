@@ -199,7 +199,7 @@ private:
             }
             return bt::Capture::Complete;
         };
-        if(!bt::serve(producer_,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
+        if(!bt::serve<true>(producer_,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
             fault_=true;return;
         }
         selected->cursor=bp::advance(slice,logical.stop);

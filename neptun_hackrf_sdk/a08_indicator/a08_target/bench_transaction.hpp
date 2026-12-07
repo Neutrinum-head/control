@@ -80,11 +80,49 @@ inline bool project(const sc::ViewRecord& v,const Stamp& stamp,wire::IndicatorRe
     }
     return wire::result_valid(r);
 }
+// Native wire projection: identical to adapt()+project(), without the
+// intermediate UI-only ViewRecord. Preserve every independent validity bit.
+inline bool project_snapshot(const ch::Snapshot& s,pv::Identity id,ch::Mode mode,
+                             const Stamp& stamp,wire::IndicatorResult& r){
+    if(s.quality!=ch::Quality::Fresh||s.sequence!=id.sequence||s.end_us!=id.end_us||
+       !id.profile||!id.channel||!id.epoch||!id.sequence||
+       !stamp.qualified||!stamp.ticks_per_second)return false;
+    r={};
+    r.profile=id.profile;r.channel=id.channel;r.sequence=id.sequence;
+    r.end_ticks=stamp.end_ticks;r.ticks_per_second=stamp.ticks_per_second;
+    r.quality=1;r.unit=mode==ch::Mode::Auto?3:1;
+    const auto primary=pv::decimal_db(s.display_avg.valid,s.display_avg.db);
+    const auto secondary=pv::decimal_db(s.act.valid,s.act.db);
+    const auto absolute=pv::decimal_db(s.avg.valid,s.avg.db);
+    if(pv::finite(primary)){
+        r.primary_db10=primary;r.valid_mask|=1u;
+        if(s.avg_bar.valid&&s.avg_bar.lit<=60u){
+            r.primary_count=s.avg_bar.lit;r.valid_mask|=16u;
+        }
+    }
+    if(pv::finite(secondary)){
+        r.secondary_db10=secondary;r.valid_mask|=2u;
+        if(s.act_bar.valid&&s.act_bar.lit<=60u){
+            r.secondary_count=s.act_bar.lit;r.valid_mask|=32u;
+        }
+    }
+    if(pv::finite(absolute)){r.absolute_db10=absolute;r.valid_mask|=4u;}
+    if(s.comparison.valid){
+        const auto comparison=pv::decimal_db(true,s.comparison.delta_db);
+        if(pv::finite(comparison)){r.comparison_db10=comparison;r.valid_mask|=8u;}
+    }
+    if((r.valid_mask&1u)&&s.level_tone.audible&&std::isfinite(s.level_tone.hz)&&
+       s.level_tone.hz>=1.0&&s.level_tone.hz<=65535.0){
+        r.tone_hz=uint16_t(std::round(s.level_tone.hz));
+        if(r.tone_hz)r.valid_mask|=64u;
+    }
+    return wire::result_valid(r);
+}
 // Only one already-configured laboratory channel. The caller owns the
 // serialized IPC endpoint, applied RX configuration and the clock callback.
 // The capture callback's non-Fault returns certify physical retirement;
 // a Fault must never be converted into an ordinary no-data response.
-template<class State,class Acquire,class Clock>
+template<bool NativeFinite=false,class State,class Acquire,class Clock>
 bool serve(wire::IndicatorProducer& producer,State& channel,uint64_t& sequence,
            Context context,Acquire acquire,Clock clock){
     wire::IndicatorRequest request{};
@@ -122,7 +160,11 @@ bool serve(wire::IndicatorProducer& producer,State& channel,uint64_t& sequence,
     measurement.contiguous=false; // finite F7 captures are separated by gaps
     measurement.qualified_background=context.qualified_background;
     measurement.moments=block;
-    if(channel.accept(measurement)!=ch::Publish::Accepted){
+    const auto accepted=[&](){
+        if constexpr(NativeFinite)return channel.accept_finite(measurement);
+        else return channel.accept(measurement);
+    }();
+    if(accepted!=ch::Publish::Accepted){
         if(context.pulse)context.pulse->reset();
         return producer.complete(wire::Status::NoData,nullptr,true);
     }
@@ -134,10 +176,12 @@ bool serve(wire::IndicatorProducer& producer,State& channel,uint64_t& sequence,
             snapshot.act=level;snapshot.act_bar=neptun_indicator::led(level,cfg.act_scale);
         }
     }
-    const auto view=sc::adapt(snapshot,
-        {ticket.profile_generation,ticket.id,ticket.epoch,sequence,stamp.end_us},cfg.mode);
+    const pv::Identity id{ticket.profile_generation,ticket.id,ticket.epoch,sequence,stamp.end_us};
     wire::IndicatorResult result{};
-    if(!project(view,stamp,result))return producer.complete(wire::Status::NoData,nullptr,true);
+    bool projected;
+    if constexpr(NativeFinite)projected=project_snapshot(snapshot,id,cfg.mode,stamp,result);
+    else projected=project(sc::adapt(snapshot,id,cfg.mode),stamp,result);
+    if(!projected)return producer.complete(wire::Status::NoData,nullptr,true);
     return producer.complete(wire::Status::Complete,&result,true);
 }
 }
