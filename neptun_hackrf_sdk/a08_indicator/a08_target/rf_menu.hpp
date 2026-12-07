@@ -116,7 +116,7 @@ __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offset
 static constexpr uint16_t rf_label_offsets[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,374,388,401,413,424,435,446,459,470,480,485,493,509,523,530,542,550,564,574,582,594,603,609,619,629,640,651,660,668,679,686,696,706};
 class ConfigMenu final:public LocalRoot {
 public:
-    __attribute__((noipa)) ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
+    ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
            const ChannelRuntime* runtime,bool settings,bool overview,
            const ns::General& general,const ConfigActions& config)
       :nav_(nav),editor_(editor),active_(active),actions_(actions),index_(index),page_index_(settings?0:overview?7:6),runtime_(runtime),
@@ -198,8 +198,9 @@ private:
     __attribute__((noipa)) void edit_rf(unsigned n,int delta){
         rf_value(n,delta);
         if(settings_)general_changed_=true;else changed_=true;
+        refresh();
     }
-    __attribute__((noipa)) bool same_measurement(size_t j)const{
+    bool same_measurement(size_t j)const{
         if(j>=active_.count||j>=editor_.draft()->count)return false;
         const auto& a=active_.entries[j];const auto& b=editor_.draft()->entries[j];
         return a.settings.id==b.settings.id&&a.settings.mode==b.settings.mode&&
@@ -313,13 +314,13 @@ private:
         else if(n==44)number(b,general_.volume);
         else b.set_text(n==45?"dBFS / RAW":"F17 CANDIDATE");
     }
-    bool general_action(unsigned n,int delta){
-        if(n<=5||n==10){edit_rf(n,delta);return true;}
+    void general_action(unsigned n,int delta){
+        if(n<=5||n==10){edit_rf(n,delta);return;}
         if(n==42)general_.external_att_tenths=uint16_t(bounded(general_.external_att_tenths,delta,0,1000));
         else if(n==43)general_.reference^=1;
         else if(n==44)general_.volume=uint8_t(bounded(general_.volume,delta,0,99));
-        else return false;
-        general_changed_=true;return true;
+        else return;
+        general_changed_=true;refresh();
     }
     void change_profile(int delta){
         finish_input();
@@ -361,17 +362,14 @@ private:
             }else show_value(n,b);
         }
     }
-    bool profile_action(unsigned id,int delta){
-        if(editor_.draft()->count!=ns::channel_slots)return false;
-        if(page_index_==7){
-            if(id>=editor_.draft()->count)return false;
-            index_=id;page_index_=6;return true;
-        }
-        if(!has_channel()||id==0)return false;
-        if(id<4){prompt(id);return false;}
+    void profile_action(unsigned id,int delta){
+        if(editor_.draft()->count!=ns::channel_slots)return;
+        if(page_index_==7){if(id<editor_.draft()->count){index_=id;page_index_=6;refresh();}return;}
+        if(!has_channel()||id==0)return;
+        if(id<4){prompt(id);return;}
         if(id==4)item().settings.mode=static_cast<pe::c::Mode>(wrap(int(item().settings.mode),delta,3));
         else if(id==5)item().enabled=!item().enabled;
-        changed_=true;return true;
+        changed_=true;refresh();
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void action(int id,int delta){
@@ -391,40 +389,32 @@ private:
             if(actions_.finished)actions_.finished(actions_.context,applied);
             return;
         }
-        // APPLY/CANCEL above may destroy this view; only ordinary actions
-        // reach this common refresh path. Prompts and errors keep their state.
-        if(edit_action(*draft,id,delta))refresh();
-    }
-    __attribute__((noipa)) bool edit_action(const pe::Profile& draft,int id,int delta){
-        if(id==6||id==7){
-            if(draft.count)index_=(index_+draft.count+(id==6?draft.count-1:1))%draft.count;
-            return true;
+        if(id==6||id==7){if(draft->count)index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
+        if(id==8){
+            page_index_=mr::next(settings_,page_index_);
+            refresh();return;
         }
-        if(id==8){page_index_=mr::next(settings_,page_index_);return true;}
-        if(id<0||id>=6)return false;
+        if(id<0||id>=6)return;
         const auto code=mr::route(settings_,page_index_,unsigned(id));
-        if(!mr::editable(code))return false;
+        if(!mr::editable(code))return;
         const unsigned n=mr::field(code);
-        if(settings_&&page_index_<2)return general_action(n,delta);
-        if(page_index_==6||page_index_==7)return profile_action(unsigned(id),delta);
-        if(!has_channel())return false;
-        auto& s=item().settings;
-        if(n<=5||n==10){edit_rf(n,delta);return true;}
+        if(settings_&&page_index_<2){general_action(n,delta);return;}
+        if(page_index_==6||page_index_==7){profile_action(unsigned(id),delta);return;}
+        if(!has_channel())return;
+        auto& e=item();auto& s=e.settings;
+        if(n<=5||n==10){edit_rf(n,delta);return;}
         if(n>=12&&n<=15){
             auto& scale=n<14?s.avg_scale:s.act_scale;
             const double lo=scale.low,hi=cal::high(scale);
             if(n&1)cal::bounds(scale,lo,bounded(int(std::round(hi)),delta,-119,3));
             else cal::bounds(scale,bounded(int(std::round(lo)),delta,-120,2),hi);
-        }else if(n==16){
-            s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);
-        }else if(n==33){
-            if(index_>=32||!same_measurement(index_)||!runtime_[index_].noise.apply(s)){
-                edge_[0].set_text("CAL NOT READY");return false;
-            }
-            calibrated_|=1u<<index_;return true;
-        }else if(n==17)s.audio=!s.audio;
-        else return false;
-        changed_=true;return true;
+            changed_=true;refresh();return;
+        }
+        if(n==16){s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);changed_=true;refresh();return;}
+        if(n==33){if(index_>=32||!same_measurement(index_)||!runtime_[index_].noise.apply(s))edge_[0].set_text("CAL NOT READY");else{calibrated_|=1u<<index_;refresh();}return;}
+        if(n!=17)return;
+        s.audio=!s.audio;
+        changed_=true;refresh();
     }
 };
 }
