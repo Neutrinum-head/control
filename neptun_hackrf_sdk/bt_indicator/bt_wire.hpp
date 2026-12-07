@@ -5,9 +5,9 @@
 namespace neptun_bt_wire {
 constexpr unsigned offset=256, bytes=32;
 static_assert(offset+bytes<=neptun_rx_result::offset,"BT result overlap");
-struct Result { uint32_t seq,hits,sum,peak; bool clipped; };
+struct Result { uint32_t seq,hits,sum,peak; bool clipped; uint16_t rf_peak=0; };
 inline bool valid(const Result& r){
-    if(!r.seq||r.hits>2u)return false;
+    if(!r.seq||r.hits>2u||r.rf_peak>32768u||(r.clipped&&r.rf_peak))return false;
     if(r.clipped||!r.hits)return !r.hits&&!r.sum&&!r.peak;
     return r.peak>0&&r.peak<=160u*32768u&&r.sum>=r.peak&&r.sum<=r.hits*r.peak;
 }
@@ -19,12 +19,12 @@ inline uint32_t checksum(const volatile uint8_t* p){
 inline bool publish(volatile uint8_t* b,const Result& r){
     if(!valid(r))return false;
     auto p=b+offset;p[0]=1;neptun_spectrum::barrier();
-    p[1]=0x42;p[2]=0x54;p[3]=1;
+    p[1]=0x42;p[2]=0x54;p[3]=2;
     neptun_spectrum::put32(p+4,r.seq);
     neptun_spectrum::put32(p+8,r.hits);
     neptun_spectrum::put32(p+12,r.sum);
     neptun_spectrum::put32(p+16,r.peak);
-    p[20]=r.clipped?1:0;p[21]=0;p[22]=0;p[23]=0;
+    p[20]=r.clipped?1:0;p[21]=static_cast<uint8_t>(r.rf_peak);p[22]=static_cast<uint8_t>(r.rf_peak>>8);p[23]=0;
     neptun_spectrum::put32(p+24,checksum(p));
     neptun_spectrum::put32(p+28,~r.seq);
     neptun_spectrum::barrier();p[0]=neptun_spectrum::token(r.seq);neptun_spectrum::barrier();
@@ -35,9 +35,9 @@ inline bool read(const volatile uint8_t* b,uint32_t seq,Result& out){
     if(!seq||first!=neptun_spectrum::token(seq))return false;
     neptun_spectrum::barrier();
     Result r{neptun_spectrum::get32(p+4),neptun_spectrum::get32(p+8),
-        neptun_spectrum::get32(p+12),neptun_spectrum::get32(p+16),p[20]!=0};
-    const bool ok=p[1]==0x42&&p[2]==0x54&&p[3]==1&&p[20]<=1&&
-        !p[21]&&!p[22]&&!p[23]&&r.seq==seq&&neptun_spectrum::get32(p+28)==~seq&&
+        neptun_spectrum::get32(p+12),neptun_spectrum::get32(p+16),p[20]!=0,static_cast<uint16_t>(uint16_t(p[21])|(uint16_t(p[22])<<8))};
+    const bool ok=p[1]==0x42&&p[2]==0x54&&p[3]==2&&p[20]<=1&&
+        !p[23]&&r.seq==seq&&neptun_spectrum::get32(p+28)==~seq&&
         neptun_spectrum::get32(p+24)==checksum(p)&&valid(r);
     neptun_spectrum::barrier();
     if(!ok||p[0]!=first)return false;
