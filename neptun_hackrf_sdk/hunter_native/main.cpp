@@ -283,7 +283,7 @@ void M4LabView::sync_run_button(){
     row2_.set_parent_rect(other?Rect{4,70,232,16}:Rect{4,137,232,16});
     row3_.set_parent_rect(other?Rect{4,88,232,16}:Rect{4,153,232,16});
     row4_.set_parent_rect(other?Rect{4,106,232,16}:Rect{4,169,232,16});
-    status.set_parent_rect(other?Rect{4,104,232,16}:Rect{4,190,232,16});
+    status.set_parent_rect(other?Rect{4,126,232,16}:Rect{4,190,232,16});
     note.set_parent_rect(other?Rect{4,146,232,16}:Rect{4,208,232,16});
     field_.set_parent_rect(other?Rect{4,176,232,16}:Rect{4,230,232,16});
 }
