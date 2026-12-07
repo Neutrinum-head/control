@@ -742,7 +742,8 @@ bool M4LabView::retire_capture(bool wait){
 void M4LabView::captured_early(){
     if(!live_running_||!pending_||pretuned_||!neptun_config::fast_wide(channel_,record_open_))return;
     // No next request until the current FFT result has been consumed.
-    neptun_module::Tile next{};
+    neptun_module::Tile current{},next{};
+    if(!grid_.tile(tile_index_,current)||!tune_checked(current.center_hz))return;
     const auto index=tile_index_+1<grid_.count()?tile_index_+1:0;
     if(!grid_.tile(index,next))return;
     auto& rx=portapack::receiver_model;

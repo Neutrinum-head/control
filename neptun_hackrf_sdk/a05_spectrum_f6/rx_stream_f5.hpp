@@ -7,13 +7,13 @@ namespace neptun_rx {
 namespace stream {
 constexpr eventmask_t done_event=EVENT_MASK(30);
 static_assert((done_event&(EVT_MASK_BASEBAND|EVT_MASK_SPECTRUM))==0,"private DMA event");
-alignas(4) static baseband::sample_t extra[7][capture_samples];
-alignas(4) static dma_hw::channel::LLI chain[8];
-static baseband::sample_t* block(unsigned i){return i?extra[i-1]:samples;}
+alignas(4) static baseband::sample_t extra[capture_samples];
+alignas(4) static dma_hw::channel::LLI chain[2];
+static baseband::sample_t* block(unsigned i){return i?extra:samples;}
 static void done(){complete_irq=true;EventDispatcher::events_flag_isr(done_event);}
 static void error(){error_irq=true;EventDispatcher::events_flag_isr(done_event);}
 static CaptureStatus capture(unsigned n){
-    if(!n||n>8||ownership_fault||!dma_inactive()){
+    if(!n||n>2||ownership_fault||!dma_inactive()){
         ownership_fault=true;return CaptureStatus::OwnershipFault;
     }
     if(!initialized){sgpio.init();initialized=true;}

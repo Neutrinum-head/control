@@ -97,19 +97,29 @@ public:
         const auto id=pending_id;const auto r=pending_request;pending_id=0;
         if(r.settle)chThdSleep(r.settle==1?MS2ST(2):MS2ST(20));
         const unsigned blocks=neptun_config_wire::stream_blocks(r);
-        auto result=blocks?neptun_rx::stream::capture(blocks):neptun_rx::capture();
-        unsigned slot=0;
-        // All I/Q for this frequency is immutable and DMA is quiescent.
-        // The optional early event may retune RF during FFT, never during capture.
-        if(blocks&&result==neptun_rx::CaptureStatus::Complete)
-            shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::captured_generation,id});
+        neptun_config_wire::StreamCursor cursor{blocks};
+        auto result=blocks?neptun_rx::stream::capture(cursor.batch()):neptun_rx::capture();
+        // Retune only after the last pair has been acquired and retired.
+        auto notify_captured=[&](){
+            if(cursor.final_batch()&&result==neptun_rx::CaptureStatus::Complete)
+                shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::captured_generation,id});
+        };
+        if(blocks&&result==neptun_rx::CaptureStatus::Complete)notify_captured();
         if(result==neptun_rx::CaptureStatus::Complete){
             const auto before=chTimeNow();
             if(!neptun_target::acquire(target_work,work,power,target_bins,r,[&](unsigned n){
-                const auto v=blocks?neptun_rx::stream::block(slot)[n]:neptun_rx::samples[n];
+                const auto v=blocks?neptun_rx::stream::block(cursor.slot())[n]:neptun_rx::samples[n];
                 return neptun_dsp::Complex{v.real()/128.0f,v.imag()/128.0f};
             },neptun_dsp::native_transform,[&](){
-                if(blocks)return ++slot<blocks;
+                if(blocks){
+                    if(!cursor.advance())return false;
+                    if(cursor.slot()==0){
+                        result=neptun_rx::stream::capture(cursor.batch());
+                        if(result!=neptun_rx::CaptureStatus::Complete)return false;
+                        notify_captured();
+                    }
+                    return true;
+                }
                 result=neptun_rx::capture();return result==neptun_rx::CaptureStatus::Complete;
             })){
                 if(result==neptun_rx::CaptureStatus::Complete)result=neptun_rx::CaptureStatus::OwnershipFault;
