@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "BT-02A host-only generic IQ burst energy/quality measurement primitive for future Bluetooth selectivity",
+  "baseline": "f6548aa992ab975794b7b6ea18c6dae4d0557aef",
+  "sdk_toolchain": "Existing Mayhem pin 834076356ef40c1cd5160a920ce6d912e83db427 and GCC 9.2.1 recorded by master; not needed or verified in this host-only step. Existing Ubuntu runner g++ and Python; no installation.",
+  "api_evidence": "Read BT-00, CORE INTEGRATION_RELEASE.md, F7-F3 prepare.py, PRE_CODE_PLAN.json and 011G. This candidate has no Mayhem calls/imports, no RF control, no IPC/ABI change; caller supplies signed 8-bit IQ and explicit validity. Actual RX DMA adapter deferred to integration audit.",
+  "memory_lifecycle": "Caller-owned state; fixed-size integer accumulators; no heap, raw IQ retention, packet content, identity or tracking. Bounded window length supplied by caller; incomplete/gap/overload invalidates measurement; energy counts and sample count separate from calibration. No physical RX ownership or state changes.",
+  "placement_review": "Host-only C++17 fixed width arithmetic; no virtual, callback, nav, SDK imports. Audit rules R01-R08 retained. ARM placement and import NOT TESTED; no release candidate. No changes to old workflows or shared sources.",
+  "test_plan": "PRE-CODE plan and scan. Host exact integer energy tests with zero, extrema, saturation, invalid input, reset, discontinuity, block partition invariance, and synthetic bursts/noise; normal and UBSan. No protocol confirmation from energy alone. Subsequent controlled bench labeled classes and throughput measurements required; ARM/ABI/stock gates before PPMA.",
+  "rollback": "BT-00 f6548aa992ab975794b7b6ea18c6dae4d0557aef remains unchanged. No device or existing target changes; stop using isolated branch if needed.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/bt_indicator/iq_energy.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/bt_indicator/test_iq_energy.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
