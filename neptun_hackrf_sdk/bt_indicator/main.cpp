@@ -41,22 +41,23 @@ private:
     LabState state_{LabState::Cold};
     bool owned_=false,live_running_=false,live_quiet_=false,rx_enabled_=false;
     bool settling_=false,setup_=false;
-    uint32_t live_request_=0,last_=0,last_hit_=0;
+    uint32_t live_request_=0,last_=0,last_hit_=0,rf_tick_=0;
     unsigned index_=0,mode_=0,observed_=0,peak_=0,captures_=0;
-    bool has_hit_=false;
+    bool has_hit_=false,rf_valid_=false;
+    uint16_t rf_hold_=0;
     rf::Frequency saved_center_{0};
     uint32_t saved_rate_{0},saved_bandwidth_{0};
     ReceiverModel::Mode saved_mode_{ReceiverModel::Mode::SpectrumAnalysis};
     uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
     bool saved_amp_{false};
     unsigned edit_field_=0;
-    Text preview_header{{4,0,232,16},"BLE 1M ADV / LAB"};
+    Text preview_header{{4,0,232,16},"RF + BLE SYNC / F3"};
     Text frame_line{{4,20,232,16},"RX 000000 / SYNC 000000"};
-    Text frequency{{4,44,232,16},"AUTO 37/38/39"};
+    Text frequency{{4,44,232,16},"AUTO / ALL 40 CENTERS"};
     Text status{{4,72,232,16},"RF OFF"};
-    Text level{{4,104,232,16},"NO OBSERVATION"};
+    Text level{{4,104,232,16},"RF PEAK / NO DATA"};
     Text meter{{4,124,232,16},"[--------------------]"};
-    Text note{{4,148,232,16},"UNCAL / SYNC ENERGY"};
+    Text note{{4,148,232,16},"SYNC -- / UNCAL"};
     Text peak_text{{4,176,232,16},"PEAK --"};
     Text gains{{4,202,232,16},"LNA 24 / VGA 20"};
     Button setup_button{{4,226,72,26},"MODE"};
@@ -82,27 +83,42 @@ private:
     void tune();
     void render_counts();
     int64_t center() const {
-        if(index_==0)return 2402000000LL;
-        if(index_==1)return 2426000000LL;
-        return 2480000000LL;
+        return int64_t(2402000000u+index_*2000000u);
     }
-    static unsigned db_loss(uint32_t sum,uint32_t hits){
-        if(!hits||!sum)return 99;
-        // Pair full-scale reference; approximate 3 dB per binary octave.
-        uint32_t p=sum/(160u*hits);
-        if(!p)return 99;
-        unsigned loss=0;
-        while(p<16384u&&loss<96){p<<=1;++loss;}
-        return 3u*loss+3u;
+    void clear_rf(){
+        rf_valid_=false;rf_hold_=0;
+        level.set("RF PEAK / NO DATA");meter.set("[--------------------]");
     }
-    void render_level(unsigned loss){
-        char value[]="SYNC ~-00 dBFS";
-        value[7]=char('0'+loss/10u);value[8]=char('0'+loss%10u);
+    void render_rf(uint16_t p){
+        // Approximate relative power, pair-full-scale reference, not calibrated dBm.
+        const auto now=chTimeNow();
+        if(!rf_valid_||now-rf_tick_>=MS2ST(2000)||p>rf_hold_){
+            rf_hold_=p;rf_tick_=now;
+        }
+        rf_valid_=true;
+        const unsigned loss=power_loss(rf_hold_);
+        char value[]="RF PK ~-00 dBFS";
+        value[8]=char('0'+loss/10u);value[9]=char('0'+loss%10u);
         level.set(std::string_view{value,sizeof(value)-1});
         char bar[]="[--------------------]";
         const unsigned n=loss>=60?0:20u-loss/3u;
         for(unsigned k=0;k<n;++k)bar[k+1]='|';
         meter.set(std::string_view{bar,sizeof(bar)-1});
+    }
+    static unsigned power_loss(uint32_t p){
+        if(!p)return 99;
+        unsigned loss=0;
+        while(p<32768u&&loss<90u){p<<=1;loss+=3u;}
+        return loss;
+    }
+    static unsigned db_loss(uint32_t sum,uint32_t hits){
+        if(!hits||!sum)return 99;
+        return power_loss(sum/(160u*hits));
+    }
+    void render_level(unsigned loss){
+        char value[]="SYNC ~-00 dBFS";
+        value[7]=char('0'+loss/10u);value[8]=char('0'+loss%10u);
+        note.set(std::string_view{value,sizeof(value)-1});
         char p[]="PEAK ~-00 dBFS";
         p[7]=char('0'+peak_/10u);p[8]=char('0'+peak_%10u);
         peak_text.set(std::string_view{p,sizeof(p)-1});
@@ -140,9 +156,10 @@ void M4LabView::sync_run_button(){
     setup_plus.hidden(live_running_);
 }
 void M4LabView::setup_refresh(){
-    if(!mode_)frequency.set("AUTO 37/38/39");
-    else if(mode_==1)frequency.set("CH 37 / 2402 MHz");
-    else if(mode_==2)frequency.set("CH 38 / 2426 MHz");
+    if(!mode_)frequency.set("AUTO / ALL 40 CENTERS");
+    else if(mode_==1)frequency.set("AUTO / ADV 37 38 39");
+    else if(mode_==2)frequency.set("CH 37 / 2402 MHz");
+    else if(mode_==3)frequency.set("CH 38 / 2426 MHz");
     else frequency.set("CH 39 / 2480 MHz");
     char g[]="LNA 00 / VGA 00";
     g[4]=char('0'+lna_/10u);g[5]=char('0'+lna_%10u);
@@ -152,7 +169,7 @@ void M4LabView::setup_refresh(){
 }
 void M4LabView::setup_open(){
     if(live_running_)return;
-    mode_=(mode_+1u)%4u;setup_refresh();
+    mode_=(mode_+1u)%5u;setup_refresh();
 }
 void M4LabView::change_setting(int d){
     if(live_running_)return;
@@ -165,9 +182,10 @@ void M4LabView::tune(){
     auto& rx=portapack::receiver_model;
     rx.set_target_frequency(center());
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs){live_fault();return;}
-    if(index_==0)frequency.set("CH 37 / 2402 MHz");
-    else if(index_==1)frequency.set("CH 38 / 2426 MHz");
-    else frequency.set("CH 39 / 2480 MHz");
+    char freq[]="RF 0000 MHz / SCAN";
+    unsigned mhz=2402u+index_*2u;
+    for(int k=6;k>=3;--k){freq[k]=char('0'+mhz%10u);mhz/=10u;}
+    frequency.set(std::string_view{freq,sizeof(freq)-1});
     last_=chTimeNow();settling_=true;
 }
 void M4LabView::start(){
@@ -177,7 +195,7 @@ void M4LabView::start(){
     saved_rate_=rx.sampling_rate();saved_bandwidth_=rx.baseband_bandwidth();
     saved_mode_=rx.modulation();saved_lna_=rx.lna();saved_vga_=rx.vga();
     saved_amp_=rx.rf_amp();saved_center_=rx.target_frequency();
-    index_=mode_?mode_-1u:0;
+    index_=mode_==3?12u:mode_==4?39u:0u;
     rx.set_target_frequency(center());
     if(rx.target_frequency()!=center()){rx.set_target_frequency(saved_center_);status.set("RX TUNE ERROR");return;}
     if(!owned_){
@@ -189,8 +207,8 @@ void M4LabView::start(){
     rx.set_rf_amp(false);rx.set_lna(lna_);rx.set_vga(vga_);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;live_running_=true;state_=LabState::Live;
     has_hit_=false;peak_=99;observed_=0;captures_=0;render_counts();
-    level.set("NO OBSERVATION");meter.set("[--------------------]");peak_text.set("PEAK --");
-    status.set("RX / LE ADV ONLY");note.set("UNCAL / SYNC ENERGY");
+    clear_rf();peak_text.set("PEAK --");
+    status.set("RX / CHANNEL ENERGY");note.set("SYNC -- / UNCAL");
     tune();sync_run_button();stop_button.focus();
 }
 void M4LabView::disable_live_radio(){
@@ -211,7 +229,7 @@ void M4LabView::live_fault(){
 void M4LabView::stop(){
     if(state_==LabState::Error)return;
     disable_live_radio();state_=LabState::Stopped;
-    status.set("STOPPED / NOT LIVE");setup_refresh();start_button.focus();
+    status.set("STOPPED / NOT LIVE");clear_rf();setup_refresh();start_button.focus();
 }
 void M4LabView::sample(){
     if(!live_running_)return;
@@ -222,7 +240,8 @@ void M4LabView::sample(){
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs){live_fault();return;}
     const auto batch_started=chTimeNow();
     uint32_t hits=0,sum=0,batch_peak=0;
-    bool clip=false,gap=false;
+    bool clip=false,gap=false,rf_seen=false;
+    uint16_t rf_peak=0;
     for(unsigned k=0;k<8u;++k){
         if(k&&chTimeNow()-batch_started>=MS2ST(12))break;
         if(live_request_==UINT32_MAX){live_fault();return;}
@@ -240,10 +259,14 @@ void M4LabView::sample(){
         if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)){live_fault();return;}
         if(captures_<999999u)++captures_;
         if(m.clipped){clip=true;continue;}
+        rf_seen=true;if(m.rf_peak>rf_peak)rf_peak=m.rf_peak;
         hits+=m.hits;sum+=m.sum;if(m.peak>batch_peak)batch_peak=m.peak;
     }
+    if(gap)clear_rf();
+    else if(rf_seen)render_rf(rf_peak);
+    else clear_rf();
     if(gap){
-        status.set("CAPTURE GAP");level.set("NO OBSERVATION");meter.set("[--------------------]");
+        status.set("CAPTURE GAP");note.set("SYNC -- / GAP");
         has_hit_=false;
     }else if(hits){
         const unsigned loss=db_loss(sum,hits),p=db_loss(batch_peak,1);
@@ -252,14 +275,18 @@ void M4LabView::sample(){
         observed_=observed_>999999u-hits?999999u:observed_+hits;
         status.set(clip?"SYNC / SOME RX CLIPPED":"BLE ADV SYNC OBSERVED");render_level(loss);
     }else if(clip){
-        status.set("OVERLOAD / REDUCE GAIN");level.set("INVALID");meter.set("[--------------------]");
+        status.set("OVERLOAD / REDUCE GAIN");note.set("SYNC -- / CLIP");
         has_hit_=false;
     }else if(!has_hit_||chTimeNow()-last_hit_>MS2ST(2000)){
         has_hit_=false;status.set("NO SYNC IN SNAPSHOTS");
-        level.set("NO OBSERVATION");meter.set("[--------------------]");
+        note.set("SYNC -- / UNCAL");
     }else status.set("LAST SYNC / HOLD 2s");
     render_counts();
-    if(!mode_&&chTimeNow()-last_>=MS2ST(500)){index_=(index_+1u)%3u;tune();}
+    if(!mode_&&chTimeNow()-last_>=MS2ST(100)){
+        index_=(index_+1u)%40u;tune();
+    }else if(mode_==1&&chTimeNow()-last_>=MS2ST(500)){
+        index_=index_==0?12u:index_==12?39u:0u;tune();
+    }
 }
 void M4LabView::render_counts(){
     char line[]="RX 000000 / SYNC 000000";
