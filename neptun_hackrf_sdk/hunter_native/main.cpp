@@ -599,7 +599,7 @@ bool M4LabView::prepare_tile(){
     last_=chTimeNow();tile_ready_=true;return true;
 }
 void M4LabView::measure_live(){
-    if(live_running_||setup_||log_view_||session_==UINT32_MAX||!neptun_config::valid_request(channel_))return;
+    if(live_running_||setup_||log_view_||ignore_view_||detail_view_||session_==UINT32_MAX||!neptun_config::valid_request(channel_))return;
     if(const auto* why=live_block_reason()){status.set(why);return;}
     neptun_module::Tile tile{};
     if(!grid_.configure(int64_t(channel_.start_khz)*1000,int64_t(channel_.stop_khz)*1000,
@@ -627,13 +627,16 @@ void M4LabView::measure_live(){
     preview_header.palette(HunterStyle::success(),HunterStyle::background());preview_header.set("n-HUNTER ACTIVE");status.palette(HunterStyle::label(),HunterStyle::background());status.set("WAIT FOR FRAME");note.set("MARKS: SESSION OBS");sync_run_button();run_button_.focus();
 }
 void M4LabView::disable_live_radio(){
-    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;panorama.freeze_rate();update_panorama();preview_header.palette(HunterStyle::selected_text(),HunterStyle::background());preview_header.set("n-HUNTER STOPPED");show_events();show_log_count();sync_run_button();
-    if(!rx_enabled_)return;
-    auto& rx=portapack::receiver_model;
-    rx.disable();rx_enabled_=false;rx.set_target_frequency(saved_center_);
-    rx.set_modulation(saved_mode_);rx.set_sampling_rate(saved_rate_);
-    rx.set_baseband_bandwidth(saved_bandwidth_);rx.set_rf_amp(saved_amp_);
-    rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
+    live_running_=false;tile_ready_=false;settling_=false;presentation_pending_=false;
+    if(rx_enabled_){
+        auto& rx=portapack::receiver_model;
+        rx.disable();rx_enabled_=false;rx.set_target_frequency(saved_center_);
+        rx.set_modulation(saved_mode_);rx.set_sampling_rate(saved_rate_);
+        rx.set_baseband_bandwidth(saved_bandwidth_);rx.set_rf_amp(saved_amp_);
+        rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
+    }
+    // Only present STOPPED after the existing physical shutdown/restore path.
+    panorama.freeze_rate();update_panorama();preview_header.palette(HunterStyle::selected_text(),HunterStyle::background());preview_header.set("n-HUNTER STOPPED");show_events();show_log_count();sync_run_button();
 }
 void M4LabView::live_fault(){
     disable_live_radio();live_quiet_=false;status.set("RX OWNERSHIP FAULT");note.set("POWER OFF");
@@ -650,6 +653,8 @@ void M4LabView::capture_live(){
     uint32_t tick=0,fft_ticks=0;
     const uint32_t capture_started=chTimeNow();
     for(unsigned i=0;i<2;++i){
+        if(!live_quiet_||live_block_reason()){live_fault();return;}
+        if(!tune_checked(tile.center_hz)){disable_live_radio();status.set("CAPTURE INVALID");return;}
         ++live_request_;
         const neptun_config_wire::Request r{0,0,1,uint8_t(i)};
         if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
@@ -659,8 +664,8 @@ void M4LabView::capture_live(){
             !shared_memory.m4_panic_msg[0]&&neptun_rx_result::quiescent(result);
         if(!live_quiet_){live_fault();return;}
         if(result!=neptun_rx_result::Status::Complete||
-           !neptun_spectrum::read(shared_memory.bb_data.data,page)||page.seq!=live_request_||
-           (i&&(page.tick!=tick||page.fft_ticks!=fft_ticks))){
+           !neptun_spectrum::read(shared_memory.bb_data.data,page)||
+           !hunter_bench::capture_page_current(live_request_,page.seq,i,tick,fft_ticks,page.tick,page.fft_ticks)){
             disable_live_radio();status.set("CAPTURE INCOMPLETE");return;
         }
         if(!i){tick=page.tick;fft_ticks=page.fft_ticks;}
@@ -1058,7 +1063,7 @@ void M4LabView::sample(){
         if(!prepare_tile()){disable_live_radio();status.set("RX PLAN / TUNE ERROR");}
         return;
     }
-    if(settling_&&chTimeNow()-last_<MS2ST(20))return;
+    if(settling_&&!hunter_bench::settled(chTimeNow(),last_,MS2ST(20)))return;
     capture_live();
     if(live_running_)present_if_due();
 }

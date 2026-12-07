@@ -50,6 +50,17 @@ inline bool decode(const uint8_t* in,size_t n,Profile& out){
     if(!valid(p))return false;
     out=p;return true;
 }
+// Local, finite-RX measurement lifecycle checks. Derived from INDICATOR
+// rx_cycle's retirement/settle checks; no shared IPC layout or scheduler changes.
+constexpr bool settled(uint32_t now,uint32_t tuned,uint32_t interval){
+    return uint32_t(now-tuned)>=interval;
+}
+constexpr bool capture_page_current(uint32_t request,uint32_t received,
+                                    unsigned page,uint32_t first_tick,uint32_t first_fft,
+                                    uint32_t tick,uint32_t fft){
+    return request&&received==request&&page<2&&
+           (page==0||(tick==first_tick&&fft==first_fft));
+}
 // Accumulate service intervals using unsigned tick arithmetic, including one wrap.
 // The result measures software transaction wall time, not ADC acquisition time.
 inline bool add_service_ticks(uint32_t& total,uint32_t started,uint32_t ended){
