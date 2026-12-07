@@ -245,6 +245,11 @@ def run(limit):
                           independent_reconstruction=details,scope="static package diagnostic only",
                           release_allowed=False)
             (ev/"pro_p2_package.json").write_text(json.dumps(report,indent=2)+"\n")
+            # Retain exact diagnostic bytes, not a hardware-release filename.
+            stage=ev/"pro_p2_candidate.ppma.unqualified"
+            require(not stage.exists(),"stale diagnostic candidate")
+            stage.write_bytes(blob)
+            require(sha(stage.read_bytes())==report["sha256"],"staged digest")
             print(json.dumps(report,indent=2))
     finally:
         # This diagnostic does not produce a deployable artifact.

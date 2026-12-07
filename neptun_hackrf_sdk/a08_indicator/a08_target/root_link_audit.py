@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Internal linked M0 baseline. No deployment or physical-backend claim."""
-import hashlib,json,pathlib,shlex,sys,re
+import argparse,hashlib,json,pathlib,shlex,sys,re
 from pathlib import Path
 sdk=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(sdk/"p06e4c2_f3"))
@@ -32,7 +32,22 @@ m=root/"build/firmware/application/application.map"
 hits=re.findall(r"^\.external_app_neptun_indicator\s*\n\s+0x[0-9a-fA-F]+\s+(0x[0-9a-fA-F]+)",m.read_text(),re.M)
 assert len(hits)==1,"linked target section not unique"
 size=int(hits[0],16)
-assert 84<=size<=32768 and size%4==0,"linked region size/alignment invalid"
-r={"status":"LINKED_ROOT_OBJECT_MATCH","actual_object_sha256":b["sha256"],"preflight_sha256":a["sha256"],"linked_m0_bytes":size,"linked_m0_reserve":32768-size,"scope":"M0 linked controller; full package and runtime require separate evidence"}
+parser=argparse.ArgumentParser()
+parser.add_argument("--pro-limit",type=int)
+args=parser.parse_args()
+limit=32768
+if args.pro_limit is not None:
+    from pro_p2_package import region_limit
+    image=(root/"build/firmware/baseband/NIN1.bin").read_bytes()
+    p0=json.loads((ev/"pro_p0_budget.json").read_text())
+    assert p0["status"]=="PRO_P0_BUDGET_MEASURED"
+    assert hashlib.sha256(image).hexdigest()==p0["m4_sha256"]
+    assert args.pro_limit==region_limit(len(image))>32768
+    assert re.search(r"^BOARD:[^=]+=PRALINE$", (root/"build/CMakeCache.txt").read_text(),re.M)
+    ld=(root/"build/firmware/application/external/external.ld").read_text()
+    assert re.findall(r"^\s*ram_external_app_neptun_indicator\s+\(rwx\)\s*:\s*org\s*=\s*0x[0-9A-Fa-f]+,\s*len\s*=\s*(\d+)[ \t]*$",ld,re.M)==[str(args.pro_limit)]
+    limit=args.pro_limit
+assert 84<=size<=limit and size%4==0,"linked region size/alignment invalid"
+r={"status":"LINKED_ROOT_OBJECT_MATCH","actual_object_sha256":b["sha256"],"preflight_sha256":a["sha256"],"linked_m0_bytes":size,"linked_m0_reserve":limit-size,"region_limit":limit,"scope":"M0 linked controller; full package and runtime require separate evidence"}
 (ev/"root_link_budget.json").write_text(json.dumps(r,indent=2)+"\n")
 print(json.dumps(r,indent=2))

@@ -9,7 +9,7 @@ refroot=pathlib.Path("reference")
 candroot=pathlib.Path("mayhem/build/firmware")
 ev=pathlib.Path("evidence")
 app="neptun_indicator";tag=b"NIN1"
-def run():
+def common_evidence():
     req=c.require
     ref=c.unique(refroot,"application.elf")
     cand=candroot/"application/application.elf"
@@ -35,20 +35,26 @@ def run():
         refvals=json.loads(c.unique(pathlib.Path("abi_reference"),"abi_"+cpu+".json").read_text())
         req(vals==refvals and len(raw)==387*4,"candidate ABI differs "+cpu)
         req(tuple(vals.values())==struct.unpack("<"+"I"*387,raw) and obj.sec(".neptun_abi")[1]==raw,"candidate ABI evidence mismatch")
+    report={"main":main,"regression_apps":len(regress),
+            "regression_bl":sum(x["call_count"] for x in regress),"abi":baseline,
+            "candidate_tu_abi":387,"m4_nominal_core":core,"m4_static_ram":static}
+    return a,b,image,report
+
+def run():
+    a,b,image,report=common_evidence()
     blob=(candroot/"application/neptun_indicator.ppma").read_bytes()
     expected,combined=c.reexport(a,b,app,image,tag)
     loader=c.check_package(blob,expected,image,tag)
     c.APP=app
     negatives=c.negative(a,b,blob,image,tag)
-    return {"status":"A08_COMBINED_STATIC_PASS","main":main,"regression_apps":len(regress),
-            "regression_bl":sum(x["call_count"] for x in regress),"abi":baseline,
-            "candidate_tu_abi":387,"m4_nominal_core":core,"m4_static_ram":static,
-            "combined":combined,"loader":loader,"negative_fixtures":negatives,
-            "scope":"static only; functional completeness and lifecycle hardware NOT TESTED"}
-try:
-    result=run()
-except (OSError,ValueError,KeyError,TypeError,IndexError,AssertionError,struct.error,subprocess.CalledProcessError) as e:
-    result={"status":"REJECTED","reason":str(e)}
-(ev/"A08_combined_report.json").write_text(json.dumps(result,indent=2)+"\n")
-print(json.dumps(result,indent=2))
-sys.exit(int(result["status"]!="A08_COMBINED_STATIC_PASS"))
+    return dict(report,status="A08_COMBINED_STATIC_PASS",
+            combined=combined,loader=loader,negative_fixtures=negatives,
+            scope="static only; functional completeness and lifecycle hardware NOT TESTED")
+if __name__=="__main__":
+    try:
+        result=run()
+    except (OSError,ValueError,KeyError,TypeError,IndexError,AssertionError,struct.error,subprocess.CalledProcessError) as e:
+        result={"status":"REJECTED","reason":str(e)}
+    (ev/"A08_combined_report.json").write_text(json.dumps(result,indent=2)+"\n")
+    print(json.dumps(result,indent=2))
+    sys.exit(int(result["status"]!="A08_COMBINED_STATIC_PASS"))

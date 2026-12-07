@@ -27,7 +27,7 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
           if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp ]; then echo PLAN_ONLY; exit 0; fi
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
-          python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py
+          python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py neptun_hackrf_sdk/a08_indicator/a08_target/pro_p3_qualify.py neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest
           mkdir -p /tmp/a08-core-pin
           for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp mayhem_ipc_adapter.hpp test_transaction.cpp; do
@@ -177,7 +177,8 @@ jobs:
           (ev/"pro_p0_budget.json").write_text(json.dumps(report,indent=2)+"\n")
           print(json.dumps(report,indent=2))
           PY
-      - name: PRO P1 bounded extended M0 link diagnostic (no export)
+      - name: PRO P1/P2/P3 bounded Pro static qualification
+        id: pro_link
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -323,6 +324,8 @@ jobs:
               assert all(x["pass"] for x in regress),"stock external app regression"
               report.update(status="PRO_P1_DIAGNOSTIC_PASS",regression_apps=len(regress))
               subprocess.run([sys.executable,"neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py","--limit",str(limit)],check=True)
+              subprocess.run([sys.executable,"neptun_hackrf_sdk/a08_indicator/a08_target/pro_p3_qualify.py","--limit",str(limit)],check=True)
+              report["status"]="PRO_P3_STATIC_PASS"
           except Exception as exc:
               report["last_passed_stage"]=report["status"]
               report["status"]="PRO_P1_REJECTED"
@@ -350,7 +353,58 @@ jobs:
               finally:
                   save()
           PY
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=json.loads(Path("evidence/pro_p1_extended_link.json").read_text())
+          if p["status"]=="PRO_P3_STATIC_PASS":
+              assert p["linker_restore"]=="PASS"
+              with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("qualified=true\n")
+          PY
+      - name: Pro stock linker negative control and preserve static development package
+        if: steps.pro_link.outputs.qualified == 'true'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,pathlib,re,shutil,subprocess
+          ev=pathlib.Path("evidence")
+          p=json.loads((ev/"pro_p3_static.json").read_text())
+          q=json.loads((ev/"pro_p1_extended_link.json").read_text())
+          assert p["status"]=="PRO_P3_STATIC_PASS" and q["status"]=="PRO_P3_STATIC_PASS" and q["linker_restore"]=="PASS"
+          cmd=["docker","run","--rm","--network","none","-e","VERSION_STRING=n_261104",
+               "-v",str(pathlib.Path("mayhem").resolve())+":/havoc",
+               "-v",str(pathlib.Path("neptun_hackrf_sdk").resolve())+":/sdk:ro",
+               "-v","/tmp/a08-core-pin:/core_pin:ro","--entrypoint","/bin/sh",
+               "neptun-toolchain:infra01","-ec","cd /havoc && cmake --build build --target application.elf -- -j2"]
+          result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+          (ev/"pro_stock_negative.log").write_text(result.stdout)
+          expected=p["combined"]["m0_bytes"]-32768
+          assert expected>0 and result.returncode!=0
+          assert re.search(r"region .ram_external_app_neptun_indicator. overflowed by "+str(expected)+r" bytes",result.stdout),"unexpected stock failure"
+          assert not pathlib.Path("mayhem/build/firmware/application/application.elf").exists()
+          blob=(ev/"pro_p2_candidate.ppma.unqualified").read_bytes()
+          digest=hashlib.sha256(blob).hexdigest()
+          assert digest==p["combined"]["sha256"] and len(blob)==p["combined"]["ppma_bytes"]
+          assert len(blob)+2048<=65536
+          out=pathlib.Path("pro_static_candidate")
+          out.mkdir()
+          name="neptun_indicator_pro_f10_dev.ppma"
+          (out/name).write_bytes(blob)
+          (out/"SHA256SUMS.txt").write_text(digest+"  "+name+"\n")
+          p["stock_link_negative"]="PASS"
+          (out/"PRO_STATIC_REPORT.json").write_text(json.dumps(p,indent=2)+"\n")
+          (out/"READ_ME.txt").write_text("NEPTUN INDICATOR PRO F10 DEVELOPMENT STATIC CANDIDATE\nPRALINE n_261104 only. NOT HARDWARE QUALIFIED. NOT a release.\nNo physical RX, audio, lifecycle or alternative-image ownership qualification.\nFunctional completeness and device compatibility beyond the pinned build remain unverified.\n")
+          print("PRO_STATIC_CANDIDATE_PASS",len(blob),digest)
+          PY
+      - name: Upload Pro static development candidate
+        if: steps.pro_link.outputs.qualified == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_INDICATOR_PRO_F10_STATIC_DEV
+          path: pro_static_candidate/
+          if-no-files-found: error
       - name: Full link of PRELINK-qualified internal M0 root
+        if: steps.pro_link.outputs.qualified != 'true'
         run: |
           set -euo pipefail
           docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
@@ -394,6 +448,7 @@ jobs:
           fi
 
       - name: Read-only main ELF layout attribution (diagnostic only)
+        if: steps.pro_link.outputs.qualified != 'true'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -413,19 +468,23 @@ jobs:
           PY
           # Diagnostic only; the original mandatory P04/P05 acceptance gates below remain unchanged.
       - name: P05 stock firmware gate
+        if: steps.pro_link.outputs.qualified != 'true'
         run: python3 neptun_hackrf_sdk/p05/firmware_qa.py A08_root_firmware_qa.json
       - name: Reproduce qualified common ABI and actual candidate TU ABI
+        if: steps.pro_link.outputs.qualified != 'true'
         run: |
           set -euo pipefail
           mkdir -p evidence/abi_common evidence/abi_candidate
           docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/sdk:ro -v "$PWD/evidence/abi_common":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/abi_probe.py'
           docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro -v "$PWD/evidence/abi_candidate":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/a08_indicator/a08_target/candidate_abi.py'
       - name: Combined P04 main/import/regression and independent PPMA gate
+        if: steps.pro_link.outputs.qualified != 'true'
         run: |
           set -euo pipefail
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
           echo COMBINED_STATIC_ONLY_HARDWARE_NOT_TESTED_NO_RELEASE
       - name: Preserve exact static-qualified combined hardware audit candidate
+        if: steps.pro_link.outputs.qualified != 'true'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -455,6 +514,7 @@ jobs:
           print("A08_F17_DEV_STATIC_PACKAGE",len(blob),digest)
           PY
       - name: Upload static development evidence (not hardware audit release)
+        if: steps.pro_link.outputs.qualified != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: NEPTUN_A08_F17_DEV_STATIC_NOT_FOR_HW
