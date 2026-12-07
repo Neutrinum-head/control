@@ -247,7 +247,8 @@ int main(){
     assert(!valid_wall({2026,12,7,0,0,60}));
     std::string stamped;assert(csv_row(detail,[&](const char* d,size_t n){stamped.append(d,n);return true;}));
     assert(stamped=="7100000000,4294967295,-38,-60,22,3,BROAD,UNKNOWN,NOMINAL,7,6000000,7100000,16,16,15,LAB,10000,2026-12-07,00:09:04\n");
-    assert(can_clear_archive(0,0)&&can_clear_archive(32,32));
-    assert(!can_clear_archive(32,31)&&!can_clear_archive(1,0));
+    assert(can_clear_archive(0,0,false)&&can_clear_archive(32,32,true));
+    assert(!can_clear_archive(32,31,true)&&!can_clear_archive(1,0,true));
+    assert(!can_clear_archive(32,32,false)&&!can_clear_archive(1,1,false));
     std::cout<<"HUNTER_NATIVE_LOGIC_HOST_PASS\n";
 }

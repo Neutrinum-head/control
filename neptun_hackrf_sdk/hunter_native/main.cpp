@@ -394,7 +394,7 @@ private:
     uint8_t bins_[256]{};
     hunter_bench::Background last_bg_{};
     hunter_bench::Event history_[32]{};
-    unsigned history_count_{0},log_index_{0},archived_count_{0};
+    unsigned history_count_{0},log_index_{0},archived_count_{0},archived_file_no_{0};
     hunter_bench::Event detail_event_{};
     const unsigned history_begin_{0};
     unsigned live_begin_{0},live_index_{0},visible_count_{0};
@@ -431,6 +431,7 @@ private:
     void save_profile();
     void load_profile();
     bool emit_csv(bool verify);
+    bool verify_csv(unsigned number);
     void save_csv();
     void clear_history();
     void open_detail();
@@ -791,8 +792,10 @@ void M4LabView::open_detail(){
 }
 void M4LabView::clear_history(){
     if(live_running_||!log_view_)return;
-    if(!hunter_bench::can_clear_archive(history_count_,archived_count_)){report("ARCHIVE FIRST / NO LOSS");return;}
-    history_count_=0;archived_count_=0;log_index_=0;history_full_=false;
+    if(history_count_&&history_count_!=archived_count_){report("ARCHIVE FIRST / NO LOSS");return;}
+    const bool verified=history_count_==0||verify_csv(archived_file_no_);
+    if(!hunter_bench::can_clear_archive(history_count_,archived_count_,verified)){report("ARCHIVE VERIFY ERROR");return;}
+    history_count_=0;archived_count_=0;archived_file_no_=0;log_index_=0;history_full_=false;
     live_begin_=0;live_index_=0;visible_count_=0;
     event_list_.reset_paint();log_panel_.reset_paint();panorama.invalidate();
     show_log();report("RAM CLEARED / SD KEPT");
@@ -967,14 +970,21 @@ void M4LabView::save_csv(){
     const bool ok=emit_csv(false);
     const bool synced=f_sync(&io_file_)==FR_OK,closed=close_file();
     if(!ok||!synced||!closed){report("ARCHIVE INCOMPLETE");return;}
-    if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK){report("ARCHIVE VERIFY ERROR");return;}
+    const unsigned number=file_no_-1u;
+    if(!verify_csv(number)){report("ARCHIVE VERIFY ERROR");return;}
+    archived_count_=history_count_;archived_file_no_=number;
+    report("ARCHIVED / CLR AVAILABLE");
+}
+bool M4LabView::verify_csv(unsigned number){
+    if(live_running_||sd_fault_||number>=10000u)return false;
+    char16_t path[]=u"/NEPTUN/HUNTER/L___0000.csv";
+    for(int i=22;i>=19;--i){path[i]=char16_t(u'0'+number%10u);number/=10u;}
+    if(f_open(&io_file_,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK)return false;
     bool verified=emit_csv(true);
     uint8_t extra=0;UINT got=0;
     if(verified)verified=f_read(&io_file_,&extra,1,&got)==FR_OK&&got==0;
     const bool verify_close=close_file();
-    if(!verified||!verify_close){report("ARCHIVE VERIFY ERROR");return;}
-    archived_count_=history_count_;
-    report("ARCHIVED / CLR AVAILABLE");
+    return verified&&verify_close;
 }
 void M4LabView::shutdown_owned(){
     disable_live_radio();

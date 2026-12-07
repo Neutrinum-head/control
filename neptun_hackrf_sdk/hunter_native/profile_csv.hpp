@@ -325,7 +325,7 @@ inline bool detail_value(const Event& e,unsigned i,char* data,size_t capacity){
     else ok=wall_time(l,e.received);
     return ok&&l.add(0);
 }
-inline bool can_clear_archive(unsigned count,unsigned verified){return count==0||count==verified;}
+inline bool can_clear_archive(unsigned count,unsigned archived,bool verified){return count==0||(count==archived&&verified);}
 // UI rows are bounded; no inferred modulation or coverage claim.
 inline bool row(const Event& e,char* out,size_t n){
     if(!valid_event(e)||!out)return false;
