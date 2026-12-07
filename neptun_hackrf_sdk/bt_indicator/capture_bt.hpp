@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "ble_sync.hpp"
 #include <cstddef>
@@ -10,7 +11,21 @@ struct CaptureLevel {
     uint32_t hits=0, sum=0, peak=0;
     bool clipped=false;
     uint16_t rf_peak=0;
+    uint32_t avg_q8=0,act_q8=0;
 };
+// Rounded Q4 envelope from INDICATOR A08.3 block_moments.hpp
+// pin 389e91d4d4895c1d439ab9d81428ea469cc34116, blob 902fc4271c2945ee9d28caeab91a186ec9f093f3.
+inline uint32_t envelope_q4(uint32_t p) noexcept {
+    const uint32_t original=p<<8;
+    uint32_t n=original,root=0,bit=1u<<22;
+    while(bit>n)bit>>=2;
+    while(bit){
+        if(n>=root+bit){n-=root+bit;root=(root>>1)+bit;}
+        else root>>=1;
+        bit>>=2;
+    }
+    return root+uint32_t(original-root*root>root);
+}
 inline int32_t round_q15(int32_t x) noexcept {
     return x>=0?(x+16384)/32768:-((-x+16384)/32768);
 }
@@ -31,6 +46,9 @@ CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
     SyncLevel level{};
     uint32_t rf_sum=0;
     unsigned rf_count=0;
+    uint32_t count=0,sum_power=0,sum_env=0,sum_env2=0;
+    constexpr unsigned filtered_count=(raw_samples-taps)/5u+1u;
+    static_assert(filtered_count==398u&&uint64_t(filtered_count)*2896u*2896u<=UINT32_MAX,"moment bounds");
     for(unsigned n=taps-1;n<raw_samples;n+=5){
         int32_t i=0,q=0;
         for(unsigned k=0;k<taps;++k){
@@ -41,7 +59,10 @@ CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
         if(i<=-128||i>=127||q<=-128||q>=127){
             out={};out.clipped=true;return out;
         }
-        rf_sum+=static_cast<uint32_t>(i*i+q*q);
+        const uint32_t power=static_cast<uint32_t>(i*i+q*q);
+        const uint32_t env=envelope_q4(power);
+        ++count;sum_power+=power;sum_env+=env;sum_env2+=env*env;
+        rf_sum+=power;
         if(++rf_count==16u){
             const uint32_t mean=(rf_sum+8u)/16u;
             if(mean>out.rf_peak)out.rf_peak=static_cast<uint16_t>(mean);
@@ -52,6 +73,10 @@ CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
             if(level.sum>out.peak)out.peak=level.sum;
         }
     }
+    const uint64_t denom=uint64_t(count)*count;
+    const uint64_t var=uint64_t(count)*sum_env2-uint64_t(sum_env)*sum_env;
+    out.avg_q8=static_cast<uint32_t>((uint64_t(sum_power)*256u+count/2u)/count);
+    out.act_q8=static_cast<uint32_t>((var+denom/2u)/denom);
     return out;
 }
 }} // namespace neptun::bt
