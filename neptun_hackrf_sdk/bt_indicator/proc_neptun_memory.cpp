@@ -29,6 +29,8 @@ neptun_spectrum::Frame frame{};
 neptun_rx::Lifecycle physical_lifecycle{neptun_rx::Restart::Qualified};
 bool physical_attempted=false;
 bool wire_owned=false;
+// Exclusive to the serialized EventDispatcher capture path, never the ISR.
+neptun::bt::BleSync bt_workspace{};
 
 }
 extern "C" void __real_update_performance_counters();
@@ -85,7 +87,7 @@ public:
                 }
                 if(result==neptun_rx::CaptureStatus::Complete){
                     static_assert(neptun_rx::capture_samples==neptun::bt::raw_samples,"capture extent");
-                    const auto measurement=neptun::bt::capture_level([](unsigned n){
+                    const auto measurement=neptun::bt::capture_level(bt_workspace,[](unsigned n){
                         const auto v=neptun_rx::samples[n];
                         return neptun::bt::IQ8{v.real(),v.imag()};
                     });
