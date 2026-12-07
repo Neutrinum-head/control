@@ -69,18 +69,20 @@ struct Workspace {
 };
 static_assert(sizeof(Workspace)==32776,"F4 bounded workspace");
 struct NoPrefetch {bool operator()(unsigned)const{return true;}};
-template<class Sample,class Native,class Recapture,class Before=NoPrefetch>
+struct NoProgress {void operator()()const{}};
+template<class Sample,class Native,class Recapture,class Before=NoPrefetch,class Progress=NoProgress>
 bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_power,
              uint8_t (&out)[max_fft],const neptun_config_wire::Request& r,
-             Sample sample,Native native,Recapture recapture,Before before={}){
+             Sample sample,Native native,Recapture recapture,Before before={},Progress progress={}){
     if(!neptun_config_wire::valid(r)||r.page)return false;
     const unsigned n=neptun_config_wire::size(r);
     const bool separate=n*r.blocks>2048u;
     const unsigned base=separate?2048u-n:2048u-n*r.blocks;
     if(n==256&&r.window<2){
         neptun_window::measure(legacy,legacy_power,r.blocks,r.window!=0,
-            [&](unsigned j,unsigned i){return sample(base+j*256u+i);},native);
-        for(unsigned i=0;i<256;++i)out[i]=neptun_dsp::quantize(legacy_power[i]);
+            [&](unsigned j,unsigned i){return sample(base+j*256u+i);},
+            [&](neptun_dsp::Block& b){progress();native(b);progress();});
+        for(unsigned i=0;i<256;++i){if(!(i&31u))progress();out[i]=neptun_dsp::quantize(legacy_power[i]);}
         return true;
     }
     ws.prepare(n,r.window);
@@ -94,13 +96,14 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
         const unsigned first=base+(separate?0u:j*n);
         for(unsigned i=0;i<n;++i)
             ws.work[i]=sample(first+i)*ws.weights[i];
-        if(!fft_target(ws.work,n))return false;
+        progress();if(!fft_target(ws.work,n))return false;progress();
         for(unsigned k=0;k<n;++k){
+            if(!(k&63u))progress();
             const auto v=ws.work[(k+n/2)%n]*scale;
             ws.power[k]+=v.real()*v.real()+v.imag()*v.imag();
         }
     }
-    for(unsigned k=0;k<n;++k)out[k]=neptun_dsp::quantize(ws.power[k]/float(r.blocks));
+    for(unsigned k=0;k<n;++k){if(!(k&31u))progress();out[k]=neptun_dsp::quantize(ws.power[k]/float(r.blocks));}
     return true;
 }
 }

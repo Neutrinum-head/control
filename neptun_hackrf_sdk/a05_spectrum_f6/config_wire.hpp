@@ -5,19 +5,19 @@ namespace neptun_config_wire {
 constexpr unsigned offset=432,bytes=16;
 static_assert(neptun_rx_result::offset+neptun_rx_result::bytes<=offset,"result overlap");
 static_assert(offset+bytes<=neptun_spectrum::offset+neptun_spectrum::area,"config bounds");
-struct Request { uint8_t window,shift,blocks,page; uint8_t settle{0}; bool bulk{false}; bool stream{false}; };
+struct Request { uint8_t window,shift,blocks,page; uint8_t settle{0}; bool bulk{false}; bool stream{false}; bool reuse{false}; };
 inline unsigned size(const Request& r){return 256u<<r.shift;}
 inline unsigned pages(const Request& r){return 2u<<r.shift;}
 inline bool valid(const Request& r){
     return r.window<=2&&r.shift<=3&&
         (r.blocks==1||r.blocks==2||r.blocks==4||r.blocks==8)&&
-        r.blocks<=8u&&r.page<pages(r)&&r.settle<=2&&(!r.bulk?(!r.settle&&!r.stream):(!r.page));
+        r.blocks<=8u&&r.page<pages(r)&&r.settle<=2&&(!r.bulk?(!r.settle&&!r.stream):(!r.page))&&(!r.reuse||(r.bulk&&r.stream&&size(r)*r.blocks<=2048u));
 }
 inline uint8_t mode(const Request& r){return uint8_t(r.window|(r.shift<<2));}
 inline bool publish(volatile uint8_t* b,uint32_t seq,const Request& r){
     if(!seq||!valid(r))return false;
     auto p=b+offset;p[0]=0;neptun_spectrum::barrier();
-    p[1]=r.bulk?3:2;p[2]=uint8_t(mode(r)|((r.bulk?(r.settle|(r.stream?4u:0u)):r.page)<<4));p[3]=r.blocks;
+    p[1]=r.bulk?3:2;p[2]=uint8_t(mode(r)|((r.bulk?(r.settle|(r.stream?4u:0u)|(r.reuse?8u:0u)):r.page)<<4));p[3]=r.blocks;
     neptun_spectrum::put32(p+4,seq);neptun_spectrum::put32(p+8,~seq);
     uint32_t h=2166136261u;
     for(unsigned i=1;i<12;++i)h=neptun_spectrum::step(h,p[i]);
@@ -32,8 +32,8 @@ inline bool read(const volatile uint8_t* b,uint32_t seq,Request& r){
     for(unsigned i=1;i<12;++i)h=neptun_spectrum::step(h,p[i]);
     const uint8_t packed=p[2];
     const bool bulk=p[1]==3;
-    Request t{uint8_t(packed&3u),uint8_t((packed>>2)&3u),p[3],uint8_t(bulk?0:packed>>4),uint8_t(bulk?(packed>>4)&3u:0),bulk,bulk&&bool(packed&0x40u)};
-    const bool ok=(p[1]==2||(bulk&&!(packed&0x80u)))&&valid(t)&&neptun_spectrum::get32(p+4)==seq&&
+    Request t{uint8_t(packed&3u),uint8_t((packed>>2)&3u),p[3],uint8_t(bulk?0:packed>>4),uint8_t(bulk?(packed>>4)&3u:0),bulk,bulk&&bool(packed&0x40u),bulk&&bool(packed&0x80u)};
+    const bool ok=(p[1]==2||bulk)&&valid(t)&&neptun_spectrum::get32(p+4)==seq&&
         neptun_spectrum::get32(p+8)==~seq&&neptun_spectrum::get32(p+12)==h;
     neptun_spectrum::barrier();
     if(!ok||p[0]!=0xc6)return false;
@@ -57,22 +57,56 @@ struct StreamCursor {
 // A 1 kHz tick interval of >=3 guarantees at least 2 ms elapsed despite
 // phase quantization. Only a verified early retune to the same next RF qualifies.
 inline bool pretune_settled(uint32_t now,uint32_t tuned){return now-tuned>=3u;}
+// A single M0-owned grant after verified RETUNE. It is disjoint from RF,
+// result, bulk and CSV packets. No cross-core clock assumption.
+constexpr unsigned grant_offset=448;
+static_assert(grant_offset>=offset+bytes&&grant_offset+12<=512,"grant bounds");
+inline void clear_grant(volatile uint8_t* b){
+    b[grant_offset]=0;neptun_spectrum::barrier();
+}
+inline void grant(volatile uint8_t* b,uint32_t id){
+    if(!id||id==UINT32_MAX)return;
+    auto q=b+grant_offset;q[0]=0;neptun_spectrum::barrier();
+    neptun_spectrum::put32(q+4,id);neptun_spectrum::put32(q+8,~id);
+    neptun_spectrum::barrier();q[0]=0x95;neptun_spectrum::barrier();
+}
+inline bool granted(const volatile uint8_t* b,uint32_t id){
+    auto q=b+grant_offset;if(!id||id==UINT32_MAX||q[0]!=0x95)return false;
+    neptun_spectrum::barrier();
+    const bool ok=neptun_spectrum::get32(q+4)==id&&neptun_spectrum::get32(q+8)==~id;
+    neptun_spectrum::barrier();return ok&&q[0]==0x95;
+}
+struct Prefetch {
+    uint32_t id{0};uint8_t slot{0},settings{0},avg{0};
+    bool take(uint32_t next,const Request& r,unsigned& out){
+        const bool ok=r.reuse&&next&&id==next&&settings==mode(r)&&avg==r.blocks&&slot<2;
+        if(ok)out=slot;
+        id=0;return ok;
+    }
+    void save(uint32_t current,const Request& r,unsigned s){
+        if(current&&current!=UINT32_MAX&&s<2&&stream_blocks(r)==1){
+            slot=uint8_t(s);settings=mode(r);avg=r.blocks;id=current+1;
+        }
+    }
+};
 constexpr uint32_t bulk_lo=0x10000000u,bulk_hi=0x10020000u;
-struct Bulk {uint32_t seq,address,tick,fft_ticks,count,digest;};
+struct Bulk {uint32_t seq,address,tick,fft_ticks,count,digest;uint8_t flags;};
 inline bool bulk_address(uint32_t address,unsigned n){
     return n>=256&&n<=2048&&!(n&(n-1))&&!(address&3u)&&address>=bulk_lo&&address<=bulk_hi-n;
 }
 inline uint32_t bulk_digest(const volatile uint8_t* p,const volatile uint8_t* bins,unsigned n){
     uint32_t h=2166136261u;
     for(unsigned i=4;i<24;++i)h=neptun_spectrum::step(h,p[i]);
+    h=neptun_spectrum::step(h,p[28]);
     for(unsigned i=0;i<n;++i)h=neptun_spectrum::step(h,bins[i]);
     return h;
 }
-inline void publish_bulk(volatile uint8_t* b,uint32_t id,uint32_t address,const uint8_t* bins,unsigned n,uint32_t tick,uint32_t fft_ticks){
+inline void publish_bulk(volatile uint8_t* b,uint32_t id,uint32_t address,const uint8_t* bins,unsigned n,uint32_t tick,uint32_t fft_ticks,uint8_t flags=0){
     auto p=b+neptun_spectrum::offset;p[0]=0;neptun_spectrum::barrier();
     if(!id||!bulk_address(address,n))return;
     neptun_spectrum::put32(p+4,id);neptun_spectrum::put32(p+8,address);
     neptun_spectrum::put32(p+12,tick);neptun_spectrum::put32(p+16,fft_ticks);neptun_spectrum::put32(p+20,n);
+    p[28]=flags;
     neptun_spectrum::put32(p+24,bulk_digest(p,bins,n));
     neptun_spectrum::barrier();p[0]=0xb4;neptun_spectrum::barrier();
 }
@@ -81,13 +115,14 @@ inline bool read_bulk(const volatile uint8_t* b,uint32_t id,unsigned n,Bulk& v){
     neptun_spectrum::barrier();
     v.seq=neptun_spectrum::get32(p+4);v.address=neptun_spectrum::get32(p+8);
     v.tick=neptun_spectrum::get32(p+12);v.fft_ticks=neptun_spectrum::get32(p+16);
-    v.count=neptun_spectrum::get32(p+20);v.digest=neptun_spectrum::get32(p+24);
-    return id&&v.seq==id&&v.count==n&&bulk_address(v.address,n);
+    v.count=neptun_spectrum::get32(p+20);v.digest=neptun_spectrum::get32(p+24);v.flags=p[28];
+    return id&&v.seq==id&&v.count==n&&v.flags<=3&&bulk_address(v.address,n);
 }
 inline bool copy_bulk(const volatile uint8_t* b,const Bulk& v,const volatile uint8_t* source,uint8_t* dest){
     auto p=b+neptun_spectrum::offset;
     uint32_t h=2166136261u;for(unsigned i=4;i<24;++i)h=neptun_spectrum::step(h,p[i]);
-    bool valid=true;
+    h=neptun_spectrum::step(h,p[28]);
+    bool valid=p[28]==v.flags;
     for(unsigned i=0;i<v.count;++i){const auto x=source[i];dest[i]=x;h=neptun_spectrum::step(h,x);if(x>80)valid=false;}
     neptun_spectrum::barrier();
     return valid&&h==v.digest&&p[0]==0xb4&&neptun_spectrum::get32(p+4)==v.seq;

@@ -37,6 +37,7 @@ neptun_target::Workspace target_work{};
 alignas(4) uint8_t target_bins[2048]{};
 neptun_config_wire::Request pending_request{};
 uint32_t pending_id{0};
+neptun_config_wire::Prefetch prefetched{};
 neptun_csv_wire::Service csv_service{};
 // EventDispatcher owns both packets for the entire synchronous transaction.
 // No ISR or DMA callback accesses this workspace. Fixed BSS, not stack/heap.
@@ -95,10 +96,28 @@ public:
         }
         if(msg->id!=Message::ID::UpdateSpectrum||!pending_id)return;
         const auto id=pending_id;const auto r=pending_request;pending_id=0;
-        if(r.settle)chThdSleep(r.settle==1?MS2ST(2):MS2ST(20));
         const unsigned blocks=neptun_config_wire::stream_blocks(r);
         neptun_config_wire::StreamCursor cursor{blocks};
-        auto result=blocks?neptun_rx::stream::capture(1):neptun_rx::capture();
+        unsigned base_slot=0;
+        const bool reused=prefetched.take(id,r,base_slot);
+        if(!reused&&r.settle)chThdSleep(r.settle==1?MS2ST(2):MS2ST(20));
+        auto result=reused?neptun_rx::CaptureStatus::Complete:(blocks?neptun_rx::stream::capture(1):neptun_rx::capture());
+        bool seen_grant=false,attempted=false,prefetch_started=false,prefetch_fault=false;
+        uint32_t grant_tick=0;
+        uint8_t flags=reused?1:0;
+        // Opportunistic next-tile DMA: never wait for a grant inside DSP.
+        // The other I/Q slot is immutable for the current FFT. All DMA must
+        // be retired before publishing the current terminal result.
+        auto progress=[&](){
+            if(blocks!=1||attempted||id==UINT32_MAX)return;
+            if(!neptun_config_wire::granted(shared_memory.bb_data.data,id))return;
+            const auto now=chTimeNow();
+            if(!seen_grant){seen_grant=true;grant_tick=now;return;}
+            if(!neptun_config_wire::pretune_settled(now,grant_tick))return;
+            attempted=true;
+            prefetch_started=neptun_rx::stream::begin(1,base_slot^1u)==neptun_rx::CaptureStatus::Complete;
+            prefetch_fault=!prefetch_started;
+        };
         // Retune only after the last block has been acquired and retired.
         auto notify_captured=[&](){
             if(!cursor.more()&&result==neptun_rx::CaptureStatus::Complete)
@@ -108,7 +127,7 @@ public:
         if(result==neptun_rx::CaptureStatus::Complete){
             const auto before=chTimeNow();
             if(!neptun_target::acquire(target_work,work,power,target_bins,r,[&](unsigned n){
-                const auto v=blocks?neptun_rx::stream::block(cursor.slot())[n]:neptun_rx::samples[n];
+                const auto v=blocks?neptun_rx::stream::block(base_slot^cursor.slot())[n]:neptun_rx::samples[n];
                 return neptun_dsp::Complex{v.real()/128.0f,v.imag()/128.0f};
             },neptun_dsp::native_transform,[&](){
                 if(blocks){
@@ -126,13 +145,20 @@ public:
                     return result==neptun_rx::CaptureStatus::Complete;
                 }
                 return true;
-            })){
+            },progress)){
                 // Even a DSP failure must retire any outstanding DMA first.
                 if(neptun_rx::stream::in_flight)(void)neptun_rx::stream::wait();
                 if(result==neptun_rx::CaptureStatus::Complete||neptun_rx::ownership_fault)
                     result=neptun_rx::CaptureStatus::OwnershipFault;
             }else{
                 frame.fft_ticks=chTimeNow()-before;frame.tick=chTimeNow();
+                if(prefetch_started){
+                    const auto next=neptun_rx::stream::wait();
+                    if(next==neptun_rx::CaptureStatus::Complete){
+                        prefetched.save(id,r,base_slot^1u);flags|=2;
+                    }else if(next==neptun_rx::CaptureStatus::OwnershipFault)prefetch_fault=true;
+                }
+                if(prefetch_fault)result=neptun_rx::CaptureStatus::OwnershipFault;
             }
         }
         if(result==neptun_rx::CaptureStatus::OwnershipFault||
@@ -144,7 +170,7 @@ public:
         }else{
             if(result==neptun_rx::CaptureStatus::Complete)
                 neptun_config_wire::publish_bulk(shared_memory.bb_data.data,id,uint32_t(reinterpret_cast<uintptr_t>(target_bins)),
-                    target_bins,neptun_config_wire::size(r),frame.tick,frame.fft_ticks);
+                    target_bins,neptun_config_wire::size(r),frame.tick,frame.fft_ticks,flags);
             const auto status=result==neptun_rx::CaptureStatus::Complete?neptun_rx_result::Status::Complete:
                 result==neptun_rx::CaptureStatus::NoData?neptun_rx_result::Status::NoData:neptun_rx_result::Status::DmaError;
             neptun_rx_result::publish(shared_memory.bb_data.data,id,status);

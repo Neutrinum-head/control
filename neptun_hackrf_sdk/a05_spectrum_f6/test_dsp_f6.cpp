@@ -130,6 +130,30 @@ int main(){
  }
  assert(!pretune_settled(0,UINT32_MAX-1u)&&pretune_settled(1,UINT32_MAX-1u));
  assert(!pretune_settled(102,100)&&pretune_settled(103,100));
- std::printf("F5 STREAM WIRE AND BLOCK PLAN PASS: 144 configurations; ping-pong DSP equivalence PASS\n");
+ // F5-F2 grant is sequence-specific; prefetched samples are one-shot.
+ for(unsigned shift=0;shift<4;++shift)for(unsigned avg:{1u,2u,4u,8u})
+     for(unsigned win=0;win<3;++win){
+         Request q{uint8_t(win),uint8_t(shift),uint8_t(avg),0,0,true,true};
+         Prefetch cache;unsigned slot=0;
+         clear_grant(wire);assert(!granted(wire,42));
+         grant(wire,42);assert(granted(wire,42)&&!granted(wire,43));
+         wire[grant_offset+8]^=1;assert(!granted(wire,42));wire[grant_offset+8]^=1;
+         cache.save(42,q,1);q.reuse=true;
+         const bool eligible=size(q)*avg<=2048;
+         assert(valid(q)==eligible);
+         if(eligible){Request v{};assert(publish(wire,43,q)&&read(wire,43,v)&&v.reuse);}
+         assert(cache.take(43,q,slot)==eligible);
+         if(eligible)assert(slot==1);
+         assert(!cache.take(43,q,slot));
+         q.reuse=false;cache.save(42,q,1);assert(!cache.take(43,q,slot));
+         q.reuse=eligible;cache.save(42,q,0);assert(!cache.take(44,q,slot));
+         cache.save(42,q,1);q.window=uint8_t((win+1)%3);assert(!cache.take(43,q,slot));
+         clear_grant(wire);assert(!granted(wire,42));
+     }
+ for(unsigned i=0;i<256;++i)bins[i]=i%81;
+ publish_bulk(wire,42,bulk_lo+4096,bins,256,10,3,3);
+ {Bulk b{};assert(read_bulk(wire,42,256,b)&&b.flags==3&&copy_bulk(wire,b,bins,copy));
+  wire[neptun_spectrum::offset+28]^=1;assert(!copy_bulk(wire,b,bins,copy));}
+ std::printf("F5 STREAM WIRE AND BLOCK PLAN PASS: 144 configurations; ping-pong DSP equivalence PASS; intertile grant/cache PASS\n");
  std::printf("F6 POWER AVERAGING AND F4 BULK HOST PASS: %u DSP checks\n",checks);
 }

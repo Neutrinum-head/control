@@ -380,7 +380,7 @@ private:
     void capture_live();
     void finish_live();
     void captured_early();
-    bool pretuned_{false};uint32_t pretuned_at_{0};
+    bool pretuned_{false},reuse_next_{false};uint32_t pretuned_at_{0},prefetch_hits_{0};
     bool retire_capture(bool wait);
     bool pending_{false};uint32_t requested_at_{0};
     neptun_config::SweepStats speed_{};
@@ -616,7 +616,7 @@ bool M4LabView::close_record(){
 bool M4LabView::prepare_grid(){
     if(!grid_.configure(int64_t(channel_.start_khz)*1000,int64_t(channel_.stop_khz)*1000,
         int64_t(neptun_config::max_khz)*1000,live_fs(),neptun_config::fft_size(channel_),neptun_config::sweep_width(channel_,record_open_)))return false;
-    tile_index_=0;tile_ready_=false;settling_=false;
+    tile_index_=0;tile_ready_=false;settling_=false;reuse_next_=false;prefetch_hits_=0;
     return plot.configure_trace(grid_);
 }
 bool M4LabView::prepare_tile(){
@@ -629,6 +629,7 @@ bool M4LabView::prepare_tile(){
     auto& rx=portapack::receiver_model;
     const bool change=rx.target_frequency()!=tile.center_hz;
     settling_=change||(pretuned_&&!neptun_config_wire::pretune_settled(chTimeNow(),pretuned_at_));
+    reuse_next_=!change&&pretuned_;
     pretuned_=false;
     if(change){
         // Pinned PRALINE stock spectrum uses this same fast-retune switch.
@@ -696,7 +697,9 @@ void M4LabView::measure_live(){
 void M4LabView::disable_live_radio(){
     live_running_=false;
     if(pending_&&!retire_capture(true)){live_fault();return;}
-    tile_ready_=false;settling_=false;pretuned_=false;plot.trace().freeze();sync_run_button();
+    tile_ready_=false;settling_=false;pretuned_=false;reuse_next_=false;
+    if(owned_)neptun_config_wire::clear_grant(shared_memory.bb_data.data);
+    plot.trace().freeze();sync_run_button();
     if(!rx_enabled_){close_record();return;}
     auto& rx=portapack::receiver_model;
     rx.disable();rx_enabled_=false;
@@ -720,7 +723,10 @@ void M4LabView::capture_live(){
         stop_error("RX PLAN / MODEL ERROR");return;
     }
     const uint8_t settle=settling_?(neptun_config::fast_wide(channel_,record_open_)?1:2):0;
-    const neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true,neptun_config::fast_wide(channel_,record_open_)};
+    neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true,neptun_config::fast_wide(channel_,record_open_)};
+    r.reuse=reuse_next_&&neptun_config_wire::stream_blocks(r)==1;
+    reuse_next_=false;
+    neptun_config_wire::clear_grant(shared_memory.bb_data.data);
     ++live_request_;
     if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
     requested_at_=chTimeNow();pending_=true;live_quiet_=false;
@@ -742,7 +748,7 @@ bool M4LabView::retire_capture(bool wait){
 }
 void M4LabView::captured_early(){
     if(!live_running_||!pending_||pretuned_||!neptun_config::fast_wide(channel_,record_open_))return;
-    // No next request until the current FFT result has been consumed.
+    // Grant permits only the next physical capture, not a new IPC request.
     neptun_module::Tile current{},next{};
     if(!grid_.tile(tile_index_,current)||!tune_checked(current.center_hz))return;
     const auto index=tile_index_+1<grid_.count()?tile_index_+1:0;
@@ -752,7 +758,9 @@ void M4LabView::captured_early(){
     radio::set_fast_retune(true);
     rx.set_target_frequency(next.center_hz);
     radio::set_fast_retune(false);
+    if(!tune_checked(next.center_hz))return;
     pretuned_at_=chTimeNow();pretuned_=true;
+    neptun_config_wire::grant(shared_memory.bb_data.data,live_request_);
 }
 void M4LabView::finish_live(){
     if(!live_running_||!pending_)return;
@@ -771,6 +779,7 @@ void M4LabView::finish_live(){
     if(complete&&!pretuned_&&!tune_checked(tile.center_hz))complete=false;
     if(complete&&!plot.trace().accept(tile_index_,captured_bins_,n))complete=false;
     if(complete){
+        if((v.flags&1u)&&prefetch_hits_<9999u)++prefetch_hits_;
         plot.live_changed();
         if(record_open_){
             FileSink sink{&record_file_};
@@ -1142,8 +1151,10 @@ __attribute__((noipa)) void M4LabView::show_speed(){
     plot.message(2,std::string_view{l.data,l.len});
 }
 __attribute__((noipa)) void M4LabView::show_frame(uint32_t fft_ticks){
-    char label[]="F000000 D000000 G000000";
+    char label[]="F000000 D000000 G000000 P0000";
     six_digits(label+1,seq_);six_digits(label+9,fft_ticks);six_digits(label+17,gaps_);
+    unsigned hits=prefetch_hits_;
+    for(int i=28;i>=25;--i){label[i]=char('0'+hits%10u);hits/=10u;}
     frame_line.set(std::string_view{label,sizeof(label)-1});
 }
 void M4LabView::shutdown_owned(){
