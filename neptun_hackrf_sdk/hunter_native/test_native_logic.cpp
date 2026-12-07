@@ -273,7 +273,7 @@ int main(){
     Event loaded{};assert(decode_csv_row(stamped.data(),unsigned(stamped.size()),loaded));
     assert(loaded.hz==detail.hz&&loaded.tick==detail.tick&&equal_profile(loaded.profile,detail.profile));
     assert(!decode_csv_row(stamped.data(),unsigned(stamped.size()-1),loaded));
-    std::string bad=stamped;bad[0]='x';assert(!decode_csv_row(bad.data(),unsigned(bad.size()),loaded));
+    std::string malformed_row=stamped;malformed_row[0]='x';assert(!decode_csv_row(malformed_row.data(),unsigned(malformed_row.size()),loaded));
     const std::string archive=std::string(archive_header())+stamped+stamped;
     ArchiveScan scan(1);unsigned rows=0;
     for(char ch:archive)assert(scan.feed(&ch,1));
