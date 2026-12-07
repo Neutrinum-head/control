@@ -28,27 +28,86 @@ namespace ui::external_app::neptun_ui_lab {
 #include "config_wire.hpp"
 #include "bt_wire.hpp"
 enum class LabState { Cold, Live, Error, Stopped };
-// Native INDICATOR Meter pattern, shared renderer and separate widget bounds.
+// A dirty ancestor forces all child pixels to be restored by native Painter.
+static bool ancestor_dirty(const Widget& w){
+    for(auto* p=w.parent();p;p=p->parent())if(p->dirty())return true;
+    return false;
+}
+// Fixed single-line field: native glyph background replaces only changed cells.
+class QuietText final:public Widget {
+public:
+    QuietText(Rect r,const char* initial,uint32_t period):Widget(r),period_{period}{
+        set(initial);std::memcpy(shown_,wanted_,sizeof(shown_));
+    }
+    void set(std::string_view value){
+        const unsigned n=value.size()<sizeof(wanted_)?unsigned(value.size()):sizeof(wanted_);
+        for(unsigned k=0;k<sizeof(wanted_);++k)wanted_[k]=k<n?value[k]:' ';
+    }
+    void flush(uint32_t now,bool force=false){
+        if(std::memcmp(shown_,wanted_,sizeof(shown_))==0)return;
+        if(!force&&now-last_<MS2ST(period_))return;
+        std::memcpy(shown_,wanted_,sizeof(shown_));last_=now;
+        pending_=pending_||!dirty();set_dirty();
+    }
+    void on_show() override {painted_=false;set_dirty();}
+    void paint(Painter& p) override {
+        const auto r=screen_rect();
+        const auto& st=style();
+        const int cw=st.font.char_width(),lh=st.font.line_height();
+        const bool full=!painted_||!pending_||ancestor_dirty(*this);
+        if(full)p.fill_rectangle(r,st.background);
+        if(cw>0&&lh>0&&lh<=r.height()){
+            unsigned n=unsigned(r.width()/cw);
+            if(n>sizeof(shown_))n=sizeof(shown_);
+            for(unsigned k=0;k<n;++k){
+                if(full||shown_[k]!=pixels_[k]){
+                    p.draw_string(Point{Coord(r.left()+int(k)*cw),Coord(r.top())},
+                        st,std::string_view{shown_+k,1});
+                }
+            }
+            std::memcpy(pixels_,shown_,sizeof(pixels_));
+            painted_=true;
+        }else painted_=false;
+        pending_=false;
+    }
+private:
+    char wanted_[32]{},shown_[32]{},pixels_[32]{};
+    uint32_t period_,last_=0;
+    bool painted_=false,pending_=false;
+};
+// Native INDICATOR meter; normal updates touch only changed LED segments.
 class BarMeter final : public Widget {
 public:
     BarMeter(Rect r,bool activity):Widget(r),activity_{activity}{}
     void present(bool valid,unsigned count,unsigned peak=0){
         if(valid_==valid&&count_==count&&peak_==peak)return;
-        valid_=valid;count_=count;peak_=peak;set_dirty();
+        valid_=valid;count_=count;peak_=peak;
+        pending_=pending_||!dirty();set_dirty();
     }
+    void on_show() override {painted_=false;set_dirty();}
     void paint(Painter& p) override {
         const auto r=screen_rect();
         const Color lit=activity_?Color::yellow():Color::green();
-        const Color dim=valid_?(activity_?Color::RGB(0x39331b):Color::RGB(0x193826)):Color::dark_grey();
+        const Color dim=activity_?Color::RGB(0x39331b):Color::RGB(0x193826);
+        const bool full=!painted_||!pending_||ancestor_dirty(*this);
+        if(full)p.fill_rectangle(r,style().background);
         for(unsigned k=0;k<56;++k){
-            const bool mark=valid_&&k<peak_&&peak_-k<=2u;
-            p.fill_rectangle(Rect{Coord(r.left()+4+4*k),Coord(r.top()+2),3,24},
-                mark?Color::red():valid_&&k<count_?lit:dim);
+            const unsigned next=segment(valid_,count_,peak_,k);
+            if(full||next!=segment(old_valid_,old_count_,old_peak_,k)){
+                const Color c=next==3?Color::red():next==2?lit:next==1?dim:Color::dark_grey();
+                p.fill_rectangle(Rect{Coord(r.left()+4+4*k),Coord(r.top()+2),3,24},c);
+            }
         }
+        old_valid_=valid_;old_count_=count_;old_peak_=peak_;painted_=true;pending_=false;
     }
 private:
-    bool activity_,valid_=false;
-    unsigned count_=0,peak_=0;
+    static unsigned segment(bool valid,unsigned count,unsigned peak,unsigned k){
+        if(!valid)return 0;
+        if(k<peak&&peak-k<=2u)return 3;
+        return k<count?2u:1u;
+    }
+    bool activity_,valid_=false,old_valid_=false,painted_=false,pending_=false;
+    unsigned count_=0,peak_=0,old_count_=0,old_peak_=0;
 };
 // INDICATOR visual_peak.hpp: wall-clock visual history, not DSP.
 struct VisualPeak {
@@ -57,6 +116,20 @@ struct VisualPeak {
     unsigned value(uint32_t now)const{
         const uint32_t age=now-at;
         const uint32_t decay=age>MS2ST(500)?(age-MS2ST(500))/MS2ST(50):0;
+        return decay>=level?0u:level-decay;
+    }
+    void observe(unsigned n,uint32_t now){
+        if(n&&n<=56u&&n>=value(now)){level=n;at=now;}
+    }
+};
+// Short, independent visual pulse history. A rise is always from a real ACT result.
+struct VisualFlash {
+    uint32_t at=0;unsigned level=0;
+    void reset(){level=0;}
+    unsigned value(uint32_t now)const{
+        const uint32_t age=now-at;
+        const uint32_t step=MS2ST(3)>0?MS2ST(3):1;
+        const uint32_t decay=age>MS2ST(25)?(age-MS2ST(25))/step:0;
         return decay>=level?0u:level-decay;
     }
     void observe(unsigned n,uint32_t now){
@@ -115,7 +188,13 @@ enum class Identification:uint8_t {Stopped,Missing,Unknown,Match,Recent,Clip};
 class IdentificationPanel final:public Widget {
 public:
     IdentificationPanel():Widget(Rect{4,176,232,36}){}
-    void present(Identification v){if(value_!=v){value_=v;set_dirty();}}
+    void present(Identification v){wanted_=v;}
+    void flush(uint32_t now,bool force=false){
+        if(wanted_==value_)return;
+        if(!force&&wanted_!=Identification::Stopped&&wanted_!=Identification::Missing&&
+            wanted_!=Identification::Clip&&now-last_<MS2ST(100))return;
+        value_=wanted_;last_=now;set_dirty();
+    }
     void paint(Painter& p) override {
         const auto r=screen_rect();
         const auto bg=Color::RGB(0x102436);
@@ -133,7 +212,8 @@ public:
         p.draw_string(Point{Coord(r.left()+4),Coord(r.top()+18)},result,std::string_view{word});
     }
 private:
-    Identification value_=Identification::Stopped;
+    Identification value_=Identification::Stopped,wanted_=Identification::Stopped;
+    uint32_t last_=0;
 };
 class M4LabView final : public View {
 public:
@@ -154,23 +234,24 @@ private:
     uint16_t rf_hold_=0;
     uint32_t avg_display_=0,act_display_=0;
     VisualPeak avg_peak_{},act_peak_{};
+    VisualFlash act_flash_{};
     rf::Frequency saved_center_{0};
     uint32_t saved_rate_{0},saved_bandwidth_{0};
     ReceiverModel::Mode saved_mode_{ReceiverModel::Mode::SpectrumAnalysis};
     uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
     bool saved_amp_{false};
     int mode_delta_=0,lna_delta_=0,vga_delta_=0;
-    Text preview_header{{4,0,232,16},"BLE RF MONITOR / F6"};
-    Text frame_line{{4,16,232,16},"RX 000000 / SYNC 000000"};
-    Text frequency{{4,32,232,16},"AUTO / ALL 40 CENTERS"};
-    Text status{{4,48,232,16},"RF OFF"};
-    Text level{{4,70,232,16},"AVG / NO DATA"};
+    Text preview_header{{4,0,232,16},"BLE RF MONITOR / F7"};
+    QuietText frame_line{{4,16,232,16},"RX 000000 / SYNC 000000",250u};
+    QuietText frequency{{4,32,232,16},"AUTO / ALL 40 CENTERS",100u};
+    QuietText status{{4,48,232,16},"RF OFF",100u};
+    QuietText level{{4,70,232,16},"AVG / NO DATA",125u};
     BarMeter meter{{4,86,232,28},false};
-    Text act_level{{4,128,232,16},"ACT / NO DATA"};
+    QuietText act_level{{4,128,232,16},"ACT / NO DATA",125u};
     BarMeter act_meter{{4,144,232,28},true};
     IdentificationPanel identification{};
-    Text rf_peak_text{{4,214,232,16},"RF PK --"};
-    Text gains{{4,230,232,16},"LNA 24 / VGA 20"};
+    QuietText rf_peak_text{{4,214,232,16},"RF PK --",125u};
+    QuietText gains{{4,230,232,16},"LNA 24 / VGA 20",100u};
     EncoderField mode_field{{4,250,86,26},"AUTO40",&mode_delta_};
     EncoderField lna_field{{92,250,70,26},"LNA 24",&lna_delta_};
     EncoderField vga_field{{164,250,72,26},"VGA 20",&vga_delta_};
@@ -191,12 +272,13 @@ private:
     void apply_encoder();
     void tune();
     void render_counts();
+    void service_ui(bool force=false);
     int64_t center() const {
         return int64_t(2402000000u+index_*2000000u);
     }
     void clear_rf(){
         rf_valid_=false;rf_hold_=0;avg_display_=0;act_display_=0;
-        avg_peak_.reset();act_peak_.reset();
+        avg_peak_.reset();act_peak_.reset();act_flash_.reset();
         level.set("AVG / NO DATA");
         act_level.set("ACT / NO DATA");meter.present(false,0);act_meter.present(false,0);
         rf_peak_text.set("RF PK --");
@@ -230,7 +312,7 @@ private:
             uint32_t dt=now-display_tick_;
             if(dt>MS2ST(100))dt=MS2ST(100);
             avg_display_=follow_display(avg_display_,avg,dt,avg>=avg_display_?MS2ST(150):MS2ST(400));
-            act_display_=act>=act_display_?act:follow_display(act_display_,act,dt,MS2ST(100));
+            act_display_=act;
         }
         display_tick_=now;rf_valid_=true;
         const unsigned al=power_loss_q8(avg_display_),xl=power_loss_q8(act_display_);
@@ -241,11 +323,9 @@ private:
         char ac[]="ACT ~-00 dBFS";
         ac[6]=char('0'+xl/10u);ac[7]=char('0'+xl%10u);
         act_level.set(std::string_view{ac,sizeof(ac)-1});
-        const unsigned ab=bar_segments(al),xb=bar_segments(xl);
         avg_peak_.observe(bar_segments(power_loss_q8(avg)),now);
-        act_peak_.observe(bar_segments(power_loss_q8(act)),now);
-        meter.present(true,ab,avg_peak_.value(now));
-        act_meter.present(true,xb,act_peak_.value(now));
+        act_peak_.observe(bar_segments(xl),now);
+        act_flash_.observe(bar_segments(xl),now);
         char pk[]="RF PK ~-00 dBFS HOLD";
         pk[8]=char('0'+pl/10u);pk[9]=char('0'+pl%10u);
         rf_peak_text.set(std::string_view{pk,sizeof(pk)-1});
@@ -267,7 +347,7 @@ M4LabView::M4LabView(NavigationView& nav){
     start_button.on_select=[this](Button&){start();};
     stop_button.on_select=[this](Button&){stop();};
     exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
-    sync_run_button();setup_refresh();
+    sync_run_button();setup_refresh();service_ui(true);
 }
 const char* M4LabView::live_block_reason() const {
     if(shared_memory.m4_panic_msg[0]!=0)return "BLOCK: M4 PANIC";
@@ -323,14 +403,14 @@ void M4LabView::tune(){
 void M4LabView::start(){
     if(live_running_||state_==LabState::Error)return;
     apply_encoder();
-    if(const auto* why=live_block_reason()){status.set(why);return;}
+    if(const auto* why=live_block_reason()){status.set(why);service_ui(true);return;}
     auto& rx=portapack::receiver_model;
     saved_rate_=rx.sampling_rate();saved_bandwidth_=rx.baseband_bandwidth();
     saved_mode_=rx.modulation();saved_lna_=rx.lna();saved_vga_=rx.vga();
     saved_amp_=rx.rf_amp();saved_center_=rx.target_frequency();
     index_=mode_==3?12u:mode_==4?39u:0u;
     rx.set_target_frequency(center());
-    if(rx.target_frequency()!=center()){rx.set_target_frequency(saved_center_);status.set("RX TUNE ERROR");return;}
+    if(rx.target_frequency()!=center()){rx.set_target_frequency(saved_center_);status.set("RX TUNE ERROR");service_ui(true);return;}
     if(!owned_){
         baseband::run_image(portapack::spi_flash::image_tag_t{'N','M','E','2'});
         owned_=true;live_quiet_=true;
@@ -342,7 +422,7 @@ void M4LabView::start(){
     has_hit_=false;peak_=99;observed_=0;captures_=0;render_counts();
     clear_rf();identification.present(Identification::Missing);
     status.set("RX / CHANNEL ENERGY");
-    tune();sync_run_button();stop_button.focus();
+    tune();sync_run_button();stop_button.focus();service_ui(true);
 }
 void M4LabView::disable_live_radio(){
     live_running_=false;settling_=false;sync_run_button();
@@ -356,17 +436,17 @@ void M4LabView::disable_live_radio(){
 }
 void M4LabView::live_fault(){
     disable_live_radio();live_quiet_=false;state_=LabState::Error;
-    clear_rf();identification.present(Identification::Missing);status.set("RX FAULT / POWER OFF");
+    clear_rf();identification.present(Identification::Missing);status.set("RX FAULT / POWER OFF");service_ui(true);
     chDbgPanic("NEPTUN RX OWNERSHIP");
 }
 void M4LabView::stop(){
     if(state_==LabState::Error)return;
     disable_live_radio();state_=LabState::Stopped;
-    status.set("STOPPED / NOT LIVE");clear_rf();identification.present(Identification::Stopped);setup_refresh();start_button.focus();
+    status.set("STOPPED / NOT LIVE");clear_rf();identification.present(Identification::Stopped);setup_refresh();start_button.focus();service_ui(true);
 }
 void M4LabView::sample(){
-    if(!live_running_){apply_encoder();return;}
-    if(settling_&&chTimeNow()-last_<MS2ST(20))return;
+    if(!live_running_){apply_encoder();service_ui();return;}
+    if(settling_&&chTimeNow()-last_<MS2ST(20)){service_ui();return;}
     settling_=false;
     if(!owned_||!live_quiet_||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
     const auto& rx=portapack::receiver_model;
@@ -424,6 +504,17 @@ void M4LabView::sample(){
     }else if(mode_==1&&chTimeNow()-last_>=MS2ST(500)){
         index_=index_==0?12u:index_==12?39u:0u;tune();
     }
+    service_ui(gap||clip);
+}
+void M4LabView::service_ui(bool force){
+    const auto now=chTimeNow();
+    if(rf_valid_){
+        meter.present(true,bar_segments(power_loss_q8(avg_display_)),avg_peak_.value(now));
+        act_meter.present(true,act_flash_.value(now),act_peak_.value(now));
+    }
+    frame_line.flush(now,force);frequency.flush(now,force);status.flush(now,force);
+    level.flush(now,force);act_level.flush(now,force);rf_peak_text.flush(now,force);
+    gains.flush(now,force);identification.flush(now,force);
 }
 void M4LabView::render_counts(){
     char line[]="RX 000000 / SYNC 000000";
