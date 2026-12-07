@@ -264,6 +264,33 @@ inline void event_markers(const Event* history,unsigned count,uint32_t session,
         if(height>marks[column])marks[column]=height;
     }
 }
+// DETAIL shows only immutable recorded measurements. No current-presence claim.
+constexpr unsigned detail_rows=8;
+inline const char* detail_label(unsigned i){
+    if(i==0)return "FREQ Hz";
+    if(i==1)return "LEVEL dBFS";
+    if(i==2)return "BG dBFS";
+    if(i==3)return "EXCESS dB";
+    if(i==4)return "WIDTH bins";
+    if(i==5)return "SHAPE";
+    if(i==6)return "M4 tick";
+    if(i==7)return "SESSION";
+    return "";
+}
+inline bool detail_value(const Event& e,unsigned i,char* data,size_t capacity){
+    if(!valid_event(e)||i>=detail_rows||!data)return false;
+    Line l(data,capacity);bool ok=false;
+    if(i==0)ok=l.decimal(e.hz);
+    else if(i==1)ok=(e.level==80||l.add('-'))&&l.decimal(80u-e.level);
+    else if(i==2)ok=(e.background==80||l.add('-'))&&l.decimal(80u-e.background);
+    else if(i==3)ok=l.add('+')&&l.decimal(unsigned(e.level)-e.background);
+    else if(i==4)ok=l.decimal(e.width);
+    else if(i==5)ok=l.literal(shape_name(e.shape));
+    else if(i==6)ok=l.decimal(e.tick);
+    else ok=l.decimal(e.session);
+    return ok&&l.add(0);
+}
+inline bool can_clear_archive(unsigned count,unsigned verified){return count==0||count==verified;}
 // UI rows are bounded; no inferred modulation or coverage claim.
 inline bool row(const Event& e,char* out,size_t n){
     if(!valid_event(e)||!out)return false;

@@ -206,5 +206,18 @@ int main(){
     assert(list_top(4,4,22)==1&&list_top(21,4,22)==18);
     assert(list_top(4,4,23)==1&&list_top(99,4,3)==0);
     assert(list_top(4,0,22)==0&&list_top(4,4,0)==0);
+    Event detail{7100000000ULL,UINT32_MAX,42,3,Shape::Broad,7,p,20};
+    char value[16];
+    assert(detail_value(detail,0,value,sizeof value)&&std::string(value)=="7100000000");
+    assert(detail_value(detail,1,value,sizeof value)&&std::string(value)=="-38");
+    assert(detail_value(detail,2,value,sizeof value)&&std::string(value)=="-60");
+    assert(detail_value(detail,3,value,sizeof value)&&std::string(value)=="+22");
+    assert(detail_value(detail,4,value,sizeof value)&&std::string(value)=="3");
+    assert(detail_value(detail,5,value,sizeof value)&&std::string(value)=="BROAD");
+    assert(detail_value(detail,6,value,sizeof value)&&std::string(value)=="4294967295");
+    assert(detail_value(detail,7,value,sizeof value)&&std::string(value)=="7");
+    assert(!detail_value(detail,8,value,sizeof value)&&!detail_value(detail,0,value,2));
+    assert(can_clear_archive(0,0)&&can_clear_archive(32,32));
+    assert(!can_clear_archive(32,31)&&!can_clear_archive(1,0));
     std::cout<<"HUNTER_NATIVE_LOGIC_HOST_PASS\n";
 }
