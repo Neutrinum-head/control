@@ -53,11 +53,13 @@ int main(){
     assert(owner.backend.tones==tones&&owner.backend.silences==silences);
     assert(controller.collect(true,{true,t},t,1000000));
     assert(!controller.pending());
-    assert(controller.view().quality==channel::Quality::Fresh&&controller.acknowledged_tone()>0&&owner.backend.tones==1);
+    assert(controller.view().end_us==t&&controller.view().row.flags&presentation::Fresh);
+    static_assert(sizeof(controller.view())==32,"compact controller result");
+    assert(controller.view().quality()==channel::Quality::Fresh&&controller.acknowledged_tone()>0&&owner.backend.tones==1);
     assert(controller.sound(false)&&controller.acknowledged_tone()==0&&owner.backend.silences==1);
     assert(controller.sound(true)&&controller.acknowledged_tone()>0);
     assert(controller.expire(t+1000001,1000000)&&controller.acknowledged_tone()==0);
-    assert(controller.view().quality!=channel::Quality::Fresh);
+    assert(controller.view().quality()!=channel::Quality::Fresh);
     t+=2000000;transaction();
     assert(!controller.collect(true,{true,t},t+1000001,1000000));
     assert(!controller.pending()&&!controller.acknowledged_tone());
@@ -84,7 +86,7 @@ int main(){
     owner.backend.accept=false;
     t+=2000000;transaction();
     assert(!controller.collect(true,{true,t},t,1000000)&&controller.state()==sg::State::Fault);
-    assert(controller.view().quality!=channel::Quality::Fresh);
+    assert(controller.view().quality()!=channel::Quality::Fresh);
     assert(!controller.begin(false));
     std::puts("A08_CONTROLLER_AUDIO_HOST_PASS MOCK_AUDIO");
 }

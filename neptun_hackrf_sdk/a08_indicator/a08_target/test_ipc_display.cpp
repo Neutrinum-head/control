@@ -2,6 +2,7 @@
 #include "ipc_display.hpp"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 using namespace neptun_indicator;
 using namespace neptun_indicator::ipc_display;
 int main(){
@@ -15,6 +16,29 @@ int main(){
     };
     assert(get()==Outcome::Ready&&v.view.record.row.primary==-200&&v.view.record.row.primary_count==30);
     assert(v.remote_ticks==99&&v.view.record.identity.end_us==99000);
+    // Independent expected-field oracle: all validity masks and both units.
+    channel_readout::Record compact{};
+    for(unsigned unit:{1u,3u}){
+        r.unit=unit;
+        for(unsigned mask=0;mask<128;++mask){
+            r.valid_mask=mask;
+            const auto result=map_compact(true,wire::Status::Complete,r,1,2,7,2,{true,99000},compact);
+            const bool ready=(!(mask&16)||(mask&1))&&(!(mask&32)||(mask&2));
+            if(!ready){assert(result==Outcome::Invalid&&compact.quality()!=channel::Quality::Fresh&&compact.row.flags==0);continue;}
+            assert(result==Outcome::Ready&&compact.end_us==99000&&compact.quality()==channel::Quality::Fresh);
+            assert(compact.primary_unit==(unit==1?screen::Unit::Dbfs:screen::Unit::RelativeDb));
+            assert(compact.row.primary==(mask&1?-200:pv::unavailable));
+            assert(compact.row.secondary==(mask&2?-300:pv::unavailable));
+            assert(compact.row.absolute==(mask&4?-400:pv::unavailable));
+            assert(compact.comparison==(mask&8?5:pv::unavailable));
+            assert(compact.row.primary_count==(mask&16?30:0)&&compact.row.secondary_count==(mask&32?5:0));
+            assert(compact.tone_hz==(mask&64?440:0));
+            assert(compact.row.flags==(pv::Fresh|(mask&16?pv::PrimaryBar:0)|(mask&32?pv::SecondaryBar:0)));
+            assert(compact.extra==((mask&8?screen::ComparisonValid:0)|(mask&64?screen::ToneValid:0)));
+        }
+    }
+    r.unit=1;r.valid_mask=127;
+    std::puts("A08_COMPACT_CONTROLLER_MAP_HOST_PASS masks=256");
     assert(get(false)==Outcome::Unavailable&&v.view.record.row.flags==0);
     assert(get(true,wire::Status::NoData)==Outcome::Unavailable);
     assert(get(true,wire::Status::DmaError)==Outcome::Unavailable);

@@ -2,10 +2,12 @@
 #pragma once
 #include "ipc_transaction.hpp"
 #include "../a08_5/presentation_adapter.hpp"
+#include "channel_readout.hpp"
 namespace neptun_indicator::ipc_display {
 namespace wire=neptun_ipc;
 namespace screen=neptun_indicator::screen;
 namespace pv=neptun_indicator::presentation;
+namespace cr=neptun_indicator::channel_readout;
 enum class Outcome:uint8_t { Unavailable, Invalid, Partial, Ready };
 struct Received {
     screen::ViewRecord view{};
@@ -25,10 +27,13 @@ inline const Received& empty_received(){static const Received value{};return val
 // A common-clock conversion is supplied by the eventual qualified controller.
 // Never derive measurement age by subtracting unrelated clock domains.
 struct Timing { bool qualified{}; uint64_t end_us{}; };
-inline Outcome map(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline Outcome map_compact(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,
     uint64_t profile,uint64_t channel,uint64_t epoch,uint64_t previous_sequence,
-    Timing timing,Received& out){
-    out=empty_received();
+    Timing timing,cr::Record& out){
+    out=cr::empty();
     if(!transaction_ok||status!=wire::Status::Complete)return Outcome::Unavailable;
     if(!profile||!channel||!epoch||!wire::result_valid(r)||r.profile!=profile||
        r.channel!=channel||r.sequence<=previous_sequence||!timing.qualified||
@@ -42,11 +47,11 @@ inline Outcome map(bool transaction_ok,wire::Status status,const wire::Indicator
     if(((r.valid_mask&16u)&&!(r.valid_mask&1u))||
        ((r.valid_mask&32u)&&!(r.valid_mask&2u))||
        ((r.valid_mask&64u)&&!r.tone_hz))return Outcome::Invalid;
-    auto& v=out.view;
-    v.record.identity={profile,channel,epoch,r.sequence,timing.end_us};
-    v.quality=screen::c::Quality::Fresh;
+    auto& v=out;
+    v.end_us=timing.end_us;
+    v.quality_code=uint8_t(screen::c::Quality::Fresh);
     v.primary_unit=r.unit==1?screen::Unit::Dbfs:screen::Unit::RelativeDb;
-    auto& row=v.record.row;
+    auto& row=v.row;
     row.flags=pv::Fresh;
     if(r.valid_mask&1u)row.primary=r.primary_db10;
     if(r.valid_mask&2u)row.secondary=r.secondary_db10;
@@ -55,9 +60,24 @@ inline Outcome map(bool transaction_ok,wire::Status status,const wire::Indicator
     if(r.valid_mask&16u){row.primary_count=r.primary_count;row.flags|=pv::PrimaryBar;}
     if(r.valid_mask&32u){row.secondary_count=r.secondary_count;row.flags|=pv::SecondaryBar;}
     if(r.valid_mask&64u){v.tone_hz=r.tone_hz;v.extra|=screen::ToneValid;}
-    out.remote_ticks=r.end_ticks;out.remote_rate=r.ticks_per_second;
     // Wire has no guard-outside/frozen/background/continuity flags.
     // Do not invent them; controller must not infer events from this record.
     return Outcome::Ready;
+}
+// Compatibility adapter for standalone probes and clients needing full
+// provenance. The registered owner needs only the compact local record.
+inline Outcome map(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,
+    uint64_t profile,uint64_t channel,uint64_t epoch,uint64_t previous_sequence,
+    Timing timing,Received& out){
+    out=empty_received();
+    cr::Record local=cr::empty();
+    const auto outcome=map_compact(transaction_ok,status,r,profile,channel,epoch,previous_sequence,timing,local);
+    if(outcome!=Outcome::Ready)return outcome;
+    auto& v=out.view;
+    v.record.identity={profile,channel,epoch,r.sequence,local.end_us};
+    v.record.row=local.row;v.quality=local.quality();v.primary_unit=local.primary_unit;
+    v.comparison=local.comparison;v.tone_hz=local.tone_hz;v.extra=local.extra;
+    out.remote_ticks=r.end_ticks;out.remote_rate=r.ticks_per_second;
+    return outcome;
 }
 }
