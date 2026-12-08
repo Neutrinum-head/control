@@ -73,7 +73,16 @@ NEPTUN_MATH_SHARED inline double sqrt_uint(uint64_t n){
     uint64_t m=(u&0x000fffffffffffffULL)|0x0010000000000000ULL;
     if(e&1u){m<<=1;--e;}
     const uint64_t prefix=m>>6;
-    const float f=float(prefix);
+    // prefix is in [2^46,2^48). Construct a truncated binary32
+    // approximation from its leading 24 bits. This avoids the software
+    // uint64-to-float conversion; the exact integer correction below
+    // removes the truncation and sqrt rounding errors.
+    static_assert(sizeof(float)==4&&std::numeric_limits<float>::is_iec559,"binary32 required");
+    const bool upper=prefix>=(uint64_t(1)<<47);
+    const uint32_t significand=uint32_t(prefix>>(upper?24:23));
+    const uint32_t f_bits=(uint32_t(127+46+unsigned(upper))<<23)|(significand&0x7fffffu);
+    float f;
+    std::memcpy(&f,&f_bits,sizeof f);
     float seed;
 #if defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4)
     // Scalar VFP instruction, same binary32 operation as the host seed.

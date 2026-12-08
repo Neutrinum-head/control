@@ -33,7 +33,7 @@ struct PulseMemory {
     bool valid{};
     void reset(){valid=false;held=0;peak_us=last_us=0;}
     double update_mean(double mean,uint32_t peak_power,uint64_t now,const ch::Settings& cfg){
-        const double peak=compact_math::sqrt_uint_restoring(peak_power);
+        const double peak=compact_math::sqrt_uint(peak_power);
         const double excess=std::max<double>(0.0,peak-mean);
         if(!valid||now<last_us||now-last_us>cfg.max_age_us||excess>=held){
             held=excess;peak_us=now;

@@ -389,6 +389,19 @@ int main(){
             sqrt_case(UINT64_MAX-k);
         }
     }
+    // Seed exponent transition, representable integer conversion edges
+    // and values immediately around perfect squares near that transition.
+    for(unsigned e=1;e<32;++e){
+        const uint64_t q=uint64_t(1)<<e;
+        for(unsigned k=0;k<=64;++k){
+            const uint64_t lo=q-k*(k<=q);
+            const uint64_t hi=q+k;
+            const uint64_t a=lo*lo,b=hi*hi;
+            sqrt_case(a);sqrt_case(b);
+            if(a)sqrt_case(a-1);
+            sqrt_case(a+1);sqrt_case(b-1);sqrt_case(b+1);
+        }
+    }
     uint64_t rng=0xd1b54a32d192ed03ULL;
     for(unsigned k=0;k<65536;++k){
         rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;

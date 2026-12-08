@@ -103,7 +103,10 @@ private:
         // uint32_t (<= 2097136) and in binary64, with no software dmul.
         const double q4n=double(m.moments.count*16u);
         const double envelope=double(m.moments.sum_q4)/q4n;
-        const double sd=compact_math::sqrt_uint_restoring(variance)/q4n;
+        // FPU-seeded exact integer remainder path. The binary64 result
+        // is unchanged; the general path retains the restoring oracle.
+        const double sd=(MayBeContinuous?compact_math::sqrt_uint_restoring(variance):
+            compact_math::sqrt_uint(variance))/q4n;
         const double change=continuous?std::abs(envelope-previous_envelope_):0;
         const double activity=std::max(sd,change);
         avg_=continuous?compact_math::follow(avg_,raw,m.observed_seconds,settings_.response.avg):raw;
