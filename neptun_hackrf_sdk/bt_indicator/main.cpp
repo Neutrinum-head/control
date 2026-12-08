@@ -150,6 +150,9 @@ public:
     EncoderField(Rect r,const char* title,int* direction):LocalWidget(r),direction_{direction}{
         set_focusable(true);set_text(title);
     }
+    void set_editable(bool enabled){
+        editable_=enabled;set_focusable(enabled);if(!enabled)tracking_=false;
+    }
     void set_text(const char* title){
         unsigned n=0;while(n<sizeof(label_)-1&&title[n])++n;
         if(n==length_&&std::memcmp(label_,title,n)==0)return;
@@ -170,14 +173,14 @@ public:
         }else p.draw_string(Point{Coord(r.left()+4),Coord(r.top()+3)},st,std::string_view{label_,length_});
     }
     bool on_encoder(const EncoderEvent e) override {
-        if(!direction_||!focusable())return false;
+        if(!direction_||!editable_)return false;
         const int d=e>32?32:e< -32?-32:int(e);
         const int v=*direction_+d;
         *direction_=v>32?32:v< -32?-32:v;
         return true;
     }
     bool on_touch(const TouchEvent e) override {
-        if(!focusable())return false;
+        if(!editable_)return false;
         if(e.type==TouchEvent::Type::End){
             const bool was=tracking_;tracking_=false;return was;
         }
@@ -196,7 +199,7 @@ private:
     int* direction_;
     char label_[8]{};
     unsigned length_=0;
-    bool tracking_=false;
+    bool tracking_=false,editable_=true;
 };
 // Two aggregate occupancy plots, never a decoded or symbol-aligned constellation.
 class ModPlot final:public LocalWidget {
@@ -474,10 +477,10 @@ const char* M4LabView::live_block_reason() const {
 void M4LabView::sync_run_button(){
     start_button.hidden(live_running_);
     stop_button.hidden(!live_running_);
-    mode_field.set_focusable(!live_running_);
-    lna_field.set_focusable(!live_running_);
-    vga_field.set_focusable(!live_running_);
-    rate_field.set_focusable(!live_running_);
+    mode_field.set_editable(!live_running_);
+    lna_field.set_editable(!live_running_);
+    vga_field.set_editable(!live_running_);
+    rate_field.set_editable(!live_running_);
 }
 void M4LabView::setup_refresh(){
     if(!mode_){frequency.set("AUTO / ALL 40 CENTERS");mode_field.set_text("AUTO40");}
