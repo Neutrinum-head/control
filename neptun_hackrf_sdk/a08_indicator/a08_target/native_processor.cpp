@@ -25,7 +25,15 @@ namespace diag=neptun_indicator::rf_diag;
 namespace gr=neptun_indicator::gain_reset;
 namespace rc=neptun_indicator::rx_cycle;
 namespace mb=neptun_indicator::rx_mailbox;
-struct Channel {neptun_indicator::target_state::State state;bp::Config rf;bt::PulseMemory pulse;uint64_t cursor{};};
+// Channel-owned coefficients survive round-robin retuning. Filter delay
+// elements are still cleared on every finite block (no continuity claim).
+struct Channel {
+    neptun_indicator::target_state::State state;
+    bp::Config rf;
+    bt::PulseMemory pulse;
+    uint64_t cursor{};
+    neptun_indicator::band_moments::Workspace band{};
+};
 static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
 bt::Stamp stamp(){
     static uint32_t previous=chTimeNow();
@@ -188,7 +196,7 @@ private:
             if(status==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
             if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
             neptun_indicator::bounded::Block one{};
-            const bool ok=neptun_indicator::band_moments::measure(band_,[](unsigned i){
+            const bool ok=neptun_indicator::band_moments::measure(selected->band,[](unsigned i){
                 const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
             },width,one,shift,&rails,rate,&last_diag_,decimate);
             last_diag_.dsp_ms=uint32_t(chTimeNow()-dsp_start);
@@ -204,7 +212,6 @@ private:
         selected->cursor=bp::advance(slice,logical.stop);
         ++transaction_;
     }
-    neptun_indicator::band_moments::Workspace band_{};
     cfg::Window setup_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
     ipc::SharedWindow wire_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
     ipc::IndicatorProducer producer_{wire_};

@@ -275,6 +275,34 @@ int main(){
         rf_diag::retain_capture_peak(next,maximum);assert(next.peak_power==64);
     }
     std::printf("A09_SHARED_TRANSACTION_PEAK_HOST_PASS checks=%u\n",shared_peak_checks);
+    // Six distinct channel geometries, repeated round-robin visits.
+    // Compare the retained coefficients to a fresh workspace each time,
+    // including geometry changes, clipping, and both rate paths.
+    d::Workspace caches[6]{};
+    unsigned cache_checks=0;
+    for(unsigned pass=0;pass<16;++pass)for(unsigned j=0;j<6;++j){
+        const uint32_t rate=20000000u>>(j%3);
+        const uint32_t width=rate/(j<3?100u:10u)+(pass>=8?rate/1000u:0u);
+        const int shift=j==5?256:0;
+        const bool decimate=d::can_decimate(width,rate,shift);
+        auto read=[=](unsigned i){
+            const uint32_t h=(i+pass*2048u+j*131071u)*1664525u+1013904223u;
+            return IQ8{int8_t(pass==7&&i==100?127:int((h>>17)&63)-32),
+                       int8_t(int((h>>23)&63)-32)};
+        };
+        d::Workspace fresh{};
+        bounded::Block a{},z{};rf_diag::Stats da{},dz{};
+        uint32_t ra=0,rz=0;
+        const bool ok=d::measure(caches[j],read,width,a,shift,&ra,rate,&da,decimate);
+        assert(ok==d::measure(fresh,read,width,z,shift,&rz,rate,&dz,decimate));
+        assert(ra==rz&&da.sum_i==dz.sum_i&&da.sum_q==dz.sum_q&&
+               da.sum_power==dz.sum_power&&da.peak_power==dz.peak_power&&da.rate==dz.rate);
+        assert(caches[j].width==fresh.width&&caches[j].rate==fresh.rate);
+        if(ok)assert(a.count==z.count&&a.sum_power==z.sum_power&&a.sum_q4==z.sum_q4&&
+            a.sum_q4_squared==z.sum_q4_squared&&a.peak_power==z.peak_power&&a.rail_count==z.rail_count);
+        ++cache_checks;
+    }
+    std::printf("A09_ROUND_ROBIN_IIR_CACHE_HOST_PASS checks=%u\n",cache_checks);
     std::puts("A08_ADAPTIVE_DECIMATION_HOST_PASS");
     std::puts("A08_LOGICAL_BAND_SLICES_PASS");
     std::puts("A08_BAND_MOMENTS_HOST_PASS");

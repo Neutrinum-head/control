@@ -22,8 +22,8 @@ struct Section {
 #if defined(__ARM_ARCH_7EM__)
     __attribute__((noipa))
 #endif
-    void setup(float k,float damping){
-        const float k2=k*k, norm=1/(1+damping*k+k2);
+    void setup(float k,float k2,float damping){
+        const float norm=1/(1+damping*k+k2);
         b=k2*norm;a1=2*(k2-1)*norm;a2=(1-damping*k+k2)*norm;
         reset();
     }
@@ -62,51 +62,55 @@ bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t cen
     if(skip>=total)return false;
     if(ws.width!=w||ws.rate!=dsp_rate){
         const float k=prewarp(1.57079632679f*float(w)/float(dsp_rate));
-        ws.first.setup(k,1.847759065f);
-        ws.second.setup(k,0.765366865f);
+        const float k2=k*k;
+        ws.first.setup(k,k2,1.847759065f);
+        ws.second.setup(k,k2,0.765366865f);
         ws.width=w;ws.rate=dsp_rate;
     }else{
         ws.first.reset();ws.second.reset();
     }
-    uint32_t rails=0,squares=0;
+    uint32_t rails=0;
     bm::Block block{};
     static_assert(n%bm::chunk_count==0,"complete bounded chunks");
-    for(unsigned pos=0;pos<n;++pos){
-        if(pos&&pos%bm::chunk_count==0){block.sum_q4_squared+=squares;squares=0;}
-        const auto v=read(pos);
-        if(v.i==-128||v.i==127||v.q==-128||v.q==127)++rails;
-        if(diag){const uint32_t p=uint32_t(int(v.i)*v.i+int(v.q)*v.q);
-            diag->sum_i+=v.i;diag->sum_q+=v.q;diag->sum_power+=p;
-            if(p>diag->peak_power)diag->peak_power=p;}
-        float i=v.i,q=v.q;
-        unsigned sample_pos=pos;
-        if(decimate){
-            if(pos<fir_first||((pos-fir_first)&1u))continue;
-            const auto z=fir_decimate2::output(read,pos);
-            i=z.i;q=z.q;
-            sample_pos=(pos-fir_first)/2;
+    // Widen once per chunk; no modulo or first-sample branch per IQ.
+    for(unsigned base=0;base<n;base+=bm::chunk_count){
+        uint32_t squares=0;
+        for(unsigned pos=base;pos<base+bm::chunk_count;++pos){
+            const auto v=read(pos);
+            if(v.i==-128||v.i==127||v.q==-128||v.q==127)++rails;
+            if(diag){const uint32_t p=uint32_t(int(v.i)*v.i+int(v.q)*v.q);
+                diag->sum_i+=v.i;diag->sum_q+=v.q;diag->sum_power+=p;
+                if(p>diag->peak_power)diag->peak_power=p;}
+            float i=v.i,q=v.q;
+            unsigned sample_pos=pos;
+            if(decimate){
+                if(pos<fir_first||((pos-fir_first)&1u))continue;
+                const auto z=fir_decimate2::output(read,pos);
+                i=z.i;q=z.q;
+                sample_pos=(pos-fir_first)/2;
+            }
+            if(center_bin){
+                // Exact Fs/8 mixer, 8 phases; no oscillator drift or table.
+                const unsigned phase=(center_bin>0?pos:0u-pos)&7u;
+                if(phase&1){const float x=(i+q)*0.70710678118f;q=(q-i)*0.70710678118f;i=x;}
+                if(phase&2){const float x=i;i=q;q=-x;}
+                if(phase&4){i=-i;q=-q;}
+            }
+            ws.first.apply(i,q);ws.second.apply(i,q);
+            if(sample_pos<skip)continue;
+            const float p=i*i+q*q;
+            // A filter transient beyond the moment representation is invalid,
+            // not an invented ADC rail. Continue raw diagnostics to block end.
+            if(!(p>=0&&p<=bm::max_power)){block.count=n;continue;}
+            if(block.count>=n)continue;
+            const uint32_t power=uint32_t(p+0.5f);
+            const uint32_t env=bm::detail::envelope<bm::Path::FloatCorrected>(power);
+            ++block.count;block.sum_power+=power;block.sum_q4+=env;
+            squares+=env*env;
+            if(power>block.peak_power)block.peak_power=power;
         }
-        if(center_bin){
-            // Exact Fs/8 mixer, 8 phases; no oscillator drift or table.
-            const unsigned phase=(center_bin>0?pos:0u-pos)&7u;
-            if(phase&1){const float x=(i+q)*0.70710678118f;q=(q-i)*0.70710678118f;i=x;}
-            if(phase&2){const float x=i;i=q;q=-x;}
-            if(phase&4){i=-i;q=-q;}
-        }
-        ws.first.apply(i,q);ws.second.apply(i,q);
-        if(sample_pos<skip)continue;
-        const float p=i*i+q*q;
-        // A filter transient beyond the moment representation is invalid,
-        // not an invented ADC rail. Continue raw diagnostics to block end.
-        if(!(p>=0&&p<=bm::max_power)){block.count=n;continue;}
-        if(block.count>=n)continue;
-        const uint32_t power=uint32_t(p+0.5f);
-        const uint32_t env=bm::detail::envelope<bm::Path::FloatCorrected>(power);
-        ++block.count;block.sum_power+=power;block.sum_q4+=env;
-        squares+=env*env;
-        if(power>block.peak_power)block.peak_power=power;
+        block.sum_q4_squared+=squares;
     }
-    block.sum_q4_squared+=squares;
     if(rail_count)*rail_count=rails;
     if(diag){diag->rails=rails;diag->rate=rate;}
     if(rails||block.count!=total-skip||!bm::valid(block))return false;
