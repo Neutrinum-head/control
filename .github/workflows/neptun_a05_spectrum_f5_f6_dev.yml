@@ -853,50 +853,44 @@ jobs:
           def physical_event_only(source, linked):
               # The event is now a single deferred physical RX wakeup, not a
               # periodic synthetic publisher. Keep the legacy ban independently.
-              if "synthetic_spectrum" in source or "synthetic_spectrum" in linked:
+              if "synthetic_spectrum" in source or "synthetic_spectrum" in linked or "neptun_rx::ring::" in source or "neptun_rx4ring" in linked:
                   return False
               launch="EventDispatcher::events_flag(EVT_MASK_SPECTRUM);"
               guard="if(msg->id!=Message::ID::UpdateSpectrum||!pending_id)return;"
               if source.count("EVT_MASK_SPECTRUM")!=1 or source.count(launch)!=1 or source.count("Message::ID::UpdateSpectrum")!=1 or source.count(guard)!=1:
                   return False
+              if "if(!r.bulk||r.stream||r.reuse||pending_id){" not in source:
+                  return False
               armed=source.find("pending_request=r;pending_id=id;")
               event=source.find(launch)
               handler=source.find(guard)
-              capture=source.find("result=neptun_rx::capture();")
-              ring_start=source.find("result=neptun_rx::ring::start();")
-              ring_copy=source.find("neptun_rx::ring::copy(")
-              stop=source.find("const bool quiet=neptun_rx::ring::stop();")
-              stop_ack=source.find("neptun_config_wire::stop_ack_offset,last_request,st")
-              if min(ring_start,ring_copy,stop,stop_ack)<0 or "scan.confirm_stop(scan.epoch,{quiet,quiet,quiet,true,true})" not in source:
-                  return False
-              if "if(ring_session)" not in source or "neptun_config_wire::tile_status_offset,id,st" not in source:
-                  return False
+              capture=source.find("auto result=neptun_rx::capture();")
               fft=source.find("neptun_target::acquire(")
               quiet=source.find("!physical_lifecycle.release_allowed()")
               publish=source.find("neptun_config_wire::publish_bulk(")
-              completion=source.find("shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::bulk_generation,id})")
+              completion=source.find("shared_memory.application_queue.push(SpecAnCapturedMessage")
               if not 0<=armed<event<handler<capture<fft<quiet<publish<completion:
                   return False
               if source.count("neptun_config_wire::publish_bulk(")!=1 or source.count("pending_id=0;")!=1:
                   return False
               if "const auto id=pending_id;const auto r=pending_request;pending_id=0;" not in source:
                   return False
-              if "if(result==Capture::Complete)" not in source[quiet:publish]:
+              if "if(result==neptun_rx::CaptureStatus::Complete)" not in source[quiet:publish]:
                   return False
               return True
           assert physical_event_only(p,symbols), "physical event or legacy publisher gate failed"
+          assert "neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true};" in m
+          assert "r.reuse=reuse_next_" not in m
           # Negative fixtures retain the previous protection and reject an
           # unguarded, repeated or non-physical deferred producer.
           bad=[p+"\nsynthetic_spectrum();",p+"\nEventDispatcher::events_flag(EVT_MASK_SPECTRUM);",
-               p.replace("||!pending_id",""),p.replace("result=neptun_rx::capture();","result=synthetic;"),
-               p.replace("neptun_rx::ring::copy(","synthetic_copy("),
-               p.replace("scan.confirm_stop(scan.epoch,{quiet,quiet,quiet,true,true})","true"),
-               p.replace("neptun_config_wire::stop_ack_offset,last_request,st","0,last_request,st"),
+               p.replace("||!pending_id",""),p.replace("auto result=neptun_rx::capture();","auto result=synthetic;"),
                p.replace("!physical_lifecycle.release_allowed()","false"),
+               p.replace("||r.stream||r.reuse",""),p+"\n".replace("\n"," ")+"neptun_rx::ring::start();",
                p.replace("pending_request=r;pending_id=id;",""),p.replace("pending_id=0;","")]
           assert all(not physical_event_only(b,symbols) for b in bad)
           assert not physical_event_only(p,symbols+"\nsynthetic_spectrum")
-          print("F6 PHYSICAL RX AND CSV ONLY / LAB PRODUCER ABSENT; DEFERRED EVENT / PERSISTENT RX GATE PASS (11 negative fixtures)")
+          print("F6 PHYSICAL RX AND CSV ONLY / LAB PRODUCER ABSENT; FINITE RECOVERY / NO ACTIVE RING GATE PASS (10 negative fixtures)")
           PY
       - name: Build F7 internal target with qualified image and no container network
         id: arm_build

@@ -733,8 +733,7 @@ void M4LabView::capture_live(){
         stop_error("RX PLAN / MODEL ERROR");return;
     }
     const uint8_t settle=settling_?(neptun_config::fast_wide(channel_,record_open_)?1:2):0;
-    neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true,neptun_config::fast_wide(channel_,record_open_)};
-    r.reuse=reuse_next_&&neptun_config_wire::stream_blocks(r)==1;
+    neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true}; // Recovery: finite RX for every span
     reuse_next_=false;
     neptun_config_wire::clear_grant(shared_memory.bb_data.data);
     ++live_request_;
