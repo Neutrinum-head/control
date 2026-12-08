@@ -263,6 +263,17 @@ int main(){
     }
     // Full producer/client transactions exercise the actual native branch
     // (including ACT peak correction, no-data, DMA error and retirement semantics).
+    unsigned shared_envelope_checks=0;
+    // Compare the original double expression with the integer-scaled
+    // denominator used by State on every supported moment count.
+    for(uint32_t count=1;count<=131071;++count){
+        const uint32_t sum=count*(1u+(count%2896u));
+        const double legacy_mean=double(sum)/(16.0*count);
+        const double shared_mean=double(sum)/double(count*16u);
+        assert(cm::bits(legacy_mean)==cm::bits(shared_mean));
+        ++shared_envelope_checks;
+    }
+    std::printf("A09_SHARED_ENVELOPE_HOST_PASS checks=%u\n",shared_envelope_checks);
     unsigned transaction_checks=0;
     for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
         uint8_t legacy_bytes[512]{},native_bytes[512]{};
@@ -307,6 +318,9 @@ int main(){
             assert(bool(ns.fresh_snapshot(now))==(ns.snapshot(now).quality==channel::Quality::Fresh));
             assert(!ns.fresh_snapshot(now+settings.max_age_us+1));
             if(lst==neptun_ipc::Status::Complete){
+                bounded::Block check{};
+                assert(acquire_block(check)==bt::Capture::Complete);
+                assert(cm::bits(ns.accepted_envelope())==cm::bits(double(check.sum_q4)/(16.0*check.count)));
                 uint8_t aa[68],bb[68];
                 assert(neptun_ipc::pack_result(aa,lr)&&neptun_ipc::pack_result(bb,nr));
                 assert(!std::memcmp(aa,bb,sizeof aa));

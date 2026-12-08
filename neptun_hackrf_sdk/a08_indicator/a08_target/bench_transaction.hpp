@@ -32,9 +32,8 @@ struct PulseMemory {
     uint64_t peak_us{},last_us{};
     bool valid{};
     void reset(){valid=false;held=0;peak_us=last_us=0;}
-    double update(const bm::Block& b,uint64_t now,const ch::Settings& cfg){
-        const double mean=double(b.sum_q4)/(16.0*b.count);
-        const double peak=compact_math::sqrt_uint_restoring(b.peak_power);
+    double update_mean(double mean,uint32_t peak_power,uint64_t now,const ch::Settings& cfg){
+        const double peak=compact_math::sqrt_uint_restoring(peak_power);
         const double excess=std::max<double>(0.0,peak-mean);
         if(!valid||now<last_us||now-last_us>cfg.max_age_us||excess>=held){
             held=excess;peak_us=now;
@@ -45,6 +44,9 @@ struct PulseMemory {
             held=compact_math::decay_toward(excess,held,release,cfg.peak.release);
         }
         last_us=now;valid=true;return held;
+    }
+    double update(const bm::Block& b,uint64_t now,const ch::Settings& cfg){
+        return update_mean(double(b.sum_q4)/(16.0*b.count),b.peak_power,now,cfg);
     }
 };
 struct Context {
@@ -221,7 +223,7 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
         auto act=snapshot->act;
         auto bar=snapshot->act_bar;
         if(context.pulse){
-            const double peak=context.pulse->update(block,stamp.end_us,cfg);
+            const double peak=context.pulse->update_mean(channel.accepted_envelope(),block.peak_power,stamp.end_us,cfg);
             const auto level=compact_math::dbfs(peak*peak);
             if(level.valid&&(!act.valid||level.db>act.db)){
                 act=level;bar=target_state::led_fresh(level,cfg.act_scale);

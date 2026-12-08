@@ -143,6 +143,9 @@ private:
 public:
     // Borrow the latest fresh observation only while the serialized owner
     // holds the state. All lifecycle/age checks match snapshot().
+    // Valid only after fresh_snapshot() succeeds for the same accepted
+    // serialized transaction. Already computed from the validated moments.
+    double accepted_envelope() const{return previous_envelope_;}
     const Snapshot* fresh_snapshot(uint64_t now_us) const {
         if(!configured_||!running_||!enabled_||!sequence_||
            now_us<end_us_||now_us-end_us_>settings_.max_age_us||
