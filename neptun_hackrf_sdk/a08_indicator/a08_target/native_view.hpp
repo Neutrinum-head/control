@@ -4,7 +4,6 @@
 #include "ui_painter.hpp"
 #include "target_model.hpp"
 #include "local_button.hpp"
-#include "meter_render.hpp"
 #include <string_view>
 
 namespace ui::external_app::neptun_indicator {

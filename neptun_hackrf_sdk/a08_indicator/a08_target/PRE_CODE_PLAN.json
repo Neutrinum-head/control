@@ -296,6 +296,18 @@
     {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp",
       "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_observation.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/spectral_reference.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_spectral_reference.cpp",
+      "reference": null
     }
   ],
   "reviews": {

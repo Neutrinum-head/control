@@ -17,6 +17,7 @@ namespace ui::external_app::neptun_indicator {
 #include "profile_text.hpp"
 #include "draft_input.hpp"
 #include "local_format.hpp"
+#include "meter_render.hpp"
 #include "visual_peak.hpp"
 #include "menu_routes.hpp"
 #include "channel_readout.hpp"
