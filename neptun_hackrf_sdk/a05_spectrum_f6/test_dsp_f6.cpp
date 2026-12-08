@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <algorithm>
 #include <random>
+#include <cstring>
+#include <limits>
 using namespace neptun_config_wire;
 static neptun_target::Workspace ws{};
 static neptun_dsp::Block work{};
@@ -186,5 +188,47 @@ int main(){
  profile.add(1,7,0,actual,true);profile.finish(0);assert(profile.valid);
  profile.reset();assert(!profile.valid&&!profile.count);
  std::puts("F4-F4 finite timing wire and sweep mean HOST PASS");
+ // Compare every decision boundary, nextafter neighborhoods, monotonic
+ // sweeps through the entire display range and random positive float bits.
+ unsigned quant_checks=0;
+ auto check_quant=[&](float p){
+     assert(neptun_target::quantize_target(p)==neptun_dsp::quantize(p));++quant_checks;
+ };
+ for(unsigned i=0;i<80;++i){
+     const float t=neptun_target::level_threshold[i];
+     float below=t,above=t;
+     for(unsigned j=0;j<256;++j){
+         check_quant(below);check_quant(above);
+         below=std::nextafter(below,0.0f);above=std::nextafter(above,1.0f);
+     }
+     for(int j=-2000;j<=2000;++j)check_quant(t*(1.0f+j*0.000001f));
+ }
+ for(unsigned i=0;i<=80000;++i)check_quant(float(std::pow(10.0,-8.0+double(i)/10000.0)));
+ for(unsigned i=0;i<250000;++i){
+     uint32_t bits=uint32_t(rng())&0x7fffffffu;float p;std::memcpy(&p,&bits,sizeof(p));check_quant(p);
+ }
+ check_quant(-1.f);check_quant(0.f);check_quant(1e-8f);check_quant(1.f);
+ check_quant(std::numeric_limits<float>::infinity());check_quant(std::numeric_limits<float>::quiet_NaN());
+ // Exact shared recurrence against the previous target FFT on C8 signals.
+ for(unsigned n=256;n<=2048;n*=2)for(unsigned trial=0;trial<16;++trial){
+     for(unsigned i=0;i<n;++i)reference[i]=optimized[i]=Complex((int(rng()%256)-128)/128.f,(int(rng()%256)-128)/128.f);
+     for(unsigned i=1,j=0;i<n;++i){
+         unsigned bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;
+         if(i<j)std::swap(reference[i],reference[j]);
+     }
+     for(unsigned len=2,k=0;len<=n;len<<=1,++k){
+         const Complex root(neptun_target::roots[k][0],neptun_target::roots[k][1]);
+         for(unsigned i=0;i<n;i+=len){
+             Complex phase(1,0);
+             for(unsigned j=0;j<len/2;++j){
+                 const auto u=reference[i+j],v=reference[i+j+len/2]*phase;
+                 reference[i+j]=u+v;reference[i+j+len/2]=u-v;phase*=root;
+             }
+         }
+     }
+     assert(neptun_target::fft_target(optimized,n));
+     assert(std::equal(reference,reference+n,optimized));
+ }
+ std::printf("F4-F5 shared FFT phase exact HOST PASS; level quantizer equivalence: %u checks\n",quant_checks);
  std::printf("F6 POWER AVERAGING AND F4 BULK HOST PASS: %u DSP checks\n",checks);
 }

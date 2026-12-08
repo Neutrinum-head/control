@@ -24,7 +24,8 @@ inline float window_weight(unsigned w,unsigned p){
     return 0.21557895f-0.41663158f*c+0.277263158f*phase_cos(2*p)-0.083578947f*phase_cos(3*p)+0.006947368f*phase_cos(4*p);
 }
 // Single-precision rounded reference roots for the same radix-2 FFT.
-// Keep original butterfly and phase accumulation order.
+// Keep original butterfly and per-stage phase recurrence; share each
+// coefficient across independent butterfly groups.
 static constexpr float roots[][2]={
     {-0x1.000000p+0f, -0x1.1a6264p-53f},
     {0x1.1a6264p-54f, -0x1.000000p+0f},
@@ -48,15 +49,52 @@ inline bool fft_target(Complex* x,unsigned n){
     }
     for(unsigned len=2,k=0;len<=n;len<<=1,++k){
         const Complex root(roots[k][0],roots[k][1]);
-        for(unsigned i=0;i<n;i+=len){
-            Complex phase(1,0);
-            for(unsigned j=0;j<len/2;++j){
-                const auto u=x[i+j],v=x[i+j+len/2]*phase;
-                x[i+j]=u+v;x[i+j+len/2]=u-v;phase*=root;
+        Complex phase(1,0);
+        for(unsigned j=0;j<len/2;++j){
+            for(unsigned i=j;i<n;i+=len){
+                const auto u=x[i],v=x[i+len/2]*phase;
+                x[i]=u+v;x[i+len/2]=u-v;
             }
+            phase*=root;
         }
     }
     return true;
+}
+// Integer display quantization has only 80 half-dB decision boundaries.
+// Avoid per-bin logarithms, retaining the original function close to
+// either boundary where floating-point rounding can change the result.
+static constexpr float level_threshold[80]={
+    1.122018478e-8f, 1.412537554e-8f, 1.778279390e-8f, 2.238721208e-8f, 2.818382860e-8f,
+    3.548133876e-8f, 4.466835790e-8f, 5.623413202e-8f, 7.079457731e-8f, 8.912509486e-8f,
+    1.122018460e-7f, 1.412537500e-7f, 1.778279426e-7f, 2.238721208e-7f, 2.818382825e-7f,
+    3.548133805e-7f, 4.466836003e-7f, 5.623413131e-7f, 7.079457873e-7f, 8.912509202e-7f,
+    1.122018489e-6f, 1.412537586e-6f, 1.778279398e-6f, 2.238721208e-6f, 2.818382882e-6f,
+    3.548133918e-6f, 4.466835890e-6f, 5.623413472e-6f, 7.079457646e-6f, 8.912509657e-6f,
+    1.122018421e-5f, 1.412537586e-5f, 1.778279329e-5f, 2.238721208e-5f, 2.818382927e-5f,
+    3.548133827e-5f, 4.466835890e-5f, 5.623413381e-5f, 7.079458010e-5f, 8.912509657e-5f,
+    1.122018439e-4f, 1.412537531e-4f, 1.778279402e-4f, 2.238721208e-4f, 2.818382927e-4f,
+    3.548133827e-4f, 4.466835817e-4f, 5.623413017e-4f, 7.079457864e-4f, 8.912509657e-4f,
+    1.122018439e-3f, 1.412537531e-3f, 1.778279431e-3f, 2.238721121e-3f, 2.818383044e-3f,
+    3.548133885e-3f, 4.466835875e-3f, 5.623413250e-3f, 7.079457864e-3f, 8.912509307e-3f,
+    1.122018415e-2f, 1.412537508e-2f, 1.778279431e-2f, 2.238721214e-2f, 2.818382904e-2f,
+    3.548133746e-2f, 4.466835782e-2f, 5.623413250e-2f, 7.079457492e-2f, 8.912509680e-2f,
+    1.122018471e-1f, 1.412537545e-1f, 1.778279394e-1f, 2.238721102e-1f, 2.818382978e-1f,
+    3.548133969e-1f, 4.466835856e-1f, 5.623413324e-1f, 7.079457641e-1f, 8.912509084e-1f,
+};
+inline uint8_t quantize_target(float p){
+    if(!(p>1e-8f))return 0;
+    if(p>=1.0f)return 80;
+    unsigned lo=0,hi=80;
+    while(lo<hi){
+        const unsigned mid=(lo+hi)>>1;
+        if(p<level_threshold[mid])hi=mid;else lo=mid+1;
+    }
+    // +/-0.1% guard (~0.00435 dB), deliberately wider than float/log
+    // roundoff; use original rounding for all values within it.
+    if((lo&&p<=level_threshold[lo-1]*1.001f)||
+       (lo<80&&p>=level_threshold[lo]*0.999f))
+        return neptun_dsp::quantize(p);
+    return uint8_t(lo);
 }
 struct Workspace {
     Complex work[max_fft];float power[max_fft];float weights[max_fft];
@@ -82,7 +120,7 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
         neptun_window::measure(legacy,legacy_power,r.blocks,r.window!=0,
             [&](unsigned j,unsigned i){return sample(base+j*256u+i);},
             [&](neptun_dsp::Block& b){progress();native(b);progress();});
-        for(unsigned i=0;i<256;++i){if(!(i&31u))progress();out[i]=neptun_dsp::quantize(legacy_power[i]);}
+        for(unsigned i=0;i<256;++i){if(!(i&31u))progress();out[i]=quantize_target(legacy_power[i]);}
         return true;
     }
     ws.prepare(n,r.window);
@@ -103,7 +141,7 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
             ws.power[k]+=v.real()*v.real()+v.imag()*v.imag();
         }
     }
-    for(unsigned k=0;k<n;++k){if(!(k&31u))progress();out[k]=neptun_dsp::quantize(ws.power[k]/float(r.blocks));}
+    for(unsigned k=0;k<n;++k){if(!(k&31u))progress();out[k]=quantize_target(ws.power[k]/float(r.blocks));}
     return true;
 }
 }
