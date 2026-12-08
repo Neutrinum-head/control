@@ -19,6 +19,26 @@ static void transform(neptun_dsp::Block& x){
     for(unsigned k=0;k<256;++k)y[k]=x[neptun_dsp::reverse8(k)];
     assert(neptun_measure_core::fft(y.data(),256));x=y;
 }
+// Isolate the previous FFT from the giant test function so that
+// different whole-function optimization contexts do not obscure diagnosis.
+static __attribute__((noinline)) void fft_previous_reference(neptun_measure_core::Complex* x,unsigned n){
+    using neptun_measure_core::Complex;
+     for(unsigned i=1,j=0;i<n;++i){
+         unsigned bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;
+         if(i<j)std::swap(x[i],x[j]);
+     }
+     for(unsigned len=2,k=0;len<=n;len<<=1,++k){
+         const Complex root(neptun_target::roots[k][0],neptun_target::roots[k][1]);
+         for(unsigned i=0;i<n;i+=len){
+             Complex phase(1,0);
+             for(unsigned j=0;j<len/2;++j){
+                 const auto u=x[i+j],v=x[i+j+len/2]*phase;
+                 x[i+j]=u+v;x[i+j+len/2]=u-v;phase*=root;
+             }
+         }
+     }
+
+}
 int main(){
  unsigned checks=0;
  for(unsigned s=0;s<4;++s)for(unsigned w=0;w<3;++w)for(unsigned a=1;a<=8;a*=2){
@@ -212,22 +232,14 @@ int main(){
  // Exact shared recurrence against the previous target FFT on C8 signals.
  for(unsigned n=256;n<=2048;n*=2)for(unsigned trial=0;trial<16;++trial){
      for(unsigned i=0;i<n;++i)reference[i]=optimized[i]=Complex((int(rng()%256)-128)/128.f,(int(rng()%256)-128)/128.f);
-     for(unsigned i=1,j=0;i<n;++i){
-         unsigned bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;
-         if(i<j)std::swap(reference[i],reference[j]);
-     }
-     for(unsigned len=2,k=0;len<=n;len<<=1,++k){
-         const Complex root(neptun_target::roots[k][0],neptun_target::roots[k][1]);
-         for(unsigned i=0;i<n;i+=len){
-             Complex phase(1,0);
-             for(unsigned j=0;j<len/2;++j){
-                 const auto u=reference[i+j],v=reference[i+j+len/2]*phase;
-                 reference[i+j]=u+v;reference[i+j+len/2]=u-v;phase*=root;
-             }
+     fft_previous_reference(reference,n);
+     assert(neptun_target::fft_target(optimized,n));
+     for(unsigned i=0;i<n;++i){
+         if(reference[i]!=optimized[i]){
+             std::fprintf(stderr,"F4-F5 exact FFT mismatch N=%u trial=%u bin=%u old=(%a,%a) new=(%a,%a) normalized_abs=%g\n",n,trial,i,double(reference[i].real()),double(reference[i].imag()),double(optimized[i].real()),double(optimized[i].imag()),double(std::abs(reference[i]-optimized[i]))/n);
+             assert(reference[i]==optimized[i]);
          }
      }
-     assert(neptun_target::fft_target(optimized,n));
-     assert(std::equal(reference,reference+n,optimized));
  }
  std::printf("F4-F5 shared FFT phase exact HOST PASS; level quantizer equivalence: %u checks\n",quant_checks);
  std::printf("F6 POWER AVERAGING AND F4 BULK HOST PASS: %u DSP checks\n",checks);
