@@ -10,6 +10,32 @@ int main(){
     assert(envelope_q4(0)==0&&envelope_q4(1600)==640&&envelope_q4(32768)==2896);
     IQ8 data[raw_samples]{};
     BleSync workspace;
+    // Shared accumulator: two equal windows, exact Q8 mean/variance,
+    // retain only the maximum completed 16-sample RF power average.
+    {
+        CaptureAccumulator acc{workspace};
+        for(unsigned n=0;n<16;++n)assert(acc.push(0,0));
+        for(unsigned n=0;n<16;++n)assert(acc.push(40,0));
+        acc.finish_window();
+        for(unsigned n=0;n<32;++n)assert(acc.push(20,0));
+        acc.finish_window();
+        const auto m=acc.finish();
+        assert(!m.hits&&!m.clipped&&m.avg_q8==153600u&&m.act_q8==102400u&&m.rf_peak==1600u);
+        assert(acc.count==64u&&acc.window_count==0u);
+        assert(!acc.push(127,0));
+    }
+    // Existing detector entry point and shared-power entry point are equivalent.
+    {
+        BleSync direct,shared;
+        assert(direct.configure(4000000u,4u)&&shared.configure(4000000u,4u));
+        for(unsigned n=0;n<1024;++n){
+            const IQ8 x{static_cast<int8_t>(int(n%31u)-15),static_cast<int8_t>(int(n%17u)-8)};
+            const int32_t i=x.i,q=x.q;
+            SyncLevel a{},b{};
+            assert(direct.push(x,a)==shared.push_power(x,uint32_t(i*i+q*q),b));
+            assert(a.sum==b.sum&&a.count==b.count);
+        }
+    }
     auto measure=[&](){return capture_level(workspace,[&](unsigned n){return data[n];});};
     auto r=measure();assert(!r.hits&&!r.clipped&&!r.rf_peak&&!r.avg_q8&&!r.act_q8);
     const uint64_t pattern=(UINT64_C(0x8E89BED6)<<8)|0xAA;
