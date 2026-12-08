@@ -551,8 +551,13 @@ int main(){
                 i!=6,false,i!=7,i==8};
             const bool usable=target_policy::usable(o)&&!o.rail_hit;
             if(i==12)assert(c.freeze()==d.freeze());
-            assert(a.update(o,response)==b.update_configured(o,response,usable));
-            assert(cm::bits(a.power())==cm::bits(b.power()));
+            const bool checked_update=a.update(o,response);
+            const bool native_update=b.update_configured(o,response,usable);
+            if(checked_update!=native_update||cm::bits(a.power())!=cm::bits(b.power())){
+                std::fprintf(stderr,"shared observation AUTO mismatch k=%u i=%u usable=%d checked=%d:%a native=%d:%a\n",
+                    k,i,int(usable),int(checked_update),a.power(),int(native_update),b.power());
+                return 1;
+            }
             assert(c.learn(o)==d.learn_configured(o,usable));
             assert(cm::bits(c.power())==cm::bits(d.power())&&c.frozen()==d.frozen());
             const auto x=c.compare(o,comparison),y=d.compare_configured(o,comparison,usable);

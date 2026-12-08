@@ -50,6 +50,9 @@ public:
         return update_configured(o,r,target_policy::usable(o)&&!o.rail_hit);
     }
     // Caller has validated settings and the identical observation once.
+#if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((noipa))
+#endif
     bool update_configured(const Observation& o,const Response& r,bool usable_observation) {
         if(!usable_observation||!o.qualified_background||o.power<=0||
            (generation_&&generation_!=o.generation))return false;
@@ -74,6 +77,9 @@ public:
     bool learn(const Observation& o) {
         return learn_configured(o,target_policy::usable(o)&&!o.rail_hit);
     }
+#if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((noipa))
+#endif
     bool learn_configured(const Observation& o,bool usable_observation) {
         if(frozen_||!usable_observation||!o.qualified_background||
            (generation_&&generation_!=o.generation))return false;
@@ -88,6 +94,9 @@ public:
         if(!target_policy::valid(c))return {};
         return compare_configured(o,c,target_policy::usable(o)&&!o.rail_hit);
     }
+#if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((noipa))
+#endif
     CompareResult compare_configured(const Observation& o,const CompareConfig& c,bool usable_observation) {
         if(!usable_observation||!frozen_||o.generation!=generation_) {
             missing();return {};
