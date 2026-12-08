@@ -497,7 +497,7 @@ private:
             page_+=geom::visible_rows;if(page_>=active_.count)page_=0;refresh();return;
         }
         if(c==Command::Profiles){edit(0,false,true);return;}
-        if(c==Command::Settings){edit(page_,true);return;}
+        if(c==Command::Settings){edit(enabled_from(page_),true);return;}
         if(active_.count!=neptun_indicator::native_storage::channel_slots||j>=active_.count)return;
         if(c==Command::Select){edit(j);return;}
         if(c==Command::AutoGain||c==Command::FixedGain){

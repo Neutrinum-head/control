@@ -227,7 +227,6 @@ private:
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void show_value(unsigned n,LocalButton& b){
         auto& e=item();auto& s=e.settings;const auto& d=runtime_[index_].diag;
-        if(n==10&&page_index_==8){number(b,bp::blocks(e.rf));return;}
         if(n<=5||n==10){show_rf(n,b);return;}
         if(n>=18&&!same_measurement(index_)){b.set_text(n==33?"RF CHANGED":"---");return;}
         if(n>=30){const auto& z=runtime_[index_].noise;
@@ -312,7 +311,7 @@ private:
         else if(n==42)decimal(b,int16_t(general_.external_att_tenths));
         else if(n==43)b.set_text(general_.reference?"ATT INPUT":"RX INPUT");
         else if(n==44)number(b,general_.volume);
-        else b.set_text(n==45?"dBFS / RAW":"F17 CANDIDATE");
+        else b.set_text(n==45?"dBFS / RAW":"F10 HW02");
     }
     void general_action(unsigned n,int delta){
         if(n<=5||n==10){edit_rf(n,delta);return;}
@@ -331,18 +330,22 @@ private:
     void refresh(){
         const auto* draft=editor_.draft();if(!draft)return;
         if(index_>=draft->count)index_=0;
+        const bool channel_nav=mr::channel_nav(settings_,page_index_);
         if(input_error_)edge_[0].set_text("INVALID INPUT");
-        else if(settings_)edge_[0].set_text("SET / DEFAULTS & DIAG");
+        else if(settings_&&!channel_nav)edge_[0].set_text("SET / DEFAULTS");
         else if(draft->count!=ns::channel_slots)edge_[0].set_text("LEGACY >6 / F16");
         else {
-            const auto name=draft->name.text();const unsigned bank=config_.current?config_.current(actions_.context):0;
-            char line[40];bank_prefix(line,bank);
-            size_t n=4;for(char c:name)if(n<sizeof line-1)line[n++]=c;line[n]=0;edge_[0].set_text(line);
+            char line[40];size_t n=4;
+            if(settings_){
+                line[0]='C';line[1]='H';line[2]=char('1'+index_);line[3]=' ';
+            }else bank_prefix(line,config_.current?config_.current(actions_.context):0);
+            const auto name=settings_?draft->entries[index_].name.text():draft->name.text();
+            for(char c:name)if(n<sizeof line-1)line[n++]=c;line[n]=0;edge_[0].set_text(line);
         }
         input_error_=false;
         edge_[3].set_text(label(page_index_==9?63:page_index_==0&&!settings_?56:47+page_index_));
-        const bool channel_nav=settings_?page_index_>=3:page_index_!=7;
         edge_[1].set_focusable(channel_nav);edge_[2].set_focusable(channel_nav);
+        edge_[1].hidden(!channel_nav);edge_[2].hidden(!channel_nav);
         for(unsigned i=0;i<6;++i){
             auto& b=values_[i];
             const auto code=mr::route(settings_,page_index_,i);
@@ -389,7 +392,7 @@ private:
             if(actions_.finished)actions_.finished(actions_.context,applied);
             return;
         }
-        if(id==6||id==7){if(draft->count)index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
+        if(id==6||id==7){if(draft->count&&mr::channel_nav(settings_,page_index_))index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
         if(id==8){
             page_index_=mr::next(settings_,page_index_);
             refresh();return;
