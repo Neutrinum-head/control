@@ -86,8 +86,8 @@ int main(){
     }
     assert(max_abs<5e-7&&max_rel<2e-5);
     assert(bt::pulse_decay(0)==1&&std::abs(bt::pulse_decay(1e-8)-std::exp(-1e-8))<1e-14);
-    assert(cm::bits(cm::exp(0.0))==cm::bits(1.0));
-    assert(cm::bits(cm::exp(-0.0))==cm::bits(1.0));
+    assert(neptun_indicator::compact_math::bits(neptun_indicator::compact_math::exp(0.0))==neptun_indicator::compact_math::bits(1.0));
+    assert(neptun_indicator::compact_math::bits(neptun_indicator::compact_math::exp(-0.0))==neptun_indicator::compact_math::bits(1.0));
     assert(std::abs(bt::pulse_decay(17)/std::exp(-17.0)-1)<2e-12);
     assert(std::abs(bt::pulse_decay(100)/std::exp(-100.0)-1)<2e-12);
     assert(bt::pulse_decay(std::numeric_limits<double>::infinity())==0);
