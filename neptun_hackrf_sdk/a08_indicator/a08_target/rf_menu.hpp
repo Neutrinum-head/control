@@ -68,7 +68,7 @@ static const char rf_labels[]=
     "MEAN I (ADC)\0"
     "MEAN Q (ADC)\0"
     "RMS IQ (ADC)\0"
-    "PEAK IQ (ADC)\0"
+    "MAX IQ (ADC) \0"
     "RAILS / 2048\0"
     "BAND (dBFS)\0"
     "LAST RATE Hz\0"

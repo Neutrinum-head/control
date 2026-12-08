@@ -20,11 +20,17 @@ NEPTUN_SLOT_SHARED inline void write_slot(volatile uint8_t* b,const uint8_t (&p)
     private_codec::publish(dst,p,sizeof p);
 }
 #undef NEPTUN_SLOT_SHARED
-// Last single 2048-sample raw block; values in ADC counts, not dBm.
+// Last single 2048-sample raw block, except peak_power is the maximum
+// over all completed blocks in the same averaging transaction. ADC counts,
+// not dBm. Wire size and fields unchanged.
 struct Stats {
     int32_t sum_i{},sum_q{};
     uint32_t sum_power{},peak_power{},rails{},rate{},capture_ms{},dsp_ms{};
 };
+inline void retain_capture_peak(Stats& last,uint32_t& maximum){
+    if(last.peak_power>maximum)maximum=last.peak_power;
+    last.peak_power=maximum;
+}
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif

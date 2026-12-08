@@ -255,6 +255,26 @@ int main(){
         assert(!d::measure(ws,clipped,width,z,0,&rz,rate,nullptr,true)&&rz==1);
         assert(!d::measure(ws,cw,width,z,256,nullptr,rate,nullptr,true));
     }
+    // Raw peak survives all blocks in one averaging transaction; means/RMS
+    // remain those of the last block, and a new transaction starts at zero.
+    unsigned shared_peak_checks=0;
+    for(unsigned blocks:{1u,2u,4u,8u})for(unsigned burst=0;burst<blocks;++burst){
+        uint32_t maximum=0;
+        for(unsigned k=0;k<blocks;++k){
+            rf_diag::Stats last{};bounded::Block samples{};
+            auto read=[&](unsigned i){return IQ8{int8_t(k==burst&&i==700?100:8),0};};
+            assert(d::measure(ws,read,1000000,samples,0,nullptr,20000000,&last,false));
+            const auto sum=last.sum_power;
+            const auto mean_i=last.sum_i;
+            rf_diag::retain_capture_peak(last,maximum);
+            assert(last.peak_power==(k>=burst?10000u:64u));
+            assert(last.sum_power==sum&&last.sum_i==mean_i&&rf_diag::valid(last));
+            ++shared_peak_checks;
+        }
+        rf_diag::Stats next{};next.peak_power=64;maximum=0;
+        rf_diag::retain_capture_peak(next,maximum);assert(next.peak_power==64);
+    }
+    std::printf("A09_SHARED_TRANSACTION_PEAK_HOST_PASS checks=%u\n",shared_peak_checks);
     std::puts("A08_ADAPTIVE_DECIMATION_HOST_PASS");
     std::puts("A08_LOGICAL_BAND_SLICES_PASS");
     std::puts("A08_BAND_MOMENTS_HOST_PASS");

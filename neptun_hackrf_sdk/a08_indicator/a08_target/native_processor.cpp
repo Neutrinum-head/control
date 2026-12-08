@@ -178,6 +178,7 @@ private:
         const bool decimate=neptun_indicator::band_moments::can_decimate(width,rate,shift);
         auto acquire=[&](neptun_indicator::bounded::Block& b){
             if(!bp::supported(width,rf))return bt::Capture::NoData;
+            uint32_t capture_peak=0;
             for(unsigned block=0;block<bp::blocks(rf);++block){
             last_diag_={};const auto capture_start=chTimeNow();
             const auto status=neptun_rx::capture();
@@ -191,6 +192,7 @@ private:
                 const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
             },width,one,shift,&rails,rate,&last_diag_,decimate);
             last_diag_.dsp_ms=uint32_t(chTimeNow()-dsp_start);
+            diag::retain_capture_peak(last_diag_,capture_peak);
             if(!ok)return bt::Capture::NoData;
             if(!block)b=one;else if(!neptun_indicator::bounded::merge(b,one,b))return bt::Capture::NoData;
             }
