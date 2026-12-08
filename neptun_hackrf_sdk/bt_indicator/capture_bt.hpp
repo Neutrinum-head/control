@@ -29,109 +29,97 @@ inline uint32_t envelope_q4(uint32_t p) noexcept {
 inline int32_t round_q15(int32_t x) noexcept {
     return x>=0?(x+16384)/32768:-((-x+16384)/32768);
 }
-// A complete owned, contiguous snapshot at 20 MS/s, tuned to the channel.
-// Only filtered, decimated samples are passed to the 4 MS/s detector.
-// Edge samples and all discontinuities are discarded, no cross-capture joins.
-template<class Sample>
-CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
+// Shared bounded measurement state. Window boundaries remain a filter-path policy.
+struct CaptureAccumulator {
+    BleSync& detector;
     CaptureLevel out{};
-    // Provisional IQ quantization floor, not an RF sensitivity specification.
-    detector.configure(4000000u,4u);
-    for(unsigned n=0;n<raw_samples;++n){
-        const IQ8 x=sample(n);
-        if(x.i==-128||x.i==127||x.q==-128||x.q==127){
-            out.clipped=true;return out;
-        }
-    }
-    SyncLevel level{};
-    uint32_t rf_sum=0;
-    unsigned rf_count=0;
-    uint32_t count=0,sum_power=0,sum_env=0,sum_env2=0;
-    constexpr unsigned filtered_count=(raw_samples-taps)/5u+1u;
-    static_assert(filtered_count==398u&&uint64_t(filtered_count)*2896u*2896u<=UINT32_MAX,"moment bounds");
-    for(unsigned n=taps-1;n<raw_samples;n+=5){
-        int32_t i=0,q=0;
-        for(unsigned k=0;k<taps;++k){
-            const IQ8 x=sample(n-k);
-            i+=int32_t(x.i)*fir[k];q+=int32_t(x.q)*fir[k];
-        }
-        i=round_q15(i);q=round_q15(q);
-        if(i<=-128||i>=127||q<=-128||q>=127){
-            out={};out.clipped=true;return out;
-        }
+    uint32_t total=0,env_sum=0,env2_sum=0,rf_sum=0;
+    unsigned count=0,window_count=0,rf_count=0;
+    explicit CaptureAccumulator(BleSync& d) noexcept:detector(d){detector.configure(4000000u,4u);}
+    bool push(int32_t i,int32_t q) noexcept {
+        if(i<=-128||i>=127||q<=-128||q>=127)return false;
         const uint32_t power=static_cast<uint32_t>(i*i+q*q);
         const uint32_t env=envelope_q4(power);
-        ++count;sum_power+=power;sum_env+=env;sum_env2+=env*env;
+        ++count;++window_count;total+=power;env_sum+=env;env2_sum+=env*env;
         rf_sum+=power;
         if(++rf_count==16u){
             const uint32_t mean=(rf_sum+8u)/16u;
             if(mean>out.rf_peak)out.rf_peak=static_cast<uint16_t>(mean);
             rf_sum=0;rf_count=0;
         }
-        if(detector.push({static_cast<int8_t>(i),static_cast<int8_t>(q)},level)){
+        SyncLevel level{};
+        if(detector.push_power({static_cast<int8_t>(i),static_cast<int8_t>(q)},power,level)){
             ++out.hits;out.sum+=level.sum;
             if(level.sum>out.peak)out.peak=level.sum;
         }
+        return true;
     }
-    const uint64_t denom=uint64_t(count)*count;
-    const uint64_t var=uint64_t(count)*sum_env2-uint64_t(sum_env)*sum_env;
-    out.avg_q8=static_cast<uint32_t>((uint64_t(sum_power)*256u+count/2u)/count);
-    out.act_q8=static_cast<uint32_t>((var+denom/2u)/denom);
-    return out;
+    void finish_window() noexcept {
+        if(!window_count)return;
+        const uint64_t denom=uint64_t(window_count)*window_count;
+        const uint64_t var=uint64_t(window_count)*env2_sum-uint64_t(env_sum)*env_sum;
+        const auto act=static_cast<uint32_t>((var+denom/2u)/denom);
+        if(act>out.act_q8)out.act_q8=act;
+        window_count=0;env_sum=0;env2_sum=0;
+    }
+    CaptureLevel finish() noexcept {
+        finish_window();
+        if(count)out.avg_q8=static_cast<uint32_t>((uint64_t(total)*256u+count/2u)/count);
+        return out;
+    }
+};
+static_assert(uint64_t(398u)*2896u*2896u<=UINT32_MAX,"moment bounds");
+static_assert(uint64_t(raw_samples)*32768u<=UINT32_MAX,"total power bounds");
+inline CaptureLevel clipped_capture() noexcept {
+    CaptureLevel out{};out.clipped=true;return out;
 }
-// Native 4 MS/s C8 input: hardware has already decimated the stream.
-// Short unity-gain channel filter retains the nominal 1.25 MHz cutoff.
-// Six equal contiguous windows keep ACT responsive instead of diluting it
-// over the complete, longer snapshot. No cross-capture history.
+template<class Sample>
+bool raw_clipped(Sample sample) noexcept {
+    for(unsigned n=0;n<raw_samples;++n){
+        const IQ8 x=sample(n);
+        if(x.i==-128||x.i==127||x.q==-128||x.q==127)return true;
+    }
+    return false;
+}
+// Keep the qualified 20 MS/s filter and its exact window geometry.
+template<class Sample>
+CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
+    CaptureAccumulator a{detector};
+    if(raw_clipped(sample))return clipped_capture();
+    constexpr unsigned filtered_count=(raw_samples-taps)/5u+1u;
+    static_assert(filtered_count==398u,"legacy geometry");
+    for(unsigned n=taps-1;n<raw_samples;n+=5){
+        int32_t i=0,q=0;
+        for(unsigned k=0;k<taps;++k){
+            const IQ8 x=sample(n-k);
+            i+=int32_t(x.i)*fir[k];q+=int32_t(x.q)*fir[k];
+        }
+        if(!a.push(round_q15(i),round_q15(q)))return clipped_capture();
+    }
+    return a.finish();
+}
+// Native 4 MS/s input, same F8 filter and six ACT windows.
 template<class Sample>
 CaptureLevel capture_level_fpga(BleSync& detector,Sample sample) noexcept {
     constexpr int16_t half[8]={110,-154,-202,1138,-852,-3041,9172,20426};
     constexpr unsigned width=339,blocks=6;
     static_assert(width*blocks==raw_samples-14,"native geometry");
-    static_assert(uint64_t(width)*2896u*2896u<=UINT32_MAX,"moment bounds");
-    CaptureLevel out{};
-    detector.configure(4000000u,4u);
-    for(unsigned n=0;n<raw_samples;++n){
-        const IQ8 x=sample(n);
-        if(x.i==-128||x.i==127||x.q==-128||x.q==127){out.clipped=true;return out;}
-    }
-    SyncLevel level{};
-    uint32_t total=0,rf_sum=0;
-    unsigned rf_count=0;
+    CaptureAccumulator a{detector};
+    if(raw_clipped(sample))return clipped_capture();
     for(unsigned block=0;block<blocks;++block){
-        uint32_t env_sum=0,env2_sum=0;
         for(unsigned j=0;j<width;++j){
             const unsigned n=14+block*width+j;
             const IQ8 c=sample(n-7);
             int32_t i=int32_t(c.i)*half[7],q=int32_t(c.q)*half[7];
             for(unsigned k=0;k<7;++k){
-                const IQ8 a=sample(n-k),b=sample(n-14+k);
-                i+=(int32_t(a.i)+b.i)*half[k];
-                q+=(int32_t(a.q)+b.q)*half[k];
+                const IQ8 x=sample(n-k),y=sample(n-14+k);
+                i+=(int32_t(x.i)+y.i)*half[k];
+                q+=(int32_t(x.q)+y.q)*half[k];
             }
-            i=round_q15(i);q=round_q15(q);
-            if(i<=-128||i>=127||q<=-128||q>=127){out={};out.clipped=true;return out;}
-            const uint32_t power=static_cast<uint32_t>(i*i+q*q);
-            const uint32_t env=envelope_q4(power);
-            total+=power;env_sum+=env;env2_sum+=env*env;
-            rf_sum+=power;
-            if(++rf_count==16u){
-                const uint32_t mean=(rf_sum+8u)/16u;
-                if(mean>out.rf_peak)out.rf_peak=static_cast<uint16_t>(mean);
-                rf_sum=0;rf_count=0;
-            }
-            if(detector.push({static_cast<int8_t>(i),static_cast<int8_t>(q)},level)){
-                ++out.hits;out.sum+=level.sum;
-                if(level.sum>out.peak)out.peak=level.sum;
-            }
+            if(!a.push(round_q15(i),round_q15(q)))return clipped_capture();
         }
-        constexpr uint64_t denom=uint64_t(width)*width;
-        const uint64_t var=uint64_t(width)*env2_sum-uint64_t(env_sum)*env_sum;
-        const auto act=static_cast<uint32_t>((var+denom/2u)/denom);
-        if(act>out.act_q8)out.act_q8=act;
+        a.finish_window();
     }
-    constexpr unsigned count=width*blocks;
-    out.avg_q8=static_cast<uint32_t>((uint64_t(total)*256u+count/2u)/count);
-    return out;
+    return a.finish();
 }
 }} // namespace neptun::bt
