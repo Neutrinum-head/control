@@ -171,6 +171,29 @@ int main(){
     ns::Store both_bad;active=profile(loaded,1);
     assert(both_bad.load(active,scratch)&&both_bad.recovery_pending()&&!both_bad.save(active,scratch));
     assert(files[0].size()==1&&files[1].size()==1&&files[22]==old);
+    // Every legacy A/B filename must resolve to the same bank, including
+    // bank 10 (legacy 'A'), and migration must leave the source untouched.
+    for(unsigned bank_index=0;bank_index<10;++bank_index){
+        for(unsigned slot=0;slot<2;++slot){
+            reset();
+            const unsigned source=22+2*bank_index+slot;
+            exists[source]=true;files[source]=old;
+            ns::Store migrate_bank;active=profile(loaded,1);
+            const bool loaded_ok=bank_index?migrate_bank.select(bank_index,active,scratch):migrate_bank.load(active,scratch);
+            assert(loaded_ok&&active.count==1&&active.revision==1);
+            assert(exists[2*bank_index]&&files[2*bank_index]==old&&files[source]==old);
+            ++active.revision;assert(migrate_bank.save(active,scratch));
+            assert(exists[2*bank_index+1]&&files[source]==old);
+        }
+    }
+    for(unsigned slot=0;slot<2;++slot){
+        reset();exists[42+slot]=true;files[42+slot]=config_old;
+        ns::Store migrate_general;ns::General g2{};
+        assert(migrate_general.load_general(g2)&&g2.bank==9&&files[42+slot]==config_old);
+        g2.bank=1;assert(migrate_general.save_general(g2)&&exists[21]);
+        assert(files[42+slot]==config_old);
+    }
+    std::puts("A09_SHARED_PATH_AB_HOST_PASS profiles=20 general=2");
     reset();mkdir_fail=true;ns::Store no_dir;active=profile(loaded,1);
     assert(no_dir.recovery_pending()&&!no_dir.load(active,scratch)&&!no_dir.save(p,scratch));
     std::puts("A09_DIRECTORY_MIGRATION_HOST_PASS");
