@@ -6,6 +6,16 @@
 using namespace neptun_scan;
 int main(){
     unsigned cases=0;
+    constexpr uint32_t budget=12500; // 200 MHz, 62.5 us
+    assert(copy_window(100000,99999,7,budget));
+    assert(copy_window(100000,87501,7,budget));
+    assert(!copy_window(100000,87500,7,budget));
+    assert(!copy_window(100000,100000,7,budget));
+    assert(!copy_window(100,199900,7,budget));
+    assert(!copy_window(100000,99999,0x10007,budget));
+    assert(!copy_window(100000,99999,5,budget));
+    assert(!copy_window(100000,99999,3,budget));
+    std::puts("F4-F2 SysTick bounded copy guard HOST PASS");
     for(unsigned n:{1u,2u,4u,8u})for(unsigned m:{1u,2u,4u,8u}){
         Scheduler s;Token a{},b{};
         assert(s.start(1));assert(!s.start(2));assert(!s.arm(2,1,n));assert(!s.arm(1,2,n));

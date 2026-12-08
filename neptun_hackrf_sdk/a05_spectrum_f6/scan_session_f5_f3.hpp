@@ -6,6 +6,11 @@
 // All events are serialized by its owner. Hardware observations and barriers
 // belong to the adapter; this class never claims DMA has stopped on its own.
 namespace neptun_scan {
+// SysTick runs at core clock, 1 kHz. Reject any wrap, stopped counter,
+// changed clock configuration or copy taking >=1/16 tick (62.5 us).
+constexpr bool copy_window(uint32_t before,uint32_t after,uint32_t ctrl,uint32_t budget){
+    return (ctrl&0x10007u)==7u&&before>after&&before-after<budget;
+}
 enum class Phase:uint8_t {Idle,Running,Stopping,Fault};
 enum class State:uint8_t {Free,Copying,Ready,Dsp};
 struct Token {

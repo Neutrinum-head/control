@@ -3,35 +3,28 @@
 // No circular DMA is active for CSV, calibration or narrow acquisition.
 #pragma once
 #include "rx_stream_f5.hpp"
+#include "scan_session_f5_f3.hpp"
 #include <cstring>
 namespace neptun_rx { namespace ring {
 alignas(4) static baseband::sample_t raw[2][capture_samples];
 alignas(4) static dma_hw::channel::LLI lli[2];
-static bool running=false,clock_owned=false;
-static uint32_t old_demcr=0,old_dwt=0,copy_budget=0;
+static bool running=false;
+static uint32_t copy_budget=0;
 static volatile bool fault_irq=false;
 // Failure reason for the current capture, separate from physical STOP ACK.
 static uint8_t diagnostic=0;
 static void fault(){fault_irq=true;}
-// DWT guard prevents an unseen complete LLI wrap during memcpy. Wide LIVE
-// has 20 MS/s, 102.4 us per raw block. SysTick is 1 kHz at core clock.
-// Use at most 1/32 of one tick (31.25 us), not a guessed CPU MHz value.
+// SysTick is already configured by pinned HAL for core-clock 1 kHz.
+// Read only CTRL/VAL/LOAD (CTRL read clears COUNTFLAG, not the IRQ).
+// 1/16 tick = 62.5 us < a 102.4 us DMA block at 20 MS/s.
+// Reject zero/expired time and every SysTick wrap, so an unseen LLI wrap
+// cannot validate stale/mixed samples. Never reconfigure the OS timer.
 static bool clock_start(){
-    if((SysTick->CTRL&5u)!=5u||SysTick->LOAD<32000u)return false;
-    old_demcr=CoreDebug->DEMCR;old_dwt=DWT->CTRL;
-    CoreDebug->DEMCR=old_demcr|(1u<<24);
-    DWT->CTRL=old_dwt|1u;
-    clock_owned=true;copy_budget=(SysTick->LOAD+1u)/32u;
-    const auto a=DWT->CYCCNT;
+    if((SysTick->CTRL&7u)!=7u||SysTick->LOAD<32000u)return false;
+    copy_budget=(SysTick->LOAD+1u)/16u;
+    const auto a=SysTick->VAL;
     asm volatile("dsb\n isb\n nop\n nop" ::: "memory");
-    return DWT->CYCCNT!=a;
-}
-static void clock_stop(){
-    if(clock_owned){
-        DWT->CTRL=(DWT->CTRL&~1u)|(old_dwt&1u);
-        CoreDebug->DEMCR=(CoreDebug->DEMCR&~(1u<<24))|(old_demcr&(1u<<24));
-        clock_owned=false;
-    }
+    return SysTick->VAL!=a;
 }
 static CaptureStatus start(){
     diagnostic=6;
@@ -43,7 +36,7 @@ static CaptureStatus start(){
     sgpio.configure(baseband::Direction::Receive);sgpio.streaming_disable();
     asm volatile("dsb" ::: "memory");
     if(!disable_asserted())return gate_fault();
-    if(!clock_start()){diagnostic=1;clock_stop();return CaptureStatus::NoData;}
+    if(!clock_start()){diagnostic=1;return CaptureStatus::NoData;}
     // Only error interrupts: no 9.8 kHz terminal-count event storm.
     constexpr dma_hw::channel::Control control{1024,0,0,2,2,0,1,0,1,0,0,0,0};
     constexpr dma_hw::channel::Config config{
@@ -85,7 +78,8 @@ static CaptureStatus copy(baseband::sample_t* out,unsigned count,unsigned timeou
         prev=pos;if(fresh<2)++fresh;
         if(fresh<2)continue;
         chSysLock();
-        const auto before=DWT->CYCCNT;
+        (void)SysTick->CTRL; // clear previous COUNTFLAG inside the lock
+        const auto before=SysTick->VAL;
         const int slot=position();
         if(slot==pos){
             asm volatile("dmb" ::: "memory");
@@ -93,12 +87,16 @@ static CaptureStatus copy(baseband::sample_t* out,unsigned count,unsigned timeou
             asm volatile("dmb" ::: "memory");
         }
         const int after=position();
-        const auto elapsed=DWT->CYCCNT-before;
-        const bool coherent=slot==pos&&after==slot&&elapsed>0&&elapsed<copy_budget&&
-            !fault_irq&&!(LPC_GPDMA->INTERRSTAT&channel_mask)&&channel.is_enabled();
+        const auto end_tick=SysTick->VAL;
+        const auto ctrl=SysTick->CTRL;
+        const bool dma_error=fault_irq||(LPC_GPDMA->INTERRSTAT&channel_mask);
+        const bool enabled=channel.is_enabled();
+        const bool coherent=slot==pos&&after==slot&&neptun_scan::copy_window(before,end_tick,ctrl,copy_budget)&&!dma_error&&enabled;
         chSysUnlock();
         if(coherent){diagnostic=0;return CaptureStatus::Complete;}
-        diagnostic=(slot!=pos||after!=slot)?3:4;
+        if(dma_error){diagnostic=5;return CaptureStatus::DmaError;}
+        if(!enabled||slot<0||after<0){diagnostic=6;ownership_fault=true;return CaptureStatus::OwnershipFault;}
+        diagnostic=(slot!=pos||after!=slot)?3:(before==end_tick?8:4);
         // Drop uncertain data. The DSP scheduler never sees a rejected copy.
     }
     return CaptureStatus::NoData;
@@ -114,7 +112,7 @@ static bool stop(){
     const bool quiet=dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&disable_asserted();
     channel.set_handlers(nullptr,nullptr);channel.clear_interrupts();
     asm volatile("dsb" ::: "memory");chSysUnlock();
-    clock_stop();if(!quiet){ownership_fault=true;return false;}
+    if(!quiet){ownership_fault=true;return false;}
     running=false;return !ownership_fault;
 }
 } }

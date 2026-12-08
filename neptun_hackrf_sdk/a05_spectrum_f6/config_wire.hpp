@@ -99,7 +99,7 @@ inline void ring_diag_publish(volatile uint8_t* b,uint32_t id,uint8_t reason){
 inline uint8_t ring_diag_read(const volatile uint8_t* b,uint32_t id){
     auto p=b+ring_diag_offset;if(!id||p[0]!=0xd4)return 0;
     neptun_spectrum::barrier();const uint8_t v=p[1];
-    const bool ok=v<=6&&p[2]==uint8_t(~v)&&p[3]==0&&neptun_spectrum::get32(p+4)==id&&neptun_spectrum::get32(p+8)==~id;
+    const bool ok=(v<=6||v==8)&&p[2]==uint8_t(~v)&&p[3]==0&&neptun_spectrum::get32(p+4)==id&&neptun_spectrum::get32(p+8)==~id;
     neptun_spectrum::barrier();return ok&&p[0]==0xd4?v:0;
 }
 struct Prefetch {

@@ -122,7 +122,7 @@ int main(){
      assert(neptun_target::acquire(ws,work,power,bins,q,[&](unsigned i){assert(i>=first&&i<2048);lo=std::min(lo,i);hi=std::max(hi,i);return sample(i);},transform,[](){return true;}));
      assert(lo==first&&hi==2047&&std::equal(bins,bins+size(q),copy));
  }
- for(uint8_t reason=0;reason<=6;++reason){
+ for(uint8_t reason:{0u,1u,2u,3u,4u,5u,6u,8u}){
      ring_diag_publish(wire,42,reason);assert(ring_diag_read(wire,42)==reason&&!ring_diag_read(wire,43));
      wire[ring_diag_offset+2]^=1;assert(!ring_diag_read(wire,42));wire[ring_diag_offset+2]^=1;
      wire[ring_diag_offset+8]^=1;assert(!ring_diag_read(wire,42));wire[ring_diag_offset+8]^=1;

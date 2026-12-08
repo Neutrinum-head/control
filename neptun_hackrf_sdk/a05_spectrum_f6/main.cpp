@@ -211,7 +211,8 @@ public:
     }
     void paint_live(Painter& p,const Rect& r){
         const int ox=r.left(),oy=r.top();
-        const unsigned diagnostics=1u+unsigned(messages_[0][0]!=0)+unsigned(messages_[1][0]!=0);
+        const bool rx_fault=neptun_a05::rx_fault_message(messages_[0]);
+        const unsigned diagnostics=1u+neptun_a05::plot_message_rows(messages_[0],messages_[1]);
         const unsigned delta_rows=((markers_.mode&6)==6)+((markers_.mode&24)==24);
         const int x=ox+26,top=oy+50+int(delta_rows+diagnostics)*16,h=r.height()-(top-oy)-66;
         if(r.width()!=232||h<16||h>int(neptun_a05::plot_max_height))return;
@@ -231,7 +232,8 @@ public:
         const bool have_second=(markers_.mode&4)&&neptun_a05::marker_sample(columns_,b,markers_.b_hz*neptun_module::units,step,second);
         const bool found=have_ap||have_first||have_second;
         if(!have_ap){if(have_first)peak=first;else if(have_second)peak=second;}
-        if(found){
+        if(rx_fault)cached_line(p,5,ox+1,oy+32,231,yellow,local_view(messages_[0]),full);
+        else if(found){
             char pk[]="PK 0000.000M -00dBFS";
             neptun_measure::format_full_peak(marker_khz((uint64_t(peak.sample.frequency)+1024u)>>11u),peak.sample.level,pk);
             if(have_ap){pk[0]='A';pk[1]='P';}else{pk[0]='M';pk[1]=have_first?'1':'2';}
@@ -253,7 +255,7 @@ public:
         const unsigned horizontal=(markers_.mode&8)?neptun_a05::plot_y(unsigned(80+markers_.level),depth,unsigned(h)):neptun_a05::no_row;
         const unsigned horizontal2=(markers_.mode&16)?neptun_a05::plot_y(unsigned(80+markers_.level2),depth,unsigned(h)):neptun_a05::no_row;
         const Style green{style().font,Color::black(),Color::green()};
-        cached_line(p,4,ox+1,oy+48,231,green,local_view(messages_[2][0]?messages_[2]:"SWT -- RATE --"),full);
+        cached_line(p,4,ox+1,oy+48,231,rx_fault?yellow:green,local_view(rx_fault?messages_[1]:messages_[2][0]?messages_[2]:"SWT -- RATE --"),full);
         unsigned detail_y=oy+64;
         if((markers_.mode&6)==6){
             neptun_core::Delta delta{};
@@ -276,7 +278,7 @@ public:
         }
         int message_y=detail_y;
         unsigned message_slot=0;
-        for(unsigned i=0;i<2;++i)if(messages_[i][0]){
+        for(unsigned i=0;i<2&&!rx_fault;++i)if(messages_[i][0]){
             cached_line(p,message_slot++,ox+1,message_y,231,yellow,local_view(messages_[i]),full);message_y+=16;
         }
         const bool dense=uint64_t(channel_.stop_khz-channel_.start_khz)*2048000u>=uint64_t(step)*live_width;
