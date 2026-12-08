@@ -152,17 +152,10 @@ private:
         next.sequence=sequence_;next.end_us=end_us_;
         next.background_ready=background_.power()>0;
         next.guard_frozen=reference_.frozen();
-        // AUTO absolute level is independent of its relative display and
-        // tone. MANUAL/GUARD require identical LED cells; retain exact
-        // binary64 whenever audio consumes the continuous dB value.
-        bool fast_avg=false;
-        if constexpr(!MayBeContinuous){
-            const bool relative=settings_.mode==Mode::Auto;
-            if(relative||!settings_.audio)
-                fast_avg=finite_avg_fp32(avg_,relative?nullptr:&settings_.avg_scale,next.avg,next.avg_bar);
-        }
-        if(!fast_avg)next.avg=compact_math::dbfs(avg_);
-        next.act=compact_math::dbfs(peak_.value().value*peak_.value().value);
+        // Keep the last statically qualified native conversion until
+        // the FP32 candidate fits the protected shared image budget.
+        // The candidate and its independent HOST/UBSan tests are retained.
+        next.avg=compact_math::dbfs(avg_);next.act=compact_math::dbfs(peak_.value().value*peak_.value().value);
         next.display_avg=next.avg;
         if(settings_.mode==Mode::Auto) {
             // Relative scale is not silently substituted before learning.
@@ -177,8 +170,7 @@ private:
             next.avg_bar=led(next.display_avg,settings_.avg_scale,previous_avg);
             next.act_bar=led(next.act,settings_.act_scale,previous_act);
         }else{
-            if(!fast_avg||settings_.mode==Mode::Auto)
-                next.avg_bar=led_configured(next.display_avg,settings_.avg_scale);
+            next.avg_bar=led_configured(next.display_avg,settings_.avg_scale);
             next.act_bar=led_configured(next.act,settings_.act_scale);
         }
         if(settings_.audio){
