@@ -21,7 +21,7 @@ int main(){
         acc.finish_window();
         const auto m=acc.finish();
         assert(!m.hits&&!m.clipped&&m.avg_q8==153600u&&m.act_q8==102400u&&m.rf_peak==1600u);
-        assert(acc.count==64u&&acc.window_count==0u);
+        assert(acc.count==64u&&acc.window_count==0u&&m.valid_samples==64u&&m.power_sum==38400u);
         assert(!acc.push(127,0));
     }
     // Existing detector entry point and shared-power entry point are equivalent.
@@ -37,7 +37,7 @@ int main(){
         }
     }
     auto measure=[&](){return capture_level(workspace,[&](unsigned n){return data[n];});};
-    auto r=measure();assert(!r.hits&&!r.clipped&&!r.rf_peak&&!r.avg_q8&&!r.act_q8);
+    auto r=measure();assert(!r.hits&&!r.clipped&&!r.rf_peak&&!r.avg_q8&&!r.act_q8&&r.valid_samples==398u&&!r.power_sum);
     const uint64_t pattern=(UINT64_C(0x8E89BED6)<<8)|0xAA;
     double phase=0;
     for(unsigned n=0;n<raw_samples;++n){
@@ -59,7 +59,7 @@ int main(){
     r=measure();assert(!r.hits&&!r.clipped);
     // Unmodulated in-band energy is visible but is not a BLE sync.
     for(auto& x:data)x={40,0};
-    r=measure();assert(!r.hits&&!r.clipped&&r.rf_peak>=1500u&&r.rf_peak<=1700u&&r.avg_q8==409600u&&!r.act_q8);
+    r=measure();assert(!r.hits&&!r.clipped&&r.rf_peak>=1500u&&r.rf_peak<=1700u&&r.avg_q8==409600u&&!r.act_q8&&r.valid_samples==398u&&r.power_sum==636800u);
     for(unsigned n=0;n<raw_samples;++n)data[n]={static_cast<int8_t>(n<raw_samples/2?0:40),0};
     r=measure();assert(!r.hits&&!r.clipped&&r.avg_q8>0&&r.act_q8>0);
     assert(r.avg_q8<409600u&&r.act_q8<r.avg_q8);
@@ -67,7 +67,7 @@ int main(){
     for(auto& x:data)x={0,0};
     r=native();assert(!r.hits&&!r.clipped&&!r.avg_q8&&!r.act_q8&&!r.rf_peak);
     for(auto& x:data)x={40,0};
-    r=native();assert(!r.hits&&!r.clipped&&r.avg_q8==409600u&&!r.act_q8&&r.rf_peak==1600u);
+    r=native();assert(!r.hits&&!r.clipped&&r.avg_q8==409600u&&!r.act_q8&&r.rf_peak==1600u&&r.valid_samples==2034u&&r.power_sum==3254400u);
     for(unsigned n=0;n<raw_samples;++n)data[n]={static_cast<int8_t>(n<180?0:40),0};
     r=native();assert(!r.hits&&!r.clipped&&r.avg_q8>0&&r.act_q8>0);
     phase=0;
@@ -82,25 +82,32 @@ int main(){
     uint8_t buf[512]{};
     neptun_bt_wire::Result out{};
     assert(!neptun_bt_wire::read(buf,1,out));
-    assert(neptun_bt_wire::publish(buf,{1,1,560000,560000,false,3600,921600,1000}));
-    assert(neptun_bt_wire::read(buf,1,out)&&out.sum==560000&&out.hits==1&&out.rf_peak==3600&&out.avg_q8==921600&&out.act_q8==1000);
+    assert(neptun_bt_wire::publish(buf,{1,1,560000,560000,false,3600,921600,1000,398,1432800}));
+    assert(neptun_bt_wire::read(buf,1,out)&&out.sum==560000&&out.hits==1&&out.rf_peak==3600&&out.avg_q8==921600&&out.act_q8==1000&&out.valid_samples==398&&out.power_sum==1432800);
     assert(!neptun_bt_wire::read(buf,2,out));
     buf[neptun_bt_wire::offset+12]^=1;
     assert(!neptun_bt_wire::read(buf,1,out));
     assert(!neptun_bt_wire::publish(buf,{2,0,1,0,false}));
     assert(!neptun_bt_wire::publish(buf,{2,0,0,0,true,1}));
-    assert(neptun_bt_wire::publish(buf,{2,0,0,0,false,1600}));
+    assert(neptun_bt_wire::publish(buf,{2,0,0,0,false,1600,409600,0,398,636800}));
     assert(neptun_bt_wire::read(buf,2,out)&&out.rf_peak==1600&&!out.hits);
     buf[neptun_bt_wire::offset+21]^=1;
     assert(!neptun_bt_wire::read(buf,2,out));
     assert(!neptun_bt_wire::publish(buf,{2,0,0,0,true,0,1,0}));
     assert(!neptun_bt_wire::publish(buf,{2,0,0,0,false,0,8388609u,0}));
-    assert(neptun_bt_wire::publish(buf,{2,0,0,0,false,1600,409600,0}));
+    assert(neptun_bt_wire::publish(buf,{2,0,0,0,false,1600,409600,0,398,636800}));
     buf[neptun_bt_wire::offset+24]^=1;assert(!neptun_bt_wire::read(buf,2,out));
     assert(neptun_bt_wire::publish(buf,{2,0,0,0,true}));
     assert(neptun_bt_wire::read(buf,2,out)&&out.clipped);
-    assert(neptun_bt_wire::publish(buf,{3,12,12000,1000,false}));
+    assert(neptun_bt_wire::publish(buf,{3,12,12000,1000,false,1000,256000,0,2034,2034000}));
     assert(neptun_bt_wire::read(buf,3,out)&&out.hits==12);
-    assert(!neptun_bt_wire::publish(buf,{3,13,13000,1000,false}));
+    assert(!neptun_bt_wire::publish(buf,{3,13,13000,1000,false,1000,256000,0,2034,2034000}));
+    assert(!neptun_bt_wire::publish(buf,{4,0,0,0,false,1600,409600,0,399,638400}));
+    assert(!neptun_bt_wire::publish(buf,{4,0,0,0,false,1600,409601,0,398,636800}));
+    assert(!neptun_bt_wire::publish(buf,{4,0,0,0,true,0,0,0,398,0}));
+    assert(neptun_bt_wire::publish(buf,{4,0,0,0,false,1600,409600,0,398,636800}));
+    buf[neptun_bt_wire::offset+36]^=1;assert(!neptun_bt_wire::read(buf,4,out));
+    assert(neptun_bt_wire::publish(buf,{4,0,0,0,false,0,0,0,2034,0}));
+    assert(neptun_bt_wire::read(buf,4,out)&&out.valid_samples==2034&&!out.power_sum);
     std::puts("BT04A_CAPTURE_WIRE_HOST_PASS");
 }
