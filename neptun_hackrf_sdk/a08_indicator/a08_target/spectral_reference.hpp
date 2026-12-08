@@ -4,6 +4,7 @@
 // scratch space. No radio ownership, retune, extra capture or FFT copy.
 #include "../../a04_f6/windowed_spectrum.hpp"
 #include "rf_observation.hpp"
+#include "compact_math.hpp"
 namespace neptun_indicator::spectral_reference {
 namespace an=adaptive_noise;
 struct Selection {
@@ -33,6 +34,26 @@ inline bool select(uint32_t rate,uint32_t usable,int32_t channel_lo,int32_t chan
         }
     }
     return l>=3&&r>=3;
+}
+// Spectral-only candidate: quantize to the existing 0.1 dB cell format.
+// Guard the range endpoints and half-integer rounding boundaries with
+// the binary64 reference. The 0.002 db10 guard is subject to numerical
+// qualification; this function is not yet called by physical RX.
+inline bool convert_power(float p,int16_t& out){
+    if(!(p>0)||!std::isfinite(p))return false;
+    float db;
+    if(compact_math::fp32::power_db10(p,db)){
+        constexpr float guard=0.002f;
+        if(db<-2000.0f-guard||db>100.0f+guard)return false;
+        const int q=int(db+(db>=0?0.5f:-0.5f));
+        const float distance=std::abs(db-float(q));
+        if(db>-2000.0f+guard&&db<100.0f-guard&&distance<0.5f-guard){
+            out=int16_t(q);return true;
+        }
+    }
+    const double exact=100*compact_math::log10(double(p));
+    if(exact<-2000||exact>100)return false;
+    out=int16_t(exact+(exact>=0?0.5:-0.5));return true;
 }
 // Hann coefficients in existing SPECTRUM are scaled to coherent gain 1.
 // For white noise, per-bin power / (1.5*Fs/256) is density, dBFS/Hz

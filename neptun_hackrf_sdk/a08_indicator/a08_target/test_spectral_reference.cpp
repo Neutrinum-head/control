@@ -67,5 +67,59 @@ int main(){
     assert(ro::apply(g,a,b,-347,delta)&&delta==-267);
     b.rails=1;assert(!ro::apply(g,a,b,-347,delta));
     b.rails=0;b.context.response_id=2;assert(!ro::apply(g,a,b,-347,delta));
+    // Independent libm reference; do not substitute the candidate into
+    // the original transform test until the result is checked.
+    unsigned cases=0,logs=0;
+    double max_db10=0,max_relative=0;
+    auto compare=[&](float x){
+        int16_t a=12345,b=12345;
+        const bool ref=convert(x,a),got=sr::convert_power(x,b);
+        assert(ref==got&&(!ref||a==b));
+        float approx;
+        if(neptun_indicator::compact_math::fp32::power_db10(x,approx)){
+            const double error=std::abs(double(approx)-100*std::log10(double(x)));
+            max_db10=std::max(max_db10,error);
+            // Across the entire normal binary32 domain, not only RF range.
+            assert(error<0.002);++logs;
+        }
+        ++cases;
+    };
+    for(int k=-2001;k<=101;++k){
+        for(double boundary:{double(k),double(k)+0.5}){
+            const float center=float(std::pow(10.0,boundary/100));
+            float lo=center,hi=center;
+            compare(center);
+            for(unsigned i=0;i<32;++i){
+                lo=std::nextafter(lo,0.0f);
+                hi=std::nextafter(hi,std::numeric_limits<float>::infinity());
+                compare(lo);compare(hi);
+            }
+        }
+    }
+    uint32_t random=0x12345678u;
+    for(unsigned i=0;i<262144;++i){
+        random^=random<<13;random^=random>>17;random^=random<<5;
+        compare(neptun_indicator::compact_math::fp32::number(random));
+    }
+    for(float x:{0.0f,-0.0f,1.0f,10.0f,std::numeric_limits<float>::denorm_min(),
+                 std::numeric_limits<float>::min(),std::numeric_limits<float>::max(),
+                 std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN()})compare(x);
+    for(unsigned i=0;i<=131072;++i){
+        const float x=-16.0f*float(i)/131072;
+        float y;
+        assert(neptun_indicator::compact_math::fp32::release_exp(x,y));
+        const double reference=std::exp(double(x));
+        const double relative=std::abs(double(y)/reference-1.0);
+        max_relative=std::max(max_relative,relative);
+        assert(relative<2e-6);
+    }
+    float ignored;
+    assert(!neptun_indicator::compact_math::fp32::release_exp(-17,ignored));
+    assert(!neptun_indicator::compact_math::fp32::release_exp(1,ignored));
+    assert(!neptun_indicator::compact_math::fp32::release_exp(std::numeric_limits<float>::quiet_NaN(),ignored));
+    auto candidate=sr::density(p,s,20000000,true,sr::convert_power);
+    auto reference=sr::density(p,s,20000000,true,convert);
+    assert(candidate.status==reference.status&&candidate.density==reference.density);
+    std::printf("A09_FP32_SPECTRAL_LOG_EXP_HOST_PASS cells=%u log=%u max_db10=%.9g exp=131073 max_relative=%.9g\n",cases,logs,max_db10,max_relative);
     std::printf("A09_SHARED_RF_REFERENCE_HOST_PASS reads=%u density=%d expected=%.1f\n",reads,measured.density,expected);
 }

@@ -129,6 +129,37 @@ NEPTUN_MATH_SHARED inline double sqrt_uint_restoring(uint64_t n){
     return number((uint64_t(e/2+1023u)<<52)+(root-0x0010000000000000ULL));
 }
 #undef NEPTUN_MATH_SHARED
+// Candidate FP32 kernels for bounded DSP domains. Neither replaces the
+// existing binary64 state math. M4 FPU executes ordinary float operations;
+// there is no native LOG/EXP instruction. Keep explicit domain checks.
+namespace fp32 {
+static_assert(sizeof(float)==4&&std::numeric_limits<float>::is_iec559,"binary32 required");
+inline uint32_t bits(float x){uint32_t u;std::memcpy(&u,&x,4);return u;}
+inline float number(uint32_t u){float x;std::memcpy(&x,&u,4);return x;}
+inline bool power_db10(float p,float& out){
+    const uint32_t u=bits(p);
+    const unsigned exponent=(u>>23)&255u;
+    if(u>>31||!exponent||exponent==255)return false;
+    int e=int(exponent)-127;
+    float m=number((u&0x7fffffu)|0x3f800000u);
+    if(m>1.41421356237f){m*=0.5f;++e;}
+    const float t=(m-1.0f)/(m+1.0f),z=t*t;
+    const float ln=2.0f*t*(1.0f+z*(1.0f/3.0f+z*(1.0f/5.0f+z*(1.0f/7.0f+z/9.0f))));
+    out=float(e)*30.1029995664f+ln*43.4294481903f;
+    return true;
+}
+// Bounded negative exponential used by future release/smoothing kernels.
+// Outside [-16,0] the caller must retain the general binary64 path.
+inline bool release_exp(float x,float& out){
+    if(!(x>=-16.0f&&x<=0.0f))return false;
+    const int k=int(x*1.44269504089f-0.5f);
+    // Split ln(2) to reduce cancellation in range reduction.
+    const float r=(x-float(k)*0.693145751953125f)-float(k)*1.42860676533e-6f;
+    const float p=1.0f+r*(1.0f+r*(0.5f+r*(1.0f/6.0f+r*(1.0f/24.0f+r*(1.0f/120.0f+r/720.0f)))));
+    out=p*number(uint32_t(k+127)<<23);
+    return true;
+}
+}
 inline Level dbfs(double p){
     if(!settings_validation::nonnegative(p))return {};
     return {true,(bits(p)&0x7fffffffffffffffULL)==0?-std::numeric_limits<double>::infinity():10*compact_math::log10(p/full_scale_power)};
