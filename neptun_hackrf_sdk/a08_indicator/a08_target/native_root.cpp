@@ -296,7 +296,14 @@ private:
         const auto g=applied_gain(j);
         if(rx.lna()!=g.lna)rx.set_lna(g.lna);
         if(rx.vga()!=g.vga)rx.set_vga(g.vga);
-        if(uint64_t(rx.target_frequency())!=center)rx.set_target_frequency(center);
+        if(uint64_t(rx.target_frequency())!=center){
+            // SPECTRUM F4-F3 uses this scoped stock switch with finite DMA.
+            // Do not alter INDICATOR's configured settle or filter width.
+            const bool fast=rate==20000000u;
+            if(fast)radio::set_fast_retune(true);
+            rx.set_target_frequency(center);
+            if(fast)radio::set_fast_retune(false);
+        }
         if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate){fail_live();return;}
         tuned_slice_=slice;tuned_center_=center;tuned_rate_=rate;
         tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();
