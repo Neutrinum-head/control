@@ -69,5 +69,41 @@ int main(){
         assert(t.complete()&&u.complete());
         for(unsigned k=0;k<205;++k)assert(x[k].valid==y[k].valid&&x[k].level==y[k].level&&x[k].generation==y[k].generation&&x[k].frequency==y[k].frequency);
     }
+    // Compare every progressively committed column, including stale columns
+    // from the previous pass, equal maxima, floor and rejected tiles.
+    unsigned checked=0;
+    for(unsigned fft:{256u,512u,1024u,2048u})
+    for(uint64_t span:{1ull,20000000ull,21000000ull,50000000ull,1000000000ull,5000000000ull,7099000000ull})
+    for(unsigned width:{1u,205u}){
+        neptun_module::Grid a;legacy_module::Grid b;
+        const int64_t lo=1000000,hi=lo+span;
+        assert(a.configure(lo,hi,7100000000LL,20000000,fft,15000000));
+        assert(b.configure(lo,hi,7100000000LL,20000000,fft,15000000));
+        neptun_module::Column x[205];legacy_module::Column y[205];
+        neptun_module::Trace t;legacy_module::Trace u;
+        assert(t.configure(a,x,width)&&u.configure(b,y,width));
+        auto equal=[&](){
+            assert(t.complete()==u.complete()&&t.collecting()==u.collecting()&&t.generation()==u.generation());
+            for(unsigned k=0;k<width;++k){
+                assert(x[k].valid==y[k].valid&&x[k].level==y[k].level&&x[k].generation==y[k].generation&&x[k].frequency==y[k].frequency);
+                ++checked;
+            }
+        };
+        uint8_t values[2048]{};
+        for(unsigned pass=0;pass<2;++pass){
+            assert(t.begin_pass()&&u.begin_pass());
+            for(uint64_t j=0;j<a.count();++j){
+                for(unsigned k=0;k<fft;++k)values[k]=uint8_t(pass?rand()%81:(k/16)%5);
+                if(j==0){
+                    const auto saved=values[fft-1];values[fft-1]=81;
+                    assert(!t.accept(j,values,fft)&&!u.accept(j,values,fft));equal();
+                    values[fft-1]=saved;
+                }
+                assert(t.accept(j,values,fft)&&u.accept(j,values,fft));equal();
+            }
+            assert(t.complete()&&u.complete());
+        }
+    }
+    std::cout<<"F4-F6 grouped exact raster progressive PASS: "<<checked<<" column comparisons\n";
     std::cout<<"F6 SHARED CONTROL AND GEOMETRY DIFFERENTIAL PASS\n";
 }

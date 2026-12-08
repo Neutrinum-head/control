@@ -103,16 +103,38 @@ public:
            !values||count!=grid_.fft())return false;
         // Reject a bad frame before changing any visible column.
         for(size_t i=0;i<count;++i)if(values[i]>80)return false;
-        const uint64_t span=uint64_t(grid_.high()-grid_.low());
-        for(unsigned k=t.first;k<t.end;++k){
-            const Frequency hz=grid_.bin(t,k);
-            const uint64_t scaled=uint64_t(hz-grid_.low())*width_;
-            size_t target=cursor_;
-            while(target+1<width_&&scaled>=span*(target+1))++target;
-            commit_until(target);
-            const uint8_t level=values[k];
-            if(!pending_.valid||level>pending_.level){
-                pending_.frequency=hz;pending_.level=level;pending_.valid=true;
+        const Frequency low=grid_.low();
+        const uint64_t span=uint64_t(grid_.high()-low);
+        // A whole monotonic run of bins maps to one column. Compute its
+        // boundary once, then find the first maximum using only byte loads.
+        // Preserve the exact half-open mapping, ties and pending column.
+        const auto scaled=[&](unsigned k){return uint64_t(grid_.bin(t,k)-low)*width_;};
+        if(t.first<t.end){
+            const uint64_t last=scaled(t.end-1);
+            for(unsigned k=t.first;k<t.end;){
+                const uint64_t first=scaled(k);
+                size_t target=cursor_;
+                while(target+1<width_&&first>=span*(target+1))++target;
+                commit_until(target);
+                unsigned end=t.end;
+                if(target+1<width_){
+                    const uint64_t boundary=span*(target+1);
+                    if(last>=boundary){
+                        unsigned lo=k+1,hi=end;
+                        while(lo<hi){
+                            const unsigned mid=lo+(hi-lo)/2;
+                            if(scaled(mid)<boundary)lo=mid+1;else hi=mid;
+                        }
+                        end=lo;
+                    }
+                }
+                unsigned peak=k;
+                for(unsigned j=k+1;j<end;++j)if(values[j]>values[peak])peak=j;
+                const uint8_t level=values[peak];
+                if(!pending_.valid||level>pending_.level){
+                    pending_.frequency=grid_.bin(t,peak);pending_.level=level;pending_.valid=true;
+                }
+                k=end;
             }
         }
         ++next_;
