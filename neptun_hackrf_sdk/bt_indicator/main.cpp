@@ -272,7 +272,7 @@ private:
     uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
     bool saved_amp_{false};
     int mode_delta_=0,lna_delta_=0,vga_delta_=0,rate_delta_=0;
-    Text preview_header{{4,0,232,16},"MOD1 20M / L24 V20"};
+    Text preview_header{{4,0,232,16},"MOD1 20M L24 V20"};
     QuietText frame_line{{4,16,232,16},"RX 000000 / SYNC 000000",250u};
     QuietText frequency{{4,32,232,16},"AUTO / ALL 40 CENTERS",100u};
     QuietText status{{4,48,232,16},"RF OFF",100u};
@@ -312,6 +312,7 @@ private:
     void clear_mod(){
         mod_valid_=false;mod_plot.present(neptun_mod::View{});
         mod_title.set("I/Q     dPH/AMP   --");mod_stats.set("CV2 -- K -- R2 --");
+        const auto now=chTimeNow();mod_title.flush(now,true);mod_stats.flush(now,true);
     }
     void show_mod(const neptun_mod::View& v){
         if(!v.count){clear_mod();return;}
@@ -325,7 +326,7 @@ private:
         char stats[]="CV2 000 K 000 R2 000";
         const unsigned vals[3]={v.cv2,v.kurt,v.r1sq};
         for(unsigned j=0;j<3;++j){
-            const unsigned end=j==0?6:j==1?12:18;
+            const unsigned end=j==0?6:j==1?12:19;
             unsigned n=vals[j];
             for(unsigned k=0;k<3;++k){stats[end-k]=char('0'+n%10u);n/=10u;}
         }
