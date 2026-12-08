@@ -114,6 +114,7 @@ int main(){
     for(unsigned n=0;n<2048;++n)ma.push(40,0,1600,640);
     ma.finish(mv);assert(mv.count==2048&&mv.cv2==0&&mv.kurt==100&&mv.r1sq==100);
     assert(neptun_mod::valid(mv));
+    assert((mv.iq[0]>>10)==63u&&(mv.iq[0]&1023u)==(16u*32u+21u)&&!mv.iq[1]);
     assert(neptun_bt_wire::publish_mod(buf,5,mv)&&neptun_bt_wire::read_mod(buf,5,mr));
     assert(mr.count==2048&&mr.kurt==100&&mr.r1sq==100);
     assert(!neptun_bt_wire::read_mod(buf,6,mr));
@@ -126,5 +127,13 @@ int main(){
     ma.reset();
     for(unsigned n=0;n<2048;++n){const int a=n<1024?0:40;ma.push(a,0,uint32_t(a*a),uint32_t(a*16));}
     ma.finish(mv);assert(mv.cv2==100&&mv.kurt==200&&mv.r1sq==100);
+    uint8_t bins[neptun_mod::cells]{};
+    uint16_t sparse[neptun_mod::slots]{};
+    for(unsigned k=0;k<64;++k)bins[k]=1;
+    bins[999]=63;neptun_mod::compact(bins,sparse);
+    unsigned strong=0,used=0;
+    for(unsigned k=0;k<neptun_mod::slots;++k){if(sparse[k])++used;if((sparse[k]&1023u)==999u)++strong;}
+    assert(used==neptun_mod::slots&&strong==1u);
+    mv.iq[1]=mv.iq[0];assert(!neptun_mod::valid(mv));
     std::puts("BT04A_CAPTURE_WIRE_HOST_PASS");
 }

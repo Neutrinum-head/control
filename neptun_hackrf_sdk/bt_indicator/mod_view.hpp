@@ -3,20 +3,37 @@
 #pragma once
 #include <cstdint>
 namespace neptun_mod {
+constexpr unsigned side=32, cells=1024, slots=22;
 struct View {
-    uint8_t iq[32],phase[32];
+    uint16_t iq[slots],phase[slots];
     uint16_t cv2,kurt,r1sq,count;
 };
-inline void mark(uint8_t* bits,unsigned x,unsigned y){
-    const unsigned n=y*16u+x;
-    bits[n/8u]|=uint8_t(1u<<(n%8u));
+inline void mark(uint8_t* bins,unsigned x,unsigned y){
+    auto& c=bins[y*side+x];if(c<63u)++c;
+}
+// Bounded sparse representation: 22 highest saturated counts, ties distributed.
+inline void compact(const uint8_t* bins,uint16_t* out){
+    uint16_t counts[64]{};
+    for(unsigned k=0;k<cells;++k)++counts[bins[k]];
+    unsigned threshold=63,above=0;
+    while(threshold>1u&&above+counts[threshold]<slots){above+=counts[threshold];--threshold;}
+    const unsigned ties=counts[threshold],budget=slots-above;
+    unsigned used=0,acc=0;
+    for(unsigned k=0;k<cells;++k){
+        const unsigned c=bins[k];
+        if(c>threshold)out[used++]=uint16_t((c<<10)|k);
+        else if(c==threshold&&ties){
+            acc+=budget;if(acc>=ties){acc-=ties;out[used++]=uint16_t((c<<10)|k);}
+        }
+    }
+    while(used<slots)out[used++]=0;
 }
 inline unsigned phase_bin(int32_t re,int32_t im){
     const unsigned a=unsigned(re<0?-re:re),b=unsigned(im<0?-im:im);
-    const unsigned q=a+b?4u*b/(a+b):0;
-    const int v=re>=0?int(q):8-int(q);
-    const int x=8+(im<0?-v:v);
-    return unsigned(x>15?15:x);
+    const unsigned q=a+b?8u*b/(a+b):0;
+    const int v=re>=0?int(q):16-int(q);
+    const int x=16+(im<0?-v:v);
+    return unsigned(x>31?31:x);
 }
 inline uint16_t percent(float x,unsigned cap){
     if(!(x>0.0f))return 0;
@@ -24,20 +41,23 @@ inline uint16_t percent(float x,unsigned cap){
     return uint16_t(x*100.0f+0.5f);
 }
 struct Accumulator {
-    View cells{};
+    uint8_t iq_bins[cells]{},phase_bins[cells]{};
     uint32_t count=0,sum_p=0,sum_a=0,pair_p=0,prev_p=0;
     uint64_t sum_p2=0;
     int32_t re_sum=0,im_sum=0,pi=0,pq=0;
-    void reset(){*this=Accumulator{};}
+    void reset(){
+        for(unsigned k=0;k<cells;++k){iq_bins[k]=0;phase_bins[k]=0;}
+        count=sum_p=sum_a=pair_p=prev_p=0;sum_p2=0;re_sum=im_sum=pi=pq=0;
+    }
     void push(int32_t i,int32_t q,uint32_t p,uint32_t env_q4){
         // Bounded by the caller's 2048 signed C8 raw samples.
         ++count;sum_p+=p;sum_a+=env_q4;sum_p2+=uint64_t(p)*p;
         if(p){
-            mark(cells.iq,unsigned(i+128)/16u,unsigned(q+128)/16u);
+            mark(iq_bins,unsigned(i+128)/8u,unsigned(q+128)/8u);
             if(prev_p){
                 const int32_t re=pi*i+pq*q,im=pi*q-pq*i;
-                const unsigned y=env_q4/181u;
-                mark(cells.phase,phase_bin(re,im),y>15?15:y);
+                const unsigned y=env_q4/91u;
+                mark(phase_bins,phase_bin(re,im),y>31?31:y);
                 re_sum+=re;im_sum+=im;pair_p+=prev_p+p;
             }
         }
@@ -46,7 +66,7 @@ struct Accumulator {
     void finish(View& v)const{
         v={};
         if(count!=2048u||!sum_p||!sum_a)return;
-        v=cells;v.count=uint16_t(count);
+        compact(iq_bins,v.iq);compact(phase_bins,v.phase);v.count=uint16_t(count);
         const float p=float(sum_p)/float(count);
         const float a=float(sum_a)/(16.0f*float(count));
         v.cv2=percent(p/(a*a)-1.0f,999);
@@ -59,9 +79,16 @@ struct Accumulator {
     }
 };
 inline bool valid(const View& v){
-    if(v.count==2048u)return v.cv2<=999&&v.kurt<=999&&v.r1sq<=100;
-    if(v.count||v.cv2||v.kurt||v.r1sq)return false;
-    for(unsigned k=0;k<32;++k)if(v.iq[k]||v.phase[k])return false;
+    if(v.count!=2048u&&(v.count||v.cv2||v.kurt||v.r1sq))return false;
+    if(v.cv2>999||v.kurt>999||v.r1sq>100)return false;
+    for(unsigned panel=0;panel<2;++panel){
+        const auto* a=panel?v.phase:v.iq;bool ended=false;
+        for(unsigned k=0;k<slots;++k){
+            const unsigned x=a[k];if(!x){ended=true;continue;}
+            if(ended||!v.count||!(x>>10))return false;
+            for(unsigned j=0;j<k;++j)if((a[j]&1023u)==(x&1023u))return false;
+        }
+    }
     return true;
 }
 } // namespace neptun_mod

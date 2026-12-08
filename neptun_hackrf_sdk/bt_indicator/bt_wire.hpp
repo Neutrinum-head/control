@@ -60,11 +60,11 @@ inline bool read(const volatile uint8_t* b,uint32_t seq,Result& out){
 
 // Separate diagnostic sidecar; original v5 RF result remains unchanged.
 namespace neptun_bt_wire {
-constexpr unsigned mod_offset=offset+bytes,mod_bytes=88;
+constexpr unsigned mod_offset=offset+bytes,mod_bytes=112;
 static_assert(mod_offset+mod_bytes<=neptun_rx_result::offset,"MOD sidecar overlap");
 inline uint32_t mod_checksum(const volatile uint8_t* p){
     uint32_t h=2166136261u;
-    for(unsigned k=1;k<80;++k)h=neptun_spectrum::step(h,p[k]);
+    for(unsigned k=1;k<104;++k)h=neptun_spectrum::step(h,p[k]);
     return h;
 }
 inline void mod_put16(volatile uint8_t* p,uint16_t n){p[0]=uint8_t(n);p[1]=uint8_t(n>>8);}
@@ -72,11 +72,10 @@ inline uint16_t mod_get16(const volatile uint8_t* p){return uint16_t(uint16_t(p[
 inline bool publish_mod(volatile uint8_t* b,uint32_t seq,const neptun_mod::View& v){
     if(!seq||!neptun_mod::valid(v))return false;
     auto p=b+mod_offset;p[0]=1;neptun_spectrum::barrier();
-    p[1]=0x4d;p[2]=1;p[3]=0;neptun_spectrum::put32(p+4,seq);
-    for(unsigned k=0;k<32;++k){p[8+k]=v.iq[k];p[40+k]=v.phase[k];}
-    mod_put16(p+72,v.cv2);mod_put16(p+74,v.kurt);mod_put16(p+76,v.r1sq);mod_put16(p+78,v.count);
-    neptun_spectrum::put32(p+80,mod_checksum(p));
-    neptun_spectrum::put32(p+84,~seq);
+    p[1]=0x4d;p[2]=2;p[3]=0;neptun_spectrum::put32(p+4,seq);
+    for(unsigned k=0;k<neptun_mod::slots;++k){mod_put16(p+8+2*k,v.iq[k]);mod_put16(p+52+2*k,v.phase[k]);}
+    mod_put16(p+96,v.cv2);mod_put16(p+98,v.kurt);mod_put16(p+100,v.r1sq);mod_put16(p+102,v.count);
+    neptun_spectrum::put32(p+104,mod_checksum(p));neptun_spectrum::put32(p+108,~seq);
     neptun_spectrum::barrier();p[0]=neptun_spectrum::token(seq);neptun_spectrum::barrier();
     return true;
 }
@@ -85,10 +84,10 @@ inline bool read_mod(const volatile uint8_t* b,uint32_t seq,neptun_mod::View& v)
     if(!seq||first!=neptun_spectrum::token(seq))return false;
     neptun_spectrum::barrier();
     neptun_mod::View tmp; // all members assigned from the validated wire
-    for(unsigned k=0;k<32;++k){tmp.iq[k]=p[8+k];tmp.phase[k]=p[40+k];}
-    tmp.cv2=mod_get16(p+72);tmp.kurt=mod_get16(p+74);tmp.r1sq=mod_get16(p+76);tmp.count=mod_get16(p+78);
-    const bool ok=p[1]==0x4d&&p[2]==1&&!p[3]&&neptun_spectrum::get32(p+4)==seq&&
-        neptun_spectrum::get32(p+84)==~seq&&neptun_spectrum::get32(p+80)==mod_checksum(p)&&neptun_mod::valid(tmp);
+    for(unsigned k=0;k<neptun_mod::slots;++k){tmp.iq[k]=mod_get16(p+8+2*k);tmp.phase[k]=mod_get16(p+52+2*k);}
+    tmp.cv2=mod_get16(p+96);tmp.kurt=mod_get16(p+98);tmp.r1sq=mod_get16(p+100);tmp.count=mod_get16(p+102);
+    const bool ok=p[1]==0x4d&&p[2]==2&&!p[3]&&neptun_spectrum::get32(p+4)==seq&&
+        neptun_spectrum::get32(p+108)==~seq&&neptun_spectrum::get32(p+104)==mod_checksum(p)&&neptun_mod::valid(tmp);
     neptun_spectrum::barrier();
     if(!ok||p[0]!=first)return false;
     v=tmp;return true;
