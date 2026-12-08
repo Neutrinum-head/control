@@ -129,7 +129,7 @@ inline bool timing_read(const volatile uint8_t* b,uint32_t id,Timing& t){
 struct Profile {
     uint32_t sum[5]{},count{};bool bad=false,valid=false;
     uint16_t latest[6]{};
-    void reset(){for(auto& x:sum)x=0;count=0;bad=false;valid=false;}
+    void reset(){for(auto& x:sum){x=0;}count=0;bad=false;valid=false;}
     void add(uint32_t tune,uint32_t roundtrip,uint32_t accept,const Timing& t,bool ok){
         if(!ok||tune>3000u||roundtrip>3000u||accept>3000u||count>=2048u||t.total>roundtrip+2u){bad=true;return;}
         ++count;sum[0]+=tune;sum[1]+=t.settle;sum[2]+=t.capture;sum[3]+=t.dsp;
@@ -138,7 +138,8 @@ struct Profile {
     void finish(uint32_t paint){
         valid=!bad&&count&&paint<=600000u;
         if(valid)for(unsigned i=0;i<6;++i){const auto v=((i==5?paint:sum[i])*10u+count/2u)/count;latest[i]=uint16_t(v>999?999:v);}
-        for(auto& x:sum)x=0;count=0;bad=false;
+        for(auto& x:sum){x=0;}
+        count=0;bad=false;
     }
 };
 struct Prefetch {
