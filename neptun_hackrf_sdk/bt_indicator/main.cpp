@@ -461,7 +461,8 @@ void M4LabView::sample(){
     uint32_t hits=0,sum=0,batch_peak=0;
     bool clip=false,gap=false,rf_seen=false;
     uint16_t rf_peak=0;
-    uint32_t avg_sum=0,act_peak=0,valid_count=0;
+    uint32_t power_sum=0,act_peak=0,valid_samples=0;
+    static_assert(uint64_t(8u)*2034u*32768u<=UINT32_MAX,"batch power bounds");
     for(unsigned k=0;k<8u;++k){
         if(k&&chTimeNow()-batch_started>=MS2ST(12))break;
         if(live_request_==UINT32_MAX){live_fault();return;}
@@ -480,12 +481,13 @@ void M4LabView::sample(){
         if(captures_<999999u)++captures_;
         if(m.clipped){clip=true;continue;}
         rf_seen=true;if(m.rf_peak>rf_peak)rf_peak=m.rf_peak;
-        avg_sum+=m.avg_q8;++valid_count;
+        if(m.valid_samples!=(fpga_rate_?2034u:398u)){live_fault();return;}
+        power_sum+=m.power_sum;valid_samples+=m.valid_samples;
         if(m.act_q8>act_peak)act_peak=m.act_q8;
         hits+=m.hits;sum+=m.sum;if(m.peak>batch_peak)batch_peak=m.peak;
     }
     if(gap)clear_rf();
-    else if(rf_seen&&valid_count)render_rf((avg_sum+valid_count/2u)/valid_count,act_peak,rf_peak);
+    else if(rf_seen&&valid_samples)render_rf(static_cast<uint32_t>((uint64_t(power_sum)*256u+valid_samples/2u)/valid_samples),act_peak,rf_peak);
     else clear_rf();
     if(gap){
         status.set("CAPTURE GAP");identification.present(Identification::Missing);
