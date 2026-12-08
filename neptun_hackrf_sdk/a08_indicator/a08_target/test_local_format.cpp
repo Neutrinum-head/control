@@ -77,7 +77,7 @@ int main(){
         }
     }
     std::puts("A08_WIDGET_LAYOUT_HOST_PASS controls=8");
-    // Independent legacy route oracle for all reachable page/row pairs.
+    // Independent HW02 route oracle for all reachable page/row pairs.
     const unsigned set_pages[]={0,1,8,3,4,9,5};
     const unsigned profile_pages[]={7,6,0,2};
     for(bool settings:{false,true}){
@@ -86,11 +86,13 @@ int main(){
         for(unsigned j=0;j<count;++j){
             const unsigned page=pages[j];
             if(mr::next(settings,page)!=pages[(j+1)%count])return EXIT_FAILURE;
+            const bool expected_nav=settings?(page!=0&&page!=1):page!=7;
+            if(mr::channel_nav(settings,page)!=expected_nav)return EXIT_FAILURE;
             for(unsigned i=0;i<6;++i){
                 unsigned n=6*page+i;bool edit=false;
                 if(settings&&page==0){n=i;edit=true;}
                 else if(settings&&page==1){n=i?41+i:10;edit=i<4;}
-                else if(page==8)n=6+i;
+                else if(page==8)n=i==4?127:6+i;
                 else if(page==9)n=57+i;
                 else if(page==7){n=47+i;edit=true;}
                 else if(page==6){n=36+i;edit=i!=0;}
@@ -103,7 +105,7 @@ int main(){
         }
     }
     if(mr::route(false,10,0)!=mr::blank||mr::route(true,0,6)!=mr::blank)return EXIT_FAILURE;
-    std::puts("A08_MENU_ROUTE_HOST_PASS rows=66 page_transitions=11");
+    std::puts("A08_MENU_ROUTE_HOST_PASS rows=66 page_transitions=11 channel_nav=11");
     namespace cr=neptun_indicator::channel_readout;
     namespace sc=neptun_indicator::screen;
     namespace pv=neptun_indicator::presentation;
