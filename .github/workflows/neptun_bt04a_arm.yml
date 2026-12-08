@@ -11,7 +11,7 @@ permissions:
   actions: read
 concurrency:
   group: neptun-arm-bt
-  queue: max
+  queue: single
   cancel-in-progress: false
 jobs:
   ui-lab:
@@ -418,7 +418,7 @@ jobs:
       - name: BT04A source and host gates
         run: |
           set -euo pipefail
-          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml'
+          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml'
           test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = 75215620d65e03d1a4e8df50b1d52fd801c96ca0
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json --report evidence/BT04A_source_audit.json
@@ -696,7 +696,7 @@ jobs:
           for n in proc_neptun_memory.cpp bt_wire.hpp capture_bt.hpp ble_sync.hpp iq_energy.hpp; do
             cmp neptun_hackrf_sdk/bt_indicator/$n mayhem/firmware/baseband/$n
           done
-          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml'
+          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml'
           cmp neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module.hpp
           for n in measurement.hpp config_wire.hpp calibration.hpp range_export.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
