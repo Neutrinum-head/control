@@ -167,6 +167,38 @@ jobs:
           name: NEPTUN_HUNTER_PRO_HP07_INTERNAL_STATIC_ONLY
           path: candidate/
           if-no-files-found: error
+      - name: Preserve failed stock firmware comparison inputs
+        if: failure()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/firmware_failure
+          for item in portapack-mayhem-firmware.bin application/application.map application/application.elf; do
+            if test -f "mayhem/build/firmware/$item"; then
+              cp "mayhem/build/firmware/$item" "evidence/firmware_failure/candidate_$(basename "$item")"
+            fi
+          done
+          if test -f reference/mayhem/build/firmware/portapack-mayhem-firmware.bin; then
+            cp reference/mayhem/build/firmware/portapack-mayhem-firmware.bin evidence/firmware_failure/reference_firmware.bin
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,json,hashlib
+          p=Path('evidence/firmware_failure')
+          a=p/'reference_firmware.bin'
+          b=p/'candidate_portapack-mayhem-firmware.bin'
+          if a.is_file() and b.is_file():
+              x,y=a.read_bytes(),b.read_bytes()
+              report={}
+              for name,data in [('reference',x),('candidate',y)]:
+                  report[name]={'size':len(data),'sha256':hashlib.sha256(data).hexdigest(),
+                    'stamp_offsets':{hex(o):data[o-16:o+32].hex() for o in (0xbdb83,0xbdbaa)},
+                    'date_candidates':[{'offset':hex(m.start()),'text':m.group().decode('ascii')} for m in re.finditer(rb'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ 0-9][0-9] 20[0-9]{2}\x00',data)][:128],
+                    'time_candidates':[{'offset':hex(m.start()),'text':m.group().decode('ascii')} for m in re.finditer(rb'[0-2][0-9]:[0-5][0-9]:[0-5][0-9]\x00',data)][:128]}
+              report['different_bytes']=sum(i!=j for i,j in zip(x,y))
+              report['first_differences']=[hex(i) for i,(u,v) in enumerate(zip(x,y)) if u!=v][:64]
+              (p/'comparison.json').write_text(json.dumps(report,indent=2)+'\n')
+              print(json.dumps(report,indent=2))
+          PY
       - name: Preserve build evidence
         if: always()
         uses: actions/upload-artifact@v4
