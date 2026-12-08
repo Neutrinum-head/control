@@ -400,7 +400,7 @@ private:
             if(cr::expired(state.record,state.rails,now,entries_[j].settings.max_age_us))
                 clear_reading(j);
         }
-        refresh_meters();
+        refresh_rows(false);
     }
     static void request(void* p,Command c,unsigned slot){
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
@@ -446,32 +446,35 @@ private:
         if(applied){self.clear_attenuation();self.clear_diagnostics();self.dirty_=true;self.save_profile();}
         self.nav_.pop();
     }
-    __attribute__((noipa)) void refresh_meters(){
+    // Both the full refresh and the frame event consume the same accepted
+    // channel record. Metadata is regenerated only for a full refresh.
+    __attribute__((noipa)) void refresh_rows(bool metadata){
         const uint32_t tick=chTimeNow();
-        for(unsigned i=0;i<geom::visible_rows&&page_+i<active_.count;++i){
-            const size_t j=page_+i;
-            const bool enabled=entries_[j].enabled;const auto& state=runtime_[j];
-            update_meter(i,enabled?state.record:empty_record(),enabled?state.rails:0,enabled?state.peaks.packed(tick):0);
-        }
-    }
-    __attribute__((noipa)) void refresh(){
-        const uint32_t tick=chTimeNow();
-        if(page_>=active_.count)page_=0;
-        set_profile(active_.count>neptun_indicator::native_storage::channel_slots?std::string_view("LEGACY >6 / F16"):dirty_&&!owned_?std::string_view("SD SAVE FAILED"):general_dirty_?std::string_view("SET SAVE FAILED"):storage_.recovery_pending()?std::string_view("SD RECOVERY PENDING"):active_.name.text(),running_,storage_.bank());
         for(unsigned i=0;i<geom::visible_rows;++i){
             const size_t j=page_+i;
-            if(j>=active_.count){clear(i);continue;}
-            const auto& e=entries_[j];
-            const auto a=pe::format_hz(e.settings.range.start);
-            const auto b=pe::format_hz(e.settings.range.stop);
-            char range[42]{};size_t n=0;
-            if(uint64_t(e.settings.range.stop-e.settings.range.start)>bp::max_width(e.rf))range[n++]='~';
-            for(const char* x=a.data;*x&&n<19;++x)range[n++]=*x;
-            range[n++]='-';
-            for(const char* x=b.data;*x&&n<39;++x)range[n++]=*x;
-            const auto& state=runtime_[j];
-            present(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,state.record,state.rails,state.peaks.packed(tick),state.range.automatic);
+            if(j>=active_.count){if(metadata)clear(i);else break;continue;}
+            const auto& e=entries_[j];const auto& state=runtime_[j];
+            if(metadata)refresh_metadata(i,j);
+            update_meter(i,e.enabled?state.record:empty_record(),
+                e.enabled?state.rails:0,e.enabled?state.peaks.packed(tick):0);
         }
+    }
+    __attribute__((noipa)) void refresh_metadata(unsigned i,size_t j){
+        const auto& e=entries_[j];
+        const auto a=pe::format_hz(e.settings.range.start);
+        const auto b=pe::format_hz(e.settings.range.stop);
+        char range[42]{};size_t n=0;
+        if(uint64_t(e.settings.range.stop-e.settings.range.start)>bp::max_width(e.rf))range[n++]='~';
+        for(const char* x=a.data;*x&&n<19;++x)range[n++]=*x;
+        range[n++]='-';
+        for(const char* x=b.data;*x&&n<39;++x)range[n++]=*x;
+        const auto& state=runtime_[j];
+        present_metadata(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,state.range.automatic);
+    }
+    __attribute__((noipa)) void refresh(){
+        if(page_>=active_.count)page_=0;
+        set_profile(active_.count>neptun_indicator::native_storage::channel_slots?std::string_view("LEGACY >6 / F16"):dirty_&&!owned_?std::string_view("SD SAVE FAILED"):general_dirty_?std::string_view("SET SAVE FAILED"):storage_.recovery_pending()?std::string_view("SD RECOVERY PENDING"):active_.name.text(),running_,storage_.bank());
+        refresh_rows(true);
     }
     void edit(size_t index,bool settings=false,bool overview=false){
         if(owned_){if(settings)set_profile("STOP BEFORE SET",running_);return;}

@@ -37,7 +37,7 @@ public:
     std::string title() const override;
     void focus() override;
     void set_profile(std::string_view name,bool running,unsigned bank=10);
-    void present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const cr::Record& record,uint16_t rails=0,uint16_t peaks=0,bool automatic=false);
+    void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false);
     void clear(unsigned slot);
     void update_meter(unsigned slot,const cr::Record& record,uint16_t rails,uint16_t peaks){
         rows_[slot].meter.present(record,rails,peaks);

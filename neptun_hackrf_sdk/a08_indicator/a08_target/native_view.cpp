@@ -115,15 +115,14 @@ __attribute__((noipa)) void NativeView::Row::set_initialized(bool value){
     initialized=value;
     name.set_focusable(value);audio.set_focusable(value);enable.set_focusable(value);
 }
-void NativeView::present(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,const cr::Record& record,uint16_t rails,uint16_t peaks,bool automatic){
+void NativeView::present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic){
     if(slot>=geom::visible_rows)return;
     auto& row=rows_[slot];char nm[16],fq[21];label(nm,sizeof nm,name);label(fq,sizeof fq,range);
     row.name.set_text(nm);row.frequency.set_text(fq);
     row.enable.set_text(enabled?(automatic?"AR":"ON"):"OFF");
     row.audio.set_text(audio?"SND":"MUT");
     if(!row.initialized)row.set_initialized(true);
-    row.meter.present(enabled?record:empty_record(),enabled?rails:0,enabled?peaks:0);
-}
+ }
 void NativeView::clear(unsigned slot){
     if(slot>=geom::visible_rows)return;
     auto& row=rows_[slot];
