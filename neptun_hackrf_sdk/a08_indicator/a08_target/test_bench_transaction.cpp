@@ -361,6 +361,41 @@ int main(){
     assert(bt::pulse_may_raise(cm::dbfs(1),1.0,std::numeric_limits<double>::quiet_NaN()));
     assert(pulse_skips>0);
     std::printf("A09_SHARED_ACT_LOG_GATE_HOST_PASS checks=%u skipped=%u\n",pulse_checks,pulse_skips);
+    // Same wire and LED results for a candidate native AVG conversion.
+    // Include the finite integer-moment domain and arbitrary valid scales.
+    unsigned avg_cases=0,avg_fast=0;
+    auto avg_case=[&](double power,const Scale& scale){
+        const auto exact=cm::dbfs(power);
+        for(bool with_scale:{false,true}){
+            Level got{};Bar bar{};
+            if(target_state::finite_avg_fp32(power,with_scale?&scale:nullptr,got,bar)){
+                assert(bt::decimal_db_native(got.valid,got.db)==bt::decimal_db_native(exact.valid,exact.db));
+                assert(std::abs(got.db-exact.db)<0.0003);
+                if(with_scale){
+                    const auto expected=target_state::led_configured(exact,scale);
+                    assert(expected.valid==bar.valid&&expected.lit==bar.lit);
+                }
+                ++avg_fast;
+            }
+            ++avg_cases;
+        }
+    };
+    for(unsigned k=0;k<=32768;++k){
+        const Scale s{-120.0+double(k%50),0.01+double(k%97)/20,0.5,60};
+        avg_case(double(k),s);
+        avg_case(double(k)/131071.0,s);
+        if(k)avg_case(double(k)/2048.0,s);
+    }
+    for(int k=-940;k<=31;++k){
+        const double p=full_scale_power*std::pow(10.0,(double(k)+0.5)/100.0);
+        for(double x:{std::nextafter(p,0.0),p,std::nextafter(p,32768.0)}){
+            const auto l=cm::dbfs(x);
+            const Scale s{l.db-0.5,1,0.5,60};
+            avg_case(x,s);
+        }
+    }
+    assert(avg_fast>0&&avg_fast<avg_cases);
+    std::printf("A09_NATIVE_AVG_FP32_HOST_PASS cases=%u fast=%u\n",avg_cases,avg_fast);
     unsigned shared_policy_checks=0;
     for(unsigned k=0;k<=65536;++k){
         const double held=double(k%1024)/8;

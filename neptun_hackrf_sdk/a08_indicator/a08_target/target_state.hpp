@@ -28,6 +28,31 @@ inline Bar led_configured(Level l,const Scale& s){
 inline Bar led_fresh(Level l,const Scale& s){
     return settings_validation::scale(s)?led_configured(l,s):Bar{};
 }
+// Finite ADC mean power is bounded by integer moment validation.
+// Use FP32 only when the full output interval lies in the same 0.1-dB
+// wire cell and, if needed, the same LED cell. General snapshot math,
+// audio interpolation and reference comparisons retain binary64.
+// This function accepts the already computed power, not another capture.
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline bool finite_avg_fp32(double power,const Scale* scale,Level& result,Bar& bar){
+    if(!(power>=1.0/131071.0&&power<=32768.0))return false;
+    float db10;
+    if(!compact_math::fp32::power_db10(float(power)*0x1p-14f,db10))return false;
+    // Observed worst log error <0.00035 db10; allow additional
+    // binary32 power conversion and guard with 0.003 db10.
+    const int q=int(db10+(db10>=0?0.5f:-0.5f));
+    if(std::abs(db10-float(q))>=0.497f)return false;
+    const double db=double(db10)*0.1;
+    if(scale){
+        const auto lower=led_configured({true,db-0.0003},*scale);
+        const auto upper=led_configured({true,db+0.0003},*scale);
+        if(lower.valid!=upper.valid||lower.lit!=upper.lit)return false;
+        bar=lower;
+    }
+    result={true,db};return true;
+}
 class State {
 public:
     bool configure(const Settings& s,neptun_core::Hz lo,neptun_core::Hz hi) {
@@ -127,7 +152,17 @@ private:
         next.sequence=sequence_;next.end_us=end_us_;
         next.background_ready=background_.power()>0;
         next.guard_frozen=reference_.frozen();
-        next.avg=compact_math::dbfs(avg_);next.act=compact_math::dbfs(peak_.value().value*peak_.value().value);
+        // AUTO absolute level is independent of its relative display and
+        // tone. MANUAL/GUARD require identical LED cells; retain exact
+        // binary64 whenever audio consumes the continuous dB value.
+        bool fast_avg=false;
+        if constexpr(!MayBeContinuous){
+            const bool relative=settings_.mode==Mode::Auto;
+            if(relative||!settings_.audio)
+                fast_avg=finite_avg_fp32(avg_,relative?nullptr:&settings_.avg_scale,next.avg,next.avg_bar);
+        }
+        if(!fast_avg)next.avg=compact_math::dbfs(avg_);
+        next.act=compact_math::dbfs(peak_.value().value*peak_.value().value);
         next.display_avg=next.avg;
         if(settings_.mode==Mode::Auto) {
             // Relative scale is not silently substituted before learning.
@@ -142,7 +177,8 @@ private:
             next.avg_bar=led(next.display_avg,settings_.avg_scale,previous_avg);
             next.act_bar=led(next.act,settings_.act_scale,previous_act);
         }else{
-            next.avg_bar=led_configured(next.display_avg,settings_.avg_scale);
+            if(!fast_avg||settings_.mode==Mode::Auto)
+                next.avg_bar=led_configured(next.display_avg,settings_.avg_scale);
             next.act_bar=led_configured(next.act,settings_.act_scale);
         }
         if(settings_.audio){
