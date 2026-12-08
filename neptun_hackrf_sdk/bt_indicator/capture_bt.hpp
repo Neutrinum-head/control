@@ -12,6 +12,7 @@ struct CaptureLevel {
     bool clipped=false;
     uint16_t rf_peak=0;
     uint32_t avg_q8=0,act_q8=0;
+    uint32_t valid_samples=0,power_sum=0;
 };
 // Rounded Q4 envelope from INDICATOR A08.3 block_moments.hpp
 // pin 389e91d4d4895c1d439ab9d81428ea469cc34116, blob 902fc4271c2945ee9d28caeab91a186ec9f093f3.
@@ -64,6 +65,7 @@ struct CaptureAccumulator {
     }
     CaptureLevel finish() noexcept {
         finish_window();
+        out.valid_samples=count;out.power_sum=total;
         if(count)out.avg_q8=static_cast<uint32_t>((uint64_t(total)*256u+count/2u)/count);
         return out;
     }
