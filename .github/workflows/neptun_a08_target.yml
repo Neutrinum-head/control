@@ -388,19 +388,21 @@ jobs:
           assert len(blob)+2048<=65536
           out=pathlib.Path("pro_static_candidate")
           out.mkdir()
-          name="neptun_indicator_pro_f10_hw02.ppma"
-          (out/name).write_bytes(blob)
+          name="neptun_indicator_a09_internal.ppma"
           (out/"SHA256SUMS.txt").write_text(digest+"  "+name+"\n")
+          p["candidate_sha256"]=digest
+          p["candidate_bytes"]=len(blob)
+          p["hardware_audit_allowed"]=False
           p["stock_link_negative"]="PASS"
           (out/"PRO_STATIC_REPORT.json").write_text(json.dumps(p,indent=2)+"\n")
-          (out/"READ_ME.txt").write_text("NEPTUN INDICATOR PRO F10 HW02 DEVELOPMENT STATIC CANDIDATE\nPRALINE n_261104 only. NOT HARDWARE QUALIFIED. NOT a release.\nNo physical RX, audio, lifecycle or alternative-image ownership qualification.\nFunctional completeness and device compatibility beyond the pinned build remain unverified.\n")
+          (out/"READ_ME.txt").write_text("NEPTUN INDICATOR PRO A09 INTERNAL QUALIFICATION — PPMA NOT INCLUDED\nPRALINE n_261104 only. NOT HARDWARE QUALIFIED. NOT a release.\nNo physical RX, audio, lifecycle or alternative-image ownership qualification.\nFunctional completeness and device compatibility beyond the pinned build remain unverified.\n")
           print("PRO_STATIC_CANDIDATE_PASS",len(blob),digest)
           PY
       - name: Upload Pro static development candidate
         if: steps.pro_link.outputs.qualified == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_INDICATOR_PRO_F10_HW02_STATIC_DEV
+          name: NEPTUN_INDICATOR_A09_STATIC_EVIDENCE
           path: pro_static_candidate/
           if-no-files-found: error
       - name: Full link of PRELINK-qualified internal M0 root

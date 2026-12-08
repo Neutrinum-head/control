@@ -16,7 +16,7 @@ static constexpr uint8_t rows[11][6]={
     {edit(12),edit(13),edit(14),edit(15),edit(16),edit(17)}, // PROFILE SCALE
     {18,19,20,21,22,23},                             // LAST DIAG
     {24,25,26,27,28,29},                             // TIMING
-    {30,31,32,edit(33),34,35},                        // CAL
+    {30,blank,blank,blank,blank,blank},             // GLOBAL CAL status
     {36,edit(37),edit(38),edit(39),edit(40),edit(41)}, // CHANNEL
     {edit(47),edit(48),edit(49),edit(50),edit(51),edit(52)}, // PROFILE
     {6,7,8,9,blank,11},                              // DSP DIAG
@@ -30,8 +30,8 @@ inline uint8_t route(bool settings,unsigned page,unsigned row){
     if(page>9||row>5)return blank;
     return rows[page==0&&!settings?10:page][row];
 }
-constexpr bool channel_nav(bool settings,unsigned page){return settings?page>=3:page!=7;}
-static_assert(!channel_nav(true,0)&&!channel_nav(true,1)&&channel_nav(true,5)&&channel_nav(true,8),"SET channel selection");
+constexpr bool channel_nav(bool settings,unsigned page){return settings?page>=3&&page!=5:page!=7;}
+static_assert(!channel_nav(true,0)&&!channel_nav(true,1)&&!channel_nav(true,5)&&channel_nav(true,8),"SET channel selection");
 constexpr unsigned field(uint8_t code){return code&127u;}
 constexpr bool editable(uint8_t code){return (code&edit_bit)!=0;}
 // Page sequence unchanged, including recovery to first page.

@@ -87,7 +87,7 @@ int main(){
         for(unsigned j=0;j<count;++j){
             const unsigned page=pages[j];
             if(mr::next(settings,page)!=pages[(j+1)%count])return EXIT_FAILURE;
-            const bool expected_nav=settings?(page!=0&&page!=1):page!=7;
+            const bool expected_nav=settings?(page!=0&&page!=1&&page!=5):page!=7;
             if(mr::channel_nav(settings,page)!=expected_nav)return EXIT_FAILURE;
             for(unsigned i=0;i<6;++i){
                 unsigned n=6*page+i;bool edit=false;
@@ -99,7 +99,7 @@ int main(){
                 else if(page==6){n=36+i;edit=i!=0;}
                 else if(!settings&&page==0){n=i==4?10:i==5?127:i;edit=i!=5;}
                 else if(page==2)edit=true;
-                else if(page==5)edit=i==3;
+                else if(page==5)n=i?127:30;
                 const auto code=mr::route(settings,page,i);
                 if(mr::field(code)!=n||mr::editable(code)!=edit)return EXIT_FAILURE;
             }

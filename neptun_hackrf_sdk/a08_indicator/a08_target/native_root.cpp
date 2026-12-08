@@ -362,8 +362,6 @@ private:
             if(row.flags&neptun_indicator::presentation::SecondaryBar)state.peaks.act.observe(row.secondary_count,tick);
         }
         const bool whole_band=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop);
-        state.noise.observe(row.absolute,row.secondary,!state.range.automatic&&fresh&&!state.rails&&state.diag.rate==rate&&
-            s.mode==pe::c::Mode::Manual&&whole_band);
         const bool changed=state.range.observe(e.lna,e.vga,state.diag.rate==rate,fresh,state.rails,state.diag.peak_power);
         if(changed){clear_channel(j);reset_pending_|=uint8_t(1u<<j);}
         state.cursor=bp::advance(slice,s.range.stop);
@@ -410,7 +408,7 @@ private:
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->owned_;}
     __attribute__((noipa)) void clear_reading(size_t j){runtime_[j].record=empty_record();runtime_[j].rails=0;}
     __attribute__((noipa)) void clear_channel(size_t j){
-        auto& state=runtime_[j];state.diag.rate=0;state.noise.reset();state.peaks.reset();
+        auto& state=runtime_[j];state.diag.rate=0;state.peaks.reset();
         clear_reading(j);state.band=neptun_indicator::presentation::unavailable;
     }
     __attribute__((noipa)) void clear_diagnostics(){for(size_t j=0;j<capacity;++j){clear_channel(j);runtime_[j].timing_valid=false;}}

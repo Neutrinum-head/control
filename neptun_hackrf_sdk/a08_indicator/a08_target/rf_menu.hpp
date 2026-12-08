@@ -18,7 +18,6 @@ struct ChannelRuntime {
     rd::Stats diag{};
     neptun_indicator::auto_range::State range{};
     neptun_indicator::visual_peak::Pair peaks{};
-    cal::Noise noise{};
     uint16_t rails{};
     int16_t band{};
     uint32_t timing[6]{};
@@ -78,12 +77,12 @@ static const char rf_labels[]=
     "ADC SAMPLES\0"
     "BLOCK SNAPSHOT\0"
     "LPF POLICY\0"
-    "AVG BASE (dB)\0"
-    "ACT BASE (dB)\0"
-    "VALID BLOCKS\0"
-    "CAL ZERO CH\0"
-    "CAL METHOD\0"
-    "CAL MARGIN\0"
+    "CAL STATUS\0"
+    "\0"
+    "\0"
+    "\0"
+    "\0"
+    "\0"
     "CHANNEL NO\0"
     "CHANNEL NAME\0"
     "START (Hz)\0"
@@ -113,7 +112,7 @@ static const char rf_labels[]=
     "RECOVERED\0"
     "RX TIMING >\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
-static constexpr uint16_t rf_label_offsets[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,374,388,401,413,424,435,446,459,470,480,485,493,509,523,530,542,550,564,574,582,594,603,609,619,629,640,651,660,668,679,686,696,706};
+static constexpr uint16_t rf_label_offsets[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,371,372,373,374,375,376,387,400,411,421,426,434,450,464,471,483,491,505,515,523,535,544,550,560,570,581,592,601,609,620,627,637,647};
 class ConfigMenu final:public LocalRoot {
 public:
     ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
@@ -142,7 +141,7 @@ public:
     void focus() override {finish_input();refresh();cancel_.focus();}
 private:
     NavigationView& nav_;pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
-    size_t index_{};unsigned page_index_{};uint32_t calibrated_{};
+    size_t index_{};unsigned page_index_{};
     std::string input_;uint8_t pending_{255};bool input_error_{};
     const ChannelRuntime* runtime_;
     bool settings_{},changed_{},general_changed_{};ns::General general_;const ConfigActions& config_;
@@ -200,14 +199,6 @@ private:
         if(settings_)general_changed_=true;else changed_=true;
         refresh();
     }
-    bool same_measurement(size_t j)const{
-        if(j>=active_.count||j>=editor_.draft()->count)return false;
-        const auto& a=active_.entries[j];const auto& b=editor_.draft()->entries[j];
-        return a.settings.id==b.settings.id&&a.settings.mode==b.settings.mode&&
-            a.settings.range.start==b.settings.range.start&&a.settings.range.stop==b.settings.range.stop&&
-            a.lna==b.lna&&a.vga==b.vga&&a.amp==b.amp&&a.settle_ms==b.settle_ms&&
-            a.rf.rate==b.rf.rate&&a.rf.dc==b.rf.dc&&a.rf.average==b.rf.average;
-    }
     static const char* label(unsigned n){return rf_labels+rf_label_offsets[n<64?n:35];}
     __attribute__((noipa)) void show_diag(unsigned n,LocalButton& b,const rd::Stats& d){
         if(n==23){decimal(b,runtime_[index_].band);return;}
@@ -228,13 +219,6 @@ private:
     void show_value(unsigned n,LocalButton& b){
         auto& e=item();auto& s=e.settings;const auto& d=runtime_[index_].diag;
         if(n<=5||n==10){show_rf(n,b);return;}
-        if(n>=18&&!same_measurement(index_)){b.set_text(n==33?"RF CHANGED":"---");return;}
-        if(n>=30){const auto& z=runtime_[index_].noise;
-            if(n==30||n==31){decimal(b,z.count?(n==30?z.avg:z.act):neptun_indicator::presentation::unavailable);}
-            else if(n==32)number(b,z.count);
-            else if(n==33)b.set_text(z.ready()?"APPLY ZERO":"NEED 32 BLOCKS");
-            else if(n==34)b.set_text("50 OHM / STOP");else b.set_text("+1.0 dB");return;
-        }
         if(n>=18&&!rd::valid(d)){b.set_text("---");return;}
         if(n>=18&&n<=26){show_diag(n,b,d);return;}
         if(n>=12&&n<=15){const auto& scale=n<14?s.avg_scale:s.act_scale;decimal(b,int16_t(std::round(10*((n&1)?cal::high(scale):scale.low))));return;}
@@ -311,7 +295,7 @@ private:
         else if(n==42)decimal(b,int16_t(general_.external_att_tenths));
         else if(n==43)b.set_text(general_.reference?"ATT INPUT":"RX INPUT");
         else if(n==44)number(b,general_.volume);
-        else b.set_text(n==45?"dBFS / RAW":"F10 HW02");
+        else b.set_text(n==45?"dBFS / RAW":"A09 DEV");
     }
     void general_action(unsigned n,int delta){
         if(n<=5||n==10){edit_rf(n,delta);return;}
@@ -332,7 +316,7 @@ private:
         if(index_>=draft->count)index_=0;
         const bool channel_nav=mr::channel_nav(settings_,page_index_);
         if(input_error_)edge_[0].set_text("INVALID INPUT");
-        else if(settings_&&!channel_nav)edge_[0].set_text("SET / DEFAULTS");
+        else if(settings_&&!channel_nav)edge_[0].set_text(page_index_==5?"GLOBAL RF CAL":"SET / DEFAULTS");
         else if(draft->count!=ns::channel_slots)edge_[0].set_text("LEGACY >6 / F16");
         else {
             char line[40];size_t n=4;
@@ -358,7 +342,8 @@ private:
             if(overview){manage_row(i);continue;}
             if(page_index_==6){identity_row(i);continue;}
             labels_[i].set_text(label(n));
-            if(general)general_value(n,b);
+            if(settings_&&page_index_==5)b.set_text("NOT READY");
+            else if(general)general_value(n,b);
             else if(!available)b.set_text("---");
             else if(page_index_==9){
                 if(runtime_[index_].timing_valid)number(b,runtime_[index_].timing[i]);else b.set_text("---");
@@ -382,10 +367,9 @@ private:
         if(id==11){if(!settings_)prompt(0);return;}
         if(id==9){
             if(!actions_.stopped||!actions_.stopped(actions_.context)){edge_[0].set_text("STOP REQUIRED");return;}
-            for(size_t j=0;j<draft->count;++j)if((calibrated_&(1u<<j))&&!same_measurement(j)){edge_[0].set_text("CAL RF CHANGED");return;}
             if(draft->count!=ns::channel_slots){edge_[0].set_text("LEGACY >6 / F16");return;}
             if(settings_&&general_changed_&&(!config_.save||!config_.save(actions_.context,general_))){edge_[0].set_text("SET SAVE FAILED");return;}
-            const bool applied=settings_?calibrated_!=0:changed_;
+            const bool applied=!settings_&&changed_;
             if(applied){
                 if(editor_.commit(active_,true)!=pe::Result::Ok){edge_[0].set_text("INVALID SETTINGS");return;}
             }else editor_.cancel();
@@ -414,7 +398,6 @@ private:
             changed_=true;refresh();return;
         }
         if(n==16){s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);changed_=true;refresh();return;}
-        if(n==33){if(index_>=32||!same_measurement(index_)||!runtime_[index_].noise.apply(s))edge_[0].set_text("CAL NOT READY");else{calibrated_|=1u<<index_;refresh();}return;}
         if(n!=17)return;
         s.audio=!s.audio;
         changed_=true;refresh();

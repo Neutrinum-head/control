@@ -18,3 +18,6 @@ UI: changed segments/digits only, correct repaint after visibility changes. Chan
 PRO: maintain physical 2048 B reserve, measure M0 and M4, reuse existing FPGA decimation, qualify additional hardware modes independently; no flash without approval.
 ## Current scope
 Directory migration and reference-cell estimator are implemented in this change. GLOBAL RF CAL capture/persistence, physical reference-cell acquisition, GUARD/AUTO/AR integration, live preview and repaint remain outstanding. No package is authorized for hardware audit from this foundation alone. Existing HW02 native link failure must be resolved before release; do not relax gates.
+
+## Resource recovery
+The A09 branch retires the legacy per-channel CAL accumulator and its editor action. The GLOBAL RF CAL page explicitly reports NOT READY until its real capture/storage path is integrated. Retain MANUAL scale controls, channel diagnostics, IPC qualification and the 2048-byte reserve. A09 CI reports static evidence only; no user-facing PPMA until the agreed integrated scope is complete. Baseline F10 remains available unchanged. First A09 link map: M0 35952, limit 35008, deficit 944 bytes; M4 28476. New image sizes must be measured, not inferred.

@@ -122,7 +122,7 @@ public:
         general_slot_=1;general_writable_=vacant==3&&missing==3&&!fault_;
         return false;
     }
-    bool load_general_pair(General& g,bool legacy,unsigned& missing){
+    __attribute__((noipa)) bool load_general_pair(General& g,bool legacy,unsigned& missing){
         bool found=false;missing=0;
         for(unsigned slot=0;slot<2;++slot){
             General t{};uint32_t rev=0;uint8_t b[general_bytes];
@@ -153,7 +153,7 @@ public:
         slot_=1;writable_=vacant==3&&missing_==3&&!fault_;
         missing_=writable_?3:0;return false;
     }
-    bool load_pair(pe::Profile& active,pe::Entry* scratch_entries,bool legacy){
+    __attribute__((noipa)) bool load_pair(pe::Profile& active,pe::Entry* scratch_entries,bool legacy){
         pe::Profile scratch{};scratch.entries=scratch_entries;scratch.capacity=active.capacity;
         bool found=false;missing_=0;
         for(unsigned i=0;i<2;++i){
@@ -222,7 +222,7 @@ private:
         const bool synced=written&&f_sync(&file_)==FR_OK;
         return close()&&synced;
     }
-    const TCHAR* path(unsigned slot,bool legacy=false){
+    __attribute__((noipa)) const TCHAR* path(unsigned slot,bool legacy=false){
         if(!legacy){
             const auto* src=u"/NEPTUN/INDICATOR/PROFILES/P01_A.NIP";
             for(unsigned i=0;i<37;++i)filename_[i]=TCHAR(src[i]);
