@@ -176,10 +176,16 @@ inline bool project_snapshot(const ch::Snapshot& s,pv::Identity id,ch::Mode mode
 __attribute__((noipa))
 #endif
 inline bool pulse_may_raise(Level current,double activity,double pulse){
-    if(!current.valid||!target_policy::bounded_nonnegative(activity,0x4066c00000000000ULL)||
-       !target_policy::bounded_nonnegative(pulse,0x4066c00000000000ULL))return true;
-    if(pulse==0||pulse==activity)return false;
-    return pulse>activity*0.5;
+    const uint64_t a=compact_math::bits(activity),p=compact_math::bits(pulse);
+    constexpr uint64_t upper=0x4066c00000000000ULL,negative_zero=0x8000000000000000ULL;
+    if(!current.valid||(a>upper&&a!=negative_zero)||(p>upper&&p!=negative_zero))return true;
+    if((p<<1)==0||p==a)return false;
+    // Positive normal binary64 encodings are ordered. Halving a number
+    // with exponent >=2 is exactly subtracting one exponent unit.
+    // Preserve the old logarithmic comparison for subnormal boundaries
+    // and signed-zero activity rather than approximating their arithmetic.
+    if(a<0x0020000000000000ULL||a==negative_zero)return true;
+    return p>a-0x0010000000000000ULL;
 }
 // Only one already-configured laboratory channel. The caller owns the
 // serialized IPC endpoint, applied RX configuration and the clock callback.

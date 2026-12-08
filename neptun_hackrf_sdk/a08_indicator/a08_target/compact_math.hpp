@@ -28,6 +28,9 @@ NEPTUN_MATH_SHARED inline double exp_tail(double r){
     return r*horner(r,1.0/39916800+r/479001600,coefficients,sizeof coefficients/sizeof *coefficients);
 }
 NEPTUN_MATH_SHARED inline double exp(double x){
+    // Both signed zeros previously reduce to exactly 1. Avoid Horner,
+    // range reduction and software FP64 operations during peak hold.
+    if((bits(x)<<1)==0)return 1;
     if(std::isnan(x))return x;
     if(x>709.782712893384)return std::numeric_limits<double>::infinity();
     if(x< -745.1332191019411)return 0;
@@ -90,11 +93,14 @@ NEPTUN_MATH_SHARED inline double sqrt_uint(uint64_t n){
 #else
     seed=std::sqrt(f);
 #endif
-    uint64_t root=uint32_t(seed);
-    uint64_t square=root*root;
-    while(square>prefix){square-=2*root-1;--root;}
-    while(prefix-square>2*root){square+=2*root+1;++root;}
-    uint64_t rem=prefix-square;
+    // The seed and its correction stay <= 2^24, so the square's
+    // first differences fit uint32_t. Widen only for the square itself
+    // and the final exact 53-bit significand recurrence.
+    uint32_t initial=uint32_t(seed);
+    uint64_t square=uint64_t(initial)*initial;
+    while(square>prefix){square-=2u*initial-1;--initial;}
+    while(prefix-square>2u*initial){square+=2u*initial+1;++initial;}
+    uint64_t root=initial,rem=prefix-square;
     uint32_t tail=uint32_t(m&63u)<<26;
     for(unsigned i=0;i<29;++i){
         rem=(rem<<2)|(tail>>30);tail<<=2;
