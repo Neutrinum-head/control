@@ -94,7 +94,7 @@ public:
                     const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample):neptun::bt::capture_level(bt_workspace,sample);
                     if(!physical_lifecycle.ready(id)||
                        !neptun_bt_wire::publish(shared_memory.bb_data.data,
-                           {id,measurement.hits,measurement.sum,measurement.peak,measurement.clipped,measurement.rf_peak,measurement.avg_q8,measurement.act_q8})){
+                           {id,measurement.hits,measurement.sum,measurement.peak,measurement.clipped,measurement.rf_peak,measurement.avg_q8,measurement.act_q8,measurement.valid_samples,measurement.power_sum})){
                         physical_lifecycle.fault(id);
                         neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                         return;
