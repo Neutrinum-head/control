@@ -225,8 +225,7 @@ private:
         rx.set_rf_amp(false);rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);rx.set_hidden_offset(0);
         rx.enable();rx_enabled_=true;
         running_=true;tuned_=false;next_=0;reset_pending_=0;have_finish_=false;
-        clear_diagnostics();
-        for(auto& state:runtime_){state.cursor=0;state.range.reset_run();}
+        reset_channels(Reset::Start);
         refresh();kick();
     }
     void request_stop(){
@@ -259,7 +258,7 @@ private:
         owned_=false;audio_ready_=false;
         stop_watchdog();
         save_profile();
-        for(size_t j=0;j<capacity;++j){clear_reading(j);runtime_[j].peaks.reset();}
+        reset_channels(Reset::Stop);
         refresh();
     }
     __attribute__((noipa)) size_t enabled_from(size_t j)const{
@@ -406,13 +405,27 @@ private:
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
     }
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->owned_;}
-    __attribute__((noipa)) void clear_reading(size_t j){runtime_[j].record=empty_record();runtime_[j].rails=0;}
-    __attribute__((noipa)) void clear_channel(size_t j){
-        auto& state=runtime_[j];state.diag.rate=0;state.peaks.reset();
-        clear_reading(j);state.band=neptun_indicator::presentation::unavailable;
+    __attribute__((noipa)) void clear_reading(size_t j,bool peak=false){
+        auto& state=runtime_[j];state.record=empty_record();state.rails=0;
+        if(peak)state.peaks.reset();
     }
-    __attribute__((noipa)) void clear_diagnostics(){for(size_t j=0;j<capacity;++j){clear_channel(j);runtime_[j].timing_valid=false;}}
-    __attribute__((noipa)) void clear_attenuation(){for(auto& state:runtime_)state.range.mode(false);reset_pending_=0;}
+    __attribute__((noipa)) void clear_channel(size_t j){
+        auto& state=runtime_[j];state.diag.rate=0;
+        clear_reading(j,true);state.band=neptun_indicator::presentation::unavailable;
+    }
+    // Keep last stopped diagnostics, clear all observations for a new
+    // session, and reset gain policy only when the active profile changes.
+    enum class Reset:uint8_t {Stop,Start,Profile};
+    __attribute__((noipa)) void reset_channels(Reset mode){
+        for(size_t j=0;j<capacity;++j){
+            auto& state=runtime_[j];
+            if(mode==Reset::Stop){clear_reading(j,true);continue;}
+            clear_channel(j);state.timing_valid=false;
+            if(mode==Reset::Start){state.cursor=0;state.range.reset_run();}
+            else state.range.mode(false);
+        }
+        if(mode==Reset::Profile)reset_pending_=0;
+    }
     __attribute__((noipa)) void save_profile(){if(!owned_&&dirty_&&storage_.save(active_,draft_))dirty_=false;}
     __attribute__((noipa)) void apply_volume(){
         auto& rx=portapack::receiver_model;
@@ -433,7 +446,7 @@ private:
         neptun_indicator::native_storage::fill_slots(active_,general_);
         general_.bank=uint8_t(bank);
         general_dirty_=!storage_.save_general(general_);
-        clear_attenuation();clear_diagnostics();page_=0;refresh();return true;
+        reset_channels(Reset::Profile);page_=0;refresh();return true;
     }
     static bool editor_bank(void* p,int delta){
         auto& self=*static_cast<ControllerView*>(p);self.editor_.cancel();
@@ -443,7 +456,7 @@ private:
     }
     static void finished(void* p,bool applied){
         auto& self=*static_cast<ControllerView*>(p);
-        if(applied){self.clear_attenuation();self.clear_diagnostics();self.dirty_=true;self.save_profile();}
+        if(applied){self.reset_channels(Reset::Profile);self.dirty_=true;self.save_profile();}
         self.nav_.pop();
     }
     // Both the full refresh and the frame event consume the same accepted
@@ -513,7 +526,7 @@ private:
         if(active_.revision==UINT64_MAX)return;
         if(c==Command::Enable){
             if(!drain_capture(true)){fail_live();return;}
-            entries_[j].enabled=!entries_[j].enabled;runtime_[j].peaks.reset();clear_reading(j);
+            entries_[j].enabled=!entries_[j].enabled;clear_reading(j,true);
         }
         else if(c==Command::Audio)entries_[j].settings.audio=!entries_[j].settings.audio;
         else return;

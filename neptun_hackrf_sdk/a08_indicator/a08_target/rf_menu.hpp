@@ -194,9 +194,9 @@ private:
         else if(n==4)b.set_text(v==0?"AUTO":v==1?"OFF":"OFFSET");
         else number(b,n==3?20u>>v:n==10?1u<<v:v);
     }
-    __attribute__((noipa)) void edit_rf(unsigned n,int delta){
-        rf_value(n,delta);
-        if(settings_)general_changed_=true;else changed_=true;
+    // One edit completion path for both persistent draft domains.
+    __attribute__((noipa)) void edited(bool general){
+        if(general)general_changed_=true;else changed_=true;
         refresh();
     }
     static const char* label(unsigned n){return rf_labels+rf_label_offsets[n<64?n:35];}
@@ -298,12 +298,11 @@ private:
         else b.set_text(n==45?"dBFS / RAW":"A09 DEV");
     }
     void general_action(unsigned n,int delta){
-        if(n<=5||n==10){edit_rf(n,delta);return;}
         if(n==42)general_.external_att_tenths=uint16_t(bounded(general_.external_att_tenths,delta,0,1000));
         else if(n==43)general_.reference^=1;
         else if(n==44)general_.volume=uint8_t(bounded(general_.volume,delta,0,99));
         else return;
-        general_changed_=true;refresh();
+        edited(true);
     }
     void change_profile(int delta){
         finish_input();
@@ -357,7 +356,7 @@ private:
         if(id<4){prompt(id);return;}
         if(id==4)item().settings.mode=static_cast<pe::c::Mode>(wrap(int(item().settings.mode),delta,3));
         else if(id==5)item().enabled=!item().enabled;
-        changed_=true;refresh();
+        edited(false);
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void action(int id,int delta){
@@ -385,22 +384,24 @@ private:
         const auto code=mr::route(settings_,page_index_,unsigned(id));
         if(!mr::editable(code))return;
         const unsigned n=mr::field(code);
-        if(settings_&&page_index_<2){general_action(n,delta);return;}
+        const bool general=settings_&&page_index_<2;
+        if(n<=5||n==10){
+            if(!general&&!has_channel())return;
+            rf_value(n,delta);edited(general);return;
+        }
+        if(general){general_action(n,delta);return;}
         if(page_index_==6||page_index_==7){profile_action(unsigned(id),delta);return;}
         if(!has_channel())return;
         auto& e=item();auto& s=e.settings;
-        if(n<=5||n==10){edit_rf(n,delta);return;}
         if(n>=12&&n<=15){
             auto& scale=n<14?s.avg_scale:s.act_scale;
             const double lo=scale.low,hi=cal::high(scale);
             if(n&1)cal::bounds(scale,lo,bounded(int(std::round(hi)),delta,-119,3));
             else cal::bounds(scale,bounded(int(std::round(lo)),delta,-120,2),hi);
-            changed_=true;refresh();return;
-        }
-        if(n==16){s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);changed_=true;refresh();return;}
-        if(n!=17)return;
-        s.audio=!s.audio;
-        changed_=true;refresh();
+        }else if(n==16)s.tone_scale.squelch=5*bounded(int(s.tone_scale.squelch/5),delta,-24,0);
+        else if(n==17)s.audio=!s.audio;
+        else return;
+        edited(false);
     }
 };
 }
