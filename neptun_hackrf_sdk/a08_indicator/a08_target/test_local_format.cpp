@@ -272,7 +272,7 @@ int main(){
     f.available=false;f.rails=2048;met::text(f,0,padded);
     if(std::strcmp(padded,"OVL    "))return EXIT_FAILURE;
     met::text(f,1,padded);if(std::strcmp(padded,"2048   "))return EXIT_FAILURE;
-    std::printf("A09_METER_DELTA_HOST_PASS pixels=%u\\n",pixel_checks);
+    std::printf("A09_METER_DELTA_HOST_PASS pixels=%u\n",pixel_checks);
     std::puts("A08_INPUT_CALIBRATION_REFERENCE_HOST_PASS");
     std::puts("A08_VISUAL_PEAK_HOST_PASS");
     std::puts("A08_LOCAL_FORMAT_HOST_PASS 65536");

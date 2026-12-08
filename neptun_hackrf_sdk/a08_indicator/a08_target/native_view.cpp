@@ -22,11 +22,11 @@ void Meter::present(const cr::Record& v,uint16_t rails,uint16_t peaks){
     const auto& r=v.row;
     met::Frame next;
     next.available=v.quality()==model::c::Quality::Fresh&&(r.flags&pv::Fresh)&&!rails;
-    next.count[0]=next.available&&(r.flags&pv::PrimaryBar)?r.primary_count:0;
-    next.count[1]=next.available&&(r.flags&pv::SecondaryBar)?r.secondary_count:0;
-    if(next.count[0]>geom::segments||next.count[1]>geom::segments){
-        next.available=false;next.count[0]=next.count[1]=0;
-    }
+    const auto primary=next.available&&(r.flags&pv::PrimaryBar)?r.primary_count:0u;
+    const auto secondary=next.available&&(r.flags&pv::SecondaryBar)?r.secondary_count:0u;
+    if(primary>geom::segments||secondary>geom::segments)next.available=false;
+    next.count[0]=next.available?uint8_t(primary):0;
+    next.count[1]=next.available?uint8_t(secondary):0;
     next.db[0]=next.available?r.primary:pv::unavailable;
     next.db[1]=next.available?r.secondary:pv::unavailable;
     next.rails=rails;next.peaks=peaks;
