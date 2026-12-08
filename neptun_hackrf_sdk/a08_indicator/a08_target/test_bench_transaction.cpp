@@ -446,6 +446,44 @@ int main(){
             ++f8_checks;
         }
     }
+    // A configured State is the only caller of the trusted hot path.
+    // Exercise validated settings across the full legal scale/tone domain
+    // and boundary levels, retaining the checked helpers as oracles.
+    unsigned configured_checks=0;
+    for(unsigned k=0;k<4096;++k){
+        auto s=cfg;
+        s.avg_scale.low=-120.0+double(k%100);
+        s.avg_scale.step=0.01+double(k%121)/100;
+        s.tone_scale.low=-120.0+double(k%70);
+        s.tone_scale.high=s.tone_scale.low+1+double(k%80);
+        s.tone_scale.min_hz=20+double(k%800);
+        s.tone_scale.max_hz=s.tone_scale.min_hz+double(k%1600);
+        s.tone_scale.squelch=-120.0+double(k%100);
+        assert(settings_validation::compact(s,0,7000000000LL));
+        for(double x:{-inf,-121.0,-60.0,-0.0,0.0,1.0,inf,
+                      s.tone_scale.squelch,s.tone_scale.low,s.tone_scale.high,
+                      std::numeric_limits<double>::quiet_NaN()}){
+            for(bool valid:{false,true}){
+                const Level l{valid,x};
+                const auto a=target_state::led_fresh(l,s.avg_scale);
+                const auto b=target_state::led_configured(l,s.avg_scale);
+                assert(a.valid==b.valid&&a.lit==b.lit);
+                const auto c=cm::tone(l,s.tone_scale);
+                const auto d=cm::tone_configured(l,s.tone_scale);
+                assert(c.audible==d.audible&&cm::bits(c.hz)==cm::bits(d.hz));
+                configured_checks+=2;
+            }
+        }
+        target_policy::DisplayPeak checked,configured;
+        for(unsigned i=0;i<8;++i){
+            const policy::Observation o{uint64_t(k+1),0.001,10.0,double(k%182),i!=3,false,true,i==5};
+            assert(checked.update(o,s.peak)==configured.update_finite_configured(o,s.peak));
+            const auto a=checked.value(),b=configured.value();
+            assert(a.valid==b.valid&&cm::bits(a.value)==cm::bits(b.value)&&cm::bits(a.remaining)==cm::bits(b.remaining));
+            ++configured_checks;
+        }
+    }
+    std::printf("A09_CONFIGURED_MATH_HOST_PASS checks=%u\n",configured_checks);
     // Original F8 dBFS math, including signed zero and invalid input.
     unsigned dbfs_checks=0;
     auto dbfs_case=[&](double x){

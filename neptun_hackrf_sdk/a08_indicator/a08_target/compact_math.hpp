@@ -128,13 +128,19 @@ inline double follow(double previous,double value,double dt,Response r){
     const double tau=value>previous?r.attack:r.release;
     return previous+(value-previous)*(-compact_math::expm1(-dt/tau));
 }
-inline Tone tone(Level l,ToneConfig c) {
-    if (!l.valid||!settings_validation::finite(l.db)||!settings_validation::finite(c.low)||
-        !settings_validation::finite(c.high)||c.high<=c.low||!settings_validation::finite(c.high-c.low)||
-        !settings_validation::positive(c.min_hz)||!settings_validation::finite(c.max_hz)||
-        c.max_hz<c.min_hz||!settings_validation::finite(c.squelch)||l.db<c.squelch) return {};
+// Internal fast path: configuration has already passed the full compact
+// Settings validator. The measured level is still independently checked.
+inline Tone tone_configured(Level l,const ToneConfig& c) {
+    if(!l.valid||!settings_validation::finite(l.db)||l.db<c.squelch)return {};
     const double x=std::clamp<double>((l.db-c.low)/(c.high-c.low),0.0,1.0);
     return {true,compact_math::exp((1-x)*compact_math::log(c.min_hz)+x*compact_math::log(c.max_hz))};
+}
+inline Tone tone(Level l,ToneConfig c) {
+    if(!settings_validation::finite(c.low)||!settings_validation::finite(c.high)||
+       c.high<=c.low||!settings_validation::finite(c.high-c.low)||
+       !settings_validation::positive(c.min_hz)||!settings_validation::finite(c.max_hz)||
+       c.max_hz<c.min_hz||!settings_validation::finite(c.squelch))return {};
+    return tone_configured(l,c);
 }
 
 }

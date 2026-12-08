@@ -19,12 +19,14 @@ using channel::Snapshot;
 #if defined(__ARM_ARCH_7EM__)
 __attribute__((noipa))
 #endif
-inline Bar led_fresh(Level l,const Scale& s){
+inline Bar led_configured(Level l,const Scale& s){
     if(!l.valid||(!settings_validation::finite(l.db)&&
-       compact_math::bits(l.db)!=0xfff0000000000000ULL)||
-       !settings_validation::scale(s))return {};
+       compact_math::bits(l.db)!=0xfff0000000000000ULL))return {};
     const double x=std::clamp<double>((l.db-s.low)/s.step,0.0,double(s.segments));
     return {true,uint32_t(x+0.5)};
+}
+inline Bar led_fresh(Level l,const Scale& s){
+    return settings_validation::scale(s)?led_configured(l,s):Bar{};
 }
 class State {
 public:
@@ -106,7 +108,8 @@ private:
         act_=continuous?compact_math::follow(act_,activity,m.observed_seconds,settings_.response.act):activity;
         previous_envelope_=envelope;
         pol::Observation o{config_generation_,m.observed_seconds,raw,act_,true,continuous,m.qualified_background,false};
-        peak_.update(o,settings_.peak);
+        if constexpr(MayBeContinuous)peak_.update(o,settings_.peak);
+        else peak_.update_finite_configured(o,settings_.peak);
         if(settings_.mode==Mode::Auto)background_.update(o,settings_.background);
         if(settings_.mode==Mode::Guard&&learning_)reference_.learn(o);
         // Only hysteresis reads the preceding bars. Save those fields before
@@ -134,10 +137,13 @@ private:
             next.avg_bar=led(next.display_avg,settings_.avg_scale,previous_avg);
             next.act_bar=led(next.act,settings_.act_scale,previous_act);
         }else{
-            next.avg_bar=led_fresh(next.display_avg,settings_.avg_scale);
-            next.act_bar=led_fresh(next.act,settings_.act_scale);
+            next.avg_bar=led_configured(next.display_avg,settings_.avg_scale);
+            next.act_bar=led_configured(next.act,settings_.act_scale);
         }
-        if(settings_.audio)next.level_tone=compact_math::tone(next.display_avg,settings_.tone_scale);
+        if(settings_.audio){
+            if constexpr(MayBeContinuous)next.level_tone=compact_math::tone(next.display_avg,settings_.tone_scale);
+            else next.level_tone=compact_math::tone_configured(next.display_avg,settings_.tone_scale);
+        }
         return Publish::Accepted;
     }
 public:

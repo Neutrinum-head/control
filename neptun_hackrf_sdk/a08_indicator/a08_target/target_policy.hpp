@@ -104,6 +104,12 @@ public:
     void reset(){*this=DisplayPeak{};}
     void missing(){reset();}
     Peak value() const{return peak_;}
+    // The serialized finite path has already validated PeakConfig and
+    // rejects contiguous input. No release calculation for an isolated block.
+    bool update_finite_configured(const Observation& o,const PeakConfig& c){
+        if(!target_policy::usable(o)||o.rail_hit){missing();return false;}
+        peak_={true,o.activity,c.hold};generation_=o.generation;return true;
+    }
     bool update(const Observation& o,PeakConfig c) {
         if(!target_policy::valid(c))return false;
         if(!target_policy::usable(o)||o.rail_hit){missing();return false;}

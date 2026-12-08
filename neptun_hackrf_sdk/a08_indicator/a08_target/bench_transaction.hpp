@@ -226,7 +226,7 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
             const double peak=context.pulse->update_mean(channel.accepted_envelope(),block.peak_power,stamp.end_us,cfg);
             const auto level=compact_math::dbfs(peak*peak);
             if(level.valid&&(!act.valid||level.db>act.db)){
-                act=level;bar=target_state::led_fresh(level,cfg.act_scale);
+                act=level;bar=target_state::led_configured(level,cfg.act_scale);
             }
         }
         projected=project_snapshot_levels(*snapshot,act,bar,id,cfg.mode,stamp,result);
