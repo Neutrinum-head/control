@@ -4,8 +4,8 @@
 #include <cstdint>
 namespace neptun_mod {
 struct View {
-    uint8_t iq[32]{},phase[32]{};
-    uint16_t cv2=0,kurt=0,r1sq=0,count=0;
+    uint8_t iq[32],phase[32];
+    uint16_t cv2,kurt,r1sq,count;
 };
 inline void mark(uint8_t* bits,unsigned x,unsigned y){
     const unsigned n=y*16u+x;

@@ -84,7 +84,7 @@ inline bool read_mod(const volatile uint8_t* b,uint32_t seq,neptun_mod::View& v)
     const auto p=b+mod_offset;const auto first=p[0];
     if(!seq||first!=neptun_spectrum::token(seq))return false;
     neptun_spectrum::barrier();
-    neptun_mod::View tmp{};
+    neptun_mod::View tmp; // all members assigned from the validated wire
     for(unsigned k=0;k<32;++k){tmp.iq[k]=p[8+k];tmp.phase[k]=p[40+k];}
     tmp.cv2=mod_get16(p+72);tmp.kurt=mod_get16(p+74);tmp.r1sq=mod_get16(p+76);tmp.count=mod_get16(p+78);
     const bool ok=p[1]==0x4d&&p[2]==1&&!p[3]&&neptun_spectrum::get32(p+4)==seq&&

@@ -33,10 +33,16 @@ static bool ancestor_dirty(const Widget& w){
     for(auto* p=w.parent();p;p=p->parent())if(p->dirty())return true;
     return false;
 }
+// One app-local construction path; use the native View-style default Widget
+// constructor and set the rectangle explicitly, avoiding duplicated SDK ctor bodies.
+class LocalWidget : public Widget {
+protected:
+    __attribute__((noinline)) explicit LocalWidget(Rect r):Widget(){set_parent_rect(r);}
+};
 // Fixed single-line field: native glyph background replaces only changed cells.
-class QuietText final:public Widget {
+class QuietText final:public LocalWidget {
 public:
-    QuietText(Rect r,const char* initial,uint32_t period):Widget(r),period_{period}{
+    QuietText(Rect r,const char* initial,uint32_t period):LocalWidget(r),period_{period}{
         set(initial);std::memcpy(shown_,wanted_,sizeof(shown_));
     }
     void set(std::string_view value){
@@ -76,9 +82,9 @@ private:
     bool painted_=false,pending_=false;
 };
 // Native INDICATOR meter; normal updates touch only changed LED segments.
-class BarMeter final : public Widget {
+class BarMeter final:public LocalWidget {
 public:
-    BarMeter(Rect r,bool activity):Widget(r),activity_{activity}{}
+    BarMeter(Rect r,bool activity):LocalWidget(r),activity_{activity}{}
     void present(bool valid,unsigned count,unsigned peak=0){
         if(valid_==valid&&count_==count&&peak_==peak)return;
         valid_=valid;count_=count;peak_=peak;
@@ -137,9 +143,9 @@ struct VisualFlash {
     }
 };
 // App-owned field patterned on INDICATOR LocalButton, not derived from stock Button.
-class EncoderField final:public Widget {
+class EncoderField final:public LocalWidget {
 public:
-    EncoderField(Rect r,const char* title,int* direction):Widget(r),direction_{direction}{
+    EncoderField(Rect r,const char* title,int* direction):LocalWidget(r),direction_{direction}{
         set_focusable(true);set_text(title);
     }
     void set_text(const char* title){
@@ -185,9 +191,13 @@ private:
     bool tracking_=false;
 };
 // Two aggregate occupancy plots, never a decoded or symbol-aligned constellation.
-class ModPlot final:public Widget {
+class ModPlot final:public LocalWidget {
 public:
-    ModPlot():Widget(Rect{4,128,232,80}){}
+    ModPlot():LocalWidget(Rect{4,128,232,80}){}
+    void clear(){
+        if(!value_.count)return;
+        std::memset(&value_,0,sizeof(value_));pending_=pending_||!dirty();set_dirty();
+    }
     void present(const neptun_mod::View& v){
         if(std::memcmp(&v,&value_,sizeof(v))==0)return;
         value_=v;pending_=pending_||!dirty();set_dirty();
@@ -217,9 +227,9 @@ private:
     bool painted_=false,pending_=false;
 };
 enum class Identification:uint8_t {Stopped,Missing,Unknown,Match,Recent,Clip};
-class IdentificationPanel final:public Widget {
+class IdentificationPanel final:public LocalWidget {
 public:
-    IdentificationPanel():Widget(Rect{4,224,232,16}){}
+    IdentificationPanel():LocalWidget(Rect{4,224,232,16}){}
     void present(Identification v){wanted_=v;}
     void flush(uint32_t now,bool force=false){
         if(wanted_==value_)return;
@@ -310,7 +320,7 @@ private:
     void render_counts();
     void service_ui(bool force=false);
     void clear_mod(){
-        mod_valid_=false;mod_plot.present(neptun_mod::View{});
+        mod_valid_=false;mod_plot.clear();
         mod_title.set("I/Q     dPH/AMP   --");mod_stats.set("CV2 -- K -- R2 --");
         const auto now=chTimeNow();mod_title.flush(now,true);mod_stats.flush(now,true);
     }
@@ -521,7 +531,7 @@ void M4LabView::sample(){
     uint32_t hits=0,sum=0,batch_peak=0;
     bool clip=false,gap=false,rf_seen=false;
     uint16_t rf_peak=0;
-    neptun_mod::View mod_latest{};
+    neptun_mod::View mod_latest; // assigned by each valid read before rf_seen is consumed
     uint32_t power_sum=0,act_peak=0,valid_samples=0;
     static_assert(uint64_t(8u)*2034u*32768u<=UINT32_MAX,"batch power bounds");
     for(unsigned k=0;k<8u;++k){
@@ -540,7 +550,7 @@ void M4LabView::sample(){
         neptun_bt_wire::Result m{};
         if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)){live_fault();return;}
         if(captures_<999999u)++captures_;
-        neptun_mod::View mv{};
+        neptun_mod::View mv; // read_mod initializes all fields on success
         if(!neptun_bt_wire::read_mod(shared_memory.bb_data.data,live_request_,mv)||(m.clipped&&mv.count)){live_fault();return;}
         if(m.clipped){clip=true;continue;}
         mod_latest=mv;
