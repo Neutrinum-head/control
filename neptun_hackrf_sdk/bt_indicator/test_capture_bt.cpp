@@ -135,5 +135,16 @@ int main(){
     for(unsigned k=0;k<neptun_mod::slots;++k){if(sparse[k])++used;if((sparse[k]&1023u)==999u)++strong;}
     assert(used==neptun_mod::slots&&strong==1u);
     mv.iq[1]=mv.iq[0];assert(!neptun_mod::valid(mv));
+    uint32_t rem=0,total=0;
+    for(unsigned k=0;k<50;++k)total+=neptun_mod::fade_units(100,5000,rem);
+    assert(total==255u&&rem==0u);
+    assert(neptun_mod::fade_units(100,0,rem)==0u);
+    assert(neptun_mod::fade_units(5000,5000,rem)==255u);
+    assert(neptun_mod::phosphor_level(0)==0&&neptun_mod::phosphor_level(1)==1&&neptun_mod::phosphor_level(255)==8);
+    assert(!neptun_mod::context_allowed(true,1,2,4999,5000,false));
+    assert(neptun_mod::context_allowed(true,1,2,5000,5000,false));
+    assert(!neptun_mod::context_allowed(true,1,2,9999,0,false));
+    assert(!neptun_mod::context_allowed(true,1,1,0,5000,true));
+    assert(neptun_mod::held(5,UINT32_MAX-4,20)&&!neptun_mod::held(15,UINT32_MAX-4,20));
     std::puts("BT04A_CAPTURE_WIRE_HOST_PASS");
 }

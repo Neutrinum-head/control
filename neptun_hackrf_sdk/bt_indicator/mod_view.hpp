@@ -4,6 +4,24 @@
 #include <cstdint>
 namespace neptun_mod {
 constexpr unsigned side=32, cells=1024, slots=22;
+// Display-only clocks; spans <= 30000 ticks at the pinned 1 kHz clock.
+inline unsigned fade_units(uint32_t elapsed,uint32_t span,uint32_t& remainder){
+    if(!span){remainder=0;return 0;}
+    if(elapsed>=span){remainder=0;return 255;}
+    const uint32_t scaled=elapsed*255u+remainder;
+    remainder=scaled%span;return scaled/span;
+}
+inline bool context_allowed(bool active,unsigned old_context,unsigned next_context,
+                            uint32_t age,uint32_t span,bool frozen){
+    return !frozen&&(!active||old_context==next_context||(span&&age>=span));
+}
+inline uint8_t phosphor_level(uint8_t intensity){
+    return intensity?uint8_t(1u+(unsigned(intensity)-1u)/32u):0;
+}
+inline bool held(uint32_t now,uint32_t event,uint32_t duration){
+    return duration&&uint32_t(now-event)<duration;
+}
+inline void bump(uint32_t& n){if(n<999999u)++n;}
 struct View {
     uint16_t iq[slots],phase[slots];
     uint16_t cv2,kurt,r1sq,count;

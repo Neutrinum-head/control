@@ -42,7 +42,7 @@ protected:
 // Fixed single-line field: native glyph background replaces only changed cells.
 class QuietText final:public LocalWidget {
 public:
-    QuietText(Rect r,const char* initial,uint32_t period,uint32_t values=0xffffffffu):LocalWidget(r),period_{period},values_{values}{
+    QuietText(Rect r,const char* initial,uint32_t period,uint32_t values=0xffffffffu,bool full_line=false):LocalWidget(r),period_{period},values_{values},full_line_{full_line}{
         set(initial);std::memcpy(shown_,wanted_,sizeof(shown_));
     }
     void set(std::string_view value){
@@ -61,6 +61,13 @@ public:
         const auto& st=style();
         const int cw=st.font.char_width(),lh=st.font.line_height();
         const bool full=!painted_||!pending_||ancestor_dirty(*this);
+        if(full_line_&&cw>0&&lh>0&&lh<=r.height()){
+            unsigned count=unsigned(r.width()/cw);if(count>sizeof(shown_))count=sizeof(shown_);
+            p.fill_rectangle(r,st.background);
+            const Style line{st.font,st.background,Color::yellow()};
+            p.draw_string(Point{Coord(r.left()),Coord(r.top())},line,std::string_view{shown_,count});
+            std::memcpy(pixels_,shown_,sizeof(pixels_));painted_=true;pending_=false;return;
+        }
         if(full)p.fill_rectangle(r,st.background);
         if(cw>0&&lh>0&&lh<=r.height()){
             unsigned n=unsigned(r.width()/cw);
@@ -81,7 +88,7 @@ public:
 private:
     char wanted_[32]{},shown_[32]{},pixels_[32]{};
     uint32_t period_,last_=0,values_;
-    bool painted_=false,pending_=false;
+    bool full_line_,painted_=false,pending_=false;
 };
 // Native INDICATOR meter; normal updates touch only changed LED segments.
 class BarMeter final:public LocalWidget {
@@ -161,12 +168,12 @@ public:
     void paint(Painter& p) override {
         const auto r=screen_rect();
         const bool selected=has_focus();
-        const Color bg=selected?Color::yellow():Color::RGB(0x245780);
+        const Color bg=selected?Color::yellow():Color::RGB(0x15374d);
         const Color fg=selected?Color::black():Color::yellow();
         p.fill_rectangle(r,bg);
         const Style st{style().font,bg,fg};
         unsigned split=0;while(split<length_&&label_[split]!=' ')++split;
-        if(split<length_&&(label_[0]=='L'||label_[0]=='V')){
+        if(split<length_&&(label_[0]=='L'||label_[0]=='V'||label_[0]=='P'||label_[0]=='M')){
             const Style name{style().font,bg,selected?Color::black():Color::cyan()};
             p.draw_string(Point{Coord(r.left()+4),Coord(r.top()+3)},name,std::string_view{label_,split});
             p.draw_string(Point{Coord(r.left()+4+int(split+1)*style().font.char_width()),Coord(r.top()+3)},st,std::string_view{label_+split+1,length_-split-1});
@@ -202,43 +209,49 @@ private:
     bool tracking_=false,editable_=true;
 };
 // Two aggregate occupancy plots, never a decoded or symbol-aligned constellation.
+// One display context at a time. Scanning never merges different centers.
 class ModPlot final:public LocalWidget {
 public:
     ModPlot():LocalWidget(Rect{4,112,232,96}){}
     void clear(){
-        if(!active_&&!shown_valid_)return;
         std::memset(density_,0,sizeof(density_));std::memset(shown_,0,sizeof(shown_));
-        active_=shown_valid_=false;pending_=true;set_dirty();
+        active_=false;remainder_=0;pending_=true;set_dirty();
     }
-    void accumulate(const neptun_mod::View& v,unsigned context,uint32_t now){
-        if(!v.count)return;
-        if(!active_||context!=context_||now-last_>=MS2ST(500)){
-            std::memset(density_,0,sizeof(density_));context_=context;decay_=now;active_=true;
+    void advance(uint32_t now,uint32_t span,bool frozen){
+        if(!active_)return;
+        if(frozen){decay_=now;return;}
+        const uint32_t elapsed=now-decay_;
+        if(elapsed<MS2ST(100))return;
+        decay_=now;
+        const unsigned loss=neptun_mod::fade_units(elapsed,span,remainder_);
+        if(!loss)return;
+        for(unsigned a=0;a<2;++a)for(unsigned j=0;j<1024;++j){
+            auto& c=density_[a][j];c=uint8_t(c>loss?c-loss:0u);
         }
-        if(now-decay_>=MS2ST(100)){
-            unsigned steps=(now-decay_)/MS2ST(100);if(steps>5u)steps=5u;
-            for(unsigned a=0;a<2;++a)for(unsigned j=0;j<1024;++j){
-                auto& c=density_[a][j];c=uint8_t(c>steps*13u?c-steps*13u:0u);
-            }
-            decay_=now;
-        }
+    }
+    bool accumulate(const neptun_mod::View& v,unsigned context,uint32_t now,uint32_t span,bool frozen){
+        if(!v.count||!neptun_mod::context_allowed(active_,context_,context,now-context_at_,span,frozen))return false;
+        if(!active_||context!=context_){
+            std::memset(density_,0,sizeof(density_));context_=context;context_at_=decay_=now;remainder_=0;active_=true;
+        }else advance(now,span,false);
         for(unsigned a=0;a<2;++a){
             const auto* points=a?v.phase:v.iq;
             for(unsigned j=0;j<neptun_mod::slots;++j){
                 const unsigned code=points[j];if(!code)break;
-                auto& c=density_[a][code&1023u];const unsigned sum=unsigned(c)+(code>>10);
-                c=uint8_t(sum>63u?63u:sum);
+                auto& c=density_[a][code&1023u];const unsigned sum=unsigned(c)+4u*(code>>10);
+                c=uint8_t(sum>255u?255u:sum);
             }
         }
-        last_=now;
+        return true;
     }
     void present(){
-        for(unsigned a=0;a<2;++a)for(unsigned j=0;j<256;++j){
-            uint8_t packed=0;
-            for(unsigned k=0;k<4;++k){const unsigned v=density_[a][4*j+k];packed|=uint8_t((v?v<8u?1u:v<32u?2u:3u:0u)<<(2*k));}
-            shown_[a][j]=packed;
+        bool changed=false;
+        for(unsigned a=0;a<2;++a)for(unsigned j=0;j<512;++j){
+            const uint8_t packed=uint8_t(neptun_mod::phosphor_level(density_[a][2*j])|
+                (neptun_mod::phosphor_level(density_[a][2*j+1])<<4));
+            if(shown_[a][j]!=packed){shown_[a][j]=packed;changed=true;}
         }
-        shown_valid_=true;pending_=pending_||!dirty();set_dirty();
+        if(changed){pending_=pending_||!dirty();set_dirty();}
     }
     void on_show() override {painted_=false;set_dirty();}
     void paint(Painter& p) override {
@@ -249,16 +262,17 @@ public:
         for(unsigned panel=0;panel<2;++panel){
             const int left=r.left()+int(panel)*120+8;
             for(unsigned y=0;y<32;++y)for(unsigned x=0;x<32;++x){
-                const unsigned k=y*32u+x,shift=2u*(k%4u);
-                const unsigned c=(shown_[panel][k/4u]>>shift)&3u,old=(old_[panel][k/4u]>>shift)&3u;
+                const unsigned k=y*32u+x,shift=4u*(k%2u);
+                const unsigned c=(shown_[panel][k/2u]>>shift)&15u,old=(old_[panel][k/2u]>>shift)&15u;
                 if(!full&&c==old)continue;
                 const auto px=Coord(left+int(x)*3),py=Coord(r.top()+int(31u-y)*3);
                 if(!full)p.fill_rectangle(Rect{px,py,3,3},bg);
                 if(x==16u)p.fill_rectangle(Rect{Coord(px+1),py,1,3},axis);
                 if(!panel&&y==16u)p.fill_rectangle(Rect{px,Coord(py+1),3,1},axis);
                 if(c){
-                    const Color dot=c==3u?Color::yellow():panel?Color::yellow():Color::green();
-                    const Coord size=Coord(c>=2u?2:1);
+                    const unsigned light=c*31u;
+                    const Color dot=Color::RGB(panel?((light<<16)|(c*26u<<8)):(light<<8)|(c*12u));
+                    const Coord size=Coord(c>=5u?2:1);
                     p.fill_rectangle(Rect{Coord(px+1),Coord(py+1),size,size},dot);
                 }
             }
@@ -266,40 +280,64 @@ public:
         std::memcpy(old_,shown_,sizeof(old_));painted_=true;pending_=false;
     }
 private:
-    uint8_t density_[2][1024]{},shown_[2][256]{},old_[2][256]{};
+    uint8_t density_[2][1024]{},shown_[2][512]{},old_[2][512]{};
     unsigned context_=0;
-    uint32_t last_=0,decay_=0;
-    bool active_=false,shown_valid_=false,painted_=false,pending_=false;
+    uint32_t context_at_=0,decay_=0,remainder_=0;
+    bool active_=false,painted_=false,pending_=false;
 };
 enum class Identification:uint8_t {Stopped,Missing,Unknown,Match,Recent,Clip};
 class IdentificationPanel final:public LocalWidget {
 public:
     IdentificationPanel():LocalWidget(Rect{4,224,232,16}){}
-    void present(Identification v){wanted_=v;}
-    void flush(uint32_t now,bool force=false){
-        if(wanted_==value_)return;
-        if(!force&&wanted_!=Identification::Stopped&&wanted_!=Identification::Missing&&
-            wanted_!=Identification::Clip&&now-last_<MS2ST(100))return;
-        value_=wanted_;last_=now;set_dirty();
+    void present(Identification v){
+        wanted_=v;
+        const auto now=chTimeNow();
+        if(v==Identification::Stopped){have_result_=have_warning_=false;}
+        else if(v==Identification::Match){result_at_=now;have_result_=true;}
+        else if(v==Identification::Clip){warning_at_=now;have_warning_=true;}
+    }
+    void flush(uint32_t now,uint32_t duration,bool force=false){
+        auto next=wanted_;unsigned age=0;
+        if(next==Identification::Unknown||next==Identification::Recent){
+            if(have_warning_&&neptun_mod::held(now,warning_at_,duration)){
+                next=Identification::Clip;age=1u+(now-warning_at_)/MS2ST(1000);
+            }else if(have_result_&&neptun_mod::held(now,result_at_,duration)){
+                next=Identification::Recent;age=1u+(now-result_at_)/MS2ST(1000);
+            }else next=Identification::Unknown;
+        }
+        if(next==value_&&age==age_)return;
+        if(!force&&next!=Identification::Stopped&&next!=Identification::Missing&&
+            next!=Identification::Clip&&now-last_<MS2ST(100))return;
+        value_=next;age_=age;last_=now;set_dirty();
     }
     void paint(Painter& p) override {
         const auto r=screen_rect();
         const auto bg=Color::RGB(0x102436);
         p.fill_rectangle(r,bg);
         const bool match=value_==Identification::Match||value_==Identification::Recent;
-        const Style result{style().font,bg,value_==Identification::Clip?Color::red():match?Color::yellow():Color::white()};
+        const Style result{style().font,bg,value_==Identification::Clip?(age_?Color::yellow():Color::red()):match?Color::yellow():Color::white()};
         const char* word="RF OFF";
         if(value_==Identification::Missing)word="NO DATA";
         else if(value_==Identification::Unknown)word="UNCLASSIFIED";
         else if(value_==Identification::Match)word="BLE SYNC MATCH";
-        else if(value_==Identification::Recent)word="BLE SYNC / HOLD";
-        else if(value_==Identification::Clip)word="RAIL / INVALID BLOCK";
+        else if(value_==Identification::Clip&&!age_)word="RAIL / INVALID BLOCK";
+        else if(age_){
+            char line[]="SYNC HOLD 00s";
+            if(value_==Identification::Clip){line[0]='R';line[1]='A';line[2]='I';line[3]='L';}
+            const unsigned age=age_-1u;
+            line[10]=char('0'+age/10u%10u);line[11]=char('0'+age%10u);
+            p.draw_string(Point{Coord(r.left()+4),Coord(r.top())},result,std::string_view{line,sizeof(line)-1});return;
+        }
         p.draw_string(Point{Coord(r.left()+4),Coord(r.top())},result,std::string_view{word});
     }
 private:
     Identification value_=Identification::Stopped,wanted_=Identification::Stopped;
-    uint32_t last_=0;
+    uint32_t last_=0,result_at_=0,warning_at_=0;
+    unsigned age_=0;
+    bool have_result_=false,have_warning_=false;
 };
+static const uint32_t phosphor_ms[7] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f11_times"),used))={500,1000,3000,5000,10000,30000,0};
+static const uint32_t message_ms[6] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f11_times"),used))={1000,2000,3000,5000,10000,15000};
 class M4LabView final : public View {
 public:
     explicit M4LabView(NavigationView& nav);
@@ -327,9 +365,15 @@ private:
     uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
     bool saved_amp_{false};
     int mode_delta_=0,lna_delta_=0,vga_delta_=0,rate_delta_=0;
+    int ph_delta_=0,msg_delta_=0,hold_delta_=0;
+    unsigned ph_index_=3,msg_index_=3,plot_context_=0;
+    uint32_t valid_blocks_=0,invalid_blocks_=0,gap_blocks_=0,plot_sample_at_=0,quality_at_=0;
+    bool graphics_page_=false,plot_hold_=false,plot_mixed_=false,plot_live_=false;
+    uint32_t phosphor_ticks()const{return MS2ST(phosphor_ms[ph_index_]);}
+    uint32_t message_ticks()const{return MS2ST(message_ms[msg_index_]);}
     QuietText frame_line{{4,0,232,16},"RX 000000 / SYNC 000000",250u,0x7e01f8u};
     QuietText frequency{{4,16,232,16},"AUTO / ALL 40 CENTERS",100u,0xfffffff8u};
-    QuietText status{{4,32,232,16},"RF OFF",100u};
+    QuietText status{{4,32,232,16},"RF OFF",100u,0xffffffffu,true};
     QuietText level{{4,48,232,16},"AVG / NO DATA",125u,0xfffffff0u};
     BarMeter meter{{4,64,232,8},false};
     QuietText act_level{{4,72,232,16},"ACT / NO DATA",125u,0xfffffff0u};
@@ -346,8 +390,14 @@ private:
     EncoderField vga_field{{164,256,72,22},"VGA 20",&vga_delta_};
     Button start_button{{4,278,72,26},"START"};
     Button stop_button{{4,278,72,26},"STOP"};
-    EncoderField rate_field{{82,278,78,26},"20M",&rate_delta_};
-    Button exit_button{{164,278,72,26},"EXIT"};
+    EncoderField rate_field{{78,278,66,26},"20M",&rate_delta_};
+    Button settings_button{{146,278,42,26},"SET"};
+    Button exit_button{{190,278,46,26},"EXIT"};
+    EncoderField ph_field{{4,256,86,22},"PH 5s",&ph_delta_};
+    EncoderField msg_field{{92,256,70,22},"MSG 5s",&msg_delta_};
+    EncoderField hold_field{{164,256,72,22},"LIVE",&hold_delta_};
+    Button clear_button{{78,278,66,26},"CLEAR"};
+    QuietText quality_line{{4,240,232,16},"V 000000 X 000000 G 000000",250u,0x3f9fcfcu};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
     bool channel_empty() const {return neptun_spectrum::empty(shared_memory.bb_data.data);}
     const char* live_block_reason() const;
@@ -360,42 +410,38 @@ private:
     void sync_run_button();
     void setup_refresh();
     void apply_encoder();
+    void graphics_refresh();
+    void apply_graphics();
+    void render_quality();
+    void render_plot_title(uint32_t now);
     void tune();
     void render_counts();
     void service_ui(bool force=false);
     void clear_mod(){
-        mod_valid_=false;mod_plot.clear();
+        mod_valid_=false;plot_live_=false;mod_plot.clear();
         mod_title.set("IQ/PH TOP22  --");mod_stats.set("CV2 -- K -- R2 --");
         const auto now=chTimeNow();mod_title.flush(now,true);mod_stats.flush(now,true);
     }
     void show_mod(const neptun_mod::View& v,bool clipped){
         if(!v.count)return;
-        const auto now=chTimeNow();
-        if(mod_valid_&&now-last_mod_<MS2ST(100))return;
-        mod_valid_=true;last_mod_=now;mod_plot.present();
-        char title[]="IQ/PH TOP22 @0000 OK";
-        unsigned mhz=2402u+index_*2u;
-        for(int k=16;k>=13;--k){title[k]=char('0'+mhz%10u);mhz/=10u;}
-        if(clipped){title[18]='V';title[19]='*';}
-        mod_title.set(std::string_view{title,sizeof(title)-1});
+        mod_valid_=true;plot_sample_at_=chTimeNow();plot_context_=index_;plot_mixed_=clipped;plot_live_=!clipped;
         char stats[]="CV2 0.00 K 0.00 R2 0.00";
         const unsigned vals[3]={v.cv2,v.kurt,v.r1sq};
         for(unsigned j=0;j<3;++j){
-            const unsigned pos=j==0?4:j==1?11:19,x=vals[j];
-            stats[pos]=char('0'+x/100u);stats[pos+2]=char('0'+x/10u%10u);stats[pos+3]=char('0'+x%10u);
+            const unsigned pos=j==0?4:j==1?11:19,z=vals[j];
+            stats[pos]=char('0'+z/100u);stats[pos+2]=char('0'+z/10u%10u);stats[pos+3]=char('0'+z%10u);
         }
         mod_stats.set(std::string_view{stats,sizeof(stats)-1});
-        mod_title.flush(now,true);mod_stats.flush(now,true);
     }
     int64_t center() const {
         return int64_t(2402000000u+index_*2000000u);
     }
-    void clear_rf(){
+    void clear_rf(bool clear_graph=true){
         rf_valid_=false;rf_hold_=0;avg_display_=0;act_display_=0;
         avg_peak_.reset();act_peak_.reset();act_flash_.reset();
         level.set("AVG / NO DATA");
         act_level.set("ACT / NO DATA");meter.present(false,0);act_meter.present(false,0);
-        rf_peak_text.set("RF PK --");clear_mod();
+        rf_peak_text.set("RF PK --");if(clear_graph)clear_mod();
     }
     static unsigned power_loss_q8(uint32_t p){
         // Same 128^2 reference as INDICATOR; 3 dB/octave display only.
@@ -457,11 +503,14 @@ private:
 };
 M4LabView::M4LabView(NavigationView& nav){
     add_children({&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&mod_title,&mod_plot,&mod_stats,&identification,&rf_peak_text,
-                  &mode_field,&lna_field,&vga_field,&start_button,&stop_button,&rate_field,&exit_button});
+                  &mode_field,&lna_field,&vga_field,&start_button,&stop_button,&rate_field,&settings_button,&exit_button,
+                  &ph_field,&msg_field,&hold_field,&clear_button,&quality_line});
     start_button.on_select=[this](Button&){start();};
     stop_button.on_select=[this](Button&){stop();};
     exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
-    sync_run_button();setup_refresh();service_ui(true);
+    settings_button.on_select=[this](Button&){graphics_page_=!graphics_page_;graphics_refresh();settings_button.focus();};
+    clear_button.on_select=[this](Button&){clear_mod();};
+    sync_run_button();setup_refresh();graphics_refresh();service_ui(true);
 }
 const char* M4LabView::live_block_reason() const {
     if(shared_memory.m4_panic_msg[0]!=0)return "BLOCK: M4 PANIC";
@@ -481,6 +530,42 @@ void M4LabView::sync_run_button(){
     lna_field.set_editable(!live_running_);
     vga_field.set_editable(!live_running_);
     rate_field.set_editable(!live_running_);
+}
+void M4LabView::graphics_refresh(){
+    mode_field.hidden(graphics_page_);lna_field.hidden(graphics_page_);vga_field.hidden(graphics_page_);rate_field.hidden(graphics_page_);
+    ph_field.hidden(!graphics_page_);msg_field.hidden(!graphics_page_);hold_field.hidden(!graphics_page_);clear_button.hidden(!graphics_page_);
+    rf_peak_text.hidden(graphics_page_);quality_line.hidden(!graphics_page_);
+    char ph[]="PH 00s",msg[]="MSG 00s";
+    const unsigned p=phosphor_ms[ph_index_]/1000u,m=message_ms[msg_index_]/1000u;
+    ph[3]=char('0'+p/10u);ph[4]=char('0'+p%10u);
+    msg[4]=char('0'+m/10u);msg[5]=char('0'+m%10u);
+    ph_field.set_text(ph_index_==6u?"PH INF":ph_index_==0u?"PH 0.5":ph);
+    msg_field.set_text(msg);hold_field.set_text(plot_hold_?"HOLD":"LIVE");
+    if(graphics_page_){render_quality();quality_line.flush(chTimeNow(),true);}
+}
+void M4LabView::apply_graphics(){
+    if(!ph_delta_&&!msg_delta_&&!hold_delta_)return;
+    if(ph_delta_){const int v=(int(ph_index_)+ph_delta_)%7;ph_index_=unsigned(v<0?v+7:v);clear_mod();}
+    if(msg_delta_){const int v=(int(msg_index_)+msg_delta_)%6;msg_index_=unsigned(v<0?v+6:v);}
+    if(hold_delta_%2){plot_hold_=!plot_hold_;plot_live_=false;mod_plot.advance(chTimeNow(),phosphor_ticks(),true);}
+    ph_delta_=msg_delta_=hold_delta_=0;graphics_refresh();
+}
+void M4LabView::render_quality(){
+    char line[]="V 000000 X 000000 G 000000";
+    const uint32_t vals[3]={valid_blocks_,invalid_blocks_,gap_blocks_};
+    for(unsigned j=0;j<3;++j){unsigned v=vals[j];for(unsigned k=0;k<6;++k){line[7+9*j-k]=char('0'+v%10u);v/=10u;}}
+    quality_line.set(std::string_view{line,sizeof(line)-1});
+}
+void M4LabView::render_plot_title(uint32_t now){
+    if(!mod_valid_)return;
+    char title[]="IQ/PH TOP22 @0000 A00s OK";
+    unsigned mhz=2402u+plot_context_*2u;
+    for(int k=16;k>=13;--k){title[k]=char('0'+mhz%10u);mhz/=10u;}
+    unsigned age=(now-plot_sample_at_)/MS2ST(1000);if(age>99u)age=99u;
+    title[18]=plot_hold_?'H':'A';title[19]=char('0'+age/10u);title[20]=char('0'+age%10u);
+    if(plot_mixed_){title[23]='V';title[24]='*';}
+    else if(!plot_live_||plot_hold_||plot_context_!=index_||now-plot_sample_at_>=MS2ST(500)){title[23]='O';title[24]='L';}
+    mod_title.set(std::string_view{title,sizeof(title)-1});
 }
 void M4LabView::setup_refresh(){
     if(!mode_){frequency.set("AUTO / ALL 40 CENTERS");mode_field.set_text("AUTO40");}
@@ -536,7 +621,7 @@ void M4LabView::start(){
     rx.set_sampling_rate(live_fs());rx.set_baseband_bandwidth(12000000u);
     rx.set_rf_amp(false);rx.set_lna(lna_);rx.set_vga(vga_);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;live_running_=true;state_=LabState::Live;
-    has_hit_=false;peak_=99;observed_=0;captures_=0;render_counts();
+    has_hit_=false;peak_=99;observed_=0;captures_=0;valid_blocks_=invalid_blocks_=gap_blocks_=0;plot_hold_=false;render_counts();render_quality();graphics_refresh();
     clear_rf();identification.present(Identification::Missing);
     status.set("RX / CHANNEL ENERGY");
     tune();sync_run_button();stop_button.focus();service_ui(true);
@@ -562,6 +647,7 @@ void M4LabView::stop(){
     status.set("STOPPED / NOT LIVE");clear_rf();identification.present(Identification::Stopped);setup_refresh();start_button.focus();service_ui(true);
 }
 void M4LabView::sample(){
+    apply_graphics();
     if(!live_running_){apply_encoder();service_ui();return;}
     if(settling_&&chTimeNow()-last_<MS2ST(20)){service_ui();return;}
     settling_=false;
@@ -570,7 +656,8 @@ void M4LabView::sample(){
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs()){live_fault();return;}
     const auto batch_started=chTimeNow();
     uint32_t hits=0,sum=0,batch_peak=0;
-    bool clip=false,gap=false,rf_seen=false;
+    bool clip=false,gap=false,rf_seen=false,plot_seen=false;
+    plot_live_=false;
     uint16_t rf_peak=0;
     neptun_mod::View mod_latest; // assigned by each valid read before rf_seen is consumed
     uint32_t power_sum=0,act_peak=0,valid_samples=0;
@@ -587,24 +674,24 @@ void M4LabView::sample(){
         live_quiet_=shared_memory.baseband_ready&&shared_memory.baseband_message==nullptr&&
             !shared_memory.m4_panic_msg[0]&&neptun_rx_result::quiescent(result);
         if(!live_quiet_){live_fault();return;}
-        if(result!=neptun_rx_result::Status::Complete){gap=true;break;}
+        if(result!=neptun_rx_result::Status::Complete){neptun_mod::bump(gap_blocks_);gap=true;break;}
         neptun_bt_wire::Result m{};
         if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)){live_fault();return;}
         if(captures_<999999u)++captures_;
         neptun_mod::View mv; // read_mod initializes all fields on success
         if(!neptun_bt_wire::read_mod(shared_memory.bb_data.data,live_request_,mv)||(m.clipped&&mv.count)){live_fault();return;}
-        if(m.clipped){clip=true;continue;}
-        mod_latest=mv;
-        mod_plot.accumulate(mv,index_,chTimeNow());
+        if(m.clipped){neptun_mod::bump(invalid_blocks_);clip=true;continue;}
+        neptun_mod::bump(valid_blocks_);
+        if(mod_plot.accumulate(mv,index_,chTimeNow(),phosphor_ticks(),plot_hold_)){mod_latest=mv;plot_seen=true;}
         rf_seen=true;if(m.rf_peak>rf_peak)rf_peak=m.rf_peak;
         if(m.valid_samples!=(fpga_rate_?2034u:398u)){live_fault();return;}
         power_sum+=m.power_sum;valid_samples+=m.valid_samples;
         if(m.act_q8>act_peak)act_peak=m.act_q8;
         hits+=m.hits;sum+=m.sum;if(m.peak>batch_peak)batch_peak=m.peak;
     }
-    if(gap)clear_rf();
+    if(gap)clear_rf(false);
     else if(rf_seen&&valid_samples)render_rf(static_cast<uint32_t>((uint64_t(power_sum)*256u+valid_samples/2u)/valid_samples),act_peak,rf_peak);
-    else clear_rf();
+    else clear_rf(false);
     if(gap){
         status.set("CAPTURE GAP");identification.present(Identification::Missing);
         has_hit_=false;
@@ -614,15 +701,15 @@ void M4LabView::sample(){
         last_hit_=chTimeNow();has_hit_=true;
         observed_=observed_>999999u-hits?999999u:observed_+hits;
         identification.present(Identification::Match);render_level(loss);
-        if(clip)status.set("SYNC / SOME RX CLIPPED");
+        if(clip){status.set("SYNC / SOME RX CLIPPED");identification.present(Identification::Clip);}
     }else if(clip){
         status.set("RAIL HIT / REDUCE GAIN");identification.present(Identification::Clip);
         has_hit_=false;
     }else if(!has_hit_||chTimeNow()-last_hit_>MS2ST(2000)){
         has_hit_=false;status.set("NO SYNC IN SNAPSHOTS");
         identification.present(Identification::Unknown);
-    }else{status.set("LAST SYNC / HOLD 2s");identification.present(Identification::Recent);}
-    if(!gap&&rf_seen)show_mod(mod_latest,clip);
+    }else{status.set("NO SYNC IN SNAPSHOTS");identification.present(Identification::Recent);}
+    if(plot_seen)show_mod(mod_latest,clip||gap);
     render_counts();
     if(!mode_&&chTimeNow()-last_>=MS2ST(100)){
         index_=(index_+1u)%40u;tune();
@@ -633,14 +720,19 @@ void M4LabView::sample(){
 }
 void M4LabView::service_ui(bool force){
     const auto now=chTimeNow();
-    if(mod_valid_&&now-last_mod_>=MS2ST(500))clear_mod();
+    if(mod_valid_&&now-last_mod_>=MS2ST(100)){
+        last_mod_=now;mod_plot.advance(now,phosphor_ticks(),plot_hold_);
+        if(!plot_hold_&&phosphor_ticks()&&now-plot_sample_at_>=phosphor_ticks())clear_mod();
+        else{mod_plot.present();render_plot_title(now);mod_title.flush(now,true);mod_stats.flush(now,true);}
+    }
+    if(graphics_page_&&(force||now-quality_at_>=MS2ST(250))){quality_at_=now;render_quality();}
     if(rf_valid_){
         meter.present(true,bar_segments(power_loss_q8(avg_display_)),avg_peak_.value(now));
         act_meter.present(true,act_flash_.value(now),act_peak_.value(now));
     }
     frame_line.flush(now,force);frequency.flush(now,force);status.flush(now,force);
     level.flush(now,force);act_level.flush(now,force);rf_peak_text.flush(now,force);
-    mod_title.flush(now,force);mod_stats.flush(now,force);identification.flush(now,force);
+    quality_line.flush(now,force);identification.flush(now,message_ticks(),force);
 }
 void M4LabView::render_counts(){
     char line[]="RX 000000 / SYNC 000000";
