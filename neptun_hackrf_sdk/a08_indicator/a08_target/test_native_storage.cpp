@@ -10,22 +10,39 @@
 #include <vector>
 using TCHAR=char16_t;
 using UINT=unsigned;
-enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR};
+enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR,FR_EXIST,FR_NO_PATH};
 constexpr unsigned FA_READ=1,FA_WRITE=2,FA_CREATE_ALWAYS=8;
 struct FIL {unsigned slot{};size_t pos{};bool writing{},open{};};
-static std::vector<uint8_t> files[22];
-static bool exists[22]{},sync_fail{},close_fail{};
+static std::vector<uint8_t> files[44];
+static bool exists[44]{},dirs[3]{},sync_fail{},close_fail{},mkdir_fail{};
+static FRESULT f_mkdir(const TCHAR* path){
+    if(mkdir_fail)return FR_DISK_ERR;
+    const std::u16string_view n(path);
+    unsigned i=n==u"/NEPTUN"?0:n==u"/NEPTUN/INDICATOR"?1:n==u"/NEPTUN/INDICATOR/PROFILES"?2:3;
+    if(i>=3||(i&&!dirs[i-1]))return FR_NO_PATH;
+    if(dirs[i])return FR_EXIST;
+    dirs[i]=true;return FR_OK;
+}
 static size_t budget=std::numeric_limits<size_t>::max();
 static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     const std::u16string_view name(path);
     unsigned s=0;
-    if(name==u"/NEPTUN_INDICATOR_CFG_A.BIN")s=20;
-    else if(name==u"/NEPTUN_INDICATOR_CFG_B.BIN")s=21;
-    else if(name==u"/NEPTUN_INDICATOR_B.NIP")s=1;
-    else if(name!=u"/NEPTUN_INDICATOR_A.NIP"){
+    if(name==u"/NEPTUN/INDICATOR/GENERAL_A.BIN"){if(!dirs[1])return FR_NO_PATH;s=20;}
+    else if(name==u"/NEPTUN/INDICATOR/GENERAL_B.BIN"){if(!dirs[1])return FR_NO_PATH;s=21;}
+    else if(name.size()==36&&name.substr(0,28)==u"/NEPTUN/INDICATOR/PROFILES/P"){
+        if(!dirs[2])return FR_NO_PATH;
+        unsigned n=10*(name[28]-u'0')+name[29]-u'0';
+        if(n<1||n>10||name[30]!=u'_'||name[31]<u'A'||name[31]>u'B'||name.substr(32)!=u".NIP")return FR_NO_FILE;
+        s=2*(n-1)+unsigned(name[31]-u'A');
+    }
+    else if(name==u"/NEPTUN_INDICATOR_CFG_A.BIN")s=42;
+    else if(name==u"/NEPTUN_INDICATOR_CFG_B.BIN")s=43;
+    else if(name==u"/NEPTUN_INDICATOR_B.NIP")s=23;
+    else if(name==u"/NEPTUN_INDICATOR_A.NIP")s=22;
+    else {
         if(name.size()!=24||name.substr(0,18)!=u"/NEPTUN_INDICATOR_"||
            ((name[18]<u'2'||name[18]>u'9')&&name[18]!=u'A')||name[19]<u'A'||name[19]>u'B'||name.substr(20)!=u".NIP")return FR_NO_FILE;
-        s=2*(name[18]==u'A'?9u:unsigned(name[18]-u'1'))+(name[19]-u'A');
+        s=22+2*(name[18]==u'A'?9u:unsigned(name[18]-u'1'))+(name[19]-u'A');
     }
     if(f->open)return FR_DISK_ERR;
     if(mode&FA_CREATE_ALWAYS){exists[s]=true;files[s].clear();}
@@ -54,7 +71,7 @@ static pe::Profile profile(pe::Entry* entries,uint64_t rev){
     pe::Profile p{};p.entries=entries;p.capacity=1;p.generation=1;p.revision=rev;
     assert(p.name.assign("Lab"));return p;
 }
-static void reset(){for(unsigned i=0;i<22;++i){files[i].clear();exists[i]=false;}sync_fail=close_fail=false;budget=std::numeric_limits<size_t>::max();}
+static void reset(){for(unsigned i=0;i<44;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
 int main(){
     pe::Entry e[1]{},scratch[1]{},loaded[1]{};
     auto p=profile(e,1);p.count=1;assert(e[0].name.assign("CW"));
@@ -135,6 +152,28 @@ int main(){
     assert(ns::fill_slots(fixed,defaults)&&fixed.count==6&&six[0].lna==24&&six[1].lna==32);
     assert(six[1].settings.id!=six[0].settings.id&&!six[1].enabled&&pe::valid(fixed,0,7000000000LL));
     fixed.count=7;assert(!ns::fill_slots(fixed,defaults)&&fixed.count==7);
+    reset();exists[22]=true;files[22]=old;exists[42]=true;files[42]=config_old;
+    ns::Store migrated;active=profile(loaded,1);
+    assert(dirs[0]&&dirs[1]&&dirs[2]);
+    assert(migrated.load(active,scratch)&&active.revision==1&&files[0]==old&&files[22]==old);
+    ns::General migrated_g{};
+    assert(migrated.load_general(migrated_g)&&migrated_g.bank==9&&files[42]==config_old&&exists[20]);
+    assert(!migrated.recovery_pending());
+    for(size_t cut=0;cut<old.size();++cut){
+        reset();exists[22]=true;files[22]=old;budget=cut;
+        ns::Store interrupted;active=profile(loaded,1);
+        assert(interrupted.load(active,scratch)&&interrupted.recovery_pending()&&files[22]==old);
+        budget=std::numeric_limits<size_t>::max();
+        ns::Store recovered;active=profile(loaded,1);
+        assert(recovered.load(active,scratch)&&active.revision==1&&files[22]==old&&files[1]==old);
+    }
+    reset();exists[22]=true;files[22]=old;exists[0]=exists[1]=true;files[0]={1};files[1]={2};
+    ns::Store both_bad;active=profile(loaded,1);
+    assert(both_bad.load(active,scratch)&&both_bad.recovery_pending()&&!both_bad.save(active,scratch));
+    assert(files[0].size()==1&&files[1].size()==1&&files[22]==old);
+    reset();mkdir_fail=true;ns::Store no_dir;active=profile(loaded,1);
+    assert(no_dir.recovery_pending()&&!no_dir.load(active,scratch)&&!no_dir.save(p,scratch));
+    std::puts("A09_DIRECTORY_MIGRATION_HOST_PASS");
     std::puts("A08_F17_TEN_BANKS_GENERAL_RECOVERY_HOST_PASS");
     std::puts("A08_PROFILE_BANKS_HOST_PASS");
     std::printf("A08_NATIVE_STORAGE_RECOVERY_PASS cuts=%u\n",cases);

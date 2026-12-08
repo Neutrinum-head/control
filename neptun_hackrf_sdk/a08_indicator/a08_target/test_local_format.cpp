@@ -8,6 +8,7 @@
 #include "gain_step.hpp"
 #include "auto_range.hpp"
 #include "input_calibration.hpp"
+#include "adaptive_noise.hpp"
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
@@ -224,6 +225,23 @@ int main(){
        ic::convert(curve,key,-400,false,false,dbm)||ic::convert(curve,key,-400,true,true,dbm))return EXIT_FAILURE;
     auto other=key;other.vga=18;if(ic::convert(curve,other,-400,true,false,dbm))return EXIT_FAILURE;
     curve.high.dbm=-480;if(ic::valid(curve))return EXIT_FAILURE;
+    namespace an=neptun_indicator::adaptive_noise;
+    const int16_t left[8]={-900,-899,-901,-900,-500,-902,-898,-300};
+    const int16_t right[8]={-903,-902,-901,-900,-899,-898,-897,-400};
+    const int16_t occupied[8]={-500,-500,-500,-500,-500,-500,-500,-500};
+    const auto floor=an::estimate(left,255,right,255,true);
+    if(floor.status!=an::Status::Ready||floor.density<-903||floor.density>-897)return EXIT_FAILURE;
+    int16_t delta=0;
+    if(!an::excess(floor,-300,500,delta)||delta<97||delta>103)return EXIT_FAILURE;
+    if(an::estimate(left,3,right,255,true).status!=an::Status::Insufficient||
+       an::estimate(left,255,occupied,255,true).status!=an::Status::Disagreement||
+       an::estimate(left,255,right,255,false).status!=an::Status::Invalid)return EXIT_FAILURE;
+    for(unsigned mask=0;mask<256;++mask){
+        int16_t value;
+        unsigned n=0;for(unsigned i=0;i<8;++i)n+=(mask>>i)&1u;
+        if(an::median(left,uint8_t(mask),value)!=(n>=3))return EXIT_FAILURE;
+    }
+    std::puts("A09_ADAPTIVE_NOISE_REFERENCE_HOST_PASS");
     std::puts("A08_INPUT_CALIBRATION_REFERENCE_HOST_PASS");
     std::puts("A08_VISUAL_PEAK_HOST_PASS");
     std::puts("A08_LOCAL_FORMAT_HOST_PASS 65536");

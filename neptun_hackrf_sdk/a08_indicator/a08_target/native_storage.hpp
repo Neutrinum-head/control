@@ -107,16 +107,30 @@ inline bool decode_general(const uint8_t (&b)[general_bytes],General& g,uint32_t
 class Store {
 public:
     static constexpr unsigned banks=10;
+    Store(){fault_=!directory(u"/NEPTUN")||!directory(u"/NEPTUN/INDICATOR")||!directory(u"/NEPTUN/INDICATOR/PROFILES");}
     unsigned bank()const{return bank_;}
+    bool recovery_pending()const{return recovery_||fault_;}
     bool load_general(General& g){
-        bool found=false;unsigned missing=0;
+        unsigned missing=0;
+        if(load_general_pair(g,false,missing)){general_writable_=true;return true;}
+        const unsigned vacant=missing;
+        if(!fault_&&load_general_pair(g,true,missing)){
+            general_writable_=vacant!=0;general_slot_=(vacant&1)?1:0;
+            if(!general_writable_||!save_general(g))recovery_=true;
+            return true;
+        }
+        general_slot_=1;general_writable_=vacant==3&&missing==3&&!fault_;
+        return false;
+    }
+    bool load_general_pair(General& g,bool legacy,unsigned& missing){
+        bool found=false;missing=0;
         for(unsigned slot=0;slot<2;++slot){
             General t{};uint32_t rev=0;uint8_t b[general_bytes];
-            if(read_general(slot,b,missing)&&decode_general(b,t,rev)&&(!found||rev>general_revision_)){
+            if(read_general(slot,b,missing,legacy)&&decode_general(b,t,rev)&&(!found||rev>general_revision_)){
                 g=t;general_revision_=rev;general_slot_=slot;found=true;
             }
         }
-        general_writable_=found||missing==2;return found;
+        return found;
     }
     bool save_general(const General& g){
         if(fault_||!general_writable_||!valid_general(g)||general_revision_==UINT32_MAX)return false;
@@ -125,19 +139,29 @@ public:
         if(!open_write(general_path(slot)))return false;
         if(!finish_write(write(&file_,b,sizeof b)))return false;
         unsigned missing=0;
-        if(!read_general(slot,verify,missing)||std::memcmp(b,verify,sizeof b))return false;
+        if(!read_general(slot,verify,missing,false)||std::memcmp(b,verify,sizeof b))return false;
         general_revision_=rev;general_slot_=slot;return true;
     }
     bool load(pe::Profile& active,pe::Entry* scratch_entries){
+        if(load_pair(active,scratch_entries,false)){writable_=true;return true;}
+        const unsigned vacant=missing_;
+        if(!fault_&&load_pair(active,scratch_entries,true)){
+            writable_=vacant!=0;slot_=(vacant&1)?1:0;
+            if(!writable_||!save(active,scratch_entries))recovery_=true;
+            return true;
+        }
+        slot_=1;writable_=vacant==3&&missing_==3&&!fault_;
+        missing_=writable_?3:0;return false;
+    }
+    bool load_pair(pe::Profile& active,pe::Entry* scratch_entries,bool legacy){
         pe::Profile scratch{};scratch.entries=scratch_entries;scratch.capacity=active.capacity;
         bool found=false;missing_=0;
         for(unsigned i=0;i<2;++i){
             uint32_t digest=0;
-            if(read_slot(i,scratch,digest)&&(!found||scratch.revision>active.revision)){
+            if(read_slot(i,scratch,digest,legacy)&&(!found||scratch.revision>active.revision)){
                 store::adopt(active,scratch);slot_=i;found=true;
             }
         }
-        writable_=found||missing_==2;
         return found;
     }
     bool select(unsigned bank,pe::Profile& active,pe::Entry* scratch_entries){
@@ -146,7 +170,7 @@ public:
         const auto old_bank=bank_,old_slot=slot_;const bool old_writable=writable_;
         bank_=bank;slot_=1;
         if(load(active,scratch_entries))return true;
-        if(missing_==2&&!fault_){
+        if(missing_==3&&!fault_){
             char name[]="PROFILE 10";if(bank<9){name[8]=char('1'+bank);name[9]=0;}
             active.name.assign(name);active.generation=bank+1;active.revision=1;active.count=0;
             return true;
@@ -160,29 +184,35 @@ public:
         if(!open_write(path(next)))return false;
         if(!finish_write(store::encode(active,&file_,write,expected)))return false;
         pe::Profile scratch{};scratch.entries=scratch_entries;scratch.capacity=active.capacity;
-        if(!read_slot(next,scratch,actual)||expected!=actual||scratch.revision!=active.revision)return false;
+        if(!read_slot(next,scratch,actual,false)||expected!=actual||scratch.revision!=active.revision)return false;
         slot_=next;return true;
     }
 private:
     FIL file_{};
     unsigned slot_{1},bank_{},missing_{};
-    bool fault_{},writable_{true};
-    TCHAR filename_[25]{};
+    bool fault_{},writable_{true},recovery_{};
+    TCHAR filename_[40]{};
     unsigned general_slot_{1};uint32_t general_revision_{};
     bool general_writable_{};
-    const TCHAR* general_path(unsigned slot)const{
-        return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN_INDICATOR_CFG_B.BIN":u"/NEPTUN_INDICATOR_CFG_A.BIN");
+    static bool directory(const char16_t* path){
+        const auto result=f_mkdir(reinterpret_cast<const TCHAR*>(path));
+        return result==FR_OK||result==FR_EXIST;
     }
-    __attribute__((noipa)) bool read_general(unsigned slot,uint8_t (&b)[general_bytes],unsigned& missing){
-        if(!open_read(general_path(slot),missing))return false;
+    const TCHAR* general_path(unsigned slot,bool legacy=false)const{
+        if(legacy)return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN_INDICATOR_CFG_B.BIN":u"/NEPTUN_INDICATOR_CFG_A.BIN");
+        return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN/INDICATOR/GENERAL_B.BIN":u"/NEPTUN/INDICATOR/GENERAL_A.BIN");
+    }
+    __attribute__((noipa)) bool read_general(unsigned slot,uint8_t (&b)[general_bytes],unsigned& missing,bool legacy){
+        if(!open_read(general_path(slot,legacy),missing,slot))return false;
         const bool ok=f_size(&file_)==sizeof b&&read(&file_,b,sizeof b);
         return close()&&ok;
     }
     __attribute__((noipa)) bool close(){if(f_close(&file_)==FR_OK)return true;fault_=true;return false;}
-    __attribute__((noipa)) bool open_read(const TCHAR* filename,unsigned& missing){
+    __attribute__((noipa)) bool open_read(const TCHAR* filename,unsigned& missing,unsigned slot){
         if(fault_)return false;
         const auto result=f_open(&file_,filename,FA_READ);
-        if(result==FR_NO_FILE)++missing;
+        if(result==FR_NO_FILE)missing|=1u<<slot;
+        else if(result!=FR_OK)fault_=true;
         return result==FR_OK;
     }
     __attribute__((noipa)) bool open_write(const TCHAR* filename){
@@ -192,7 +222,15 @@ private:
         const bool synced=written&&f_sync(&file_)==FR_OK;
         return close()&&synced;
     }
-    const TCHAR* path(unsigned slot){
+    const TCHAR* path(unsigned slot,bool legacy=false){
+        if(!legacy){
+            const auto* src=u"/NEPTUN/INDICATOR/PROFILES/P01_A.NIP";
+            for(unsigned i=0;i<37;++i)filename_[i]=TCHAR(src[i]);
+            filename_[28]=TCHAR(bank_==9?'1':'0');
+            filename_[29]=TCHAR(bank_==9?'0':'1'+bank_);
+            filename_[31]=TCHAR('A'+slot);
+            return filename_;
+        }
         if(!bank_)return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN_INDICATOR_B.NIP":u"/NEPTUN_INDICATOR_A.NIP");
         const auto* src=u"/NEPTUN_INDICATOR_2A.NIP";
         for(unsigned i=0;i<25;++i)filename_[i]=TCHAR(src[i]);
@@ -205,8 +243,8 @@ private:
     static bool write(void* ctx,const uint8_t* data,size_t n){
         UINT done=0;return f_write(static_cast<FIL*>(ctx),data,UINT(n),&done)==FR_OK&&done==n;
     }
-    bool read_slot(unsigned slot,pe::Profile& p,uint32_t& digest){
-        if(!open_read(path(slot),missing_))return false;
+    bool read_slot(unsigned slot,pe::Profile& p,uint32_t& digest,bool legacy){
+        if(!open_read(path(slot,legacy),missing_,slot))return false;
         const bool valid=store::decode(p,f_size(&file_),&file_,read,digest);
         return close()&&valid;
     }

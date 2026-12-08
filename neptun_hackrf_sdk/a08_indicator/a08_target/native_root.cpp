@@ -459,7 +459,7 @@ private:
     __attribute__((noipa)) void refresh(){
         const uint32_t tick=chTimeNow();
         if(page_>=active_.count)page_=0;
-        set_profile(active_.count>neptun_indicator::native_storage::channel_slots?std::string_view("LEGACY >6 / F16"):dirty_&&!owned_?std::string_view("SD SAVE FAILED"):general_dirty_?std::string_view("SET SAVE FAILED"):active_.name.text(),running_,storage_.bank());
+        set_profile(active_.count>neptun_indicator::native_storage::channel_slots?std::string_view("LEGACY >6 / F16"):dirty_&&!owned_?std::string_view("SD SAVE FAILED"):general_dirty_?std::string_view("SET SAVE FAILED"):storage_.recovery_pending()?std::string_view("SD RECOVERY PENDING"):active_.name.text(),running_,storage_.bank());
         for(unsigned i=0;i<geom::visible_rows;++i){
             const size_t j=page_+i;
             if(j>=active_.count){clear(i);continue;}

@@ -1,0 +1,20 @@
+# A09 ADAPTIVE INDICATOR PRO — integrated package
+Baseline: f76dd0c46ded04f80f00ddc39fca16eab18949d3, HW-01 partial pass; existing 63404-byte PPMA is immutable.
+Work branch: work/neptun-indicator-a08-integration. No changes to the stable branch, firmware flash, or unrelated SD data.
+One eventual user-facing package, no intermediate hardware release. Required: all agreed features plus source/HOST/UBSan/ARM/PRO-P3 and hardware audit.
+
+## Storage
+Production paths /NEPTUN/INDICATOR/GENERAL_{A,B}.BIN and /NEPTUN/INDICATOR/PROFILES/P01..P10_{A,B}.NIP.
+Legacy files remain read-only. Latest valid destination wins; otherwise recover legacy into vacant destination, never overwrite two corrupt destination files. Current profile and general wire format unchanged.
+Future RF_CAL_{A,B}.BIN: separate versioned calibration record, calibration keys contain frequency, actual gain/amp, sample rate, filter/ENBW and hardware/DSP identity. No dBm claim without traceable input calibration.
+
+## Shared measurement core
+Use one receive owner and one data path. Global terminated 50-ohm calibration characterizes receiver noise; never confuse it with environmental noise. No per-channel 50-ohm calibration after replacement. A single explicit calibration session measures multiple qualified configurations; no extrapolation outside supported calibration coverage.
+Adaptive reference cells must exclude channel and guards, use qualified actual ENBW, matching gain/rate and fresh capture context; reject insufficient/disagreeing references. The first common estimator is included and tested as a pure model, not yet fed by physical RX.
+The next implementation must use the pinned SDK and existing NEPTUN DSP where possible. Distinguish excess total power over noise from SNR. Manual overrides saved per profile; gain changes reset/compensate references rather than create false events.
+GUARD: controlled reference learning, explicit freeze, threshold/hysteresis and alarm; do not absorb sustained event into reference. AUTO: robust local noise estimate, explicit uncertainty. MANUAL: dBFS and manual scale. Gain and scale control independent.
+LIVE PREVIEW: one RX owner, temporary draft, Apply persists, Cancel retires preview and restores previous settings. No concurrent hardware ownership.
+UI: changed segments/digits only, correct repaint after visibility changes. Channel selector and configuration must remain explicit. No stale placeholder version.
+PRO: maintain physical 2048 B reserve, measure M0 and M4, reuse existing FPGA decimation, qualify additional hardware modes independently; no flash without approval.
+## Current scope
+Directory migration and reference-cell estimator are implemented in this change. GLOBAL RF CAL capture/persistence, physical reference-cell acquisition, GUARD/AUTO/AR integration, live preview and repaint remain outstanding. No package is authorized for hardware audit from this foundation alone. Existing HW02 native link failure must be resolved before release; do not relax gates.
