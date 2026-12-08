@@ -95,7 +95,7 @@ public:
             const unsigned next=segment(valid_,count_,peak_,k);
             if(full||next!=segment(old_valid_,old_count_,old_peak_,k)){
                 const Color c=next==3?Color::red():next==2?lit:next==1?dim:Color::dark_grey();
-                p.fill_rectangle(Rect{Coord(r.left()+4+4*k),Coord(r.top()+2),3,24},c);
+                p.fill_rectangle(Rect{Coord(r.left()+4+4*k),Coord(r.top()+2),3,6},c);
             }
         }
         old_valid_=valid_;old_count_=count_;old_peak_=peak_;painted_=true;pending_=false;
@@ -184,10 +184,42 @@ private:
     unsigned length_=0;
     bool tracking_=false;
 };
+// Two aggregate occupancy plots, never a decoded or symbol-aligned constellation.
+class ModPlot final:public Widget {
+public:
+    ModPlot():Widget(Rect{4,128,232,80}){}
+    void present(const neptun_mod::View& v){
+        if(std::memcmp(&v,&value_,sizeof(v))==0)return;
+        value_=v;pending_=pending_||!dirty();set_dirty();
+    }
+    void on_show() override {painted_=false;set_dirty();}
+    void paint(Painter& p) override {
+        const auto r=screen_rect();
+        const bool full=!painted_||!pending_||ancestor_dirty(*this);
+        const auto bg=Color::RGB(0x081421),axis=Color::RGB(0x375266);
+        if(full)p.fill_rectangle(r,style().background);
+        for(unsigned panel=0;panel<2;++panel){
+            const int left=r.left()+int(panel)*120+16;
+            const auto* next=panel?value_.phase:value_.iq;
+            const auto* prev=panel?old_.phase:old_.iq;
+            for(unsigned y=0;y<16;++y)for(unsigned x=0;x<16;++x){
+                const unsigned n=y*16u+x;
+                const bool on=(next[n/8]>>(n%8))&1u,was=(prev[n/8]>>(n%8))&1u;
+                if(!full&&on==was)continue;
+                const auto c=on?(panel?Color::yellow():Color::green()):(x==8||(!panel&&y==8)?axis:bg);
+                p.fill_rectangle(Rect{Coord(left+int(x)*5),Coord(r.top()+int(15u-y)*5),5,5},c);
+            }
+        }
+        old_=value_;painted_=true;pending_=false;
+    }
+private:
+    neptun_mod::View value_{},old_{};
+    bool painted_=false,pending_=false;
+};
 enum class Identification:uint8_t {Stopped,Missing,Unknown,Match,Recent,Clip};
 class IdentificationPanel final:public Widget {
 public:
-    IdentificationPanel():Widget(Rect{4,176,232,36}){}
+    IdentificationPanel():Widget(Rect{4,224,232,16}){}
     void present(Identification v){wanted_=v;}
     void flush(uint32_t now,bool force=false){
         if(wanted_==value_)return;
@@ -199,8 +231,6 @@ public:
         const auto r=screen_rect();
         const auto bg=Color::RGB(0x102436);
         p.fill_rectangle(r,bg);
-        const Style heading{style().font,bg,Color::cyan()};
-        p.draw_string(Point{Coord(r.left()+4),Coord(r.top()+1)},heading,"IDENTIFICATION");
         const bool match=value_==Identification::Match||value_==Identification::Recent;
         const Style result{style().font,bg,value_==Identification::Clip?Color::red():match?Color::yellow():Color::white()};
         const char* word="RF OFF";
@@ -209,7 +239,7 @@ public:
         else if(value_==Identification::Match)word="BLE SYNC MATCH";
         else if(value_==Identification::Recent)word="BLE SYNC / HOLD";
         else if(value_==Identification::Clip)word="CLIPPED / INVALID";
-        p.draw_string(Point{Coord(r.left()+4),Coord(r.top()+18)},result,std::string_view{word});
+        p.draw_string(Point{Coord(r.left()+4),Coord(r.top())},result,std::string_view{word});
     }
 private:
     Identification value_=Identification::Stopped,wanted_=Identification::Stopped;
@@ -242,20 +272,24 @@ private:
     uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
     bool saved_amp_{false};
     int mode_delta_=0,lna_delta_=0,vga_delta_=0,rate_delta_=0;
-    Text preview_header{{4,0,232,16},"F8 / 20M LEGACY"};
+    Text preview_header{{4,0,232,16},"MOD1 20M / L24 V20"};
     QuietText frame_line{{4,16,232,16},"RX 000000 / SYNC 000000",250u};
     QuietText frequency{{4,32,232,16},"AUTO / ALL 40 CENTERS",100u};
     QuietText status{{4,48,232,16},"RF OFF",100u};
-    QuietText level{{4,70,232,16},"AVG / NO DATA",125u};
-    BarMeter meter{{4,86,232,28},false};
-    QuietText act_level{{4,128,232,16},"ACT / NO DATA",125u};
-    BarMeter act_meter{{4,144,232,28},true};
+    QuietText level{{4,64,232,16},"AVG / NO DATA",125u};
+    BarMeter meter{{4,80,232,8},false};
+    QuietText act_level{{4,88,232,16},"ACT / NO DATA",125u};
+    BarMeter act_meter{{4,104,232,8},true};
+    QuietText mod_title{{4,112,232,16},"I/Q     dPH/AMP   --",125u};
+    ModPlot mod_plot{};
+    QuietText mod_stats{{4,208,232,16},"CV2 -- K -- R2 --",125u};
     IdentificationPanel identification{};
-    QuietText rf_peak_text{{4,214,232,16},"RF PK --",125u};
-    QuietText gains{{4,230,232,16},"LNA 24 / VGA 20",100u};
-    EncoderField mode_field{{4,250,86,26},"AUTO40",&mode_delta_};
-    EncoderField lna_field{{92,250,70,26},"LNA 24",&lna_delta_};
-    EncoderField vga_field{{164,250,72,26},"VGA 20",&vga_delta_};
+    uint32_t last_mod_=0;
+    bool mod_valid_=false;
+    QuietText rf_peak_text{{4,240,232,16},"RF PK --",125u};
+    EncoderField mode_field{{4,256,86,22},"AUTO40",&mode_delta_};
+    EncoderField lna_field{{92,256,70,22},"LNA 24",&lna_delta_};
+    EncoderField vga_field{{164,256,72,22},"VGA 20",&vga_delta_};
     Button start_button{{4,278,72,26},"START"};
     Button stop_button{{4,278,72,26},"STOP"};
     EncoderField rate_field{{82,278,78,26},"20M",&rate_delta_};
@@ -275,6 +309,29 @@ private:
     void tune();
     void render_counts();
     void service_ui(bool force=false);
+    void clear_mod(){
+        mod_valid_=false;mod_plot.present(neptun_mod::View{});
+        mod_title.set("I/Q     dPH/AMP   --");mod_stats.set("CV2 -- K -- R2 --");
+    }
+    void show_mod(const neptun_mod::View& v){
+        if(!v.count){clear_mod();return;}
+        const auto now=chTimeNow();
+        if(mod_valid_&&now-last_mod_<MS2ST(125))return;
+        mod_valid_=true;last_mod_=now;mod_plot.present(v);
+        char title[]="I/Q    dPH/AMP @0000";
+        unsigned mhz=2402u+index_*2u;
+        for(int k=19;k>=16;--k){title[k]=char('0'+mhz%10u);mhz/=10u;}
+        mod_title.set(std::string_view{title,sizeof(title)-1});
+        char stats[]="CV2 000 K 000 R2 000";
+        const unsigned vals[3]={v.cv2,v.kurt,v.r1sq};
+        for(unsigned j=0;j<3;++j){
+            const unsigned end=j==0?6:j==1?12:18;
+            unsigned n=vals[j];
+            for(unsigned k=0;k<3;++k){stats[end-k]=char('0'+n%10u);n/=10u;}
+        }
+        mod_stats.set(std::string_view{stats,sizeof(stats)-1});
+        mod_title.flush(now,true);mod_stats.flush(now,true);
+    }
     int64_t center() const {
         return int64_t(2402000000u+index_*2000000u);
     }
@@ -283,7 +340,7 @@ private:
         avg_peak_.reset();act_peak_.reset();act_flash_.reset();
         level.set("AVG / NO DATA");
         act_level.set("ACT / NO DATA");meter.present(false,0);act_meter.present(false,0);
-        rf_peak_text.set("RF PK --");
+        rf_peak_text.set("RF PK --");clear_mod();
     }
     static unsigned power_loss_q8(uint32_t p){
         // Same 128^2 reference as INDICATOR; 3 dB/octave display only.
@@ -344,7 +401,7 @@ private:
     }
 };
 M4LabView::M4LabView(NavigationView& nav){
-    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&identification,&rf_peak_text,&gains,
+    add_children({&preview_header,&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&mod_title,&mod_plot,&mod_stats,&identification,&rf_peak_text,
                   &mode_field,&lna_field,&vga_field,&start_button,&stop_button,&rate_field,&exit_button});
     start_button.on_select=[this](Button&){start();};
     stop_button.on_select=[this](Button&){stop();};
@@ -379,12 +436,14 @@ void M4LabView::setup_refresh(){
     char g[]="LNA 00 / VGA 00";
     g[4]=char('0'+lna_/10u);g[5]=char('0'+lna_%10u);
     g[13]=char('0'+vga_/10u);g[14]=char('0'+vga_%10u);
-    gains.set(std::string_view{g,sizeof(g)-1});
     char l[]="LNA 00";char v[]="VGA 00";
     l[4]=g[4];l[5]=g[5];v[4]=g[13];v[5]=g[14];
     lna_field.set_text(l);vga_field.set_text(v);
     rate_field.set_text(fpga_rate_?"4M FPGA":"20M");
-    preview_header.set(fpga_rate_?"F8 / 4M FPGA":"F8 / 20M LEGACY");
+    char header[]="MOD1 20M L00 V00";
+    if(fpga_rate_){header[5]=' ';header[6]='4';}
+    header[10]=g[4];header[11]=g[5];header[14]=g[13];header[15]=g[14];
+    preview_header.set(std::string_view{header,sizeof(header)-1});
 }
 void M4LabView::apply_encoder(){
     if(live_running_||state_==LabState::Error){mode_delta_=lna_delta_=vga_delta_=rate_delta_=0;return;}
@@ -461,6 +520,7 @@ void M4LabView::sample(){
     uint32_t hits=0,sum=0,batch_peak=0;
     bool clip=false,gap=false,rf_seen=false;
     uint16_t rf_peak=0;
+    neptun_mod::View mod_latest{};
     uint32_t power_sum=0,act_peak=0,valid_samples=0;
     static_assert(uint64_t(8u)*2034u*32768u<=UINT32_MAX,"batch power bounds");
     for(unsigned k=0;k<8u;++k){
@@ -479,7 +539,10 @@ void M4LabView::sample(){
         neptun_bt_wire::Result m{};
         if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)){live_fault();return;}
         if(captures_<999999u)++captures_;
+        neptun_mod::View mv{};
+        if(!neptun_bt_wire::read_mod(shared_memory.bb_data.data,live_request_,mv)||(m.clipped&&mv.count)){live_fault();return;}
         if(m.clipped){clip=true;continue;}
+        mod_latest=mv;
         rf_seen=true;if(m.rf_peak>rf_peak)rf_peak=m.rf_peak;
         if(m.valid_samples!=(fpga_rate_?2034u:398u)){live_fault();return;}
         power_sum+=m.power_sum;valid_samples+=m.valid_samples;
@@ -506,6 +569,7 @@ void M4LabView::sample(){
         has_hit_=false;status.set("NO SYNC IN SNAPSHOTS");
         identification.present(Identification::Unknown);
     }else{status.set("LAST SYNC / HOLD 2s");identification.present(Identification::Recent);}
+    if(!gap&&rf_seen)show_mod(mod_latest);
     render_counts();
     if(!mode_&&chTimeNow()-last_>=MS2ST(100)){
         index_=(index_+1u)%40u;tune();
@@ -522,7 +586,7 @@ void M4LabView::service_ui(bool force){
     }
     frame_line.flush(now,force);frequency.flush(now,force);status.flush(now,force);
     level.flush(now,force);act_level.flush(now,force);rf_peak_text.flush(now,force);
-    gains.flush(now,force);identification.flush(now,force);
+    mod_title.flush(now,force);mod_stats.flush(now,force);identification.flush(now,force);
 }
 void M4LabView::render_counts(){
     char line[]="RX 000000 / SYNC 000000";

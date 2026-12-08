@@ -31,6 +31,8 @@ bool physical_attempted=false;
 bool wire_owned=false;
 // Exclusive to the serialized EventDispatcher capture path, never the ISR.
 neptun::bt::BleSync bt_workspace{};
+neptun_mod::Accumulator mod_workspace{};
+neptun_mod::View mod_result{};
 
 }
 extern "C" void __real_update_performance_counters();
@@ -91,8 +93,12 @@ public:
                         const auto v=neptun_rx::samples[n];
                         return neptun::bt::IQ8{v.real(),v.imag()};
                     };
-                    const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample):neptun::bt::capture_level(bt_workspace,sample);
+                    mod_workspace.reset();
+                    const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample,&mod_workspace):neptun::bt::capture_level(bt_workspace,sample,&mod_workspace);
+                    mod_result={};
+                    if(!measurement.clipped)mod_workspace.finish(mod_result);
                     if(!physical_lifecycle.ready(id)||
+                       !neptun_bt_wire::publish_mod(shared_memory.bb_data.data,id,mod_result)||
                        !neptun_bt_wire::publish(shared_memory.bb_data.data,
                            {id,measurement.hits,measurement.sum,measurement.peak,measurement.clipped,measurement.rf_peak,measurement.avg_q8,measurement.act_q8,measurement.valid_samples,measurement.power_sum})){
                         physical_lifecycle.fault(id);

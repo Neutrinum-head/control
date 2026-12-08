@@ -109,5 +109,22 @@ int main(){
     buf[neptun_bt_wire::offset+36]^=1;assert(!neptun_bt_wire::read(buf,4,out));
     assert(neptun_bt_wire::publish(buf,{4,0,0,0,false,0,0,0,2034,0}));
     assert(neptun_bt_wire::read(buf,4,out)&&out.valid_samples==2034&&!out.power_sum);
+    neptun_mod::Accumulator ma{};
+    neptun_mod::View mv{},mr{};
+    for(unsigned n=0;n<2048;++n)ma.push(40,0,1600,640);
+    ma.finish(mv);assert(mv.count==2048&&mv.cv2==0&&mv.kurt==100&&mv.r1sq==100);
+    assert(neptun_mod::valid(mv));
+    assert(neptun_bt_wire::publish_mod(buf,5,mv)&&neptun_bt_wire::read_mod(buf,5,mr));
+    assert(mr.count==2048&&mr.kurt==100&&mr.r1sq==100);
+    assert(!neptun_bt_wire::read_mod(buf,6,mr));
+    buf[neptun_bt_wire::mod_offset+8]^=1;assert(!neptun_bt_wire::read_mod(buf,5,mr));
+    ma.reset();
+    for(unsigned n=0;n<2048;++n)ma.push(0,0,0,0);
+    ma.finish(mv);assert(!mv.count&&neptun_mod::valid(mv));
+    assert(neptun_bt_wire::publish_mod(buf,6,mv)&&neptun_bt_wire::read_mod(buf,6,mr)&&!mr.count);
+    mv.count=1;assert(!neptun_bt_wire::publish_mod(buf,7,mv));
+    ma.reset();
+    for(unsigned n=0;n<2048;++n){const int a=n<1024?0:40;ma.push(a,0,uint32_t(a*a),uint32_t(a*16));}
+    ma.finish(mv);assert(mv.cv2==100&&mv.kurt==200&&mv.r1sq==100);
     std::puts("BT04A_CAPTURE_WIRE_HOST_PASS");
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "ble_sync.hpp"
+#include "mod_view.hpp"
 #include <cstddef>
 #include <cstdint>
 namespace neptun { namespace bt {
@@ -76,18 +77,19 @@ inline CaptureLevel clipped_capture() noexcept {
     CaptureLevel out{};out.clipped=true;return out;
 }
 template<class Sample>
-bool raw_clipped(Sample sample) noexcept {
+bool raw_clipped(Sample sample,neptun_mod::Accumulator* mod=nullptr) noexcept {
     for(unsigned n=0;n<raw_samples;++n){
         const IQ8 x=sample(n);
         if(x.i==-128||x.i==127||x.q==-128||x.q==127)return true;
+        if(mod){const uint32_t power=uint32_t(int32_t(x.i)*x.i+int32_t(x.q)*x.q);mod->push(x.i,x.q,power,envelope_q4(power));}
     }
     return false;
 }
 // Keep the qualified 20 MS/s filter and its exact window geometry.
 template<class Sample>
-CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
+CaptureLevel capture_level(BleSync& detector, Sample sample,neptun_mod::Accumulator* mod=nullptr) noexcept {
     CaptureAccumulator a{detector};
-    if(raw_clipped(sample))return clipped_capture();
+    if(raw_clipped(sample,mod))return clipped_capture();
     constexpr unsigned filtered_count=(raw_samples-taps)/5u+1u;
     static_assert(filtered_count==398u,"legacy geometry");
     for(unsigned n=taps-1;n<raw_samples;n+=5){
@@ -102,12 +104,12 @@ CaptureLevel capture_level(BleSync& detector, Sample sample) noexcept {
 }
 // Native 4 MS/s input, same F8 filter and six ACT windows.
 template<class Sample>
-CaptureLevel capture_level_fpga(BleSync& detector,Sample sample) noexcept {
+CaptureLevel capture_level_fpga(BleSync& detector,Sample sample,neptun_mod::Accumulator* mod=nullptr) noexcept {
     constexpr int16_t half[8]={110,-154,-202,1138,-852,-3041,9172,20426};
     constexpr unsigned width=339,blocks=6;
     static_assert(width*blocks==raw_samples-14,"native geometry");
     CaptureAccumulator a{detector};
-    if(raw_clipped(sample))return clipped_capture();
+    if(raw_clipped(sample,mod))return clipped_capture();
     for(unsigned block=0;block<blocks;++block){
         for(unsigned j=0;j<width;++j){
             const unsigned n=14+block*width+j;
