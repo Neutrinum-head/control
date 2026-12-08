@@ -94,17 +94,23 @@ public:
         }
         if(msg->id!=Message::ID::UpdateSpectrum||!pending_id)return;
         const auto id=pending_id;const auto r=pending_request;pending_id=0;
+        neptun_config_wire::Timing timing{};
+        const auto started=chTimeNow();
         if(r.settle)chThdSleep(r.settle==1?MS2ST(2):MS2ST(20));
+        const auto capture_start=chTimeNow();timing.settle=capture_start-started;
         auto result=neptun_rx::capture();
+        timing.capture=chTimeNow()-capture_start;
         if(result==neptun_rx::CaptureStatus::Complete){
-            const auto before=chTimeNow();
+            const auto before=chTimeNow();const auto first_capture=timing.capture;
             if(!neptun_target::acquire(target_work,work,power,target_bins,r,[](unsigned n){
                 const auto v=neptun_rx::samples[n];
                 return neptun_dsp::Complex{v.real()/128.0f,v.imag()/128.0f};
-            },neptun_dsp::native_transform,[&](){result=neptun_rx::capture();return result==neptun_rx::CaptureStatus::Complete;})){
+            },neptun_dsp::native_transform,[&](){const auto start=chTimeNow();result=neptun_rx::capture();timing.capture+=chTimeNow()-start;return result==neptun_rx::CaptureStatus::Complete;})){
                 if(result==neptun_rx::CaptureStatus::Complete)result=neptun_rx::CaptureStatus::OwnershipFault;
             }else{
-                frame.fft_ticks=chTimeNow()-before;frame.tick=chTimeNow();
+                frame.tick=chTimeNow();frame.fft_ticks=frame.tick-before;
+                const auto extra=timing.capture-first_capture;
+                timing.dsp=frame.fft_ticks>=extra?frame.fft_ticks-extra:0u;
             }
         }
         if(result==neptun_rx::CaptureStatus::OwnershipFault||
@@ -119,6 +125,7 @@ public:
                     target_bins,neptun_config_wire::size(r),frame.tick,frame.fft_ticks);
             const auto status=result==neptun_rx::CaptureStatus::Complete?neptun_rx_result::Status::Complete:
                 result==neptun_rx::CaptureStatus::NoData?neptun_rx_result::Status::NoData:neptun_rx_result::Status::DmaError;
+            if(result==neptun_rx::CaptureStatus::Complete){timing.total=chTimeNow()-started;neptun_config_wire::timing_publish(shared_memory.bb_data.data,id,timing);}
             neptun_rx_result::publish(shared_memory.bb_data.data,id,status);
         }
         shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::bulk_generation,id});

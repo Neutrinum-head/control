@@ -307,7 +307,8 @@ public:
         last_ap_=ap;last_horizontal2_=horizontal2;last_m1_=m1;last_m2_=m2;last_peak_col_=peak_col;last_peak_top_=peak_top;last_horizontal_=horizontal;
         last_top_=top;last_x_=x;last_h_=h;last_depth_=depth;render_valid_=true;
     }
-    void paint(Painter& p) override {paint_live(p,screen_rect());}
+    uint32_t take_paint_ticks(){const auto v=paint_ticks_;paint_ticks_=0;return v;}
+    void paint(Painter& p) override {const auto start=chTimeNow();paint_live(p,screen_rect());paint_ticks_+=chTimeNow()-start;}
 private:
     neptun_config::Channel channel_{};
     neptun_module::Trace trace_{};
@@ -327,6 +328,7 @@ private:
     uint16_t text_bg_[8]{},text_fg_[8]{};
     unsigned last_ap_{255},last_horizontal2_{255},last_m1_{255},last_m2_{255},last_peak_col_{255},last_peak_top_{255},last_horizontal_{255},last_depth_{0};
     int last_top_{0},last_x_{0},last_h_{0};bool render_valid_{false};
+    uint32_t paint_ticks_{0};
 };
 // Single button implementation; only CSV handles encoder events.
 class CompactButton final:public Button {
@@ -386,6 +388,7 @@ private:
     bool retire_capture(bool wait);
     bool pending_{false};uint32_t requested_at_{0};
     neptun_config::SweepStats speed_{};
+    neptun_config_wire::Profile profile_{};uint32_t tune_ticks_{};
     void show_speed();
     void disable_live_radio();
     void live_fault();
@@ -619,9 +622,11 @@ bool M4LabView::prepare_grid(){
     if(!grid_.configure(int64_t(channel_.start_khz)*1000,int64_t(channel_.stop_khz)*1000,
         int64_t(neptun_config::max_khz)*1000,live_fs(),neptun_config::fft_size(channel_),neptun_config::sweep_width(channel_,record_open_)))return false;
     tile_index_=0;tile_ready_=false;settling_=false;reuse_next_=false;prefetch_hits_=0;
+    profile_.reset();tune_ticks_=0;plot.take_paint_ticks();
     return plot.configure_trace(grid_);
 }
 bool M4LabView::prepare_tile(){
+    const auto started=chTimeNow();
     if(!plot.trace().collecting()){
         if(!plot.trace().complete()||!plot.trace().begin_pass())return false;
         tile_index_=0;
@@ -642,7 +647,7 @@ bool M4LabView::prepare_tile(){
         if(fast)radio::set_fast_retune(false);
     }
     if(!tune_checked(tile.center_hz))return false;
-    tile_ready_=true;
+    tile_ready_=true;tune_ticks_=chTimeNow()-started;
     return true;
 }
 bool M4LabView::tune_checked(int64_t center){
@@ -776,6 +781,7 @@ void M4LabView::captured_early(){
 }
 void M4LabView::finish_live(){
     if(!live_running_||!pending_)return;
+    const auto received=chTimeNow();
     if(!retire_capture(false)){if(!pending_)live_fault();return;}
     const auto result=ring_live_?neptun_config_wire::session_read(shared_memory.bb_data.data,neptun_config_wire::tile_status_offset,live_request_):
         neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
@@ -792,6 +798,8 @@ void M4LabView::finish_live(){
     if(complete&&!pretuned_&&!tune_checked(tile.center_hz))complete=false;
     if(complete&&!plot.trace().accept(tile_index_,captured_bins_,n))complete=false;
     if(complete){
+        if(wide&&!record_open_){neptun_config_wire::Timing t{};const bool ok=neptun_config_wire::timing_read(shared_memory.bb_data.data,live_request_,t);
+            profile_.add(tune_ticks_,received-requested_at_,chTimeNow()-received,t,ok);}
         if((v.flags&1u)&&prefetch_hits_<9999u)++prefetch_hits_;
         plot.live_changed();
         if(record_open_){
@@ -813,7 +821,7 @@ void M4LabView::finish_live(){
             if(plot.trace().complete()){
                 captured_config_=channel_;captured_valid_=true;
                 if(seq_!=UINT32_MAX)++seq_;
-                show_frame(captured_.fft_ticks);if(!record_open_)show_speed();
+                show_frame(captured_.fft_ticks);if(!record_open_){profile_.finish(plot.take_paint_ticks());show_speed();}
             }
             if(!prepare_tile()){stop_error("RX PLAN / TUNE ERROR");return;}
             capture_live();return;
@@ -966,7 +974,11 @@ void M4LabView::setup_open(){
     if(state_==LabState::Error)return;
     stop_live();if(live_running_)return;
     flush_settings();setup_=true;csv_direction_=0;plot.clear_quick();setup_grid.reset();
-    text_literal(setup_result,neptun_config::wide(channel_)?"CSV: NEW FULL SWEEP":"RF OFF / EDIT");
+    if(profile_.valid){
+        char label[]="T000 S000 C000 D000 I000 U000";
+        for(unsigned i=0;i<6;++i){unsigned v=profile_.latest[i];for(unsigned j=3;j;--j){label[5*i+j]=char('0'+v%10u);v/=10u;}}
+        setup_result.set(std::string_view{label,sizeof(label)-1});
+    }else text_literal(setup_result,neptun_config::wide(channel_)?"CSV: NEW FULL SWEEP":"RF OFF / EDIT");
     setup_refresh();visibility();setup_grid.focus();
 }
 __attribute__((noipa)) void M4LabView::setup_refresh(){

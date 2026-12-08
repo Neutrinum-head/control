@@ -102,6 +102,45 @@ inline uint8_t ring_diag_read(const volatile uint8_t* b,uint32_t id){
     const bool ok=(v<=6||v==8)&&p[2]==uint8_t(~v)&&p[3]==0&&neptun_spectrum::get32(p+4)==id&&neptun_spectrum::get32(p+8)==~id;
     neptun_spectrum::barrier();return ok&&p[0]==0xd4?v:0;
 }
+// Finite-recovery profiling: reuse the inactive experimental grant/tile area.
+// Never used concurrently with stream/reuse or CSV. Independent of result validity.
+constexpr unsigned profile_offset=448,profile_bytes=28;
+static_assert(profile_offset==grant_offset&&profile_offset+profile_bytes==stop_ack_offset,"profile overlay");
+struct Timing {uint32_t settle{},capture{},dsp{},total{};};
+inline uint32_t timing_digest(const volatile uint8_t* p){
+    uint32_t h=2166136261u;for(unsigned i=4;i<24;++i)h=neptun_spectrum::step(h,p[i]);return h;
+}
+inline void timing_publish(volatile uint8_t* b,uint32_t id,const Timing& t){
+    auto p=b+profile_offset;p[0]=0;neptun_spectrum::barrier();
+    neptun_spectrum::put32(p+4,id);neptun_spectrum::put32(p+8,t.settle);
+    neptun_spectrum::put32(p+12,t.capture);neptun_spectrum::put32(p+16,t.dsp);
+    neptun_spectrum::put32(p+20,t.total);neptun_spectrum::put32(p+24,timing_digest(p));
+    neptun_spectrum::barrier();p[0]=0xd5;neptun_spectrum::barrier();
+}
+inline bool timing_read(const volatile uint8_t* b,uint32_t id,Timing& t){
+    auto p=b+profile_offset;if(!id||p[0]!=0xd5)return false;
+    neptun_spectrum::barrier();
+    Timing q{neptun_spectrum::get32(p+8),neptun_spectrum::get32(p+12),neptun_spectrum::get32(p+16),neptun_spectrum::get32(p+20)};
+    const bool ok=neptun_spectrum::get32(p+4)==id&&q.total<=3000u&&q.settle<=q.total&&q.capture<=q.total-q.settle&&q.dsp<=q.total-q.settle-q.capture&&neptun_spectrum::get32(p+24)==timing_digest(p);
+    neptun_spectrum::barrier();if(!ok||p[0]!=0xd5)return false;t=q;return true;
+}
+// One sweep's accepted tiles; two clock domains are compared only as durations.
+// LCD time is separately observed on M0 and may overlap the M4 interval.
+struct Profile {
+    uint32_t sum[5]{},count{};bool bad=false,valid=false;
+    uint16_t latest[6]{};
+    void reset(){for(auto& x:sum)x=0;count=0;bad=false;valid=false;}
+    void add(uint32_t tune,uint32_t roundtrip,uint32_t accept,const Timing& t,bool ok){
+        if(!ok||tune>3000u||roundtrip>3000u||accept>3000u||count>=2048u||t.total>roundtrip+2u){bad=true;return;}
+        ++count;sum[0]+=tune;sum[1]+=t.settle;sum[2]+=t.capture;sum[3]+=t.dsp;
+        sum[4]+=(roundtrip>=t.total?roundtrip-t.total:0u)+accept+t.total-t.settle-t.capture-t.dsp;
+    }
+    void finish(uint32_t paint){
+        valid=!bad&&count&&paint<=600000u;
+        if(valid)for(unsigned i=0;i<6;++i){const auto v=((i==5?paint:sum[i])*10u+count/2u)/count;latest[i]=uint16_t(v>999?999:v);}
+        for(auto& x:sum)x=0;count=0;bad=false;
+    }
+};
 struct Prefetch {
     uint32_t id{0};uint8_t slot{0},settings{0},avg{0};
     bool take(uint32_t next,const Request& r,unsigned& out){

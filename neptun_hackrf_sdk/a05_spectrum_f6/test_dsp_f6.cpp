@@ -174,5 +174,17 @@ int main(){
  {Bulk b{};assert(read_bulk(wire,42,256,b)&&b.flags==3&&copy_bulk(wire,b,bins,copy));
   wire[neptun_spectrum::offset+28]^=1;assert(!copy_bulk(wire,b,bins,copy));}
  std::printf("F5 STREAM WIRE AND BLOCK PLAN PASS: 144 configurations; ping-pong DSP equivalence PASS; intertile grant/cache PASS\n");
+ // Read-only finite RX profiling: stale/corrupt timings cannot qualify.
+ Timing timing{2,1,4,8},actual{};
+ timing_publish(wire,42,timing);assert(timing_read(wire,42,actual)&&actual.dsp==4&&!timing_read(wire,43,actual));
+ wire[profile_offset+12]^=1;assert(!timing_read(wire,42,actual));wire[profile_offset+12]^=1;
+ timing_publish(wire,42,{2,5,5,8});assert(!timing_read(wire,42,actual));
+ timing_publish(wire,42,timing);assert(timing_read(wire,42,actual));
+ Profile profile;profile.add(10,14,1,actual,true);profile.add(12,16,1,actual,true);profile.finish(4);
+ assert(profile.valid&&profile.latest[0]==110&&profile.latest[1]==20&&profile.latest[2]==10&&profile.latest[3]==40&&profile.latest[4]==90&&profile.latest[5]==20);
+ profile.add(0,0,0,actual,false);profile.finish(0);assert(!profile.valid);
+ profile.add(1,7,0,actual,true);profile.finish(0);assert(profile.valid);
+ profile.reset();assert(!profile.valid&&!profile.count);
+ std::puts("F4-F4 finite timing wire and sweep mean HOST PASS");
  std::printf("F6 POWER AVERAGING AND F4 BULK HOST PASS: %u DSP checks\n",checks);
 }
