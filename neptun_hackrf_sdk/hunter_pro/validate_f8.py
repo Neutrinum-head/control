@@ -42,7 +42,8 @@ def run():
     # is entirely within the app section and is distinct from the M4 payload.
     v,raw,idx=b.sec(".external_app_"+app)
     def local_object(suffix,size):
-        matches=[(name,val,n,si) for name,val,n,info,si in b.syms if name.endswith(suffix) and si==idx and n==size]
+        mangled="_ZN2ui12external_app13neptun_ui_labL"+str(len(suffix))+suffix+"E"
+        matches=[(name,val,n,si) for name,val,n,info,si in b.syms if name in (suffix,mangled) and si==idx and n==size]
         req(len(matches)==1,"unique local runtime object "+suffix)
         _,val,n,_=matches[0]
         off=val-v
