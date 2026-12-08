@@ -21,3 +21,6 @@ Directory migration and reference-cell estimator are implemented in this change.
 
 ## Resource recovery
 The A09 branch retires the legacy per-channel CAL accumulator and its editor action. The GLOBAL RF CAL page explicitly reports NOT READY until its real capture/storage path is integrated. Retain MANUAL scale controls, channel diagnostics, IPC qualification and the 2048-byte reserve. A09 CI reports static evidence only; no user-facing PPMA until the agreed integrated scope is complete. Baseline F10 remains available unchanged. First A09 link map: M0 35952, limit 35008, deficit 944 bytes; M4 28476. New image sizes must be measured, not inferred.
+
+## A09 delta rendering
+Previous verified CI 48034383086: M0 34928 B, M4 28476 B, reserve 2128 B, internal PPMA 63408 B. Replace text-formatted display state with one compact numerical snapshot and a last-painted snapshot. Paint changed LED cells only; opaque padded glyphs overwrite old digits. Force complete redraw at visibility restoration or parent repaint. Pure pixel/state/format tests are not physical display tests. Keep complete static qualification and no user-facing PPMA until integrated A09 is ready.

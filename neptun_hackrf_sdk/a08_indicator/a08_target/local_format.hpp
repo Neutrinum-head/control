@@ -38,9 +38,10 @@ inline void decimal(pv::Db10 code,char (&out)[8]){
     }
     int32_t n=code;unsigned k=0;
     if(n<0){out[k++]='-';n=-n;}
-    uint32_t whole=uint32_t(n)/10u,divisor=1000;
-    while(divisor>whole&&divisor>1)divisor/=10;
-    while(divisor){out[k++]=char('0'+whole/divisor);whole%=divisor;divisor/=10;}
+    uint32_t whole=uint32_t(n)/10u;
+    char reversed[4];unsigned digits=0;
+    do {reversed[digits++]=char('0'+whole%10u);whole/=10u;}while(whole);
+    while(digits)out[k++]=reversed[--digits];
     out[k++]='.';out[k++]=char('0'+uint32_t(n)%10u);
 }
 }

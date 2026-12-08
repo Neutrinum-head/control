@@ -4,6 +4,7 @@
 #include "ui_painter.hpp"
 #include "target_model.hpp"
 #include "local_button.hpp"
+#include "meter_render.hpp"
 #include <string_view>
 
 namespace ui::external_app::neptun_indicator {
@@ -27,9 +28,9 @@ public:
     void present(const cr::Record& v,uint16_t rails=0,uint16_t peaks=0);
     void paint(Painter& p) override;
 private:
-    model::Readout values_{};
-    bool available_{};
-    uint16_t rails_{},peaks_{};
+    neptun_indicator::meter_render::Frame desired_{},painted_{};
+    bool paint_valid_{};
+    void on_show() override {paint_valid_=false;}
 };
 class NativeView:public LocalRoot {
 public:

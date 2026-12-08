@@ -257,6 +257,7 @@ jobs:
               report["link_returncode"]=result.returncode
               if result.returncode:
                   report["status"]="PRO_P1_LINK_ERROR"
+                  print((ev/"pro_p1_link.log").read_text(errors="replace")[-12000:],flush=True)
                   raise RuntimeError("extended link failed")
               assert ld.read_text()==changed,"linker regenerated or changed"
               sys.path.insert(0,"neptun_hackrf_sdk/p04")

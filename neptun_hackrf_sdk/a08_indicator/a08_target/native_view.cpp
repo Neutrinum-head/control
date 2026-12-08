@@ -17,49 +17,46 @@ static void label(char* out,size_t cap,std::string_view s){
     if(s.size()>n&&n>=3){out[n-3]='.';out[n-2]='.';out[n-1]='.';}
     out[n]=0;
 }
+namespace met=neptun_indicator::meter_render;
 void Meter::present(const cr::Record& v,uint16_t rails,uint16_t peaks){
-    // No default-initialized aggregate temporary: GCC9 emitted a 24-byte
-    // anonymous zero template for Readout. Every scalar/byte is assigned.
-    char primary[8],secondary[8];
     const auto& r=v.row;
-    bool good=v.quality()==model::c::Quality::Fresh&&(r.flags&pv::Fresh);
-    uint32_t primary_count=good&&(r.flags&pv::PrimaryBar)?r.primary_count:0u;
-    uint32_t secondary_count=good&&(r.flags&pv::SecondaryBar)?r.secondary_count:0u;
-    if(primary_count>geom::segments||secondary_count>geom::segments){
-        good=false;primary_count=secondary_count=0;
+    met::Frame next;
+    next.available=v.quality()==model::c::Quality::Fresh&&(r.flags&pv::Fresh)&&!rails;
+    next.count[0]=next.available&&(r.flags&pv::PrimaryBar)?r.primary_count:0;
+    next.count[1]=next.available&&(r.flags&pv::SecondaryBar)?r.secondary_count:0;
+    if(next.count[0]>geom::segments||next.count[1]>geom::segments){
+        next.available=false;next.count[0]=next.count[1]=0;
     }
-    neptun_indicator::local_format::decimal(good?r.primary:pv::unavailable,primary);
-    neptun_indicator::local_format::decimal(good?r.secondary:pv::unavailable,secondary);
-    if(rails){
-        std::memset(primary,0,sizeof primary);std::memset(secondary,0,sizeof secondary);
-        std::memcpy(primary,"OVL",3);
-        unsigned n=rails;for(int i=3;i>=0;--i){secondary[i]=char('0'+n%10);n/=10;}
-        good=false;primary_count=secondary_count=0;
-    }
-    if(peaks_==peaks&&rails_==rails&&available_==good&&values_.primary_count==primary_count&&values_.secondary_count==secondary_count&&
-       std::strcmp(values_.primary.data,primary)==0&&std::strcmp(values_.secondary.data,secondary)==0)return;
-    std::memcpy(values_.primary.data,primary,sizeof primary);
-    std::memcpy(values_.secondary.data,secondary,sizeof secondary);
-    values_.primary_count=primary_count;values_.secondary_count=secondary_count;
-    rails_=rails;peaks_=peaks;available_=good;set_dirty();
+    next.db[0]=next.available?r.primary:pv::unavailable;
+    next.db[1]=next.available?r.secondary:pv::unavailable;
+    next.rails=rails;next.peaks=peaks;
+    if(met::equal(next,desired_))return;
+    desired_=next;set_dirty();
 }
 void Meter::paint(Painter& p){
     const auto r=screen_rect();
-    if(r.width()!=240||r.height()!=30)return;
-    p.fill_rectangle(r,Color::black());
+    if(r.width()!=240||r.height()!=30){paint_valid_=false;return;}
+    // SDK paints an invalidated parent before its children, and clears the
+    // parent's dirty flag only after child paint. Rebuild on that path.
+    const bool full=!paint_valid_||(parent()&&parent()->dirty());
+    if(full)p.fill_rectangle(r,Color::black());
     for(unsigned j=0;j<2;++j){
-        const unsigned count=j?values_.secondary_count:values_.primary_count;
         const Color lit=j?Color::yellow():Color::green();
-        const Color dim=available_?(j?Color::RGB(0x39331b):Color::RGB(0x193826)):Color::dark_grey();
-        const unsigned peak=(peaks_>>(8*j))&255u;
+        const Color dim=j?Color::RGB(0x39331b):Color::RGB(0x193826);
         for(unsigned k=0;k<geom::segments;++k){
-            const bool mark=k<peak&&peak-k<=2&&peak<=geom::segments;
-            p.fill_rectangle(Rect{Coord(r.left()+4+3*k),Coord(r.top()+3+13*j),2,10},mark?Color::red():available_&&k<count?lit:dim);
+            const unsigned state=met::pixel(desired_,j,k);
+            if(full||state!=met::pixel(painted_,j,k)){
+                p.fill_rectangle(Rect{Coord(r.left()+4+3*k),Coord(r.top()+3+13*j),2,10},
+                    state==3?Color::red():state==2?lit:state==1?dim:Color::dark_grey());
+            }
         }
-        const auto text=j?values_.secondary:values_.primary;
-        const Style s{font::fixed_5x8,Color::black(),rails_?Color::red():available_?lit:Color::grey()};
-        p.draw_string(Point{Coord(r.left()+186),Coord(r.top()+4+13*j)},s,std::string_view{text.data});
+        if(full||met::text_changed(desired_,painted_,j)){
+            char text[8];met::text(desired_,j,text);
+            const Style s{font::fixed_5x8,Color::black(),desired_.rails?Color::red():desired_.available?lit:Color::grey()};
+            p.draw_string(Point{Coord(r.left()+186),Coord(r.top()+4+13*j)},s,std::string_view{text,7});
+        }
     }
+    painted_=desired_;paint_valid_=true;
 }
 NativeView::NativeView(Actions actions):actions_{actions}{
     set_style(&small_);

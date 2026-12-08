@@ -9,6 +9,7 @@
 #include "auto_range.hpp"
 #include "input_calibration.hpp"
 #include "adaptive_noise.hpp"
+#include "meter_render.hpp"
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
@@ -242,6 +243,36 @@ int main(){
         if(an::median(left,uint8_t(mask),value)!=(n>=3))return EXIT_FAILURE;
     }
     std::puts("A09_ADAPTIVE_NOISE_REFERENCE_HOST_PASS");
+    namespace met=neptun_indicator::meter_render;
+    met::Frame f{},previous{};
+    unsigned pixel_checks=0;
+    for(unsigned available=0;available<2;++available)
+      for(unsigned count=0;count<=60;++count)
+        for(unsigned peak=0;peak<=61;++peak){
+            f.available=available;f.count[0]=f.count[1]=uint8_t(count);
+            f.peaks=uint16_t(peak|(peak<<8));
+            for(unsigned j=0;j<2;++j)for(unsigned k=0;k<60;++k){
+                const bool marker=peak<=60&&k<peak&&peak-k<=2;
+                const unsigned expected=marker?3:available?(k<count?2:1):0;
+                if(met::pixel(f,j,k)!=expected)return EXIT_FAILURE;
+                ++pixel_checks;
+            }
+        }
+    f.available=true;f.rails=0;f.peaks=0;f.count[0]=10;f.count[1]=20;f.db[0]=-400;f.db[1]=-300;
+    previous=f;
+    if(!met::equal(f,previous))return EXIT_FAILURE;
+    ++f.count[0];
+    unsigned changed_pixels=0;
+    for(unsigned k=0;k<60;++k)changed_pixels+=met::pixel(f,0,k)!=met::pixel(previous,0,k);
+    if(changed_pixels!=1||met::text_changed(f,previous,0)||met::equal(f,previous))return EXIT_FAILURE;
+    char padded[8];met::text(f,0,padded);
+    if(std::strcmp(padded,"-40.0  "))return EXIT_FAILURE;
+    f.db[0]=-1;met::text(f,0,padded);
+    if(std::strcmp(padded,"-0.1   ")||!met::text_changed(f,previous,0))return EXIT_FAILURE;
+    f.available=false;f.rails=2048;met::text(f,0,padded);
+    if(std::strcmp(padded,"OVL    "))return EXIT_FAILURE;
+    met::text(f,1,padded);if(std::strcmp(padded,"2048   "))return EXIT_FAILURE;
+    std::printf("A09_METER_DELTA_HOST_PASS pixels=%u\\n",pixel_checks);
     std::puts("A08_INPUT_CALIBRATION_REFERENCE_HOST_PASS");
     std::puts("A08_VISUAL_PEAK_HOST_PASS");
     std::puts("A08_LOCAL_FORMAT_HOST_PASS 65536");
