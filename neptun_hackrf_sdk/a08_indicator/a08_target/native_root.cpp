@@ -388,7 +388,10 @@ private:
     __attribute__((noipa)) void on_capture(bool recovered=false){
         if(!owned_||!controller_.pending()||!ready_capture())return;
         if(!finish_capture(running_,recovered)){fail_live();return;}
-        if(running_)queue_next();else stop_live();
+        // One retired transaction may issue exactly one next request.
+        // The M4 completion remains deferred; no loop or new RX owner.
+        // Avoid a second M0 queue hop on the normal capture path.
+        if(running_)kick();else stop_live();
     }
     void watchdog(){
         if(!owned_)return;
