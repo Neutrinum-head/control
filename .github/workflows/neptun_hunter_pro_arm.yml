@@ -1,4 +1,4 @@
-name: NEPTUN HUNTER PRO HP05 isolated ARM qualification
+name: NEPTUN HUNTER PRO HP06 isolated ARM qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -29,9 +29,9 @@ jobs:
           mkdir -p evidence
           git merge-base --is-ancestor 01d0af6428b02717e9049f9c92a4ca5283a9f13c HEAD
           git diff --exit-code 01d0af6428b02717e9049f9c92a4ca5283a9f13c -- . ':!neptun_hackrf_sdk/hunter_pro/**' ':!.github/workflows/neptun_hunter_pro_arm.yml'
-          echo 'cad892a347222caa8528df79caafd2166918eee4e9cee93674097b81b144f681  neptun_hackrf_sdk/hunter_pro/F5_1_SOURCE.zip' | sha256sum -c
-          unzip -q neptun_hackrf_sdk/hunter_pro/F5_1_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
-          cd neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F5
+          echo '8951fdc53ba73b6033f9cf8c33d3acfccef890fe29cfce70cf60e9273d427b2f  neptun_hackrf_sdk/hunter_pro/F6_SOURCE.zip' | sha256sum -c
+          unzip -q neptun_hackrf_sdk/hunter_pro/F6_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
+          cd neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F6
           sha256sum -c SHA256SUMS.txt
           python3 test_all.py
       - name: Obtain verified stock ELF and firmware
@@ -63,7 +63,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: f2_reference
       - name: Check placement controls
-        run: python3 neptun_hackrf_sdk/p06e4c2_f3/section_audit.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/HP05_placement_controls.json
+        run: python3 neptun_hackrf_sdk/p06e4c2_f3/section_audit.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/HP06_placement_controls.json
       - name: Existing pinned SDK checkout in CI
         uses: actions/checkout@v4
         with:
@@ -76,8 +76,8 @@ jobs:
       - name: DryRun and apply candidate-only source preparation
         run: |
           set -euo pipefail
-          python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F5/prepare_target.py
-          python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F5/prepare_target.py --apply
+          python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F6/prepare_target.py
+          python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F6/prepare_target.py --apply
       - name: Restore exact qualified compiler cache only
         id: image_cache
         uses: actions/cache/restore@v4
@@ -98,39 +98,39 @@ jobs:
         working-directory: mayhem
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/HP05_configure.log
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/HP06_configure.log
       - name: Early independent M4 target compile and stack evidence
         run: |
           set -euo pipefail
           mkdir -p evidence/m4_preflight
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro":/sdk:ro -v "$PWD/evidence/m4_preflight":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/preflight_m4_f5.py' 2>&1 | tee evidence/HP05_m4_preflight.log
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro":/sdk:ro -v "$PWD/evidence/m4_preflight":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/preflight_m4_f6.py' 2>&1 | tee evidence/HP06_m4_preflight.log
       - name: Early M0 import and placement checks
         run: |
           set -euo pipefail
           python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py verify
           mkdir -p evidence/import_audit
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F5":/sdk:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2_f1":/audit:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/old:ro -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /audit/prebuild_import_audit.py compile' 2>&1 | tee evidence/import_audit/compile.log
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F6":/sdk:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2_f1":/audit:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/old:ro -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /audit/prebuild_import_audit.py compile' 2>&1 | tee evidence/import_audit/compile.log
           python3 neptun_hackrf_sdk/p06e4c2_f1/prebuild_import_audit.py audit
-          python3 neptun_hackrf_sdk/a04_f7_f3/placement.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/import_audit/candidate.o evidence/HP05_placement.json
-          python3 -c 'import json; r=json.load(open("evidence/HP05_placement.json")); assert r["status"]=="PREBUILD_PLACEMENT_PASS" and not r["candidate_rejected"]'
-          python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/HP05_prelink_budget.json
+          python3 neptun_hackrf_sdk/a04_f7_f3/placement.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/import_audit/candidate.o evidence/HP06_placement.json
+          python3 -c 'import json; r=json.load(open("evidence/HP06_placement.json")); assert r["status"]=="PREBUILD_PLACEMENT_PASS" and not r["candidate_rejected"]'
+          python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/HP06_prelink_budget.json
       - name: Compare exact private ARM IPC layout before linking
         run: |
           set -euo pipefail
           mkdir -p evidence/private_abi
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F5":/sdk:ro -v "$PWD/evidence/private_abi":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/private_abi.py' 2>&1 | tee evidence/HP05_private_abi.log
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F6":/sdk:ro -v "$PWD/evidence/private_abi":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/private_abi.py' 2>&1 | tee evidence/HP06_private_abi.log
       - name: Full ARM build
         working-directory: mayhem
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/HP05_build.log
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/HP06_build.log
       - name: Check actual M0 imports and stock firmware
         run: |
           set -euo pipefail
           python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py verify
           python3 neptun_hackrf_sdk/p06e4c2_f1/prebuild_import_audit.py verify
-          python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/HP05_linked_budget.json mayhem/build/firmware/application/application.map
-          python3 neptun_hackrf_sdk/p05/firmware_qa.py HP05_firmware_qa.json
+          python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/HP06_linked_budget.json mayhem/build/firmware/application/application.map
+          python3 neptun_hackrf_sdk/p05/firmware_qa.py HP06_firmware_qa.json
       - name: Reproduce common and candidate ABI evidence
         run: |
           set -euo pipefail
@@ -140,37 +140,37 @@ jobs:
       - name: Independent ELF and PPMA qualification
         run: |
           set -euo pipefail
-          python3 neptun_hackrf_sdk/hunter_pro/validate_f5.py | tee evidence/HP05_gate.log
+          python3 neptun_hackrf_sdk/hunter_pro/validate_f6.py | tee evidence/HP06_gate.log
           git diff --exit-code 01d0af6428b02717e9049f9c92a4ca5283a9f13c -- . ':!neptun_hackrf_sdk/hunter_pro/**' ':!.github/workflows/neptun_hunter_pro_arm.yml'
           git -C mayhem diff --exit-code -- firmware/baseband/baseband_dma.cpp firmware/baseband/baseband_thread.cpp firmware/common/thread_wait.cpp firmware/common/gpdma.cpp firmware/common/baseband_sgpio.cpp firmware/baseband/event_m4.cpp firmware/common/portapack_shared_memory.hpp firmware/common/message.hpp
           # Internal static candidate only; private ABI and stack review still required.
           mkdir -p candidate
           cp mayhem/build/firmware/application/neptun_ui_lab.ppma candidate/n-HUNTER.ppma
           (cd candidate && sha256sum n-HUNTER.ppma > SHA256SUMS.txt)
-      - name: Preserve exact linked F5 stack and lifecycle evidence
+      - name: Preserve exact linked F6 stack and lifecycle evidence
         run: |
           set -euo pipefail
           mkdir -p evidence/linked
           cp mayhem/build/firmware/application/application.elf evidence/linked/
           cp mayhem/build/firmware/application/application.map evidence/linked/
           cp mayhem/build/firmware/baseband/baseband_hunter_pro.elf evidence/linked/
-          cp mayhem/build/firmware/baseband/HP05.bin evidence/linked/
+          cp mayhem/build/firmware/baseband/HP06.bin evidence/linked/
           cp mayhem/build/compile_commands.json evidence/linked/
           find mayhem/build/firmware/baseband -name '*hunter_pro*.map' -type f -exec cp '{}' evidence/linked/ ';'
           readelf -sW evidence/linked/baseband_hunter_pro.elf > evidence/linked/m4_symbols.txt
           readelf -sW evidence/linked/application.elf > evidence/linked/m0_symbols.txt
-          (cd evidence/linked && sha256sum application.elf application.map baseband_hunter_pro.elf HP05.bin compile_commands.json > SHA256SUMS.txt)
+          (cd evidence/linked && sha256sum application.elf application.map baseband_hunter_pro.elf HP06.bin compile_commands.json > SHA256SUMS.txt)
           (cd candidate && sha256sum -c SHA256SUMS.txt)
       - name: Preserve internal candidate pending final private ABI and stack review
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_HUNTER_PRO_HP05_INTERNAL_STATIC_ONLY
+          name: NEPTUN_HUNTER_PRO_HP06_INTERNAL_STATIC_ONLY
           path: candidate/
           if-no-files-found: error
       - name: Preserve build evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_HUNTER_PRO_HP05_EVIDENCE
+          name: NEPTUN_HUNTER_PRO_HP06_EVIDENCE
           path: evidence/
           if-no-files-found: warn
