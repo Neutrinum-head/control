@@ -38,12 +38,31 @@ def run():
     blob=(candroot/"application/neptun_ui_lab.ppma").read_bytes()
     expected,combined=c.reexport(a,b,app,image,tag)
     loader=c.check_package(blob,expected,image,tag)
+    # F8.2 runtime allocation evidence: verify the relocated file-backed arena
+    # is entirely within the app section and is distinct from the M4 payload.
+    v,raw,idx=b.sec(".external_app_"+app)
+    def local_object(suffix,size):
+        matches=[(name,val,n,si) for name,val,n,info,si in b.syms if name.endswith(suffix) and si==idx and n==size]
+        req(len(matches)==1,"unique local runtime object "+suffix)
+        _,val,n,_=matches[0]
+        off=val-v
+        req(off>=84 and off+n<=len(raw) and off%4==0,"runtime object range "+suffix)
+        return off,raw[off:off+n]
+    arena,zero=local_object("session_arena",10252)
+    budget,raw_budget=local_object("runtime_budget",8)
+    view_size,arena_size=struct.unpack("<II",raw_budget)
+    req(arena_size==10252 and 0<view_size<=14336 and zero==bytes(10252),"runtime memory budget")
+    req(arena+arena_size<=budget or budget+8<=arena,"runtime object overlap")
+    req(blob[arena:arena+arena_size]==zero,"arena missing in PPMA")
+    runtime={"view_heap_bytes":view_size,"session_arena_bytes":arena_size,
+             "session_arena_offset":arena,"minimum_post_alloc_reserve":2048,
+             "scope":"allocation size and file-backed bounds, not actual free heap or stack"}
     c.APP=app
     negatives=c.negative(a,b,blob,image,tag)
     return {"status":"HP08_COMBINED_STATIC_PASS","main":main,"regression_apps":len(regress),
             "regression_bl":sum(x["call_count"] for x in regress),"abi":baseline,
             "candidate_tu_abi":387,"m4_nominal_core":core,"m4_static_ram":static,
-            "combined":combined,"loader":loader,"negative_fixtures":negatives,
+            "combined":combined,"loader":loader,"runtime_budget":runtime,"negative_fixtures":negatives,
             "scope":"static only; stock telemetry and lifecycle hardware NOT TESTED"}
 try:
     result=run()
