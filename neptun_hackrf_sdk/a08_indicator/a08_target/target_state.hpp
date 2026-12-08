@@ -157,6 +157,9 @@ public:
     // Valid only after fresh_snapshot() succeeds for the same accepted
     // serialized transaction. Already computed from the validated moments.
     double accepted_envelope() const{return previous_envelope_;}
+    // Same linear amplitude used to construct last_.act. Only valid with
+    // a fresh snapshot of this serialized transaction.
+    double accepted_activity_amplitude() const{return peak_.value().value;}
     const Snapshot* fresh_snapshot(uint64_t now_us) const {
         if(!configured_||!running_||!enabled_||!sequence_||
            now_us<end_us_||now_us-end_us_>settings_.max_age_us||

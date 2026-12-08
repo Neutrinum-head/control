@@ -329,6 +329,38 @@ int main(){
         }
         assert(ls.set_running(false)&&ns.set_running(false)&&!ns.fresh_snapshot(512000));
     }
+    // Independently compare the linear-domain shortcut against the old
+    // logarithmic selection, including near-equal inputs and zero power.
+    unsigned pulse_checks=0,pulse_skips=0;
+    auto pulse_case=[&](double a,double p){
+        const auto current=cm::dbfs(a*a);
+        const auto candidate=cm::dbfs(p*p);
+        const bool raises=candidate.valid&&(!current.valid||candidate.db>current.db);
+        const bool check=bt::pulse_may_raise(current,a,p);
+        if(!check){assert(!raises);++pulse_skips;}
+        ++pulse_checks;
+    };
+    for(unsigned k=0;k<=32768;++k){
+        const double a=std::sqrt(double(k));
+        for(double p:{0.0,a,a*0.125,a*0.5,std::nextafter(a*0.5,0.0),
+                      std::nextafter(a*0.5,182.0),std::nextafter(a,0.0),
+                      std::nextafter(a,182.0),std::min(182.0,a*2)})pulse_case(a,p);
+    }
+    uint64_t pulse_rng=0x9e3779b97f4a7c15ULL;
+    for(unsigned k=0;k<65536;++k){
+        pulse_rng^=pulse_rng<<13;pulse_rng^=pulse_rng>>7;pulse_rng^=pulse_rng<<17;
+        const double a=double(uint32_t(pulse_rng))/4294967295.0*182.0;
+        const double p=double(uint32_t(pulse_rng>>32))/4294967295.0*182.0;
+        pulse_case(a,p);
+    }
+    for(int e=-1074;e<=0;++e){
+        const double a=std::ldexp(1.0,e);
+        pulse_case(a,a);pulse_case(a,a*0.5);pulse_case(a,0.0);
+    }
+    assert(bt::pulse_may_raise(Level{},1.0,0.0));
+    assert(bt::pulse_may_raise(cm::dbfs(1),1.0,std::numeric_limits<double>::quiet_NaN()));
+    assert(pulse_skips>0);
+    std::printf("A09_SHARED_ACT_LOG_GATE_HOST_PASS checks=%u skipped=%u\n",pulse_checks,pulse_skips);
     unsigned shared_policy_checks=0;
     for(unsigned k=0;k<=65536;++k){
         const double held=double(k%1024)/8;

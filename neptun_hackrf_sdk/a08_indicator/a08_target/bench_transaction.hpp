@@ -133,7 +133,11 @@ inline bool project_snapshot_levels(const ch::Snapshot& s,Level act,Bar act_bar,
     r.quality=1;r.unit=mode==ch::Mode::Auto?3:1;
     const auto primary=decimal_db_native(s.display_avg.valid,s.display_avg.db);
     const auto secondary=decimal_db_native(act.valid,act.db);
-    const auto absolute=decimal_db_native(s.avg.valid,s.avg.db);
+    // In MANUAL/GUARD the absolute and primary levels are the same
+    // measurement. Also handle arbitrary independent synthetic snapshots.
+    const auto absolute=s.avg.valid==s.display_avg.valid&&
+        compact_math::bits(s.avg.db)==compact_math::bits(s.display_avg.db)?
+        primary:decimal_db_native(s.avg.valid,s.avg.db);
     if(pv::finite(primary)){
         r.primary_db10=primary;r.valid_mask|=1u;
         if(s.avg_bar.valid&&s.avg_bar.lit<=60u){
@@ -161,6 +165,21 @@ inline bool project_snapshot_levels(const ch::Snapshot& s,Level act,Bar act_bar,
 inline bool project_snapshot(const ch::Snapshot& s,pv::Identity id,ch::Mode mode,
                              const Stamp& stamp,wire::IndicatorResult& r){
     return project_snapshot_levels(s,s.act,s.act_bar,id,mode,stamp,r);
+}
+// Conservative linear-domain rejection before a costly second logarithm.
+// For bounded, valid ADC amplitudes a factor-of-two separation is over
+// 6 dB in squared-amplitude level, far above the compact log error.
+// Equal amplitudes produce the same squared input and same dB result.
+// Near the boundary, or for any nonqualified input, use the original
+// logarithmic comparison. This is not an RF threshold or sensitivity gate.
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline bool pulse_may_raise(Level current,double activity,double pulse){
+    if(!current.valid||!target_policy::bounded_nonnegative(activity,0x4066c00000000000ULL)||
+       !target_policy::bounded_nonnegative(pulse,0x4066c00000000000ULL))return true;
+    if(pulse==0||pulse==activity)return false;
+    return pulse>activity*0.5;
 }
 // Only one already-configured laboratory channel. The caller owns the
 // serialized IPC endpoint, applied RX configuration and the clock callback.
@@ -224,9 +243,11 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
         auto bar=snapshot->act_bar;
         if(context.pulse){
             const double peak=context.pulse->update_mean(channel.accepted_envelope(),block.peak_power,stamp.end_us,cfg);
-            const auto level=compact_math::dbfs(peak*peak);
-            if(level.valid&&(!act.valid||level.db>act.db)){
-                act=level;bar=target_state::led_configured(level,cfg.act_scale);
+            if(pulse_may_raise(act,channel.accepted_activity_amplitude(),peak)){
+                const auto level=compact_math::dbfs(peak*peak);
+                if(level.valid&&(!act.valid||level.db>act.db)){
+                    act=level;bar=target_state::led_configured(level,cfg.act_scale);
+                }
             }
         }
         projected=project_snapshot_levels(*snapshot,act,bar,id,cfg.mode,stamp,result);
