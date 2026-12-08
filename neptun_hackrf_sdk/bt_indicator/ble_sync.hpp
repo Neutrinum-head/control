@@ -34,10 +34,14 @@ public:
         prev_ok_=false;prev_rail_=false;prev_power_=0;
     }
     bool push(IQ8 x,SyncLevel& out) noexcept {
+        const int32_t i=x.i,q=x.q;
+        return push_power(x,static_cast<uint32_t>(i*i+q*q),out);
+    }
+    // Caller supplies the power of this exact IQ sample, computed once upstream.
+    bool push_power(IQ8 x,uint32_t p,SyncLevel& out) noexcept {
         out={0,0};
         if(!floor_)return false;
         const int32_t i=x.i,q=x.q;
-        const uint32_t p=static_cast<uint32_t>(i*i+q*q);
         const bool rail=i==-128||i==127||q==-128||q==127;
         if(fill_==window){
             const uint16_t old=energy_[pos_];
