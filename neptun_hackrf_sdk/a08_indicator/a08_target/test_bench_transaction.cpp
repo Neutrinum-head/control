@@ -460,6 +460,7 @@ int main(){
         s.tone_scale.max_hz=s.tone_scale.min_hz+double(k%1600);
         s.tone_scale.squelch=-120.0+double(k%100);
         assert(settings_validation::compact(s,0,7000000000LL));
+        const auto endpoints=cm::tone_endpoints(s.tone_scale);
         for(double x:{-inf,-121.0,-60.0,-0.0,0.0,1.0,inf,
                       s.tone_scale.squelch,s.tone_scale.low,s.tone_scale.high,
                       std::numeric_limits<double>::quiet_NaN()}){
@@ -469,9 +470,17 @@ int main(){
                 const auto b=target_state::led_configured(l,s.avg_scale);
                 assert(a.valid==b.valid&&a.lit==b.lit);
                 const auto c=cm::tone(l,s.tone_scale);
-                const auto d=cm::tone_configured(l,s.tone_scale);
-                assert(c.audible==d.audible&&cm::bits(c.hz)==cm::bits(d.hz));
-                configured_checks+=2;
+                const auto d=cm::tone_configured(l,s.tone_scale,endpoints);
+                if(c.audible!=d.audible||cm::bits(c.hz)!=cm::bits(d.hz)){
+                    std::fprintf(stderr,"configured tone mismatch k=%u valid=%d level=%a checked=%a cached=%a\n",k,int(valid),x,c.hz,d.hz);
+                    return 1;
+                }
+                // Independent original libm path remains an oracle.
+                const auto original=neptun_indicator::tone(l,s.tone_scale);
+                assert(original.audible==d.audible);
+                if(original.audible&&std::isfinite(original.hz)&&std::isfinite(d.hz))
+                    assert(std::abs(original.hz-d.hz)<=std::max(1e-8,std::abs(original.hz)*2e-12));
+                configured_checks+=3;
             }
         }
         target_policy::DisplayPeak checked,configured;

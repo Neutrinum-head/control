@@ -32,7 +32,9 @@ class State {
 public:
     bool configure(const Settings& s,neptun_core::Hz lo,neptun_core::Hz hi) {
         if(!settings_validation::compact(s,lo,hi)||!can_advance())return false;
-        settings_=s;configured_=true;++epoch_;config_generation_=epoch_;
+        settings_=s;
+        if(s.audio)tone_endpoints_=compact_math::tone_endpoints(s.tone_scale);
+        configured_=true;++epoch_;config_generation_=epoch_;
         background_.reset();reference_.reset();learning_=false;
         clear_observation();return true;
     }
@@ -142,7 +144,7 @@ private:
         }
         if(settings_.audio){
             if constexpr(MayBeContinuous)next.level_tone=compact_math::tone(next.display_avg,settings_.tone_scale);
-            else next.level_tone=compact_math::tone_configured(next.display_avg,settings_.tone_scale);
+            else next.level_tone=compact_math::tone_configured(next.display_avg,settings_.tone_scale,tone_endpoints_);
         }
         return Publish::Accepted;
     }
@@ -179,6 +181,7 @@ private:
     }
     void clear_observation(){sequence_=0;end_us_=0;invalidate(Quality::Waiting);}
     Settings settings_{};
+    compact_math::ToneEndpoints tone_endpoints_{};
     uint64_t epoch_{},config_generation_{},sequence_{},end_us_{};
     bool configured_{},enabled_{true},running_{},learning_{};
     double avg_{},act_{},previous_envelope_{};
