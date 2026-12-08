@@ -46,7 +46,12 @@ class AutoBackground {
 public:
     void reset(){*this=AutoBackground{};}
     bool update(const Observation& o,Response r) {
-        if(!target_policy::usable(o)||!target_policy::valid(r)||!o.qualified_background||o.rail_hit||o.power<=0||
+        if(!target_policy::valid(r))return false;
+        return update_configured(o,r,target_policy::usable(o)&&!o.rail_hit);
+    }
+    // Caller has validated settings and the identical observation once.
+    bool update_configured(const Observation& o,const Response& r,bool usable_observation) {
+        if(!usable_observation||!o.qualified_background||o.power<=0||
            (generation_&&generation_!=o.generation))return false;
         power_=generation_?target_policy::smooth(power_,o.power,o.seconds,r):o.power;
         generation_=o.generation;return true;
@@ -67,7 +72,10 @@ class FrozenReference {
 public:
     void reset(){*this=FrozenReference{};}
     bool learn(const Observation& o) {
-        if(frozen_||!target_policy::usable(o)||!o.qualified_background||o.rail_hit||
+        return learn_configured(o,target_policy::usable(o)&&!o.rail_hit);
+    }
+    bool learn_configured(const Observation& o,bool usable_observation) {
+        if(frozen_||!usable_observation||!o.qualified_background||
            (generation_&&generation_!=o.generation))return false;
         const double total=seconds_+o.seconds;
         if(!std::isfinite(total))return false;
@@ -78,7 +86,10 @@ public:
     void missing(){previous_={};}
     CompareResult compare(const Observation& o,CompareConfig c) {
         if(!target_policy::valid(c))return {};
-        if(!target_policy::usable(o)||o.rail_hit||!frozen_||o.generation!=generation_) {
+        return compare_configured(o,c,target_policy::usable(o)&&!o.rail_hit);
+    }
+    CompareResult compare_configured(const Observation& o,const CompareConfig& c,bool usable_observation) {
+        if(!usable_observation||!frozen_||o.generation!=generation_) {
             missing();return {};
         }
         const auto d=target_policy::relative(o.power,power_);
@@ -107,7 +118,10 @@ public:
     // The serialized finite path has already validated PeakConfig and
     // rejects contiguous input. No release calculation for an isolated block.
     bool update_finite_configured(const Observation& o,const PeakConfig& c){
-        if(!target_policy::usable(o)||o.rail_hit){missing();return false;}
+        return update_finite_prechecked(o,c,target_policy::usable(o)&&!o.rail_hit);
+    }
+    bool update_finite_prechecked(const Observation& o,const PeakConfig& c,bool usable_observation){
+        if(!usable_observation){missing();return false;}
         peak_={true,o.activity,c.hold};generation_=o.generation;return true;
     }
     bool update(const Observation& o,PeakConfig c) {

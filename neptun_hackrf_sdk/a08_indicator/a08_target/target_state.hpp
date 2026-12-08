@@ -138,10 +138,19 @@ private:
         act_=continuous?compact_math::follow(act_,activity,m.observed_seconds,settings_.response.act):activity;
         previous_envelope_=envelope;
         pol::Observation o{config_generation_,m.observed_seconds,raw,act_,true,continuous,m.qualified_background,false};
-        if constexpr(MayBeContinuous)peak_.update(o,settings_.peak);
-        else peak_.update_finite_configured(o,settings_.peak);
-        if(settings_.mode==Mode::Auto)background_.update(o,settings_.background);
-        if(settings_.mode==Mode::Guard&&learning_)reference_.learn(o);
+        // One observation classification for all native finite consumers.
+        // Keep synthetic/continuous public reference path independent.
+        bool usable_observation=false;
+        if constexpr(MayBeContinuous){
+            peak_.update(o,settings_.peak);
+            if(settings_.mode==Mode::Auto)background_.update(o,settings_.background);
+            if(settings_.mode==Mode::Guard&&learning_)reference_.learn(o);
+        }else{
+            usable_observation=pol::usable(o)&&!o.rail_hit;
+            peak_.update_finite_prechecked(o,settings_.peak,usable_observation);
+            if(settings_.mode==Mode::Auto)background_.update_configured(o,settings_.background,usable_observation);
+            if(settings_.mode==Mode::Guard&&learning_)reference_.learn_configured(o,usable_observation);
+        }
         // Only hysteresis reads the preceding bars. Save those fields before
         // writing the new observation directly into the serialized state.
         const Bar previous_avg=continuous?last_.avg_bar:Bar{};
@@ -165,7 +174,10 @@ private:
                 else {const auto rel=pol::relative(avg_,background_.power());next.display_avg={rel.valid,rel.db};}
             }
         }
-        if(settings_.mode==Mode::Guard)next.comparison=reference_.compare(o,settings_.comparison);
+        if(settings_.mode==Mode::Guard){
+            if constexpr(MayBeContinuous)next.comparison=reference_.compare(o,settings_.comparison);
+            else next.comparison=reference_.compare_configured(o,settings_.comparison,usable_observation);
+        }
         if constexpr(MayBeContinuous){
             next.avg_bar=led(next.display_avg,settings_.avg_scale,previous_avg);
             next.act_bar=led(next.act,settings_.act_scale,previous_act);

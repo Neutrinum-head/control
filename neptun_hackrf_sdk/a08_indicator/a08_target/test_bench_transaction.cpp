@@ -535,6 +535,35 @@ int main(){
     // A configured State is the only caller of the trusted hot path.
     // Exercise validated settings across the full legal scale/tone domain
     // and boundary levels, retaining the checked helpers as oracles.
+    // Compare independent public checked paths to the common native
+    // observation gate, including failed learning and generation changes.
+    unsigned observation_checks=0;
+    for(unsigned k=0;k<4096;++k){
+        target_policy::AutoBackground a,b;
+        target_policy::FrozenReference c,d;
+        target_policy::DisplayPeak e,f;
+        const policy::Response response{0.01+double(k%17)/10,0.02+double(k%31)/10};
+        const policy::CompareConfig comparison{1.0+double(k%20),0.5};
+        const policy::PeakConfig peak{double(k%5),0.1};
+        for(unsigned i=0;i<24;++i){
+            const policy::Observation o{uint64_t(i==15?2:1),i==3?0.0:0.001,
+                i==4?32769.0:double((k+i)%32768),i==5?183.0:double(k%182),
+                i!=6,false,i!=7,i==8};
+            const bool usable=target_policy::usable(o)&&!o.rail_hit;
+            if(i==12)assert(c.freeze()==d.freeze());
+            assert(a.update(o,response)==b.update_configured(o,response,usable));
+            assert(cm::bits(a.power())==cm::bits(b.power()));
+            assert(c.learn(o)==d.learn_configured(o,usable));
+            assert(cm::bits(c.power())==cm::bits(d.power())&&c.frozen()==d.frozen());
+            const auto x=c.compare(o,comparison),y=d.compare_configured(o,comparison,usable);
+            assert(x.valid==y.valid&&x.outside==y.outside&&cm::bits(x.delta_db)==cm::bits(y.delta_db));
+            assert(e.update_finite_configured(o,peak)==f.update_finite_prechecked(o,peak,usable));
+            const auto u=e.value(),v=f.value();
+            assert(u.valid==v.valid&&cm::bits(u.value)==cm::bits(v.value)&&cm::bits(u.remaining)==cm::bits(v.remaining));
+            ++observation_checks;
+        }
+    }
+    std::printf("A09_SHARED_OBSERVATION_GATE_HOST_PASS cases=%u\n",observation_checks);
     unsigned configured_checks=0;
     for(unsigned k=0;k<4096;++k){
         auto s=cfg;
