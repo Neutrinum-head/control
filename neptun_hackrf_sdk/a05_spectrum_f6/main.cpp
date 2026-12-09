@@ -739,6 +739,7 @@ void M4LabView::capture_live(){
     }
     const uint8_t settle=settling_?(neptun_config::fast_wide(channel_,record_open_)?1:2):0;
     neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true}; // Recovery: finite RX for every span
+    r.early=neptun_config::fast_wide(channel_,record_open_);
     reuse_next_=false;
     neptun_config_wire::clear_grant(shared_memory.bb_data.data);
     ++live_request_;
@@ -765,7 +766,10 @@ bool M4LabView::retire_capture(bool wait){
 }
 void M4LabView::captured_early(){
     if(!live_running_||!pending_||pretuned_||!neptun_config::fast_wide(channel_,record_open_))return;
-    // Grant permits only the next physical capture, not a new IPC request.
+    // Only a matching finite quiet proof permits early RETUNE. No grant
+    // or next capture is issued until the normal result is consumed.
+    if(ring_live_||neptun_config_wire::session_read(shared_memory.bb_data.data,
+        neptun_config_wire::early_release_offset,live_request_)!=neptun_rx_result::Status::Complete)return;
     neptun_module::Tile current{},next{};
     if(!grid_.tile(tile_index_,current)||!tune_checked(current.center_hz))return;
     const auto index=tile_index_+1<grid_.count()?tile_index_+1:0;
@@ -777,7 +781,7 @@ void M4LabView::captured_early(){
     radio::set_fast_retune(false);
     if(!tune_checked(next.center_hz))return;
     pretuned_at_=chTimeNow();pretuned_=true;
-    neptun_config_wire::grant(shared_memory.bb_data.data,live_request_);
+    // Do not write the grant/profile overlay during the active request.
 }
 void M4LabView::finish_live(){
     if(!live_running_||!pending_)return;

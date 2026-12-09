@@ -111,7 +111,8 @@ int main(){
  std::printf("F4 SIZE DSP DIFFERENTIAL PASS: %u bins; cos %.9g weight %.9g FFT %.9g\n",compared,cos_error,weight_error,fft_error);
  // New stock FFT versus the same independent double-window/radix-2
  // reference. Keep the established complex and display tolerances.
- unsigned stock_compared=0;double stock_error=0;
+ unsigned stock_compared=0;double stock_error=0,paired_error=0;
+ static spec_an::dsp::CFloat stock[2048];
  for(unsigned n=256;n<=2048;n*=2)for(unsigned w=0;w<3;++w){
      const auto window=static_cast<Window>(w);
      ws.prepare(n,w);
@@ -127,17 +128,23 @@ int main(){
          }
          assert(fft(reference,n));
          neptun_target::load_weighted(ws,0,n,[&](unsigned i){return input[i];});
+         std::copy(ws.work,ws.work+n,stock);
+         spec_an::dsp::fft(stock,ws.log2n,ws.sin_q);
          neptun_target::fft_qualified(ws);
          for(unsigned i=0;i<n;++i){
              const auto x=reference[i]*float(1.0/info.sum);
              const Complex y(ws.work[i].re*ws.scale,ws.work[i].im*ws.scale);
+             const Complex old(stock[i].re*ws.scale,stock[i].im*ws.scale);
+             paired_error=std::max(paired_error,double(std::abs(old-y)));
+             assert(std::abs(int(neptun_dsp::quantize(std::norm(old)))-int(neptun_dsp::quantize(std::norm(y))))<=1);
              stock_error=std::max(stock_error,double(std::abs(x-y)));
              assert(std::abs(int(neptun_dsp::quantize(std::norm(x)))-int(neptun_dsp::quantize(std::norm(y))))<=1);
              ++stock_compared;
          }
      }
  }
- assert(stock_error<2e-6&&stock_compared==368640);
+ assert(stock_error<2e-6&&paired_error<2e-6&&stock_compared==368640);
+ std::printf("F8 PAIRED STOCK FFT DIFFERENTIAL PASS: %u bins, error %.9g\n",stock_compared,paired_error);
  std::printf("F7 STOCK FFT DIFFERENTIAL PASS: %u bins; max normalized complex error %.9g\n",stock_compared,stock_error);
  // Simulate the split finite capture: read only while the raw buffer
  // is idle, arm after the entire load, and retire before the next read.
@@ -148,7 +155,7 @@ int main(){
      const unsigned n=size(q);
      if(n==256&&win<2)continue;
      const bool separate=n*avg>2048;
-     unsigned block=0,reads=0,arms=0,ends=0;bool pending=false;
+     unsigned block=0,reads=0,arms=0,ends=0,finals=0,loads=0;bool pending=false;
      auto sample=[&](unsigned i){
          assert(!pending&&i<2048);++reads;
          return Complex(float(int((i+block*17)%127)-63)/128.f,float(int((i+block*7)%123)-61)/128.f);
@@ -156,13 +163,13 @@ int main(){
      auto retire=[&](){assert(pending);pending=false;++ends;++block;return true;};
      auto arm=[&](bool more){
          assert(!pending&&reads==n);
-         reads=0;
+         reads=0;++loads;
          if(more){pending=true;++arms;}
          return true;
      };
      assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,retire,
-         neptun_target::NoPrefetch{},neptun_target::NoProgress{},arm));
-     assert(!pending&&arms==(separate?avg-1:0)&&ends==arms);
+         neptun_target::NoPrefetch{},neptun_target::NoProgress{},arm,[&](){assert(!pending&&loads==avg&&ends==arms);++finals;return true;}));
+     assert(!pending&&arms==(separate?avg-1:0)&&ends==arms&&finals==1);
      std::copy(bins,bins+n,copy);
      block=0;reads=0;
      assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,[&](){++block;return true;}));
@@ -177,6 +184,31 @@ int main(){
      ++overlap_cases;
  }
  std::printf("F7 FINITE AVG OVERLAP CONTRACT HOST PASS: %u configurations\n",overlap_cases);
+ // F8 opt-in and independently sequence-checked quiet evidence.
+ for(unsigned shift=0;shift<4;++shift)for(unsigned avg:{1u,2u,4u,8u})for(unsigned win=0;win<3;++win){
+     Request q{uint8_t(win),uint8_t(shift),uint8_t(avg),0,1,true,false,false,true},v{};
+     assert(publish(wire,42,q)&&read(wire,42,v)&&v.early&&!v.stream&&!v.reuse);
+     q.stream=true;assert(!valid(q));q.stream=false;q.bulk=false;assert(!valid(q));
+     session_status(wire,early_release_offset,42,neptun_rx_result::Status::Complete);
+     assert(session_read(wire,early_release_offset,42)==neptun_rx_result::Status::Complete);
+     assert(session_read(wire,early_release_offset,43)==neptun_rx_result::Status::Invalid);
+     timing_publish(wire,42,{2,1,4,8});
+     assert(session_read(wire,early_release_offset,42)==neptun_rx_result::Status::Complete);
+     wire[early_release_offset+8]^=1;
+     assert(session_read(wire,early_release_offset,42)==neptun_rx_result::Status::Invalid);
+ }
+ // Digest unrolling must remain byte-for-byte FNV compatible.
+ for(unsigned count:{256u,512u,1024u,2048u}){
+     for(unsigned k=0;k<count;++k)bins[k]=uint8_t(rng()%81);
+     publish_bulk(wire,42,bulk_lo+4096,bins,count,123,7);
+     auto* p=wire+neptun_spectrum::offset;
+     uint32_t h=2166136261u;
+     for(unsigned i=4;i<24;++i)h=neptun_spectrum::step(h,p[i]);
+     h=neptun_spectrum::step(h,p[28]);
+     for(unsigned i=0;i<count;++i)h=neptun_spectrum::step(h,bins[i]);
+     Bulk v{};assert(read_bulk(wire,42,count,v)&&v.digest==h&&copy_bulk(wire,v,bins,copy));
+ }
+ std::puts("F8 FINITE RETUNE RELEASE AND EXACT BULK DIGEST HOST PASS");
  // F5 stream flag roundtrip and exact block plan across every FFT/AVG/window.
  for(unsigned shift=0;shift<4;++shift)for(unsigned avg:{1u,2u,4u,8u})
      for(unsigned win=0;win<3;++win)for(unsigned settle=0;settle<3;++settle){

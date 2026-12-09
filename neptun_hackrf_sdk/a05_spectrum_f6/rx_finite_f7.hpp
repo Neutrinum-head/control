@@ -157,6 +157,10 @@ static CaptureStatus capture_end() {
     if (!done) return CaptureStatus::NoData;
     return CaptureStatus::Complete;
 }
+static bool quiet_after_capture(){
+    return !capture_pending_flag&&!ownership_fault&&dma_inactive()&&
+           LPC_SGPIO->CTRL_ENABLE==0&&disable_asserted();
+}
 static CaptureStatus capture(){
     const auto status=capture_begin();
     return status==CaptureStatus::Complete?capture_end():status;

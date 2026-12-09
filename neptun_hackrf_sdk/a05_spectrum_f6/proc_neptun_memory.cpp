@@ -119,6 +119,15 @@ public:
                 result=neptun_rx::capture_begin();
                 timing.capture+=chTimeNow()-start;
                 return result==neptun_rx::CaptureStatus::Complete;
+            },[&](){
+                if(!r.early)return true;
+                // Last IQ load has completed and no more raw capture is
+                // permitted for this request. M0 owns RETUNE, not M4.
+                if(result!=neptun_rx::CaptureStatus::Complete||!neptun_rx::quiet_after_capture())return false;
+                neptun_config_wire::session_status(shared_memory.bb_data.data,
+                    neptun_config_wire::early_release_offset,id,neptun_rx_result::Status::Complete);
+                shared_memory.application_queue.push(SpecAnCapturedMessage{neptun_config_wire::captured_generation,id});
+                return true;
             })){
                 if(neptun_rx::capture_pending()){
                     const auto drained=neptun_rx::capture_end();

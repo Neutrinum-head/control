@@ -868,7 +868,7 @@ jobs:
               fft=source.find("neptun_target::acquire(")
               quiet=source.find("!physical_lifecycle.release_allowed()")
               publish=source.find("neptun_config_wire::publish_bulk(")
-              completion=source.find("shared_memory.application_queue.push(SpecAnCapturedMessage")
+              completion=source.rfind("shared_memory.application_queue.push(SpecAnCapturedMessage")
               if not 0<=armed<event<handler<capture<fft<quiet<publish<completion:
                   return False
               if source.count("neptun_config_wire::publish_bulk(")!=1 or source.count("pending_id=0;")!=1:
@@ -887,6 +887,14 @@ jobs:
           assert 'neptun_rx::ring::' not in p and 'neptun_rx4ring' not in symbols
           assert "neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true};" in m
           assert "r.reuse=reuse_next_" not in m
+          # F8 early notification is not a completed result or a capture grant.
+          assert "if(!r.early)return true;" in p
+          assert "if(result!=neptun_rx::CaptureStatus::Complete||!neptun_rx::quiet_after_capture())return false;" in p
+          assert p.index("neptun_rx::quiet_after_capture()") < p.index("neptun_config_wire::early_release_offset,id") < p.index("neptun_config_wire::captured_generation,id")
+          assert "r.early=neptun_config::fast_wide(channel_,record_open_);" in m
+          assert "neptun_config_wire::early_release_offset,live_request_)!=neptun_rx_result::Status::Complete" in m
+          assert "neptun_config_wire::grant(shared_memory.bb_data.data,live_request_)" not in m
+          assert "pretune_settled(chTimeNow(),pretuned_at_)" in m
           # Negative fixtures retain the previous protection and reject an
           # unguarded, repeated or non-physical deferred producer.
           bad=[p+"\nsynthetic_spectrum();",p+"\nEventDispatcher::events_flag(EVT_MASK_SPECTRUM);",

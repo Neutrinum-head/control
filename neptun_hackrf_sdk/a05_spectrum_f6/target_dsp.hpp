@@ -82,10 +82,21 @@ static constexpr float level_threshold[80]={
     1.122018471e-1f, 1.412537545e-1f, 1.778279394e-1f, 2.238721102e-1f, 2.818382978e-1f,
     3.548133969e-1f, 4.466835856e-1f, 5.623413324e-1f, 7.079457641e-1f, 8.912509084e-1f,
 };
+// IEEE binary32 exponent buckets restrict the exact threshold search.
+// Original edge guard and saturation remain unchanged.
+static constexpr uint8_t exponent_bounds[27][2]={
+    {0,2},{2,5},{5,8},{8,11},{11,14},{14,17},{17,20},{20,23},{23,26},
+    {26,29},{29,32},{32,35},{35,38},{38,41},{41,44},{44,47},{47,50},{50,53},
+    {53,56},{56,59},{59,62},{62,65},{65,68},{68,71},{71,74},{74,77},{77,80}
+};
+static_assert(sizeof(float)==4,"binary32 target");
 inline uint8_t quantize_target(float p){
     if(!(p>1e-8f))return 0;
     if(p>=1.0f)return 80;
+    uint32_t bits;std::memcpy(&bits,&p,sizeof(bits));
+    const unsigned e=(bits>>23)&255u;
     unsigned lo=0,hi=80;
+    if(e>=100u&&e<=126u){lo=exponent_bounds[e-100u][0];hi=exponent_bounds[e-100u][1];}
     while(lo<hi){
         const unsigned mid=(lo+hi)>>1;
         if(p<level_threshold[mid])hi=mid;else lo=mid+1;
@@ -128,16 +139,56 @@ __attribute__((noinline)) inline void load_weighted(Workspace& ws,unsigned first
         ws.work[spec_an::dsp::bit_reverse(i,ws.log2n)]={v.real()*w,v.imag()*w};
     }
 }
+// Pair adjacent stock DIT stages, retaining intermediate complex
+// values in registers. First pass is the pinned stock radix-4 kernel.
+using FftValue=spec_an::dsp::CFloat;
+inline FftValue fft_rot(FftValue v,float c,float s){
+    return {c*v.re+s*v.im,c*v.im-s*v.re};
+}
+inline FftValue fft_add(FftValue a,FftValue b){return {a.re+b.re,a.im+b.im};}
+inline FftValue fft_sub(FftValue a,FftValue b){return {a.re-b.re,a.im-b.im};}
 __attribute__((noinline)) inline void fft_qualified(Workspace& ws){
-    spec_an::dsp::fft(ws.work,ws.log2n,ws.sin_q);
+    auto* const x=ws.work;const auto* const tab=ws.sin_q;
+    const unsigned n=1u<<ws.log2n;
+    for(unsigned i=0;i<n;i+=4)spec_an::dsp::fft(x+i,2,tab);
+    unsigned m=4;
+    for(;2*m<n;m*=4){
+        const unsigned stride=max_fft/(4*m);
+        for(unsigned k=0;k<m;++k){
+            const unsigned a=k*stride,b=2*a;
+            const float c=tab[512-a],s=tab[a];
+            const float c0=b<=512?tab[512-b]:-tab[b-512];
+            const float s0=b<=512?tab[b]:tab[1024-b];
+            for(unsigned i=k;i<n;i+=4*m){
+                const auto u=x[i],v=fft_rot(x[i+m],c0,s0);
+                const auto z=x[i+2*m],t=fft_rot(x[i+3*m],c0,s0);
+                const auto p=fft_add(u,v),q=fft_sub(u,v);
+                const auto rr=fft_rot(fft_add(z,t),c,s);
+                const auto ss=fft_rot(fft_sub(z,t),-s,c);
+                x[i]=fft_add(p,rr);x[i+2*m]=fft_sub(p,rr);
+                x[i+m]=fft_add(q,ss);x[i+3*m]=fft_sub(q,ss);
+            }
+        }
+    }
+    if(m<n){
+        const unsigned stride=max_fft/(2*m);
+        for(unsigned k=0;k<m;++k){
+            const unsigned a=k*stride;
+            const float c=a<=512?tab[512-a]:-tab[a-512];
+            const float s=a<=512?tab[a]:tab[1024-a];
+            const auto u=x[k],v=fft_rot(x[k+m],c,s);
+            x[k]=fft_add(u,v);x[k+m]=fft_sub(u,v);
+        }
+    }
 }
 struct NoPrefetch {bool operator()(unsigned)const{return true;}};
 struct NoProgress {void operator()()const{}};
 struct NoAfterLoad {bool operator()(bool)const{return true;}};
-template<class Sample,class Native,class Recapture,class Before=NoPrefetch,class Progress=NoProgress,class AfterLoad=NoAfterLoad>
+struct NoFinalLoad {bool operator()()const{return true;}};
+template<class Sample,class Native,class Recapture,class Before=NoPrefetch,class Progress=NoProgress,class AfterLoad=NoAfterLoad,class FinalLoad=NoFinalLoad>
 bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_power,
              uint8_t (&out)[max_fft],const neptun_config_wire::Request& r,
-             Sample sample,Native native,Recapture recapture,Before before={},Progress progress={},AfterLoad after_load={}){
+             Sample sample,Native native,Recapture recapture,Before before={},Progress progress={},AfterLoad after_load={},FinalLoad final_load={}){
     if(!neptun_config_wire::valid(r)||r.page)return false;
     const unsigned n=neptun_config_wire::size(r);
     const bool separate=n*r.blocks>2048u;
@@ -146,6 +197,7 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
         neptun_window::measure(legacy,legacy_power,r.blocks,r.window!=0,
             [&](unsigned j,unsigned i){return sample(base+j*256u+i);},
             [&](neptun_dsp::Block& b){progress();native(b);progress();});
+        if(!final_load())return false;
         for(unsigned i=0;i<256;++i){if(!(i&31u))progress();out[i]=quantize_target(legacy_power[i]);}
         return true;
     }
@@ -160,6 +212,7 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
         const unsigned first=base+(separate?0u:j*n);
         load_weighted(ws,first,n,sample);
         if(!after_load(separate&&j+1<r.blocks))return false;
+        if(j+1==r.blocks&&!final_load())return false;
         progress();fft_qualified(ws);progress();
         // Fuse last power accumulation with quantization; preserve arithmetic
         // order (scale each component before squaring) and exact FFT shift.
