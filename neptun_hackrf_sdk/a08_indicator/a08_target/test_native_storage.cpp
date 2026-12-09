@@ -249,6 +249,16 @@ int main(){
     reset();exists[44]=true;files[44]=saved;
     ns::Store alias;assert(!alias.load_calibration(loaded_cal,loaded_cal));
     assert(!alias.save_calibration(candidate,scratch_table));
+    reset();exists[44]=exists[45]=true;files[44]=saved;files[45]=saved;
+    ns::Store ambiguous;
+    const auto prior=loaded_cal.revision;
+    assert(!ambiguous.load_calibration(loaded_cal,scratch_table)&&loaded_cal.revision==prior);
+    assert(!ambiguous.save_calibration(candidate,scratch_table)&&files[44]==saved&&files[45]==saved);
+    ro::Calibration small_active[1]{},small_scratch[1]{};
+    rc::Table sa{small_active,0,1,0},ss{small_scratch,0,1,0};
+    ns::Store too_small;
+    assert(!too_small.load_calibration(sa,ss)&&sa.count==0&&too_small.recovery_pending());
+    assert(!too_small.save_calibration(candidate,scratch_table));
     std::printf("A09_RF_CAL_AB_HOST_PASS cuts=%zu corruptions=%zu contexts=3\n",saved.size(),newest.size());
     std::puts("A08_F17_TEN_BANKS_GENERAL_RECOVERY_HOST_PASS");
     std::puts("A08_PROFILE_BANKS_HOST_PASS");
