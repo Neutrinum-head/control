@@ -106,7 +106,21 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
     assert inserted_only(nin[0],current_nin[0],set(native_flags)),"unexpected NIN1 compiler command"
     for f in native_flags:
         assert current_nin[0].count(f)==nin[0].count(f)+1
-    assert not any(f.startswith("-flto") or f=="-ffast-math" for f in current_nin[0])
+    # Permit exactly one explicitly selected native LTO flag, only when
+    # the linker and the private library both use the qualified plugin.
+    # Never allow other LTO forms, fast-math, ABI or target changes.
+    allowed_native={"-Wdouble-promotion","-Wno-error=double-promotion",
+                    "-DNEPTUN_A09_ADAPTIVE=1","-DNEPTUN_A09_SIMD=1",
+                    "-flto","-fno-inline-functions-called-once"}
+    assert set(native_flags)<=allowed_native
+    assert len(native_flags)==len(set(native_flags))
+    actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
+    assert actual_lto==(["-flto"] if "-flto" in native_flags else [])
+    assert "-ffast-math" not in current_nin[0]
+    if actual_lto:
+        assert "-flto" in flags and "-flto" in link_flags
+        assert "-fuse-linker-plugin" in link_flags and "-Werror=lto-type-mismatch" in link_flags
+        assert "-Wl,--undefined=chThdExit" in link_flags and "-Wl,--undefined=_vectors" in link_flags
     if flags:
         assert len(private)==len(shared) and {r["file"] for r in private}==set(shared),"private SDK source inventory differs"
         for r in private:
@@ -207,7 +221,7 @@ def same_vectors(a,b):
     return all((not x and not y) or bool(set(x)&set(y)) for x,y in zip(a["handlers"],b["handlers"]))
 # HAL, original shared library and stock images stay unchanged. Only
 # audited native NIN1 defines and warning flags are permitted in addition.
-# LTO consumes only private SDK objects; native NIN1 remains machine code.
+# LTO may also consume the unique NIN1 TU in explicitly scoped trials.
 # Keep the actual startup table as an explicit LTO root: hardware reads
 # it at address zero, independently of C/C++ call graph references.
 # Existing ELF, MSP, vector identity and thread exit gates stay strict.
@@ -228,6 +242,14 @@ for suffix,defines in (
     ("simd",("-DNEPTUN_A09_SIMD=1",)),
     ("fp32_simd",("-DNEPTUN_A09_ADAPTIVE=1","-DNEPTUN_A09_SIMD=1"))):
     variants.append(("private_shared_lto_size_"+suffix,size_flags,size_link,audit+defines))
+# Native+private SDK interprocedural optimization, without parallel
+# FP32/FP64 implementations in the selected trial. Keep all earlier
+# baselines and SIMD comparisons. The source-only HOST oracles are unchanged.
+for suffix,extra in (
+    ("native_lto",("-flto",)),
+    ("native_lto_simd",("-flto","-DNEPTUN_A09_SIMD=1")),
+    ("native_lto_simd_outline",("-flto","-DNEPTUN_A09_SIMD=1","-fno-inline-functions-called-once"))):
+    variants.append(("private_shared_lto_size_"+suffix,size_flags,size_link,audit+extra))
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
 rows=[];best=None;baseline=None
@@ -254,7 +276,7 @@ try:
     final=build(ev/"m4_size_selected.log")
     assert all(final[k]==best[k] for k in ("bytes","sha256","heap","static","vectors","thread_exit_edge")),"selected SDK link not reproducible"
     report={"baseline":baseline,"trials":rows,"selected":best,"saved_bytes":baseline["bytes"]-final["bytes"],
-            "scope":"NIN1 private SDK and audited native opt-in defines; stock commands, ABI, physical budget and P0/P1/P2/P3 unchanged; HW timing not tested"}
+            "scope":"NIN1 private SDK and exact audited source-local optional native LTO/defines only; all other compile/link commands, ABI probes, physical budget and P0/P1/P2/P3 unchanged; HW timing not tested"}
     (ev/"m4_size_trials.json").write_text(json.dumps(report,indent=2)+"\n")
     print("A09_M4_SIZE_SELECTED",json.dumps({"saved_bytes":report["saved_bytes"],"scope":report["scope"],"selected":{k:v for k,v in best.items() if k!="vectors"}}),flush=True)
 except BaseException:
