@@ -26,5 +26,13 @@ int main(){
   raster_columns(c,now,depth,h,1000,dense);
   for(unsigned x=0;x<plot_width;++x)assert(old[x].same(now[x]));
  }
+ for(unsigned dx=1;dx<plot_width;++dx)for(unsigned dy=0;dy<plot_max_height;++dy)for(bool falling:{false,true}){
+    const unsigned y0=falling?dy:0,y1=falling?0:dy;
+    for(unsigned x=0;x<=dx;++x){old[x].reset();now[x].reset();}
+    neptun_core::raster_line(0,y0,dx,y1,[&](unsigned x,unsigned lo,unsigned hi){old[x].add(lo,hi);});
+    raster_segment(now,0,y0,dx,y1);
+    for(unsigned x=0;x<=dx;++x)assert(old[x].same(now[x]));
+ }
+ std::cout<<"F10A BOUNDED DDA EXHAUSTIVE DIFFERENTIAL PASS\n";
  std::cout<<"F6 SHARED RASTER DIFFERENTIAL HOST PASS\n";
 }

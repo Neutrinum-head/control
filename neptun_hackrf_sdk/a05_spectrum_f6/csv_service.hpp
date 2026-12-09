@@ -11,19 +11,16 @@ inline void encode_meta(const neptun_a05::SavedTrace& t,Packet& p){
     neptun_spectrum::put32(p.data+1,c.start_khz);
     neptun_spectrum::put32(p.data+5,c.stop_khz);
     neptun_spectrum::put32(p.data+9,t.rate);
-    p.data[13]=c.lna;p.data[14]=c.vga;p.data[15]=c.amp;p.data[16]=c.hann;
-    p.data[17]=c.average;p.data[18]=c.depth;p.data[19]=c.fft_shift;
+    neptun_config::write_controls(p.data+13,c);
 }
 __attribute__((noipa)) inline bool decode_meta(neptun_a05::SavedTrace& t,const Packet& p){
     if(p.n!=20||p.data[0]!=1)return false;
     auto& c=t.config;c.start_khz=neptun_spectrum::get32(p.data+1);
     c.stop_khz=neptun_spectrum::get32(p.data+5);t.rate=neptun_spectrum::get32(p.data+9);
-    c.lna=p.data[13];c.vga=p.data[14];c.amp=p.data[15];c.hann=p.data[16];
-    c.average=p.data[17];c.depth=p.data[18];c.fft_shift=p.data[19];
+    neptun_config::read_controls(c,p.data+13);
     return valid_rate(t.rate)&&neptun_config::valid_request(c)&&
-        t.grid.configure(int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000,
-            int64_t(neptun_config::max_khz)*1000,t.rate,neptun_config::fft_size(c),
-            neptun_config::wide(c)?10000000u:t.rate);
+        neptun_config::configure_grid(t.grid,c.start_khz,c.stop_khz,t.rate,neptun_config::fft_size(c),
+            neptun_config::wide(c)?10000000u:t.rate,0);
 }
 inline unsigned page_size(unsigned page){
     const unsigned start=page*page_columns;

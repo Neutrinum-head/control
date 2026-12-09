@@ -99,8 +99,8 @@ private:
         if((fields_&2046u)!=2046u||!neptun_config::valid_request(c)||!trace_.rate)return false;
         const bool wide=version_>=6;
         if(wide!=neptun_config::wide(c)||(!wide&&uint32_t(c.stop_khz-c.start_khz)*1000u>trace_.rate))return false;
-        if(!trace_.grid.configure(int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000,
-            int64_t(neptun_config::max_khz)*1000,trace_.rate,neptun_config::fft_size(c),wide?10000000u:trace_.rate))return false;
+        if(!neptun_config::configure_grid(trace_.grid,c.start_khz,c.stop_khz,trace_.rate,
+            neptun_config::fft_size(c),wide?10000000u:trace_.rate,0))return false;
         if(wide&&(!(fields_&(1u<<11))||tiles_!=trace_.grid.count()))return false;
         if(!trace_.grid.tile(0,tile_))return false;
         tile_id_=0;bin_=wide?tile_.first:0;data_=true;return true;

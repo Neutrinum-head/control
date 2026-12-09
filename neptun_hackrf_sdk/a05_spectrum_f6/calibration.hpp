@@ -69,8 +69,7 @@ struct Calibration {
 };
 inline void format_dbm10(int value,char* line){
     line[4]=value<0?'-':'+';
-    unsigned v=unsigned(value<0?-value:value);
-    line[9]=char('0'+v%10u);v/=10;
-    for(int i=7;i>=5;--i){line[i]=char('0'+v%10u);v/=10;}
+    const unsigned v=unsigned(value<0?-value:value),q=v/10u;
+    line[9]=char('0'+v-q*10u);neptun_mk::fixed_decimal(line+5,3,q);
 }
 }

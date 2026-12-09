@@ -39,9 +39,11 @@ __attribute__((noipa)) inline bool marker_in_range(const neptun_config::Channel&
 }
 __attribute__((noipa)) inline void keep_markers_visible(const neptun_config::Channel& c,Markers& m){
     if(c.stop_khz<=c.start_khz)return;
-    const int64_t lo=int64_t(c.start_khz)*1000,span=int64_t(c.stop_khz-c.start_khz)*1000;
-    if(!marker_in_range(c,m.a_hz))m.a_hz=lo+span/3;
-    if(!marker_in_range(c,m.b_hz))m.b_hz=lo+2*span/3;
+    const int64_t lo=int64_t(c.start_khz)*1000;
+    const uint32_t width=c.stop_khz-c.start_khz,q=width/3u,r=width-q*3u;
+    const int64_t third=int64_t(q)*1000+(r*1000u)/3u;
+    if(!marker_in_range(c,m.a_hz))m.a_hz=lo+third;
+    if(!marker_in_range(c,m.b_hz))m.b_hz=lo+third+third+unsigned(r==2u);
     if(m.level< -int(c.depth))m.level=-int(c.depth);
     if(m.level2< -int(c.depth))m.level2=-int(c.depth);
 }
@@ -79,12 +81,15 @@ __attribute__((noipa)) inline NumberResult apply_number(neptun_config::Channel& 
         return NumberResult::Ok;
     }
     if(field!=8&&field!=15)return NumberResult::Invalid;
-    neptun_core::FrequencyRange range{int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000};
-    const auto result=neptun_core::edit_range(range,field==8?neptun_core::FrequencyField::CenterTwice:neptun_core::FrequencyField::Span,field==8?hz*2:hz,0,max_hz);
-    if(result==neptun_core::EditResult::HalfHzConflict)return NumberResult::Grid;
-    if(result!=neptun_core::EditResult::Ok)return NumberResult::Invalid;
+    if(c.stop_khz<=c.start_khz||c.stop_khz>neptun_config::max_khz)return NumberResult::Invalid;
+    const bool center=field==8;
+    if(!center&&!hz)return NumberResult::Invalid;
+    if(!center&&(hz&1))return NumberResult::Grid;
+    const int64_t half=center?int64_t(c.stop_khz-c.start_khz)*500:hz/2;
+    const int64_t middle=center?hz:neptun_config::center(c);
+    if(middle<half||middle+half>max_hz)return NumberResult::Invalid;
     uint32_t lo=0,hi=0;
-    if(!exact_khz(range.start,lo)||!exact_khz(range.stop,hi))return NumberResult::Grid;
+    if(!exact_khz(middle-half,lo)||!exact_khz(middle+half,hi))return NumberResult::Grid;
     c.start_khz=lo;c.stop_khz=hi;
     return NumberResult::Ok;
 }

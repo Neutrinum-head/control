@@ -73,5 +73,41 @@ int main(){
      assert(span_step(p,sign)==valid);
      if(valid)assert(p.start_khz==start&&p.stop_khz==start+wanted);
  }
+ // F10a bounded decimal/range/marker equivalence.
+ for(unsigned i=0;i<10000;++i){
+     unsigned got=UINT32_MAX;const int64_t v=int64_t(i)*1000000;
+     assert(neptun_mk::exact_million(v,got)&&got==i);
+     assert(!neptun_mk::exact_million(v+1,got));
+     char digits[4];neptun_mk::fixed_decimal(digits,4,i);
+     unsigned decoded=0;for(char d:digits)decoded=10u*decoded+unsigned(d-'0');
+     assert(decoded==i);
+ }
+ uint32_t seed=91;
+ auto random=[&](){seed=seed*1664525u+1013904223u;return seed;};
+ for(unsigned i=0;i<50000;++i){
+     neptun_config::Channel p;p.start_khz=random()%7100000u;
+     p.stop_khz=p.start_khz+1+random()%(7100000u-p.start_khz);
+     const int64_t lo=int64_t(p.start_khz)*1000,hi=int64_t(p.stop_khz)*1000;
+     Markers mm;mm.a_hz=mm.b_hz=-1;keep_markers_visible(p,mm);
+     assert(mm.a_hz==lo+(hi-lo)/3&&mm.b_hz==lo+2*(hi-lo)/3);
+     const unsigned field=i&1?8u:15u;
+     const int64_t hz=i%4==0?int64_t(random()%14200001u)*500:
+         i%4==1?int64_t(random()%7100001u)*1000:
+         i%4==2?int64_t(random())*2-1000000000LL:int64_t(random())*2+1;
+     auto expected=NumberResult::Invalid;
+     neptun_core::FrequencyRange range{lo,hi};uint32_t a0=0,b0=0;
+     if(hz>=0&&hz<=7100000000LL){
+         const auto res=neptun_core::edit_range(range,field==8?neptun_core::FrequencyField::CenterTwice:
+             neptun_core::FrequencyField::Span,field==8?2*hz:hz,0,7100000000LL);
+         if(res==neptun_core::EditResult::HalfHzConflict)expected=NumberResult::Grid;
+         else if(res==neptun_core::EditResult::Ok)expected=exact_khz(range.start,a0)&&exact_khz(range.stop,b0)?
+             NumberResult::Ok:NumberResult::Grid;
+     }
+     uint32_t unused=0;
+     assert(apply_number(p,unused,mm,field,hz)==expected);
+     if(expected==NumberResult::Ok)assert(p.start_khz==a0&&p.stop_khz==b0);
+     else assert(int64_t(p.start_khz)*1000==lo&&int64_t(p.stop_khz)*1000==hi);
+ }
+ std::cout<<"F10A DECIMAL RANGE MARKER EQUIVALENCE PASS\n";
  std::cout<<"F6_CONTROLS_RATE_CAL_HOST_PASS\\n";
 }

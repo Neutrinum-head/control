@@ -34,6 +34,22 @@ public:
         edge_=lo-(excess+1)/2; // keep integer center inside even a 1 Hz interval
         count_=count;return true;
     }
+    // Exact local kHz grid; general configure remains available unchanged.
+    // Device inputs are integer kHz endpoints/rates/widths and FFT256..2048.
+    __attribute__((noipa)) bool configure_praline(uint32_t lo,uint32_t hi,
+                  uint32_t rate,unsigned fft,uint32_t usable){
+        count_=0;
+        if(hi<=lo||hi>7100000u||!rate||rate>20000000u||
+           !usable||usable>rate||rate%1000u||usable%1000u||
+           fft<256u||fft>2048u||(fft&(fft-1u)))return false;
+        const uint32_t w=usable/1000u,fs=rate/1000u;
+        if((w*fft)%fs)return false;
+        const uint32_t span=hi-lo,tiles=1u+(span-1u)/w;
+        const uint32_t excess=w-1u-(span-1u)%w;
+        low_=int64_t(lo)*1000;high_=int64_t(hi)*1000;
+        width_=usable;fft_=fft;step_=(rate<<3u)/(fft>>8u);
+        edge_=low_-int64_t(excess*500u);count_=tiles;return true;
+    }
     uint64_t count() const{return count_;}
     unsigned fft() const{return fft_;}
     Frequency low() const{return low_*units;}

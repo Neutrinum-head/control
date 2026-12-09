@@ -235,10 +235,12 @@ public:
         const Style yellow{style().font,Color::black(),Color::yellow()};
         for(unsigned i=0;i<4;++i)quick_text(p,ox+int(i%2)*116,oy+int(i/2)*16,i,full);
         for(unsigned i=4;i<12;++i)quick_text(p,ox+int(i%2)*116,oy+212+int((i-4)/2)*16,i,full);
-        neptun_module::Peak peak{},first{},second{};
+        neptun_module::Peak peaks[3]{};
+        auto& peak=peaks[0];auto& first=peaks[1];auto& second=peaks[2];
         const int64_t lo=int64_t(channel_.start_khz)*1000,hi=int64_t(channel_.stop_khz)*1000;
         const unsigned a=neptun_a05::marker_column(lo,hi,markers_.a_hz),b=neptun_a05::marker_column(lo,hi,markers_.b_hz);
-        const neptun_module::Frequency step=view_rate_?(neptun_module::Frequency(view_rate_)<<(3-channel_.fft_shift)):(160000000u>>(channel_.fft_shift+neptun_config::rate_shift(channel_)));
+        const uint32_t rate=view_rate_?view_rate_:neptun_config::sample_rate(channel_);
+        const uint32_t step=rate<<(3-channel_.fft_shift);
         const bool have_ap=(markers_.mode&1)&&trace_.peak(peak);
         const bool have_first=(markers_.mode&2)&&neptun_a05::marker_sample(columns_,a,markers_.a_hz*neptun_module::units,step,first);
         const bool have_second=(markers_.mode&4)&&neptun_a05::marker_sample(columns_,b,markers_.b_hz*neptun_module::units,step,second);
@@ -288,7 +290,7 @@ public:
             neptun_export::Line l;l.str("H1 ");l.s64(markers_.level);l.str(" H2 ");l.s64(markers_.level2);l.str(" D ");l.s64(int(markers_.level2)-markers_.level);l.str("dB");
             cached_line(p,7,ox+1,detail_y,231,yellow,std::string_view{l.data,l.len},full);
         }
-        const bool dense=uint64_t(channel_.stop_khz-channel_.start_khz)*2048000u>=uint64_t(step)*live_width;
+        const bool dense=neptun_mk::dense_span(channel_.stop_khz-channel_.start_khz,rate,channel_.fft_shift);
         neptun_a05::raster_columns(columns_,next_runs_,depth,unsigned(h),step,dense);
         if(full&&ref_trace_)neptun_a05::saved_runs(*ref_trace_,ref_runs_,depth,unsigned(h));
         const unsigned peak_col=found?unsigned(peak.column):neptun_a05::no_row;
@@ -437,7 +439,7 @@ private:
     void edit_csv(unsigned id,int d,bool select,int64_t number);
     void open_csv(bool compare,int direction=0);
     void browse_csv(int direction);
-    void csv_file_note(const char16_t* path,bool saved);
+    void csv_file_note(bool saved);
     bool csv_rpc(neptun_csv_wire::Packet& packet,unsigned op,const uint8_t* data=nullptr,unsigned length=0);
     bool cal_clear_{false},cal_auto_{false};
     void add_cal_point();
@@ -645,8 +647,8 @@ bool M4LabView::close_record(){
     return sync_close(record_file_);
 }
 bool M4LabView::prepare_grid(){
-    if(!grid_.configure(int64_t(channel_.start_khz)*1000,int64_t(channel_.stop_khz)*1000,
-        int64_t(neptun_config::max_khz)*1000,live_fs(),neptun_config::fft_size(channel_),neptun_config::sweep_width(channel_,record_open_)))return false;
+    if(!neptun_config::configure_grid(grid_,channel_.start_khz,channel_.stop_khz,
+        live_fs(),neptun_config::fft_size(channel_),neptun_config::sweep_width(channel_,record_open_),0))return false;
     tile_index_=0;tile_ready_=false;settling_=false;
     profile_.reset();tune_ticks_=0;plot.take_paint_ticks();
     return plot.configure_trace(grid_);
@@ -1016,7 +1018,7 @@ void M4LabView::setup_open(){
     if(reference_.enabled)text_literal(setup_result,calibration_.count==2?"CAL READY / CLEAR TO REDO":captured_valid_?"ADD CAL / USE FRAME":"SET LEVEL / ADD CAL");
     else if(profile_.valid){
         char label[]="T000 S000 C000 D000 I000 U000";
-        for(unsigned i=0;i<6;++i){unsigned v=profile_.latest[i];for(unsigned j=3;j;--j){label[5*i+j]=char('0'+v%10u);v/=10u;}}
+        for(unsigned i=0;i<6;++i)neptun_mk::fixed_decimal(label+5*i+1,3,profile_.latest[i]);
         setup_result.set(std::string_view{label,sizeof(label)-1});
     }else text_literal(setup_result,neptun_config::wide(channel_)?"CSV: NEW FULL SWEEP":"RF OFF / EDIT");
     setup_refresh();visibility();setup_grid.focus();
@@ -1083,15 +1085,15 @@ __attribute__((noipa)) void M4LabView::add_cal_point(){
 static constexpr char16_t csv_path_template[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv_path"),used))=u"/NEPTUN/MEASUREMENTS/F7_0000.csv";
 static __attribute__((noipa)) void csv_filename(char16_t* path,unsigned n,bool raw=false){
     std::memcpy(path,csv_path_template,sizeof(csv_path_template));
-    for(int i=27;i>=24;--i){path[i]=char16_t(u'0'+n%10u);n/=10u;}
+    char digits[4];neptun_mk::fixed_decimal(digits,4,n);
+    for(unsigned i=0;i<4;++i)path[24+i]=char16_t(digits[i]);
     if(raw){path[29]=u'r';path[30]=u'a';path[31]=u'w';}
 }
 __attribute__((noipa)) void M4LabView::edit_csv(unsigned id,int d,bool select,int64_t number){
     if(id==25){
         if(select){open_keypad(int64_t(csv_file_no_)*1000000);return;}
         if(number>=0){
-            if(number>9999000000LL||number%1000000){text_literal(setup_result,"FILE NUMBER 0..9999");return;}
-            csv_file_no_=unsigned(number/1000000);
+            if(!neptun_mk::exact_million(number,csv_file_no_)){text_literal(setup_result,"FILE NUMBER 0..9999");return;}
         }else if(d)csv_file_no_=neptun_config::adjust(csv_file_no_,d,1,0,9999);
         csv_browsing_=false;setup_refresh();return;
     }
@@ -1247,14 +1249,13 @@ __attribute__((noipa)) void M4LabView::finish_storage(bool ok){
     }
     storage_job_=StorageJob::Idle;plot.clear_quick();csv_direction_=0;sync_run_button();
     if(!ok){set_messages(reading?"CSV READ STOP / INVALID":"CSV INCOMPLETE","");start_button.focus();return;}
-    char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];csv_filename(path,csv_file_no_);
     if(reading){
         setup_=false;plot.invalidate();visibility();
         set_messages(job==StorageJob::ReadCompare?"CSV COMPARE / WHITE REF":"CSV VIEW / RF OFF","");
-        if(job==StorageJob::ReadCompare)csv_file_note(path,false);else set_note("START LIVE");
+        if(job==StorageJob::ReadCompare)csv_file_note(false);else set_note("START LIVE");
         plot.focus();
     }else{
-        set_messages("CSV COMPLETE / RF OFF","");csv_file_note(path,true);start_button.focus();
+        set_messages("CSV COMPLETE / RF OFF","");csv_file_note(true);start_button.focus();
     }
 }
 __attribute__((noipa)) void M4LabView::save_measurement(){
@@ -1291,15 +1292,15 @@ __attribute__((noipa)) void M4LabView::save_measurement(){
     storage_job_=StorageJob::Narrow;export_index_=0;
     setup_=false;visibility();set_messages("CSV EXPORT / RF OFF","");start_button.focus();
 }
-__attribute__((noipa)) void M4LabView::csv_file_note(const char16_t* path,bool saved){
+__attribute__((noipa)) void M4LabView::csv_file_note(bool saved){
     char label[]="SAVED F7_0000.csv";
-    for(unsigned i=0;i<4;++i)label[9+i]=char(path[24+i]);
+    neptun_mk::fixed_decimal(label+9,4,csv_file_no_);
     csv_status(saved?label:label+6);
 }
 
 static __attribute__((noipa)) void six_digits(char* d,uint32_t n){
     if(n>999999)n=999999;
-    for(int i=5;i>=0;--i){d[i]=static_cast<char>('0'+n%10u);n/=10u;}
+    neptun_mk::fixed_decimal(d,6,n);
 }
 bool M4LabView::channel_empty() const {
     return neptun_spectrum::empty(shared_memory.bb_data.data);

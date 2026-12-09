@@ -104,6 +104,28 @@ int main(){
             assert(t.complete()&&u.complete());
         }
     }
+    // F10a actual target type, not the legacy host fallback.
+    for(unsigned rate:{1250000u,2500000u,5000000u,10000000u,20000000u})
+    for(unsigned sh=0;sh<4;++sh)
+    for(unsigned span:{1u,625u,626u,1250u,20001u,50000u,1000000u,5000000u,7100000u})
+    for(unsigned width:{rate,rate/2u,10000000u,15000000u,1000u,3000u}){
+        neptun_module::Grid a;legacy_module::Grid b;
+        const unsigned fft=256u<<sh,lo=span==7100000u?0u:7100000u-span;
+        const bool x=neptun_config::configure_grid(a,lo,lo+span,rate,fft,width,0);
+        const bool y=b.configure(int64_t(lo)*1000,int64_t(lo+span)*1000,7100000000LL,rate,fft,width);
+        assert(x==y);
+        if(x){
+            assert(a.count()==b.count()&&a.step()==b.step()&&a.low()==b.low()&&a.high()==b.high());
+            for(uint64_t i:{uint64_t(0),a.count()/2,a.count()-1}){
+                neptun_module::Tile t;legacy_module::Tile u;
+                assert(a.tile(i,t)==b.tile(i,u));
+                assert(t.low_hz==u.low_hz&&t.high_hz==u.high_hz&&t.center_hz==u.center_hz&&t.first==u.first&&t.end==u.end);
+                for(unsigned k:{0u,fft/2,fft-1})assert(a.bin(t,k)==b.bin(u,k));
+            }
+        }
+        assert(neptun_mk::dense_span(span,rate,sh)==(uint64_t(span)*1000u*fft>=uint64_t(rate)*205u));
+    }
+    std::cout<<"F10A KHZ GRID AND DENSE THRESHOLD DIFFERENTIAL PASS\n";
     std::cout<<"F4-F6 grouped exact raster progressive PASS: "<<checked<<" column comparisons\n";
     std::cout<<"F6 SHARED CONTROL AND GEOMETRY DIFFERENTIAL PASS\n";
 }

@@ -32,8 +32,9 @@ __attribute__((noipa)) inline bool edit_setup_value(neptun_config::Channel& c,ne
         if(id==12){
             if(apply_number(nc,nr.khz,nm,id,n)!=NumberResult::Ok)return false;
         }else{
-            if(n>2048000000LL||n%1000000)return false;
-            const unsigned v=unsigned(n/1000000);
+            if(n>2048000000LL)return false;
+            unsigned v=0;
+            if(!neptun_mk::exact_million(n,v))return false;
             if(id==6){if(v>8)return false;nc.average=uint8_t(v);}
             else if(id==10){if(v!=256&&v!=512&&v!=1024&&v!=2048)return false;
                 nc.fft_shift=v==256?0:v==512?1:v==1024?2:3;

@@ -28,7 +28,7 @@ __attribute__((noipa)) inline bool encode_settings(SettingsRecord& r,uint32_t ge
     auto* p=r.bytes;
     p[0]='N';p[1]='S';p[2]='P';p[3]='2';
     put32(p+4,gen);put32(p+8,c.start_khz);put32(p+12,c.stop_khz);put32(p+16,c.step_khz);
-    p[20]=c.lna;p[21]=c.vga;p[22]=c.amp;p[23]=c.hann;p[24]=c.average;p[25]=c.depth;p[26]=c.fft_shift;
+    neptun_config::write_controls(p+20,c);
     p[27]=m.mode;p[28]=uint8_t(int(m.level)+80);p[29]=ref.enabled?1:0;p[30]=uint8_t(int(ref.input_dbm)+120);p[31]=uint8_t(int(m.level2)+80);
     put32(p+32,ref.khz);put64(p+36,uint64_t(m.a_hz));put64(p+44,uint64_t(m.b_hz));
     put32(p+52,settings_checksum(r));return true;
@@ -40,7 +40,7 @@ __attribute__((noipa)) inline bool decode_settings(const SettingsRecord& r,neptu
         get32(p+52)!=settings_checksum(r))return false;
     neptun_config::Channel next;neptun_cal::Reference next_ref;Markers next_m;
     next.start_khz=get32(p+8);next.stop_khz=get32(p+12);next.step_khz=get32(p+16);
-    next.lna=p[20];next.vga=p[21];next.amp=p[22];next.hann=p[23];next.average=p[24];next.depth=p[25];next.fft_shift=p[26];
+    neptun_config::read_controls(next,p+20);
     next_m.mode=legacy?(p[27]==0?1:p[27]==1?2:p[27]==2?6:9):p[27];next_m.level2=legacy?-60:int8_t(int(p[31])-80);next_m.level=int8_t(int(p[28])-80);next_ref.enabled=p[29]!=0;next_ref.input_dbm=int16_t(int(p[30])-120);
     next_ref.khz=get32(p+32);
     const auto a=get64(p+36),b=get64(p+44);

@@ -70,6 +70,24 @@ inline unsigned plot_y(unsigned level,unsigned depth,unsigned h){
 }
 // One integer raster path for live and restored traces. Readers are explicit
 // function pointers so the loop and line rasterizer are emitted only once.
+// Exact bounded DDA for the 205 x <=208 pixel viewport. Divide once,
+// then accumulate remainder, preserving inclusive raster spans.
+__attribute__((noipa)) inline void raster_segment(ColumnRun* runs,unsigned x0,unsigned y0,unsigned x1,unsigned y1){
+    if(x1<x0)return;
+    if(x1==x0){runs[x0].add(y0<y1?y0:y1,y0<y1?y1:y0);return;}
+    const unsigned dx=x1-x0,dy=y1>=y0?y1-y0:y0-y1;
+    const unsigned q=dy/dx,rem=dy-q*dx;
+    unsigned error=0,y=y0;
+    runs[x0].add(y,y);
+    while(x0!=x1){
+        ++x0;error+=rem;
+        unsigned move=q;
+        if(error>=dx){error-=dx;++move;}
+        const unsigned previous=y;
+        y=y1>=y0?y+move:y-move;
+        runs[x0].add(y<previous?y:previous,y<previous?previous:y);
+    }
+}
 using ReadColumn=bool(*)(const void*,unsigned,neptun_module::Column&);
 __attribute__((noipa)) inline void raster_read(const void* source,ReadColumn read,ColumnRun* runs,unsigned depth,unsigned h,
                             neptun_module::Frequency step,bool dense){
@@ -80,8 +98,7 @@ __attribute__((noipa)) inline void raster_read(const void* source,ReadColumn rea
         if(!read(source,x,cur)||!cur.valid||!cur.generation)continue;
         const unsigned y=plot_y(cur.level,depth,h);
         if(have&&neptun_core::connect_columns(prev,prev_x,cur,x,step,dense,true)){
-            neptun_core::raster_line(prev_x,plot_y(prev.level,depth,h),x,y,
-                [&](unsigned i,unsigned lo,unsigned hi){runs[i].add(lo,hi);});
+            raster_segment(runs,prev_x,plot_y(prev.level,depth,h),x,y);
         }else runs[x].add(y,y);
         prev=cur;prev_x=x;have=true;
     }

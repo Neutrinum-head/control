@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <stdint.h>
+#include "micro_kernels.hpp"
 namespace neptun_config {
 constexpr uint32_t max_khz=7100000u,min_span=1u,max_span=20000u;
 struct Channel {
@@ -13,6 +14,29 @@ struct Channel {
         self->lna=16;self->vga=16;self->amp=0;self->hann=0;self->average=1;self->depth=80;self->fft_shift=0;
     }
 };
+// Copy only seven verified contiguous uint8 control fields, not padding.
+static_assert(__builtin_offsetof(Channel,vga)==__builtin_offsetof(Channel,lna)+1 &&
+    __builtin_offsetof(Channel,amp)==__builtin_offsetof(Channel,lna)+2 &&
+    __builtin_offsetof(Channel,hann)==__builtin_offsetof(Channel,lna)+3 &&
+    __builtin_offsetof(Channel,average)==__builtin_offsetof(Channel,lna)+4 &&
+    __builtin_offsetof(Channel,depth)==__builtin_offsetof(Channel,lna)+5 &&
+    __builtin_offsetof(Channel,fft_shift)==__builtin_offsetof(Channel,lna)+6,"control byte extent");
+__attribute__((noipa)) inline void write_controls(uint8_t* out,const Channel& c){
+    __builtin_memcpy(out,reinterpret_cast<const uint8_t*>(&c)+__builtin_offsetof(Channel,lna),7);
+}
+__attribute__((noipa)) inline void read_controls(Channel& c,const uint8_t* in){
+    __builtin_memcpy(reinterpret_cast<uint8_t*>(&c)+__builtin_offsetof(Channel,lna),in,7);
+}
+// Actual local Grid uses its exact kHz method; archived generic host type
+// retains the original API and an explicit differential test covers both.
+template<class G> inline auto configure_grid(G& g,uint32_t lo,uint32_t hi,
+    uint32_t fs,unsigned fft,uint32_t width,int)->decltype(g.configure_praline(lo,hi,fs,fft,width)){
+    return g.configure_praline(lo,hi,fs,fft,width);
+}
+template<class G> inline bool configure_grid(G& g,uint32_t lo,uint32_t hi,
+    uint32_t fs,unsigned fft,uint32_t width,long){
+    return g.configure(int64_t(lo)*1000,int64_t(hi)*1000,int64_t(max_khz)*1000,fs,fft,width);
+}
 inline bool valid_step(uint32_t n){
     return n==1||n==10||n==100||n==1000||n==10000||n==100000||n==1000000;
 }

@@ -13,13 +13,11 @@ struct Line {
     char data[96];unsigned len{0};bool ok{true};
     __attribute__((noipa)) void ch(char c){if(len<sizeof data)data[len++]=c;else ok=false;}
     __attribute__((noipa)) void str(const char* s){while(*s)ch(*s++);}
-    __attribute__((noipa)) void u32_width(uint32_t v,unsigned width){
+    __attribute__((noipa)) void u32(uint32_t v){
         char digits[10];unsigned n=0;
-        do{digits[n++]=char('0'+v%10u);v/=10u;}while(v);
-        while(width>n){ch('0');--width;}
+        do{const uint32_t q=v/10u;digits[n++]=char('0'+v-q*10u);v=q;}while(v);
         while(n)ch(digits[--n]);
     }
-    void u32(uint32_t v){u32_width(v,0);}
     __attribute__((noipa)) void s64(int64_t v){
         if(v<0){ch('-');v=-v;}
         uint64_t mag=uint64_t(v);
@@ -27,11 +25,13 @@ struct Line {
         while(mag>=1000000000u){mag-=1000000000u;++billions;}
         if(!billions){u32(uint32_t(mag));return;}
         u32(billions);
-        u32_width(uint32_t(mag),9);
+        char digits[9];neptun_mk::fixed_decimal(digits,9,uint32_t(mag));
+        for(char d:digits)ch(d);
     }
     __attribute__((noipa)) void power(uint8_t v){if(v<80)ch('-');u32(80u-v);}
     __attribute__((noipa)) void end(){ch('\r');ch('\n');}
     __attribute__((noipa)) void field(int64_t v){s64(v);ch(',');}
+    __attribute__((noipa)) void field32(uint32_t v){u32(v);ch(',');}
 };
 template<class Sink>
 __attribute__((noipa)) bool kv(Sink& sink,const char* key,int64_t v){Line l;l.str(key);l.ch(',');l.s64(v);l.end();return l.ok&&sink(l.data,l.len);}
@@ -95,8 +95,8 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
     if(!literal(sink,"bin,nominal_hz,dbfs,in_requested,limit\r\n"))return false;
     }
     for(unsigned i=start;i<end;++i){
-        Line l;l.field(i);l.field(neptun_config::bin_hz(c,i));
-        l.field(int(bins[i])-80);l.field(neptun_config::bin_included(c,i)?1:0);
+        Line l;l.field32(i);l.field(neptun_config::bin_hz(c,i));
+        l.field(int(bins[i])-80);l.field32(neptun_config::bin_included(c,i)?1u:0u);
         if(!write_bin_line(sink,l,bins[i]))return false;
     }
     return end!=n||kv(sink,"END",n);
