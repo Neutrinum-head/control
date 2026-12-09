@@ -229,12 +229,13 @@ private:
         const bool decimate=neptun_indicator::band_moments::can_decimate(width,rate,shift);
         auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
             if(!bp::supported(width,rf))return bt::Capture::NoData;
-            uint32_t capture_peak=0;
-            for(unsigned block=0;block<bp::blocks(rf);++block){
+            uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
+            const unsigned blocks=bp::blocks(rf);
+            for(unsigned block=0;block<blocks;++block){
             last_diag_={};const auto capture_start=chTimeNow();
             const auto status=neptun_rx::capture();
             const auto dsp_start=chTimeNow();
-            last_diag_.capture_ms=uint32_t(dsp_start-capture_start);
+            capture_ms+=uint32_t(dsp_start-capture_start);
             if(status==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
             if(status==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
             if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
@@ -246,7 +247,7 @@ private:
             // transaction. No additional RF capture or copied IQ buffer.
             // The selected nominal region is merely a diagnostic search
             // region, NOT qualified analog usable bandwidth or ENBW.
-            if(ok&&block+1==bp::blocks(rf)&&selected->state.settings().mode!=ch::Mode::Manual){
+            if(ok&&block+1==blocks&&selected->state.settings().mode!=ch::Mode::Manual){
                 sr::Selection bins{};
                 const int32_t center=shift>0?int32_t(rate/8):shift<0?-int32_t(rate/8):0;
                 if(sr::select(rate,rate/2,center-int32_t(width/2),center+int32_t((width+1)/2),bins)){
@@ -266,7 +267,10 @@ private:
                     }
                 }
             }
-            last_diag_.dsp_ms=uint32_t(chTimeNow()-dsp_start);
+            dsp_ms+=uint32_t(chTimeNow()-dsp_start);
+            last_diag_.capture_ms=capture_ms;
+            last_diag_.dsp_ms=dsp_ms;
+            last_diag_.coverage=diag::coverage(blocks,block+1);
             diag::retain_capture_peak(last_diag_,capture_peak);
             if(!ok)return bt::Capture::NoData;
             if(!block)b=one;else if(!neptun_indicator::fractional_moments::merge(b,one,b))return bt::Capture::NoData;

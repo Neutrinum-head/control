@@ -3,6 +3,7 @@
 #include "rf_diag.hpp"
 #include "gain_reset.hpp"
 #include <cstring>
+#include <initializer_list>
 #include "ipc_transaction.hpp"
 #include <cassert>
 #include <cstdio>
@@ -99,6 +100,35 @@ int main(){
     }
     assert(!a::tone_ready(shared,sizeof shared,id)&&!a::publish(shared,sizeof shared,id,900,true));
     assert(client.collect(true,r,status)&&status==Status::NoData);
+    // F1 coverage: legacy D records carry no proof; F records are
+    // checksum- and identity-bound. Complete cannot claim partial coverage.
+    for(unsigned expected:{1u,2u,4u,8u}){
+        for(unsigned acquired=1;acquired<=expected;++acquired){
+            const uint32_t c=d::coverage(expected,acquired);
+            assert(d::coverage_valid(c)&&d::full_coverage(c)==(expected==acquired));
+        }
+    }
+    for(uint32_t c:{0u,1u,0x103u,0x201u,0x10001u,0xffffffffu})assert(!d::coverage_valid(c));
+    raw.rails=0;raw.coverage=d::coverage(4,4);raw.noise_candidate=d::candidate(-1100);raw.noise_bw_hz=205247;
+    assert(client.submit(request)&&producer.accept(got));id=client.identity();
+    r.sequence=5;assert(producer.complete(Status::Complete,&r,true));
+    auto partial=raw;partial.noise_candidate=partial.noise_bw_hz=0;partial.coverage=d::coverage(4,3);
+    assert(d::valid(partial)&&d::publish_once(shared,sizeof shared,id,partial)==d::PublishResult::Failed);
+    assert(d::publish(shared,sizeof shared,id,raw));
+    assert(d::collect(shared,sizeof shared,id,got_diag)&&got_diag.coverage==raw.coverage&&got_diag.noise_candidate==raw.noise_candidate);
+    assert(a::tone_ready(shared,sizeof shared,id));
+    uint8_t f1packet[64];assert(d::read_slot(shared,sizeof shared,0xaa,f1packet));
+    assert(f1packet[2]=='F');
+    f1packet[2]='D';neptun_indicator::private_codec::put32(f1packet+60,neptun_indicator::private_codec::checksum(f1packet+1,59));
+    assert(!d::decode_stats(f1packet,id,got_diag));
+    assert(client.collect(true,r,status)&&status==Status::Complete);
+    assert(client.submit(request)&&producer.accept(got));id=client.identity();
+    assert(producer.complete(Status::NoData,nullptr,true));
+    assert(d::publish(shared,sizeof shared,id,raw));
+    assert(d::collect(shared,sizeof shared,id,got_diag)&&!got_diag.noise_candidate&&!got_diag.noise_bw_hz&&got_diag.coverage==raw.coverage);
+    assert(!a::tone_ready(shared,sizeof shared,id));
+    assert(client.collect(true,r,status)&&status==Status::NoData);
+    std::puts("A09_F1_COVERAGE_HOST_PASS");
     namespace g=neptun_indicator::gain_reset;
     unsigned index=99;
     assert(!g::send(shared,sizeof shared,id,8,g::request));

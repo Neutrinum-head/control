@@ -35,7 +35,8 @@ inline bool tone_ready(volatile uint8_t* b,size_t extent,w::Identity id){
     if(rf_diag::read_slot(b,extent,rf_diag::empty_marker,request))
         return rf_diag::empty_valid(request,id,status);
     rf_diag::Stats raw{};
-    return rf_diag::read_slot(b,extent,0xaa,request)&&rf_diag::decode_stats(request,id,raw)&&!raw.rails;
+    return rf_diag::read_slot(b,extent,0xaa,request)&&rf_diag::decode_stats(request,id,raw)&&
+        rf_diag::status_matches(raw,status)&&!raw.rails;
 }
 inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz,bool ok,bool overload=false){
     if(!b||extent!=512||!id.epoch||!id.transaction)return false;
@@ -90,7 +91,7 @@ inline bool collect_retired(volatile uint8_t* b,size_t extent,w::Identity id,uin
         rails=decode_overload(p,id);return rails!=0;
     }
     if((status!=uint8_t(w::Status::Complete)&&status!=uint8_t(w::Status::NoData))||
-       !rf_diag::decode_stats(p,id,raw)){raw.rate=0;return false;}
+       !rf_diag::decode_stats(p,id,raw)||!rf_diag::status_matches(raw,status)){raw.rate=0;return false;}
     if(raw.rate!=rate){raw.rate=0;return true;}
     rails=uint16_t(raw.rails);return true;
 }
