@@ -58,4 +58,98 @@ inline bool apply(const GainTransfer& g,const Observation& before,const Observat
 inline bool relative(const Observation& signal,const Observation& reference,adaptive_noise::Estimate floor,int16_t total,int16_t& out){
     return same_capture(signal,reference)&&adaptive_noise::excess(floor,total,signal.context.enbw_db10,out);
 }
+// One observation, distinct reference planes. Terminated receiver noise
+// is NOT environmental noise. Neither difference is a signal-only SNR.
+struct NoiseFrame {
+    Observation observation{};
+    adaptive_noise::Estimate density{adaptive_noise::Status::Invalid,adaptive_noise::unavailable};
+    int16_t total_db10{adaptive_noise::unavailable};
+    bool background_qualified{}; // independent qualification, not side agreement alone
+};
+struct NoiseResult {
+    int16_t receiver_excess{adaptive_noise::unavailable};
+    int16_t environmental_excess{adaptive_noise::unavailable};
+    bool receiver_valid{},environment_valid{};
+};
+inline bool density_ready(const NoiseFrame& f){
+    return usable(f.observation)&&f.density.status==adaptive_noise::Status::Ready&&
+        adaptive_noise::density_valid(f.density.density);
+}
+inline NoiseResult evaluate(const NoiseFrame& f,const Calibration* terminated){
+    NoiseResult out{};
+    if(!usable(f.observation))return out;
+    const auto enbw=f.observation.context.enbw_db10;
+    if(terminated&&matches(*terminated,f.observation))
+        out.receiver_valid=adaptive_noise::excess({adaptive_noise::Status::Ready,terminated->density_db10},
+            f.total_db10,enbw,out.receiver_excess);
+    if(f.background_qualified&&density_ready(f))
+        out.environment_valid=adaptive_noise::excess(f.density,f.total_db10,enbw,out.environmental_excess);
+    return out;
+}
+// Global session model: caller owns the complete requested context plan,
+// staging space and the last committed calibration table. No profile ID
+// or per-channel calibration is involved. Only complete runs are exportable.
+// No automatic claim of termination, passband or response qualification.
+class GlobalSession {
+public:
+    static constexpr unsigned required=32;
+    enum class Result:uint8_t {Rejected,Accepted,ContextComplete,Complete,Unstable};
+    bool begin(const Context* plan,Calibration* staged,unsigned count,
+               uint64_t epoch,bool confirmed_50ohm,unsigned max_spread_db10){
+        cancel();
+        if(!plan||!staged||!count||!epoch||!confirmed_50ohm||
+           !max_spread_db10||max_spread_db10>300)return false;
+        for(unsigned i=0;i<count;++i){
+            if(!valid(plan[i]))return false;
+            for(unsigned j=0;j<i;++j)if(same(plan[i],plan[j]))return false;
+        }
+        plan_=plan;staged_=staged;count_=count;epoch_=epoch;spread_=max_spread_db10;
+        for(unsigned i=0;i<count_;++i)staged_[i]={};
+        return true;
+    }
+    void cancel(){plan_=nullptr;staged_=nullptr;count_=index_=used_=spread_=0;epoch_=sequence_=0;}
+    bool active()const{return plan_&&index_<count_;}
+    bool ready()const{return plan_&&index_==count_;}
+    unsigned completed()const{return index_;}
+    unsigned samples()const{return used_;}
+    const Context* next()const{return active()?plan_+index_:nullptr;}
+    Result observe(const NoiseFrame& f){
+        if(!active()||f.observation.epoch!=epoch_||f.observation.sequence<=sequence_)return Result::Rejected;
+        // Never reuse a rejected generation/sequence as a fresh frame.
+        sequence_=f.observation.sequence;
+        if(!density_ready(f)||!same(f.observation.context,plan_[index_])){
+            used_=0;return Result::Rejected;
+        }
+        const int16_t x=f.density.density;
+        unsigned j=used_++;
+        while(j&&values_[j-1]>x){values_[j]=values_[j-1];--j;}
+        values_[j]=x;
+        if(unsigned(int(values_[used_-1])-values_[0])>spread_){
+            used_=0;return Result::Unstable;
+        }
+        if(used_<required)return Result::Accepted;
+        // Median in the measured log-density domain, not an arithmetic
+        // mean of linear power. A robust representative reference only.
+        const int16_t mid=int16_t((int(values_[required/2-1])+values_[required/2])/2);
+        staged_[index_]={plan_[index_],mid,true,true};
+        used_=0;++index_;
+        return ready()?Result::Complete:Result::ContextComplete;
+    }
+    // The caller must persist a full checked table transactionally before
+    // publishing it as the active calibration. No partial export.
+    const Calibration* complete_table(unsigned& count)const{
+        count=ready()?count_:0;return ready()?staged_:nullptr;
+    }
+private:
+    const Context* plan_{};
+    Calibration* staged_{};
+    unsigned count_{},index_{},used_{},spread_{};
+    uint64_t epoch_{},sequence_{};
+    int16_t values_[required]{};
+};
+inline const Calibration* find(const Calibration* table,unsigned count,const Observation& o){
+    if(!table)return nullptr;
+    for(unsigned i=0;i<count;++i)if(matches(table[i],o))return table+i;
+    return nullptr;
+}
 }

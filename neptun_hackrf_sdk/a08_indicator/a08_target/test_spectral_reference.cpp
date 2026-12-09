@@ -67,6 +67,62 @@ int main(){
     assert(ro::apply(g,a,b,-347,delta)&&delta==-267);
     b.rails=1;assert(!ro::apply(g,a,b,-347,delta));
     b.rails=0;b.context.response_id=2;assert(!ro::apply(g,a,b,-347,delta));
+    // A global calibration is staged across all requested contexts,
+    // without using or overwriting any channel profile. Synthetic test
+    // qualification is explicit; physical 50-ohm confirmation is separate.
+    ro::Context plan[3]={ctx,ctx,ctx};
+    plan[1].center+=10000000;plan[2].lna=8;
+    ro::Calibration staged[3]{};
+    ro::GlobalSession session;
+    using R=ro::GlobalSession::Result;
+    assert(!session.begin(plan,staged,3,7,false,30));
+    assert(!session.begin(plan,staged,3,0,true,30));
+    auto duplicate=plan[1];plan[1]=plan[0];
+    assert(!session.begin(plan,staged,3,7,true,30));plan[1]=duplicate;
+    assert(session.begin(plan,staged,3,7,true,30));
+    unsigned n=99;
+    assert(!session.complete_table(n)&&n==0&&session.next()==plan);
+    ro::NoiseFrame frame{{plan[0],7,1,0,true},{an::Status::Ready,-1000},-267,false};
+    assert(session.observe(frame)==R::Accepted&&session.samples()==1);
+    assert(session.observe(frame)==R::Rejected&&session.samples()==1);
+    ++frame.observation.sequence;frame.density.density=-900;
+    assert(session.observe(frame)==R::Unstable&&session.samples()==0);
+    ++frame.observation.sequence;frame.density.density=-1000;
+    frame.observation.rails=1;assert(session.observe(frame)==R::Rejected);
+    frame.observation.rails=0;
+    ++frame.observation.sequence;frame.observation.epoch=8;
+    assert(session.observe(frame)==R::Rejected);frame.observation.epoch=7;
+    unsigned samples=0;
+    for(unsigned k=0;k<3;++k){
+        frame.observation.context=plan[k];
+        for(unsigned i=0;i<ro::GlobalSession::required;++i){
+            ++frame.observation.sequence;frame.density.density=int16_t(-1000-10*k+int(i%3)-1);
+            const auto status=session.observe(frame);
+            assert(status==(i+1<ro::GlobalSession::required?R::Accepted:k==2?R::Complete:R::ContextComplete));
+            ++samples;
+        }
+        if(k<2)assert(!session.complete_table(n)&&n==0);
+    }
+    assert(session.ready()&&!session.active()&&session.complete_table(n)==staged&&n==3);
+    assert(staged[0].density_db10==-1000&&staged[1].density_db10==-1010&&staged[2].density_db10==-1020);
+    frame.observation.context=plan[0];frame.density={an::Status::Ready,-900};frame.total_db10=-267;
+    const auto* saved=ro::find(staged,n,frame.observation);assert(saved==staged);
+    auto result=ro::evaluate(frame,saved);
+    assert(result.receiver_valid&&result.receiver_excess==100&&!result.environment_valid);
+    frame.background_qualified=true;result=ro::evaluate(frame,saved);
+    assert(result.receiver_valid&&result.environment_valid&&result.environmental_excess==0);
+    frame.observation.context.response_id++;
+    assert(!ro::find(staged,n,frame.observation)&&!ro::evaluate(frame,saved).receiver_valid);
+    frame.observation.rails=1;result=ro::evaluate(frame,saved);
+    assert(!result.receiver_valid&&!result.environment_valid);
+    frame.observation.rails=0;frame.observation.fresh=false;
+    assert(!ro::evaluate(frame,saved).environment_valid);
+    session.cancel();assert(!session.complete_table(n)&&n==0);
+    // A cancelled new run never mutates a separately committed table.
+    ro::Calibration committed[3]={staged[0],staged[1],staged[2]};
+    assert(session.begin(plan,staged,3,9,true,30));
+    session.cancel();assert(committed[0].complete&&!staged[0].complete);
+    std::printf("A09_GLOBAL_CAL_SHARED_NOISE_HOST_PASS samples=%u contexts=3\n",samples);
     // Independent libm reference; do not substitute the candidate into
     // the original transform test until the result is checked.
     unsigned cases=0,logs=0;
