@@ -74,16 +74,19 @@ public:
                 active=false; // Never publish a synthetic frame in a physical session.
                 const uint32_t id=physical_lifecycle.session()+1u;
                 if(!physical_lifecycle.start(id)){
+                    neptun_config_wire::ring_diag_publish(shared_memory.bb_data.data,id,4);
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
                 neptun_config_wire::Request r{};
                 if(!neptun_config_wire::read(shared_memory.bb_data.data,id,r)){
+                    neptun_config_wire::ring_diag_publish(shared_memory.bb_data.data,id,4);
                     physical_lifecycle.fault(id);
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
                 if(!r.bulk||r.stream||r.reuse||pending_id){
+                    neptun_config_wire::ring_diag_publish(shared_memory.bb_data.data,id,4);
                     physical_lifecycle.fault(id);
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
@@ -148,6 +151,7 @@ public:
            (result==neptun_rx::CaptureStatus::Complete&&!physical_lifecycle.ready(id))||
            !physical_lifecycle.stop(id)||!physical_lifecycle.confirm(id,{true,true,true,true})||
            !physical_lifecycle.release_allowed()){
+            neptun_config_wire::ring_diag_publish(shared_memory.bb_data.data,id,neptun_rx::fault_reason?neptun_rx::fault_reason:(result==neptun_rx::CaptureStatus::OwnershipFault?5:4));
             physical_lifecycle.fault(id);
             neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
         }else{

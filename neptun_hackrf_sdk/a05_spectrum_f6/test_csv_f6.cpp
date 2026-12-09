@@ -82,6 +82,22 @@ int main(){
  {CsvDecoder d(t);assert(d.feed(data.data(),data.size()));assert(d.finish());}
  assert(t.grid.count()==3&&t.compatible(c,20000000));
  {auto bad=data;bad[bad.find("CSV,7")+4]='6';CsvDecoder d(t);assert(!d.feed(bad.data(),bad.size()));}
+ // F9 binary staging roundtrip: exact v7 bytes; metadata/payload corruption.
+ const auto expected=data;
+ neptun_export::CacheHeader header,other;header.set(c,unsigned(g.count()));other=header;
+ assert(header.matches(other));other.words[3]^=1;assert(!header.matches(other));
+ std::string replay;auto out=[&](const char* p,unsigned n){replay.append(p,n);return true;};
+ assert((s.begin<decltype(out),true>(out,g,c)));
+ for(unsigned i=0;i<g.count();++i){
+     neptun_export::CacheTile rec{i,i+1,1,0};
+     rec.digest=neptun_export::CacheTile::hash(rec.index,rec.seq,rec.tick,bins,256);
+     assert(rec.valid(i,bins,256));assert(!rec.valid(i+1,bins,256));
+     bins[0]^=1;assert(!rec.valid(i,bins,256));bins[0]^=1;
+     auto bad=rec;bad.tick^=1;assert(!bad.valid(i,bins,256));
+     assert((s.append<decltype(out),true>(out,i,bins,256,rec.seq,rec.seq,rec.tick)));
+ }
+ assert(s.finish(out)&&replay==expected);
+ std::cout<<"F9 CACHE V7 BYTE ROUNDTRIP AND CORRUPTION HOST PASS\n";
  neptun_config::SweepStats stats;
  assert(!stats.complete(UINT32_MAX-199u));
  assert(!stats.complete(UINT32_MAX-99u));assert(!stats.complete(0));assert(!stats.complete(100));assert(stats.complete(200)==100);

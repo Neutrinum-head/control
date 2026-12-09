@@ -399,7 +399,8 @@ private:
     neptun_module::Grid grid_{};
     uint64_t tile_index_{0};
     bool tile_ready_{false},settling_{false};
-    FIL record_file_{};
+    FIL record_file_{},cache_input_{};
+    bool export_cache();
     bool record_open_{false};
     neptun_export::StreamCapture recording_{};
     bool close_record();
@@ -671,7 +672,8 @@ void M4LabView::measure_live(){
     }
     if(record_open_){
         FileSink sink{&record_file_};
-        if(!recording_.begin<FileSink,true>(sink,grid_,channel_)){close_record();set_status("CSV HEADER ERROR");return;}
+        neptun_export::CacheHeader header;header.set(channel_,unsigned(grid_.count()));
+        if(!sink(reinterpret_cast<const char*>(&header),sizeof(header))){close_record();set_status("CACHE HEADER ERROR");return;}
     }
     auto& rx=portapack::receiver_model;
     saved_rate_=rx.sampling_rate();
@@ -754,10 +756,20 @@ bool M4LabView::retire_capture(bool wait){
         const auto result=ring_live_?neptun_config_wire::session_read(shared_memory.bb_data.data,neptun_config_wire::tile_status_offset,live_request_):
             neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
         if(result!=neptun_rx_result::Status::Invalid){
-            const bool accepted=shared_memory.baseband_ready&&!shared_memory.baseband_message&&
-                !shared_memory.m4_panic_msg[0]&&result!=neptun_rx_result::Status::Fault;
-            live_quiet_=accepted&&!ring_live_;
-            pending_=false;return accepted;
+            if(result==neptun_rx_result::Status::Fault||!shared_memory.baseband_ready||shared_memory.m4_panic_msg[0]){
+                const auto why=neptun_config_wire::ring_diag_read(shared_memory.bb_data.data,live_request_);
+                if(why==1)chDbgPanic("NEPTUN RX ARM");
+                if(why==2)chDbgPanic("NEPTUN RX GATE");
+                if(why==3)chDbgPanic("NEPTUN RX QUIET");
+                if(why==4)chDbgPanic("NEPTUN RX SESSION");
+                if(why==5)chDbgPanic("NEPTUN RX DSP");
+                live_fault();return false;
+            }
+            // A valid result alone is not ownership. Wait for the command
+            // pointer to retire, retaining pending_ and the original timeout.
+            if(!shared_memory.baseband_message){
+                live_quiet_=!ring_live_;pending_=false;return true;
+            }
         }
         if(shared_memory.m4_panic_msg[0]||chTimeNow()-requested_at_>=MS2ST(3000)){live_fault();return false;}
         if(wait)chThdSleep(1);
@@ -808,13 +820,15 @@ void M4LabView::finish_live(){
         plot.live_changed();
         if(record_open_){
             FileSink sink{&record_file_};
-            if(!recording_.append<FileSink,true>(sink,tile_index_,captured_bins_,n,live_request_,live_request_,captured_.tick)){
+            neptun_export::CacheTile tile{unsigned(tile_index_),live_request_,captured_.tick,0};
+            tile.digest=neptun_export::CacheTile::hash(tile.index,tile.seq,tile.tick,captured_bins_,n);
+            if(!sink(reinterpret_cast<const char*>(&tile),sizeof(tile))||!sink(reinterpret_cast<const char*>(captured_bins_),n)){
                 stop_error("CSV WRITE ERROR");set_note("INCOMPLETE / RF OFF");return;
             }
             if(plot.trace().complete()){
-                const bool ended=recording_.finish(sink);
                 const bool closed=close_record();
                 disable_live_radio();state_=LabState::Stopped;
+                const bool ended=closed&&export_cache();
                 if(seq_!=UINT32_MAX)++seq_;
                 show_frame(captured_.fft_ticks);
                 set_messages(ended&&closed?"CSV COMPLETE / RF OFF":"CSV INCOMPLETE","");start_button.focus();return;
@@ -1129,6 +1143,39 @@ __attribute__((noipa)) void M4LabView::open_csv(bool compare,int direction){
     if(compare)csv_file_note(path,false);else set_note("START LIVE");
     plot.focus();
 }
+static void cache_filename(char16_t* path,unsigned n){
+    csv_filename(path,n);
+    constexpr unsigned end=sizeof(csv_path_template)/sizeof(char16_t)-1;
+    path[end-3]=u'r';path[end-2]=u'a';path[end-1]=u'w';
+}
+__attribute__((noipa)) bool M4LabView::export_cache(){
+    if(rx_enabled_||live_running_||pending_||!live_quiet_||record_open_)return false;
+    char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];
+    cache_filename(path,csv_file_no_);
+    if(f_open(&cache_input_,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK)return false;
+    neptun_export::CacheHeader got,want;want.set(channel_,unsigned(grid_.count()));
+    UINT read=0;
+    const unsigned n=grid_.fft();
+    bool ok=f_size(&cache_input_)==sizeof(got)+grid_.count()*(sizeof(neptun_export::CacheTile)+n)&&
+        f_read(&cache_input_,&got,sizeof(got),&read)==FR_OK&&read==sizeof(got)&&got.matches(want);
+    if(ok){
+        csv_filename(path,csv_file_no_);
+        record_open_=f_open(&record_file_,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_NEW)==FR_OK;
+        ok=record_open_;
+    }
+    FileSink sink{&record_file_};
+    if(ok)ok=recording_.begin<FileSink,true>(sink,grid_,channel_);
+    for(unsigned i=0;ok&&i<grid_.count();++i){
+        neptun_export::CacheTile tile;
+        ok=f_read(&cache_input_,&tile,sizeof(tile),&read)==FR_OK&&read==sizeof(tile)&&
+           f_read(&cache_input_,captured_bins_,n,&read)==FR_OK&&read==n&&tile.valid(i,captured_bins_,n)&&
+           recording_.append<FileSink,true>(sink,i,captured_bins_,n,tile.seq,tile.seq,tile.tick);
+    }
+    if(f_close(&cache_input_)!=FR_OK)ok=false;
+    if(ok)ok=recording_.finish(sink);
+    const bool closed=close_record();
+    return ok&&closed;
+}
 __attribute__((noipa)) void M4LabView::save_measurement(){
     const bool wide=neptun_config::wide(channel_);
     if(view_active_||record_open_||live_running_||(!wide&&!captured_valid_)||(owned_&&!live_quiet_)||!neptun_config::valid_request(channel_)){
@@ -1144,6 +1191,12 @@ __attribute__((noipa)) void M4LabView::save_measurement(){
     // Bounded collision search; every open is exclusive.
     for(unsigned attempt=0;attempt<128&&file_no_<10000u;++attempt,++file_no_){
         csv_filename(filename,file_no_);
+        if(wide){
+            const auto exists=f_open(&record_file_,reinterpret_cast<const TCHAR*>(filename),FA_READ);
+            if(exists==FR_OK){if(f_close(&record_file_)!=FR_OK){csv_status("SD CLOSE ERROR");return;}continue;}
+            if(exists!=FR_NO_FILE){csv_status("SD OPEN ERROR");return;}
+            cache_filename(filename,file_no_);
+        }
         rc=f_open(&record_file_,reinterpret_cast<const TCHAR*>(filename),FA_WRITE|FA_CREATE_NEW);
         if(rc!=FR_EXIST)break;
     }

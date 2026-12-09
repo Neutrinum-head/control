@@ -27,6 +27,7 @@ static volatile bool complete_irq = false;
 static volatile bool error_irq = false;
 static bool initialized = false;
 static bool ownership_fault = false;
+static uint8_t fault_reason=0;
 static bool capture_pending_flag = false;
 static systime_t capture_start_tick = 0;
 static bool capture_pending(){return capture_pending_flag;}
@@ -54,7 +55,7 @@ static CaptureStatus gate_fault() {
     sgpio.streaming_disable();
     LPC_SGPIO->CTRL_ENABLE = 0;
     asm volatile("dsb" ::: "memory");
-    ownership_fault = true;
+    ownership_fault = true;fault_reason=2;
     return CaptureStatus::OwnershipFault;
 }
 
@@ -70,7 +71,7 @@ static inline bool dma_inactive() {
 
 static CaptureStatus capture_begin() {
     if (capture_pending_flag || ownership_fault || !dma_inactive()) {
-        ownership_fault = true;
+        ownership_fault = true;fault_reason=1;
         return CaptureStatus::OwnershipFault;
     }
     if (!initialized) {
@@ -119,7 +120,7 @@ static CaptureStatus capture_begin() {
 
 static CaptureStatus capture_end() {
     if (!capture_pending_flag) {
-        ownership_fault = true;
+        ownership_fault = true;fault_reason=1;
         return CaptureStatus::OwnershipFault;
     }
     // IRQ is latched, even if the FFT runs beyond DMA completion. No sample
@@ -150,7 +151,7 @@ static CaptureStatus capture_end() {
 
     capture_pending_flag = false;
     if (!quiet || ownership_fault) {
-        ownership_fault = true;
+        ownership_fault = true;fault_reason=3;
         return CaptureStatus::OwnershipFault;
     }
     if (failed) return CaptureStatus::DmaError;
