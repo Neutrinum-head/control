@@ -228,10 +228,10 @@ int main(){
         const int k=int((bit_rng>>40)%2046)-1022;
         assert(cm::bits(cm::scale_normal(y,k))==cm::bits(y*cm::pow2(k)));
     }
-    const uint64_t boundary[]={0x3fe0000000000000ULL,0x3fefffffffffffffULL,
+    const uint64_t exponent_boundaries[]={0x3fe0000000000000ULL,0x3fefffffffffffffULL,
         0x3ff0000000000000ULL,0x3ff6a09e667f3bccULL,0x3ff6a09e667f3bcdULL,
         0x3ff6a09e667f3bceULL,0x3fffffffffffffffULL};
-    for(uint64_t u:boundary){
+    for(uint64_t u:exponent_boundaries){
         check_mantissa(u);
         for(int k=-1022;k<=1023;++k)
             assert(cm::bits(cm::scale_normal(cm::number(u),k))==
