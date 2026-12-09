@@ -199,6 +199,17 @@ def build(log):
     for lo,hi in sorted(ranges):
         total+=max(0,hi-max(lo,end));end=max(end,hi)
     (log.with_suffix(".fp64.txt")).write_text("\n".join(fp64)+"\n")
+    # Track complete wide-division symbol removal, rather than claiming
+    # savings from a changed call site. Address aliases count only once.
+    division={}
+    for line in ranked.splitlines():
+        fields=line.split()
+        if len(fields)==4 and re.fullmatch(r"__(?:aeabi_[ul]*ldivmod|[u]?divmoddi4|[u]?divdi3|[u]?moddi3)",fields[3]):
+            division[fields[3]]=(int(fields[0],16),int(fields[1],16))
+    div_end=0;div_bytes=0
+    for addr,size in sorted(set(division.values())):
+        div_bytes+=max(0,addr+size-max(addr,div_end));div_end=max(div_end,addr+size)
+    (log.with_suffix(".wide_division.json")).write_text(json.dumps({"symbols":division,"bytes":div_bytes},indent=2)+"\n")
     promotion=sum("[-Wdouble-promotion]" in x for x in log.read_text(errors="replace").splitlines())
     image,_=m4.inspect_elf(elf.read_bytes())
     assert image==blob.read_bytes(),"ELF reconstruction mismatch"
@@ -216,7 +227,7 @@ def build(log):
     calls=[int(m.group(1),16)&~1 for m in re.finditer(r"\bbl(?:\.w)?\s+([0-9a-fA-F]+)\s+<chThdExit>",disasm)]
     assert calls==targets,"ChibiOS thread-return call edge missing"
     (log.with_suffix(".thread_exit.txt")).write_text(disasm)
-    return {"bytes":len(image),"sha256":hashlib.sha256(image).hexdigest(),"heap":heap,"static":static,"vectors":vectors,"thread_exit_edge":True,"fp64_runtime_bytes":total,"promotion_warnings":promotion}
+    return {"bytes":len(image),"sha256":hashlib.sha256(image).hexdigest(),"heap":heap,"static":static,"vectors":vectors,"thread_exit_edge":True,"fp64_runtime_bytes":total,"promotion_warnings":promotion,"wide_division_bytes":div_bytes,"wide_division_symbols":sorted(division)}
 def same_vectors(a,b):
     if a["stack"]!=b["stack"] or len(a["handlers"])!=len(b["handlers"]):return False
     return all((not x and not y) or bool(set(x)&set(y)) for x,y in zip(a["handlers"],b["handlers"]))
