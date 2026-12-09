@@ -33,7 +33,9 @@ struct PulseMemory {
     bool valid{};
     void reset(){valid=false;held=0;peak_us=last_us=0;}
     double update_mean(double mean,uint32_t peak_power,uint64_t now,const ch::Settings& cfg){
-        const double peak=compact_math::sqrt_uint(peak_power);
+        return update_peak(mean,compact_math::sqrt_uint(peak_power),now,cfg);
+    }
+    double update_peak(double mean,double peak,uint64_t now,const ch::Settings& cfg){
         const double excess=std::max<double>(0.0,peak-mean);
         if(!valid||now<last_us||now-last_us>cfg.max_age_us||excess>=held){
             held=excess;peak_us=now;
@@ -42,13 +44,12 @@ struct PulseMemory {
             const double dt=double(now-last_us)*1e-6;
             const double release=std::min(dt,std::max<double>(0.0,age-cfg.peak.hold));
             held=compact_math::decay_toward(excess,held,release,cfg.peak.release);
-            // 2^-21 ADC units is below ONE Q4 mean quantum even for
-            // the maximum legal count (131071). Use a conservative
-            // common bound, no per-block division/multiply or FP64 compare.
-            // Only zero-excess released history may be retired.
-            static_assert(bm::max_count*16u<(1u<<21),"Q4 tail bound");
+            // Strictly below one envelope mean quantum for either
+            // legacy Q4 or fractional Q8 at its maximum count.
+            static_assert(bm::max_count*16u<(1u<<22)&&
+                fractional_moments::max_count*256u==(1u<<22),"tail bound");
             if(!compact_math::bits(excess)&&compact_math::bits(release)&&
-               uint32_t(compact_math::bits(held)>>32)<0x3ea00000u)held=0;
+               uint32_t(compact_math::bits(held)>>32)<0x3e900000u)held=0;
         }
         last_us=now;valid=true;return held;
     }
@@ -201,7 +202,7 @@ inline bool pulse_may_raise(Level current,double activity,double pulse){
 // Precondition: request is the exact local value returned by accept()
 // for this producer, with no concurrent writer. The pinned producer still
 // checks the accepted identity on completion. All context checks follow.
-template<bool NativeFinite=false,class State,class Acquire,class Clock>
+template<bool NativeFinite=false,class Block=bm::Block,class State,class Acquire,class Clock>
 bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorRequest& request,
                     State& channel,uint64_t& sequence,Context context,Acquire acquire,Clock clock){
     if(producer.state()!=wire::State::Pending)return false;
@@ -215,7 +216,9 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
        request.start_hz<uint64_t(cfg.range.start)||request.stop_hz>uint64_t(cfg.range.stop)||
        sequence==UINT64_MAX)
         return producer.complete(wire::Status::Fault,nullptr,false);
-    bm::Block block{};
+    constexpr bool fractional=std::is_same<Block,fractional_moments::Block>::value;
+    static_assert(!fractional||NativeFinite,"fractional finite owner only");
+    Block block{};
     const auto status=acquire(block);
     if(status==Capture::Fault)return producer.complete(wire::Status::Fault,nullptr,false);
     if(status==Capture::NoData||status==Capture::DmaError){
@@ -226,7 +229,7 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
     const auto stamp=clock();
     if(!stamp.qualified||!stamp.ticks_per_second)
         return producer.complete(wire::Status::Fault,nullptr,false);
-    ch::Measurement measurement{};
+    std::conditional_t<fractional,target_state::FractionalMeasurement,ch::Measurement> measurement{};
     measurement.ticket=ticket;
     measurement.sequence=++sequence;
     measurement.end_us=stamp.end_us;
@@ -255,7 +258,8 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
         auto act=snapshot->act;
         auto bar=snapshot->act_bar;
         if(context.pulse){
-            const double peak=context.pulse->update_mean(channel.accepted_envelope(),block.peak_power,stamp.end_us,cfg);
+            const double peak=context.pulse->update_peak(channel.accepted_envelope(),
+                compact_math::sqrt_uint(block.peak_power)*(fractional?0x1p-8:1.0),stamp.end_us,cfg);
             if(pulse_may_raise(act,channel.accepted_activity_amplitude(),peak)){
                 const auto level=compact_math::dbfs(peak*peak);
                 if(level.valid&&(!act.valid||level.db>act.db)){

@@ -7,6 +7,40 @@
 #include "band_plan.hpp"
 #include "rf_diag.hpp"
 #include "fir_decimate2.hpp"
+#include <type_traits>
+// Filtered observations are not integer ADC samples. Q16 power and
+// Q8 envelope preserve fractional information on the native finite path.
+// Eight 2048-sample captures are the largest current averaging transaction.
+namespace neptun_indicator::fractional_moments {
+constexpr uint32_t max_count=8u*2048u,max_power=1u<<31,max_env=46341;
+static_assert(uint64_t(max_count)*max_count*max_env*max_env<=UINT64_MAX,"variance bound");
+static_assert(uint64_t(max_count)*max_env<=UINT32_MAX,"envelope bound");
+struct Block {
+    uint64_t sum_power{},sum_envelope_squared{};
+    uint32_t count{},sum_envelope{},rail_count{},peak_power{};
+};
+inline bool valid(const Block& b){
+    return b.count&&b.count<=max_count&&b.rail_count<=b.count&&
+        b.peak_power<=max_power&&b.peak_power<=b.sum_power&&
+        b.sum_power<=uint64_t(b.count)*b.peak_power&&
+        b.sum_envelope<=b.count*max_env&&
+        b.sum_envelope_squared<=uint64_t(b.sum_envelope)*max_env&&
+        uint64_t(b.count)*b.sum_envelope_squared>=uint64_t(b.sum_envelope)*b.sum_envelope;
+}
+inline bool variance_numerator(const Block& b,uint64_t& out){
+    if(!valid(b))return false;
+    out=uint64_t(b.count)*b.sum_envelope_squared-uint64_t(b.sum_envelope)*b.sum_envelope;
+    return true;
+}
+inline bool merge(const Block& a,const Block& b,Block& out){
+    if(!valid(a)||!valid(b)||a.count>max_count-b.count)return false;
+    Block m{a.sum_power+b.sum_power,a.sum_envelope_squared+b.sum_envelope_squared,
+        a.count+b.count,a.sum_envelope+b.sum_envelope,a.rail_count+b.rail_count,
+        std::max(a.peak_power,b.peak_power)};
+    if(!valid(m))return false;
+    out=m;return true;
+}
+}
 namespace neptun_indicator::band_moments {
 namespace bm=neptun_indicator::bounded;
 constexpr unsigned n=2048;
@@ -48,8 +82,8 @@ inline float prewarp(float x){
     const float cs=1.0f+z*(-1.0f/2+z*(1.0f/24+z*(-1.0f/720+z*(1.0f/40320-z/3628800))));
     return sn/cs;
 }
-template<class Reader>
-bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false){
+template<class Reader,class Block=bm::Block>
+bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false){
     if(rail_count)*rail_count=0;
     if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>rate/2||
        (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
@@ -70,7 +104,9 @@ bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t cen
         ws.first.reset();ws.second.reset();
     }
     uint32_t rails=0;
-    bm::Block block{};
+    constexpr bool fractional=std::is_same<Block,fractional_moments::Block>::value;
+    static_assert(fractional||std::is_same<Block,bm::Block>::value,"known moment representation");
+    Block block{};
     static_assert(n%bm::chunk_count==0,"complete bounded chunks");
     // Widen once per chunk; no modulo or first-sample branch per IQ.
     for(unsigned base=0;base<n;base+=bm::chunk_count){
@@ -103,17 +139,27 @@ bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t cen
             // not an invented ADC rail. Continue raw diagnostics to block end.
             if(!(p>=0&&p<=bm::max_power)){block.count=n;continue;}
             if(block.count>=n)continue;
-            const uint32_t power=uint32_t(p+0.5f);
-            const uint32_t env=bm::detail::envelope<bm::Path::FloatCorrected>(power);
-            ++block.count;block.sum_power+=power;block.sum_q4+=env;
-            squares+=env*env;
-            if(power>block.peak_power)block.peak_power=power;
+            if constexpr(fractional){
+                // Scale by an exact power of two. Round the magnitude
+                // independently from the power; do not sqrt rounded power.
+                const uint32_t power=uint32_t(p*65536.0f+0.5f);
+                const uint32_t env=uint32_t(std::sqrt(p)*256.0f+0.5f);
+                ++block.count;block.sum_power+=power;block.sum_envelope+=env;
+                block.sum_envelope_squared+=uint64_t(env*env);
+                if(power>block.peak_power)block.peak_power=power;
+            }else{
+                const uint32_t power=uint32_t(p+0.5f);
+                const uint32_t env=bm::detail::envelope<bm::Path::FloatCorrected>(power);
+                ++block.count;block.sum_power+=power;block.sum_q4+=env;
+                squares+=env*env;
+                if(power>block.peak_power)block.peak_power=power;
+            }
         }
-        block.sum_q4_squared+=squares;
+        if constexpr(!fractional)block.sum_q4_squared+=squares;
     }
     if(rail_count)*rail_count=rails;
     if(diag){diag->rails=rails;diag->rate=rate;}
-    if(rails||block.count!=total-skip||!bm::valid(block))return false;
+    if(rails||block.count!=total-skip||!valid(block))return false;
     out=block;return true;
 }
 }

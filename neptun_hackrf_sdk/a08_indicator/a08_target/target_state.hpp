@@ -2,6 +2,7 @@
 #pragma once
 #include "settings_validation.hpp"
 #include "target_policy.hpp"
+#include "band_moments.hpp"
 // Local mirror of the channel reference state; identical lifecycle and
 // integer moment inputs, compact scalar math only. No wire/layout changes.
 namespace neptun_indicator::target_state {
@@ -14,6 +15,14 @@ using channel::Publish;
 using channel::Ticket;
 using channel::Measurement;
 using channel::Snapshot;
+namespace fm=neptun_indicator::fractional_moments;
+struct FractionalMeasurement {
+    Ticket ticket{};
+    uint64_t sequence{},end_us{};
+    double observed_seconds{};
+    bool contiguous{},qualified_background{};
+    fm::Block moments{};
+};
 // With no prior LED sample, x is nonnegative and bounded by uint32_t.
  // Truncation of x+0.5 is exactly floor(x+0.5); no libm floor is required.
 #if defined(__ARM_ARCH_7EM__)
@@ -106,9 +115,14 @@ public:
         if(m.contiguous)return Publish::Rejected;
         return accept_impl<false>(m);
     }
+    Publish accept_finite(const FractionalMeasurement& m) {
+        if(m.contiguous)return Publish::Rejected;
+        return accept_impl<false>(m);
+    }
 private:
-    template<bool MayBeContinuous>
-    Publish accept_impl(const Measurement& m) {
+    template<bool MayBeContinuous,class M>
+    Publish accept_impl(const M& m) {
+        constexpr bool fractional=std::is_same<M,FractionalMeasurement>::value;
         const auto t=ticket();
         if(!t.epoch||m.ticket.epoch!=t.epoch||m.ticket.id!=t.id||
            m.ticket.profile_generation!=t.profile_generation||!m.sequence||
@@ -118,16 +132,20 @@ private:
         sequence_=m.sequence;end_us_=m.end_us;
         uint64_t variance=0;
         if(!settings_validation::positive(m.observed_seconds)||
-           !bm::variance_numerator(m.moments,variance)){
+           !variance_numerator(m.moments,variance)){
             invalidate(Quality::Invalid);return Publish::InvalidMeasurement;
         }
         if(m.moments.rail_count){invalidate(Quality::Rail);return Publish::InvalidMeasurement;}
         const double n=m.moments.count;
-        const double raw=double(m.moments.sum_power)/n;
-        // A validated count is <= 131071. Scaling by 16 is exact in
-        // uint32_t (<= 2097136) and in binary64, with no software dmul.
-        const double q4n=double(m.moments.count*16u);
-        const double envelope=double(m.moments.sum_q4)/q4n;
+        double raw,envelope;
+        const double q4n=double(m.moments.count*(fractional?256u:16u));
+        if constexpr(fractional){
+            raw=double(m.moments.sum_power)/(n*65536.0);
+            envelope=double(m.moments.sum_envelope)/q4n;
+        }else{
+            raw=double(m.moments.sum_power)/n;
+            envelope=double(m.moments.sum_q4)/q4n;
+        }
         // FPU-seeded exact integer remainder path. The binary64 result
         // is unchanged; the general path retains the restoring oracle.
         const double sd=(MayBeContinuous?compact_math::sqrt_uint_restoring(variance):

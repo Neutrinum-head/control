@@ -184,7 +184,7 @@ private:
         const auto width=bp::filter_width(slice.stop-slice.start,rf);
         const auto shift=bp::shift(request.start_hz,request.stop_hz,rf);
         const bool decimate=neptun_indicator::band_moments::can_decimate(width,rate,shift);
-        auto acquire=[&](neptun_indicator::bounded::Block& b){
+        auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
             if(!bp::supported(width,rf))return bt::Capture::NoData;
             uint32_t capture_peak=0;
             for(unsigned block=0;block<bp::blocks(rf);++block){
@@ -195,18 +195,18 @@ private:
             if(status==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
             if(status==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
             if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
-            neptun_indicator::bounded::Block one{};
+            neptun_indicator::fractional_moments::Block one{};
             const bool ok=neptun_indicator::band_moments::measure(selected->band,[](unsigned i){
                 const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
             },width,one,shift,&rails,rate,&last_diag_,decimate);
             last_diag_.dsp_ms=uint32_t(chTimeNow()-dsp_start);
             diag::retain_capture_peak(last_diag_,capture_peak);
             if(!ok)return bt::Capture::NoData;
-            if(!block)b=one;else if(!neptun_indicator::bounded::merge(b,one,b))return bt::Capture::NoData;
+            if(!block)b=one;else if(!neptun_indicator::fractional_moments::merge(b,one,b))return bt::Capture::NoData;
             }
             return bt::Capture::Complete;
         };
-        if(!bt::serve_accepted<true>(producer_,request,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
+        if(!bt::serve_accepted<true,neptun_indicator::fractional_moments::Block>(producer_,request,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
             fault_=true;return;
         }
         selected->cursor=bp::advance(slice,logical.stop);

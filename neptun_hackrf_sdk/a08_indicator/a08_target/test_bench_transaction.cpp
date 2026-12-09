@@ -88,16 +88,45 @@ int main(){
     assert(memory.update(zero,4121000,tail_cfg)==0);
     // The shared cutoff is strictly below the smallest possible Q4
     // mean quantum. Verify the binary64 threshold and hold protection.
-    assert(compact_math::bits(0x1p-21)==0x3ea0000000000000ULL);
-    assert(0x1p-21<1.0/(16.0*bounded::max_count));
-    bt::PulseMemory tiny{0x1p-22,1000,1000,true};
-    assert(tiny.update(zero,21000,tail_cfg)==0x1p-22);
+    assert(compact_math::bits(0x1p-22)==0x3e90000000000000ULL);
+    assert(0x1p-22<1.0/(16.0*bounded::max_count));
+    assert(0x1p-22==1.0/(256.0*fractional_moments::max_count));
+    bt::PulseMemory tiny{0x1p-23,1000,1000,true};
+    assert(tiny.update(zero,21000,tail_cfg)==0x1p-23);
     assert(tiny.update(zero,121000,tail_cfg)==0);
     const auto no_level=compact_math::dbfs(memory.held);
     assert(no_level.valid&&std::isinf(no_level.db)&&no_level.db<0);
     assert(memory.update(burst,4221000,tail_cfg)==initial_peak);
     memory.reset();
     std::puts("A09_ACT_ZERO_TAIL_HOST_PASS");
+    // Independent exact weak constant envelope: 1/16 ADC, power 1/256.
+    // Native wire must preserve absolute AVG, with zero ACT for CW.
+    {
+        namespace fm=fractional_moments;
+        uint8_t bytes[512]{};
+        neptun_ipc::SharedWindow ww(bytes,sizeof bytes);
+        neptun_ipc::IndicatorClient cc(ww);neptun_ipc::IndicatorProducer pp(ww);
+        target_state::State st;
+        assert(st.configure(cfg,0,7000000000LL)&&st.set_running(true));
+        assert(cc.open(1)&&pp.open(1)&&cc.submit(request));
+        neptun_ipc::IndicatorRequest accepted{};
+        assert(pp.accept(accepted));
+        uint64_t seq=0;
+        bt::PulseMemory pulse_memory;
+        auto acquire_fraction=[](fm::Block& x){
+            x={2048u*256u,2048u*256u,2048u,2048u*16u,0,256u};
+            assert(fm::valid(x));return bt::Capture::Complete;
+        };
+        assert((bt::serve_accepted<true,fm::Block>(pp,accepted,st,seq,
+            {true,false,20000000,&pulse_memory},acquire_fraction,clock)));
+        neptun_ipc::IndicatorResult got{};neptun_ipc::Status status=neptun_ipc::Status::Fault;
+        assert(cc.collect(true,got,status)&&status==neptun_ipc::Status::Complete);
+        assert((got.valid_mask&5u)==5u&&!(got.valid_mask&2u));
+        assert(got.primary_db10==presentation::decimal_db(true,10*std::log10((1.0/256)/full_scale_power)));
+        assert(got.absolute_db10==got.primary_db10);
+        assert(st.accepted_envelope()==1.0/16&&st.accepted_activity_amplitude()==0);
+        std::puts("A09_FRACTIONAL_TRANSACTION_HOST_PASS");
+    }
     double max_abs=0,max_rel=0,previous=1;
     for(unsigned k=0;k<=65536;++k){
         const double x=16.0*k/65536;

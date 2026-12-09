@@ -303,6 +303,44 @@ int main(){
         ++cache_checks;
     }
     std::printf("A09_ROUND_ROBIN_IIR_CACHE_HOST_PASS checks=%u\n",cache_checks);
+    // A sparse one-count input has sub-ADC^2 filtered power. Compare
+    // native fractional output with a floating oracle using the independent
+    // reference filter, and ensure legacy quantization loses information.
+    namespace fm=fractional_moments;
+    unsigned fractional_checks=0;
+    for(uint32_t rate:{5000000u,10000000u,20000000u}){
+        const uint32_t width=rate/100;
+        for(unsigned spacing:{4u,8u,16u}){
+            auto weak=[=](unsigned j){return IQ8{int8_t(j%spacing==0),0};};
+            fm::Block f{};bounded::Block legacy{};
+            assert(d::measure(ws,weak,width,f,0,nullptr,rate));
+            assert(d::measure(ws,weak,width,legacy,0,nullptr,rate));
+            assert(f.sum_power>0&&legacy.sum_power==0);
+            reference_band::Workspace oracle{};
+            const float k=reference_band::prewarp(1.57079632679f*float(width)/float(rate));
+            oracle.first.setup(k,1.847759065f);oracle.second.setup(k,0.765366865f);
+            double ps=0,es=0;
+            for(unsigned j=0;j<2048;++j){
+                float i=weak(j).i,q=0;
+                oracle.first.apply(i,q);oracle.second.apply(i,q);
+                if(j>=d::warmup(width,rate)){const double x=double(i)*i+double(q)*q;ps+=x;es+=std::sqrt(x);}
+            }
+            assert(std::abs(double(f.sum_power)/65536.0-ps)<=double(f.count)*0.00001);
+            assert(std::abs(double(f.sum_envelope)/256.0-es)<=double(f.count)/512.0+0.001);
+            fm::Block merged=f;
+            for(unsigned j=1;j<8;++j)assert(fm::merge(merged,f,merged));
+            assert(merged.count==8*f.count&&merged.sum_power==8*f.sum_power);
+            uint64_t variance=0;assert(fm::variance_numerator(merged,variance));
+            assert(d::measure(ws,weak,width,f,0,nullptr,rate,nullptr,true)&&f.sum_power>0);
+            ++fractional_checks;
+        }
+    }
+    fm::Block largest{uint64_t(fm::max_count)*fm::max_power,
+        uint64_t(fm::max_count)*fm::max_env*fm::max_env,
+        fm::max_count,fm::max_count*fm::max_env,0,fm::max_power};
+    uint64_t variance=1;assert(fm::variance_numerator(largest,variance)&&variance==0);
+    assert(!fm::merge(largest,largest,largest));
+    std::printf("A09_FRACTIONAL_IQ_HOST_PASS checks=%u\n",fractional_checks);
     std::puts("A08_ADAPTIVE_DECIMATION_HOST_PASS");
     std::puts("A08_LOGICAL_BAND_SLICES_PASS");
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
