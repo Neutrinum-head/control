@@ -128,10 +128,14 @@ public:
     template<class Adjust>
     Publish accept_finite_combined(const FractionalMeasurement& m,Adjust adjust){
         if(m.contiguous)return Publish::Rejected;
+#if defined(NEPTUN_A09_ADAPTIVE)
+        return accept_impl<false,true>(m,adjust);
+#else
         return accept_impl<false>(m,adjust);
+#endif
     }
 private:
-    template<bool MayBeContinuous,class M,class Adjust=UnadjustedActivity>
+    template<bool MayBeContinuous,bool Adaptive=false,class M,class Adjust=UnadjustedActivity>
     Publish accept_impl(const M& m,Adjust adjust={}) {
         constexpr bool fractional=std::is_same<M,FractionalMeasurement>::value;
         const auto t=ticket();
@@ -190,10 +194,14 @@ private:
         next.sequence=sequence_;next.end_us=end_us_;
         next.background_ready=background_.power()>0;
         next.guard_frozen=reference_.frozen();
-        // Keep the last statically qualified native conversion until
-        // the FP32 candidate fits the protected shared image budget.
-        // The candidate and its independent HOST/UBSan tests are retained.
-        next.avg=compact_math::dbfs(avg_);
+        // Only the serialized combined path can opt in. AUTO and AUDIO
+        // retain the unquantized reference math. Guard the wire and LED cells.
+        bool fast_avg=false;
+        if constexpr(Adaptive&&!MayBeContinuous){
+            if(settings_.mode!=Mode::Auto&&!settings_.audio)
+                fast_avg=finite_avg_fp32(avg_,&settings_.avg_scale,next.avg,next.avg_bar);
+        }
+        if(!fast_avg)next.avg=compact_math::dbfs(avg_);
         const double amplitude=peak_.value().value;
         next.act=adjust(compact_math::dbfs(amplitude*amplitude),envelope,amplitude);
         next.display_avg=next.avg;
@@ -213,7 +221,7 @@ private:
             next.avg_bar=led(next.display_avg,settings_.avg_scale,previous_avg);
             next.act_bar=led(next.act,settings_.act_scale,previous_act);
         }else{
-            next.avg_bar=led_configured(next.display_avg,settings_.avg_scale);
+            if(!fast_avg)next.avg_bar=led_configured(next.display_avg,settings_.avg_scale);
             next.act_bar=led_configured(next.act,settings_.act_scale);
         }
         if(settings_.audio){

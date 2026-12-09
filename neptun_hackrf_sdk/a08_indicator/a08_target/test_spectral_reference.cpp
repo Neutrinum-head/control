@@ -223,6 +223,9 @@ int main(){
         int16_t a=12345,b=12345;
         const bool ref=convert(x,a),got=sr::convert_power(x,b);
         assert(ref==got&&(!ref||a==b));
+        int16_t native=12345,old=12345;
+        const bool n=sr::compact_convert(x,native),o=sr::compact_convert_reference(x,old);
+        assert(n==o&&(!o||native==old));
         float approx;
         if(neptun_indicator::compact_math::fp32::power_db10(x,approx)){
             const double error=std::abs(double(approx)-100*std::log10(double(x)));

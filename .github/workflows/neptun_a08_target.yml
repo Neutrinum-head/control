@@ -41,6 +41,14 @@ jobs:
               /tmp/a08_target
             done
           done
+          # Retain reference suite and repeat affected tests with both
+          # candidate defines, under the same HOST and UBSan conditions.
+          for src in "$r/a08_target/test_spectral_reference.cpp" "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_band_moments.cpp"; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_ADAPTIVE=1 -DNEPTUN_A09_SIMD=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_adaptive
+              /tmp/a08_adaptive
+            done
+          done
   native:
     needs: source
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'

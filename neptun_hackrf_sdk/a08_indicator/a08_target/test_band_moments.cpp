@@ -201,6 +201,20 @@ int main(){
     }
     std::printf("A08_M4_EXACT_MOMENTS_PASS checks=%u\n",checks);
     namespace fir=fir_decimate2;
+    uint32_t pair_rng=0xa091f123u;
+    for(unsigned k=0;k<8192;++k){
+        IQ8 v[31]{};
+        for(auto& x:v){
+            pair_rng=1664525u*pair_rng+1013904223u;
+            x.i=int8_t(int((pair_rng>>16)&255u)-128);
+            x.q=int8_t(int((pair_rng>>24)&255u)-128);
+        }
+        if(k==0)for(auto& x:v)x={-128,127};
+        const auto reader=[&](unsigned j){return v[j];};
+        const auto a=fir::output_scalar(reader,30),b=fir::output_paired(reader,30);
+        assert(a.i==b.i&&a.q==b.q);
+    }
+    std::puts("A09_FIR_PAIRED_EXACT_HOST_PASS cases=8192");
     const auto dc=fir::output([](unsigned){return IQ8{37,-83};},30);
     assert(dc.i==37&&dc.q==-83);
     double ripple=0,stop=0;

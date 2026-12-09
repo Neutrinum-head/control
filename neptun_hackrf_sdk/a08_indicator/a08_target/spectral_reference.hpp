@@ -154,11 +154,18 @@ an::Estimate compact_measure(CompactScratch& scratch,const Selection& selection,
 }
 // Compact native converter reuses the already-linked exact scalar log.
 // Keep the independent FP32 candidate and its strict regression suite.
-inline bool compact_convert(float p,int16_t& out){
+inline bool compact_convert_reference(float p,int16_t& out){
     if(!(p>0)||!std::isfinite(p))return false;
     const double exact=100*compact_math::log10(double(p));
     if(exact<-2000||exact>100)return false;
     out=int16_t(exact+(exact>=0?0.5:-0.5));return true;
+}
+inline bool compact_convert(float p,int16_t& out){
+#if defined(NEPTUN_A09_ADAPTIVE)
+    return convert_power(p,out);
+#else
+    return compact_convert_reference(p,out);
+#endif
 }
 template<class Reader,class Transform,class Convert>
 an::Estimate measure(neptun_dsp::Block& work,neptun_dsp::Power& power,

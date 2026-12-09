@@ -29,7 +29,9 @@ def inventory():
     return stock,private
 base_rows,private=inventory()
 assert not private
-base_stock=sorted(json.dumps(r,sort_keys=True) for r in base_rows)
+def is_nin(row):
+    return row["file"].endswith("/baseband/proc_neptun_indicator.cpp")
+base_stock=sorted(json.dumps(r,sort_keys=True) for r in base_rows if not is_nin(r))
 shared={r["file"]:command(r) for r in base_rows if is_shared(r)}
 assert shared and len(shared)==sum(is_shared(r) for r in base_rows)
 nin=[command(r) for r in base_rows if r["file"].endswith("/baseband/proc_neptun_indicator.cpp")]
@@ -49,7 +51,7 @@ def inserted_only(old,new,allowed):
         if j<len(old) and x==old[j]: j+=1
         elif x not in allowed: return False
     return j==len(old)
-def configure(flags,link_flags):
+def configure(flags,link_flags,native_flags=()):
     if not flags:
         wanted=original
     else:
@@ -79,12 +81,20 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
             block+='target_compile_options(neptun_indicator_shared PRIVATE "$<$<COMPILE_LANGUAGE:C>:'+flag+'>" "$<$<COMPILE_LANGUAGE:CXX>:'+flag+'>")\n'
         if link_flags:
             block+="target_link_libraries(baseband_neptun_indicator.elf "+" ".join(link_flags)+")\n"
+        if native_flags:
+            block+="target_compile_options(baseband_neptun_indicator.elf PRIVATE "+" ".join(native_flags)+")\n"
         wanted=original.replace(anchor,anchor+"\n"+block)
     if p.read_text()!=wanted:
         p.write_text(wanted)
         subprocess.run(["cmake","-S",".","-B","build","-DBOARD=PRALINE","-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"],cwd=root,check=True,stdout=subprocess.DEVNULL)
     stock,private=inventory()
-    assert sorted(json.dumps(r,sort_keys=True) for r in stock)==base_stock,"original compiler commands changed"
+    assert sorted(json.dumps(r,sort_keys=True) for r in stock if not is_nin(r))==base_stock,"original compiler commands changed"
+    current_nin=[command(r) for r in stock if is_nin(r)]
+    assert len(current_nin)==1
+    assert inserted_only(nin[0],current_nin[0],set(native_flags)),"unexpected NIN1 compiler command"
+    for f in native_flags:
+        assert current_nin[0].count(f)==nin[0].count(f)+1
+    assert not any(f.startswith("-flto") or f=="-ffast-math" for f in current_nin[0])
     if flags:
         assert len(private)==len(shared) and {r["file"] for r in private}==set(shared),"private SDK source inventory differs"
         for r in private:
@@ -148,10 +158,21 @@ def build(log):
     # a trial. KEEP(vectors) is a linker GC root, not necessarily an LTO root.
     # Never repair or rewrite vector bytes after linking.
     raw=blob.read_bytes()
+    ranked=subprocess.check_output(["arm-none-eabi-nm","-S","--defined-only",str(elf)],text=True)
     (log.with_suffix(".startup.txt")).write_text(
         "first_32_bytes="+raw[:32].hex()+"\n"+
-        subprocess.check_output(["arm-none-eabi-readelf","-SW",str(elf)],text=True)+
-        subprocess.check_output(["arm-none-eabi-nm","-S","--defined-only",str(elf)],text=True))
+        subprocess.check_output(["arm-none-eabi-readelf","-SW",str(elf)],text=True)+ranked)
+    ranges=[];fp64=[]
+    for line in ranked.splitlines():
+        fields=line.split()
+        if len(fields)==4 and re.fullmatch(r"__aeabi_(?:d\w+|[fiu]2d|[iu]?l2d|ui2d)",fields[3]):
+            start,size=int(fields[0],16),int(fields[1],16)
+            ranges.append((start,start+size));fp64.append(line)
+    total=0;end=0
+    for lo,hi in sorted(ranges):
+        total+=max(0,hi-max(lo,end));end=max(end,hi)
+    (log.with_suffix(".fp64.txt")).write_text("\n".join(fp64)+"\n")
+    promotion=sum("[-Wdouble-promotion]" in x for x in log.read_text(errors="replace").splitlines())
     image,_=m4.inspect_elf(elf.read_bytes())
     assert image==blob.read_bytes(),"ELF reconstruction mismatch"
     sym=m4.read_symbols(subprocess.check_output(["arm-none-eabi-readelf","-sW",str(elf)],text=True))
@@ -168,14 +189,13 @@ def build(log):
     calls=[int(m.group(1),16)&~1 for m in re.finditer(r"\bbl(?:\.w)?\s+([0-9a-fA-F]+)\s+<chThdExit>",disasm)]
     assert calls==targets,"ChibiOS thread-return call edge missing"
     (log.with_suffix(".thread_exit.txt")).write_text(disasm)
-    return {"bytes":len(image),"sha256":hashlib.sha256(image).hexdigest(),"heap":heap,"static":static,"vectors":vectors,"thread_exit_edge":True}
+    return {"bytes":len(image),"sha256":hashlib.sha256(image).hexdigest(),"heap":heap,"static":static,"vectors":vectors,"thread_exit_edge":True,"fp64_runtime_bytes":total,"promotion_warnings":promotion}
 def same_vectors(a,b):
     if a["stack"]!=b["stack"] or len(a["handlers"])!=len(b["handlers"]):return False
     return all((not x and not y) or bool(set(x)&set(y)) for x,y in zip(a["handlers"],b["handlers"]))
-# Native DSP TU, HAL sources, original shared object target and every stock
-# image remain exactly unchanged. Only the private SDK library varies.
-# LTO consumes its own C/C++ objects; the original NIN1 TU remains machine
-# code. The linker plugin supports mixing the two (GCC 9.2 manual).
+# HAL, original shared library and stock images stay unchanged. Only
+# audited native NIN1 defines and warning flags are permitted in addition.
+# LTO consumes only private SDK objects; native NIN1 remains machine code.
 # Keep the actual startup table as an explicit LTO root: hardware reads
 # it at address zero, independently of C/C++ call graph references.
 # Existing ELF, MSP, vector identity and thread exit gates stay strict.
@@ -185,21 +205,32 @@ variants=[
     ("private_shared_lto_speed",("-O3","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-O3","-Werror=lto-type-mismatch","-Wl,--undefined=chThdExit","-Wl,--undefined=_vectors")),
     ("private_shared_lto_size",("-Os","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-Os","-Werror=lto-type-mismatch","-Wl,--undefined=chThdExit","-Wl,--undefined=_vectors"))
 ]
+# Keep all previous variants and qualify adaptive combinations in the same
+# private LTO-size build. Only eligible actual linked images can win.
+variants=[(n,f,l,()) for n,f,l in variants]
+_,size_flags,size_link,_=variants[-1]
+audit=("-Wdouble-promotion","-Wno-error=double-promotion")
+for suffix,defines in (
+    ("audit",()),
+    ("fp32",("-DNEPTUN_A09_ADAPTIVE=1",)),
+    ("simd",("-DNEPTUN_A09_SIMD=1",)),
+    ("fp32_simd",("-DNEPTUN_A09_ADAPTIVE=1","-DNEPTUN_A09_SIMD=1"))):
+    variants.append(("private_shared_lto_size_"+suffix,size_flags,size_link,audit+defines))
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
 rows=[];best=None;baseline=None
 try:
-    for i,(name,flags,link_flags) in enumerate(variants):
+    for i,(name,flags,link_flags,native_flags) in enumerate(variants):
         # Scope mismatch is fatal, not a candidate size failure.
-        configure(flags,link_flags)
+        configure(flags,link_flags,native_flags)
         try:
             rec=build(ev/("m4_size_trial_%d.log"%i))
         except (RuntimeError,ValueError,AssertionError,subprocess.CalledProcessError) as exc:
             if i==0:raise
-            rec={"name":name,"flags":list(flags),"link_flags":list(link_flags),"eligible":False,"reason":str(exc)}
+            rec={"name":name,"flags":list(flags),"link_flags":list(link_flags),"native_flags":list(native_flags),"eligible":False,"reason":str(exc)}
             rows.append(rec);print("A09_M4_SDK_TRIAL_REJECTED",json.dumps(rec),flush=True)
             continue
-        rec.update(name=name,flags=list(flags),link_flags=list(link_flags))
+        rec.update(name=name,flags=list(flags),link_flags=list(link_flags),native_flags=list(native_flags))
         if i==0:baseline=rec
         assert baseline is not None
         rec["eligible"]=rec["heap"]>=baseline["heap"] and rec["static"]<=baseline["static"] and same_vectors(baseline["vectors"],rec["vectors"])
@@ -207,11 +238,11 @@ try:
         print("A09_M4_SDK_TRIAL",json.dumps({k:v for k,v in rec.items() if k!="vectors"}),flush=True)
         if rec["eligible"] and (best is None or rec["bytes"]<best["bytes"]):best=rec
     assert best is not None
-    configure(tuple(best["flags"]),tuple(best["link_flags"]))
+    configure(tuple(best["flags"]),tuple(best["link_flags"]),tuple(best["native_flags"]))
     final=build(ev/"m4_size_selected.log")
     assert all(final[k]==best[k] for k in ("bytes","sha256","heap","static","vectors","thread_exit_edge")),"selected SDK link not reproducible"
     report={"baseline":baseline,"trials":rows,"selected":best,"saved_bytes":baseline["bytes"]-final["bytes"],
-            "scope":"NIN1 private SDK objects only; stock commands, native DSP TU, physical budget and P0/P1/P2/P3 unchanged; HW timing not tested"}
+            "scope":"NIN1 private SDK and audited native opt-in defines; stock commands, ABI, physical budget and P0/P1/P2/P3 unchanged; HW timing not tested"}
     (ev/"m4_size_trials.json").write_text(json.dumps(report,indent=2)+"\n")
     print("A09_M4_SIZE_SELECTED",json.dumps({"saved_bytes":report["saved_bytes"],"scope":report["scope"],"selected":{k:v for k,v in best.items() if k!="vectors"}}),flush=True)
 except BaseException:

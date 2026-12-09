@@ -133,8 +133,9 @@ int main(){
     {
         namespace fm=fractional_moments;
         unsigned checks=0;
+        for(bool audio:{true,false})
         for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
-            auto config=cfg;config.mode=mode;config.peak.hold=0.05;config.peak.release=0.1;
+            auto config=cfg;config.mode=mode;config.audio=audio;config.peak.hold=0.05;config.peak.release=0.1;
             uint8_t old_bytes[512]{},new_bytes[512]{};
             neptun_ipc::SharedWindow ow(old_bytes,sizeof old_bytes),nw(new_bytes,sizeof new_bytes);
             neptun_ipc::IndicatorClient oc(ow),nc(nw);

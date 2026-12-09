@@ -102,7 +102,9 @@ NEPTUN_MATH_SHARED inline double sqrt_uint(uint64_t n){
     while(prefix-square>2u*initial){square+=2u*initial+1;++initial;}
     uint64_t root=initial,rem=prefix-square;
     uint32_t tail=uint32_t(m&63u)<<26;
-    for(unsigned i=0;i<29;++i){
+    // Exact square: the remaining radicand pairs are all zero.
+    if(!rem&&!tail)root<<=29;
+    else for(unsigned i=0;i<29;++i){
         rem=(rem<<2)|(tail>>30);tail<<=2;
         const uint64_t trial=(root<<2)|1u;
         root<<=1;
