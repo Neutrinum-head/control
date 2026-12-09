@@ -51,11 +51,21 @@ NEPTUN_MATH_SHARED inline double exp_tail(double r){
 NEPTUN_MATH_SHARED inline double exp(double x){
     // Both signed zeros previously reduce to exactly 1. Avoid Horner,
     // range reduction and software FP64 operations during peak hold.
+#if defined(NEPTUN_A09_CLASSIFY_BITS)
+    const uint64_t u=bits(x),mag=u&0x7fffffffffffffffULL;
+    if(!mag)return 1;
+    if(mag>0x7ff0000000000000ULL)return x;
+    const bool negative=bool(u>>63);
+    if(negative){if(mag>0x40874910d52d3051ULL)return 0;}
+    else if(mag>0x40862e42fefa39efULL)return std::numeric_limits<double>::infinity();
+    const int k=int(x*1.4426950408889634074+(negative?-0.5:0.5));
+#else
     if((bits(x)<<1)==0)return 1;
     if(std::isnan(x))return x;
     if(x>709.782712893384)return std::numeric_limits<double>::infinity();
     if(x< -745.1332191019411)return 0;
     const int k=int(x*1.4426950408889634074+(x>=0?0.5:-0.5));
+#endif
     const double r=(x-k*0.69314718036912381649)-k*1.90821492927058770002e-10;
     const double y=1+exp_tail(r);
     if(k>1023)return (y*2)*pow2(1023);
@@ -71,10 +81,20 @@ NEPTUN_MATH_SHARED inline double expm1(double x){
     return compact_math::exp(x)-1;
 }
 NEPTUN_MATH_SHARED inline double log(double x){
+#if defined(NEPTUN_A09_CLASSIFY_BITS)
+    uint64_t u=bits(x);
+    const uint64_t mag=u&0x7fffffffffffffffULL;
+    if(!mag)return -std::numeric_limits<double>::infinity();
+    if(mag>0x7ff0000000000000ULL)return x;
+    if(u>>63)return std::numeric_limits<double>::quiet_NaN();
+    if(mag==0x7ff0000000000000ULL)return x;
+    int e=int((u>>52)&2047)-1023;
+#else
     if(x==0)return -std::numeric_limits<double>::infinity();
     if(x<0)return std::numeric_limits<double>::quiet_NaN();
     if(!std::isfinite(x))return x;
     uint64_t u=bits(x);int e=int((u>>52)&2047)-1023;
+#endif
     if(e==-1023){u=bits(x*0x1p54);e=int((u>>52)&2047)-1023-54;}
 #if defined(NEPTUN_A09_EXPONENT_BITS)
     const double m=normalized_mantissa(u,e);

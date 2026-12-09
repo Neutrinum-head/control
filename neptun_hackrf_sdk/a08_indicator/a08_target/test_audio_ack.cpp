@@ -79,6 +79,8 @@ int main(){
     assert(retired_diag.sum_i==raw.sum_i&&retired_diag.sum_q==raw.sum_q&&retired_diag.sum_power==raw.sum_power&&
         retired_diag.peak_power==raw.peak_power&&retired_diag.rails==raw.rails&&retired_diag.capture_ms==raw.capture_ms&&retired_diag.dsp_ms==raw.dsp_ms);
     assert(retired_diag.noise_candidate==raw.noise_candidate&&retired_diag.noise_bw_hz==raw.noise_bw_hz);
+    uint16_t legacy_rails=0;
+    assert(!a::collect_retired(shared,sizeof shared,id,raw.rate,retired_diag,legacy_rails,1));
     assert(!a::collect_measurement(shared,sizeof shared,id,5000000,retired_diag)&&!retired_diag.rate);
     assert(!a::tone_ready(shared,sizeof shared,{id.epoch,id.transaction+1}));
     for(size_t i=0;i<64;++i){shared[256+i]^=1;assert(!a::tone_ready(shared,sizeof shared,id));
@@ -121,6 +123,19 @@ int main(){
     assert(a::tone_ready(shared,sizeof shared,id));
     uint8_t f1packet[64];assert(d::read_slot(shared,sizeof shared,0xaa,f1packet));
     assert(f1packet[2]=='F');
+    uint8_t oracle[64]{};
+    oracle[0]=0xaa;oracle[1]='N';oracle[2]='F';oracle[3]=1;
+    put32(oracle+4,raw.coverage);put32(oracle+8,id.transaction);put64(oracle+12,id.epoch);
+    const uint32_t words[]={uint32_t(raw.sum_i),uint32_t(raw.sum_q),raw.sum_power,
+        raw.peak_power,raw.rails,raw.rate,raw.capture_ms,raw.dsp_ms,raw.noise_candidate,raw.noise_bw_hz};
+    for(unsigned i=0;i<10;++i)put32(oracle+20+i*4,words[i]);
+    put32(oracle+60,checksum(oracle+1,59));
+    assert(!std::memcmp(f1packet,oracle,64));
+    uint16_t native_rails=0;
+    assert(!a::collect_retired(shared,sizeof shared,id,raw.rate,got_diag,native_rails,2));
+    assert(!a::collect_retired(shared,sizeof shared,id,5000000,got_diag,native_rails,4));
+    assert(a::collect_retired(shared,sizeof shared,id,raw.rate,got_diag,native_rails,4));
+    assert(got_diag.coverage==raw.coverage&&!native_rails);
     f1packet[2]='D';neptun_indicator::private_codec::put32(f1packet+60,neptun_indicator::private_codec::checksum(f1packet+1,59));
     assert(!d::decode_stats(f1packet,id,got_diag));
     assert(client.collect(true,r,status)&&status==Status::Complete);
@@ -130,6 +145,15 @@ int main(){
     assert(d::collect(shared,sizeof shared,id,got_diag)&&!got_diag.noise_candidate&&!got_diag.noise_bw_hz&&got_diag.coverage==raw.coverage);
     assert(!a::tone_ready(shared,sizeof shared,id));
     assert(client.collect(true,r,status)&&status==Status::NoData);
+    for(uint32_t v=0;v<65536u;++v){
+        const unsigned e=v&255u,n=v>>8;
+        const bool old=(e==1||e==2||e==4||e==8)&&n&&n<=e;
+        assert(d::coverage_valid(v)==old);
+        assert(d::full_coverage(v)==(old&&n==e));
+        assert(d::candidate_valid(v|0x10000u)==(v<=100||v>=63536u));
+        assert(!d::coverage_valid(v|0x10000u));
+    }
+    std::puts("A09_F1_COMPACT_CODEC_EXACT_HOST_PASS cases=65536");
     std::puts("A09_F1_COVERAGE_HOST_PASS");
     namespace g=neptun_indicator::gain_reset;
     unsigned index=99;

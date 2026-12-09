@@ -2,6 +2,9 @@
 #pragma once
 #include "ipc_shared.hpp"
 #include "private_codec.hpp"
+#include <cstring>
+#include <cstddef>
+#include <type_traits>
 namespace neptun_indicator::rf_diag {
 namespace w=neptun_ipc;
 // Only called by the serialized owner after transport retirement.
@@ -39,10 +42,10 @@ inline uint32_t coverage(unsigned expected,unsigned acquired){
 }
 inline bool coverage_valid(uint32_t c){
     const unsigned expected=c&255u,acquired=c>>8;
-    return (expected==1||expected==2||expected==4||expected==8)&&acquired&&acquired<=expected;
+    return expected&&expected<=8&&!(expected&(expected-1))&&acquired&&acquired<=expected;
 }
 inline bool full_coverage(uint32_t c){
-    return coverage_valid(c)&&(c&255u)==(c>>8);
+    return c==0x101u||c==0x202u||c==0x404u||c==0x808u;
 }
 inline bool status_matches(const Stats& s,uint8_t status){
     // Legacy diagnostics remain readable, but cannot attest F1 coverage.
@@ -57,7 +60,7 @@ inline uint32_t candidate(int16_t density){
 }
 inline bool candidate_valid(uint32_t code){
     return !code||((code&0xffff0000u)==0x10000u&&
-        ((code&0xffffu)<=100u||(code&0xffffu)>=63536u));
+        uint16_t(code+2000u)<=2100u);
 }
 inline void retain_capture_peak(Stats& last,uint32_t& maximum){
     if(last.peak_power>maximum)maximum=last.peak_power;
@@ -67,7 +70,7 @@ inline void retain_capture_peak(Stats& last,uint32_t& maximum){
 __attribute__((noipa))
 #endif
 inline bool valid(const Stats& s){
-    return s.sum_i>=-262144&&s.sum_i<=260096&&s.sum_q>=-262144&&s.sum_q<=260096&&
+    return uint32_t(s.sum_i)+262144u<=522240u&&uint32_t(s.sum_q)+262144u<=522240u&&
         s.peak_power<=32768&&s.sum_power<=2048u*s.peak_power&&s.rails<=2048&&
         candidate_valid(s.noise_candidate)&&(!s.rails||!s.noise_candidate)&&
         (!s.coverage||(coverage_valid(s.coverage)&&(!s.noise_candidate||full_coverage(s.coverage))))&&
@@ -111,6 +114,13 @@ inline bool completion(const w::SharedWindow& wire,w::Identity id){
     return completion_status(wire,id,status)&&
         (status==uint8_t(w::Status::Complete)||status==uint8_t(w::Status::NoData));
 }
+// Explicit LE word codec; verified contiguous payload, no typed aliasing.
+static_assert(std::is_standard_layout<Stats>::value&&sizeof(Stats)==44&&
+    offsetof(Stats,sum_power)==8&&offsetof(Stats,peak_power)==12&&
+    offsetof(Stats,rails)==16&&offsetof(Stats,rate)==20&&
+    offsetof(Stats,capture_ms)==24&&offsetof(Stats,dsp_ms)==28&&
+    offsetof(Stats,noise_candidate)==32&&offsetof(Stats,noise_bw_hz)==36&&
+    offsetof(Stats,coverage)==40,"RF diagnostic payload layout");
 enum class PublishResult:uint8_t {InvalidStats,Failed,Published};
 #if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
 __attribute__((noipa))
@@ -124,16 +134,20 @@ inline PublishResult publish_once(volatile uint8_t* b,size_t extent,w::Identity 
        (status!=uint8_t(w::Status::Complete)&&status!=uint8_t(w::Status::NoData)))return PublishResult::Failed;
     if(status==uint8_t(w::Status::Complete)&&!status_matches(s,status))return PublishResult::Failed;
     const bool complete=status==uint8_t(w::Status::Complete);
-    uint8_t p[64];for(unsigned i=0;i<64;++i)p[i]=0;
+    // Every byte is written before publication. Checksum excludes
+    // byte zero and the checksum destination itself.
+    uint8_t p[64];
     // Distinct record type: a legacy D reader cannot misinterpret F1
     // coverage as part of its own format. Shared size and CORE ABI unchanged.
     p[1]='N';p[2]=s.coverage?'F':'D';p[3]=1;
     private_codec::put32(p+4,s.coverage);
     private_codec::put32(p+8,id.transaction);private_codec::put64(p+12,id.epoch);
     private_codec::put32(p+20,uint32_t(s.sum_i));private_codec::put32(p+24,uint32_t(s.sum_q));
-    private_codec::put32(p+28,s.sum_power);private_codec::put32(p+32,s.peak_power);
-    private_codec::put32(p+36,s.rails);private_codec::put32(p+40,s.rate);
-    private_codec::put32(p+44,s.capture_ms);private_codec::put32(p+48,s.dsp_ms);
+    const auto* payload=reinterpret_cast<const unsigned char*>(&s);
+    for(unsigned offset=8;offset<32;offset+=4){
+        uint32_t word;std::memcpy(&word,payload+offset,4);
+        private_codec::put32(p+20+offset,word);
+    }
     private_codec::put32(p+52,complete?s.noise_candidate:0);
     private_codec::put32(p+56,complete?s.noise_bw_hz:0);
     private_codec::put32(p+60,private_codec::checksum(p+1,59));
@@ -151,14 +165,14 @@ inline bool decode_stats(const uint8_t (&p)[64],w::Identity id,Stats& s){
     if((p[2]=='F')!=bool(s.coverage))return false;
     const uint32_t a=private_codec::get32(p+20),q=private_codec::get32(p+24);
     // Decode bounded two's-complement without implementation-defined casts.
-    if((a>260096&&a<0xfffc0000u)||(q>260096&&q<0xfffc0000u))return false;
+    if(a+262144u>522240u||q+262144u>522240u)return false;
     s.sum_i=a<=260096?int32_t(a):-int32_t(0u-a);
     s.sum_q=q<=260096?int32_t(q):-int32_t(0u-q);
-    s.sum_power=private_codec::get32(p+28);s.peak_power=private_codec::get32(p+32);
-    s.rails=private_codec::get32(p+36);s.rate=private_codec::get32(p+40);
-    s.capture_ms=private_codec::get32(p+44);s.dsp_ms=private_codec::get32(p+48);
-    s.noise_candidate=private_codec::get32(p+52);
-    s.noise_bw_hz=private_codec::get32(p+56);
+    auto* payload=reinterpret_cast<unsigned char*>(&s);
+    for(unsigned offset=8;offset<40;offset+=4){
+        const uint32_t word=private_codec::get32(p+20+offset);
+        std::memcpy(payload+offset,&word,4);
+    }
     return valid(s);
 }
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){

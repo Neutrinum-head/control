@@ -59,6 +59,11 @@ jobs:
             g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_EXPONENT_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_bench_transaction.cpp" -o /tmp/a08_exponent_bits
             /tmp/a08_exponent_bits
           done
+          # Exact numeric classification candidate retains old reference.
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_CLASSIFY_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_bench_transaction.cpp" -o /tmp/a08_classify_bits
+            /tmp/a08_classify_bits
+          done
           # Structural source variants retain the original exact tests.
           for src in "$r/a08_target/test_profile_setup_wire.cpp" "$r/a08_target/test_audio_ack.cpp" "$r/a08_target/test_bench_transaction.cpp"; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do

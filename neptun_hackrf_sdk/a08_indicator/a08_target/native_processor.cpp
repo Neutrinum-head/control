@@ -124,7 +124,7 @@ private:
         // Only now may the current CORE Request be retired. Its marker is
         // the physical-owner's proof, never merely the CORE result status.
         bool retired=false;
-#if defined(NEPTUN_A09_STRUCTURAL)
+#if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_DIAG_ONCE)
         const auto result=diag::publish_once(shared_memory.bb_data.data,512,id,last_diag_);
         retired=result==diag::PublishResult::Published;
         // A transport failure is never reclassified as absent diagnostics.

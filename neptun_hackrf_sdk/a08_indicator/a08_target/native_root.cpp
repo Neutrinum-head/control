@@ -351,10 +351,10 @@ private:
         // Snapshot the retired request before collect may emit a tone ACK.
         uint16_t measured_rails=0;
         rd::Stats discarded{};
-        if(!aa::collect_retired(shared_memory.bb_data.data,512,id,rate,publish?state.diag:discarded,measured_rails))
+        if(!aa::collect_retired(shared_memory.bb_data.data,512,id,rate,publish?state.diag:discarded,
+                               measured_rails,publish?bp::blocks(e.rf):0))
             return false;
-        if(publish&&(!tuned_context_matches()||
-           (state.diag.rate&&((state.diag.coverage&255u)!=bp::blocks(e.rf)))))return false;
+        if(publish&&!tuned_context_matches())return false;
         if(!controller_.pending_sound(publish&&s.audio)){fail_live();return false;}
         // Submission is an oldest bound on capture time, including any
         // deferred settling. No subtraction of unrelated M4/M0 clocks.
@@ -362,10 +362,8 @@ private:
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
         if(controller_.pending()){fail_live();return false;}
         if(!publish){tuned_=false;return true;}
-        // An F1 native Complete must carry the exact capture coverage.
-        // Empty retirement and legacy diagnostics cannot authorize fresh
-        // measurements in this paired M0/M4 build.
-        if(fresh&&(!state.diag.rate||!rd::full_coverage(state.diag.coverage)))return false;
+        // Native Complete coverage/rate/rails checked during retirement,
+        // before CORE collect and before any AUDIO command.
         state.record=fresh?controller_.view():empty_record();
         state.rails=fresh?0:measured_rails;
         if(state.rails)state.record.end_us=capture_begin_;
