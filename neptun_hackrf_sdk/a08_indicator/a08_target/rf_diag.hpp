@@ -144,10 +144,17 @@ inline PublishResult publish_once(volatile uint8_t* b,size_t extent,w::Identity 
     private_codec::put32(p+8,id.transaction);private_codec::put64(p+12,id.epoch);
     private_codec::put32(p+20,uint32_t(s.sum_i));private_codec::put32(p+24,uint32_t(s.sum_q));
     const auto* payload=reinterpret_cast<const unsigned char*>(&s);
+    // This is a local immutable byte buffer, not shared/volatile IPC.
+    // On the verified little-endian target, the asserted contiguous
+    // unsigned words already have the exact canonical wire encoding.
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__==__ORDER_LITTLE_ENDIAN__
+    std::memcpy(p+28,payload+8,24);
+#else
     for(unsigned offset=8;offset<32;offset+=4){
         uint32_t word;std::memcpy(&word,payload+offset,4);
         private_codec::put32(p+20+offset,word);
     }
+#endif
     private_codec::put32(p+52,complete?s.noise_candidate:0);
     private_codec::put32(p+56,complete?s.noise_bw_hz:0);
     private_codec::put32(p+60,private_codec::checksum(p+1,59));
@@ -169,10 +176,14 @@ inline bool decode_stats(const uint8_t (&p)[64],w::Identity id,Stats& s){
     s.sum_i=a<=260096?int32_t(a):-int32_t(0u-a);
     s.sum_q=q<=260096?int32_t(q):-int32_t(0u-q);
     auto* payload=reinterpret_cast<unsigned char*>(&s);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__==__ORDER_LITTLE_ENDIAN__
+    std::memcpy(payload+8,p+28,32);
+#else
     for(unsigned offset=8;offset<40;offset+=4){
         const uint32_t word=private_codec::get32(p+20+offset);
         std::memcpy(payload+offset,&word,4);
     }
+#endif
     return valid(s);
 }
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){

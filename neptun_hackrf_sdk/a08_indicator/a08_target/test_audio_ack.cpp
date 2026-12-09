@@ -153,6 +153,42 @@ int main(){
         assert(d::candidate_valid(v|0x10000u)==(v<=100||v>=63536u));
         assert(!d::coverage_valid(v|0x10000u));
     }
+    // Replay varied canonical diagnostic records through the actual
+    // publisher and decoder; independent LE oracle checks every byte.
+    uint32_t payload_rng=0x601599u;
+    for(unsigned i=0;i<4096;++i){
+        payload_rng=1664525u*payload_rng+1013904223u;
+        raw.sum_i=int32_t(payload_rng%522241u)-262144;
+        raw.sum_q=-raw.sum_i;
+        if(raw.sum_q>260096)raw.sum_q=260096;
+        raw.peak_power=payload_rng%32769u;
+        raw.sum_power=payload_rng%(2048u*raw.peak_power+1u);
+        raw.capture_ms=payload_rng;raw.dsp_ms=~payload_rng;
+        raw.noise_candidate=d::candidate(int16_t(int(payload_rng%2101u)-2000));
+        raw.noise_bw_hz=1u+payload_rng%(2u*raw.rate);
+        assert(client.submit(request)&&producer.accept(got));id=client.identity();
+        r.sequence=6+i;assert(producer.complete(Status::Complete,&r,true));
+        assert(d::publish(shared,sizeof shared,id,raw));
+        put32(oracle+8,id.transaction);put64(oracle+12,id.epoch);
+        const uint32_t varied[]={uint32_t(raw.sum_i),uint32_t(raw.sum_q),raw.sum_power,
+            raw.peak_power,raw.rails,raw.rate,raw.capture_ms,raw.dsp_ms,raw.noise_candidate,raw.noise_bw_hz};
+        for(unsigned k=0;k<10;++k)put32(oracle+20+k*4,varied[k]);
+        put32(oracle+60,checksum(oracle+1,59));
+        assert(d::read_slot(shared,sizeof shared,0xaa,f1packet)&&!std::memcmp(oracle,f1packet,64));
+        assert(d::collect(shared,sizeof shared,id,got_diag)&&
+            got_diag.sum_i==raw.sum_i&&got_diag.sum_q==raw.sum_q&&
+            got_diag.sum_power==raw.sum_power&&got_diag.peak_power==raw.peak_power&&
+            got_diag.rails==raw.rails&&got_diag.rate==raw.rate&&
+            got_diag.capture_ms==raw.capture_ms&&got_diag.dsp_ms==raw.dsp_ms&&
+            got_diag.noise_candidate==raw.noise_candidate&&got_diag.noise_bw_hz==raw.noise_bw_hz&&
+            got_diag.coverage==raw.coverage);
+        assert(client.collect(true,r,status)&&status==Status::Complete);
+    }
+    // Downstream gain-reset regression expects a NoData retirement
+    // without a committed raw diagnostic. Restore that exact state.
+    assert(client.submit(request)&&producer.accept(got));id=client.identity();
+    assert(producer.complete(Status::NoData,nullptr,true)&&client.collect(true,r,status));
+    std::puts("A09_F1_PAYLOAD_COPY_HOST_PASS records=4096");
     std::puts("A09_F1_COMPACT_CODEC_EXACT_HOST_PASS cases=65536");
     std::puts("A09_F1_COVERAGE_HOST_PASS");
     namespace g=neptun_indicator::gain_reset;

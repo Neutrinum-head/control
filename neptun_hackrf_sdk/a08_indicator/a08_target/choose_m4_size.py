@@ -113,7 +113,7 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-DNEPTUN_A09_ADAPTIVE=1","-DNEPTUN_A09_SIMD=1",
                     "-flto","-fno-inline-functions-called-once",
                     "-DNEPTUN_A09_STRUCTURAL=1","-DNEPTUN_A09_OUTLINE=1","-DNEPTUN_A09_SHARED=1",
-                    "-DNEPTUN_A09_EXPONENT_BITS=1","-DNEPTUN_A09_DIAG_ONCE=1","-DNEPTUN_A09_CLASSIFY_BITS=1"}
+                    "-DNEPTUN_A09_EXPONENT_BITS=1","-DNEPTUN_A09_DIAG_ONCE=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -273,11 +273,12 @@ for suffix,extra in (
 # entire previous trial inventory so #587 numeric behavior remains a candidate.
 variants.append(("private_shared_lto_size_exponent_bits",size_flags,size_link,
                  audit+("-flto","-DNEPTUN_A09_EXPONENT_BITS=1")))
-# F1 diagnostic retirement and exact binary64 classification.
-for suffix,extra in (
-    ("diag_once",("-DNEPTUN_A09_DIAG_ONCE=1",)),
-    ("diag_once_classify",("-DNEPTUN_A09_DIAG_ONCE=1","-DNEPTUN_A09_CLASSIFY_BITS=1"))):
-    variants.append(("private_shared_lto_size_"+suffix,size_flags,size_link,audit+("-flto",)+extra))
+# F1 diagnostic retirement. The classify-bits experiment is rejected:
+# #600/#601 failed the unchanged binary64 smooth reference at line 592.
+# Keep its exact source and failure evidence in commit 30c6a0ac history;
+# never admit that candidate by suppressing its failed assertion.
+variants.append(("private_shared_lto_size_diag_once",size_flags,size_link,
+                 audit+("-flto","-DNEPTUN_A09_DIAG_ONCE=1")))
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
 rows=[];best=None;baseline=None

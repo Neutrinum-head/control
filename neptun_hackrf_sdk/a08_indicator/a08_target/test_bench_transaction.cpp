@@ -371,37 +371,6 @@ int main(){
         const double y=2*t*(1+z*(1.0/3+z*(1.0/5+z*(1.0/7+z*(1.0/9+z*(1.0/11+z*(1.0/13+z*(1.0/15+z/17))))))));
         return (e*0.69314718036912381649+y)+e*1.90821492927058770002e-10;
     };
-#if defined(NEPTUN_A09_CLASSIFY_BITS)
-    assert(cm::bits(709.782712893384)==0x40862e42fefa39efULL);
-    assert(cm::bits(745.1332191019411)==0x40874910d52d3051ULL);
-    auto previous_exp=[&](double x){
-        if((cm::bits(x)<<1)==0)return 1.0;
-        if(std::isnan(x))return x;
-        if(x>709.782712893384)return std::numeric_limits<double>::infinity();
-        if(x< -745.1332191019411)return 0.0;
-        const int k=int(x*1.4426950408889634074+(x>=0?0.5:-0.5));
-        const double r=(x-k*0.69314718036912381649)-k*1.90821492927058770002e-10;
-        const double y=1+exp_tail_reference(r);
-        if(k>1023)return (y*2)*cm::pow2(1023);
-        if(k< -1022)return (y*cm::pow2(k+54))*0x1p-54;
-        return y*cm::pow2(k);
-    };
-    auto compare_math=[&](uint64_t v){
-        const double x=cm::number(v);
-        assert(cm::bits(cm::log(x))==cm::bits(log_reference(x)));
-        assert(cm::bits(cm::exp(x))==cm::bits(previous_exp(x)));
-    };
-    uint64_t classifier_rng=0x599593ULL;
-    for(unsigned i=0;i<1048576;++i){
-        classifier_rng=classifier_rng*6364136223846793005ULL+1;
-        compare_math(classifier_rng);
-    }
-    for(double edge:{0.0,-0.0,709.782712893384,-745.1332191019411,
-                    std::numeric_limits<double>::infinity(),-std::numeric_limits<double>::infinity()}){
-        for(int k=-2;k<=2;++k)compare_math(cm::bits(edge)+uint64_t(k));
-    }
-    std::puts("A09_FP64_CLASSIFY_EXACT_HOST_PASS cases=1048606");
-#endif
     unsigned exact_checks=0;
     for(unsigned k=0;k<=65536;++k){
         const double x=-0.34657359027997265+0.6931471805599453*k/65536;
