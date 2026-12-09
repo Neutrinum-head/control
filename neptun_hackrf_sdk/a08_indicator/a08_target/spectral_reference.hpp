@@ -71,6 +71,88 @@ an::Estimate density(const neptun_dsp::Power& power,const Selection& s,uint32_t 
     }
     return an::estimate(left,lm,right,rm,true);
 }
+// Compact selected-bin implementation for the protected native image.
+// Same Hann, FFT256 and eight contiguous windows as the reference. The
+// DIF transform leaves bit-reversed output; only selected cells are read.
+// One float recurrence per window sample and per stage twiddle, never
+// one transcendental evaluation per sample/butterfly. No full power array.
+struct CompactScratch {
+    struct IQ {float i,q;};
+    IQ work[256];
+    float power[2][an::cells];
+};
+static_assert(sizeof(CompactScratch)==2112,"selected spectral scratch");
+inline void rotate(float& c,float& s,float a,float b){
+    const float next=c*a-s*b;s=s*a+c*b;c=next;
+}
+constexpr float root_c=0.9996988186962042f,root_s=-0.0245412285229123f;
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline void compact_transform(CompactScratch& scratch){
+    float a=root_c,b=root_s;
+    for(unsigned span=256;span>=2;span>>=1){
+        const unsigned half=span>>1;
+        float c=1,s=0;
+        for(unsigned j=0;j<half;++j){
+            for(unsigned k=j;k<256;k+=span){
+                auto& x=scratch.work[k];auto& y=scratch.work[k+half];
+                const float i=x.i-y.i,q=x.q-y.q;
+                x.i+=y.i;x.q+=y.q;
+                y={i*c-q*s,q*c+i*s};
+            }
+            rotate(c,s,a,b);
+        }
+        rotate(a,b,a,b);
+    }
+}
+template<class Reader>
+void compact_power(CompactScratch& scratch,const Selection& selection,Reader read){
+    for(auto& side:scratch.power)for(auto& p:side)p=0;
+    // Input is normalized to ADC full scale, as in measure().
+    for(unsigned window=0;window<8;++window){
+        float c=1,s=0;
+        for(unsigned j=0;j<256;++j){
+            const auto x=read(window*256+j);
+            const float w=1-c;
+            scratch.work[j]={x.real()*w,x.imag()*w};
+            rotate(c,s,root_c,root_s);
+        }
+        compact_transform(scratch);
+        for(unsigned side=0;side<2;++side){
+            const auto* bins=side?selection.right:selection.left;
+            const unsigned mask=side?selection.rm:selection.lm;
+            for(unsigned j=0;j<an::cells;++j)if(mask&(1u<<j)){
+                const auto& x=scratch.work[neptun_dsp::reverse8((bins[j]+128u)&255u)];
+                scratch.power[side][j]+=x.i*x.i+x.q*x.q;
+            }
+        }
+    }
+    // 1/(8*256^2), the same normalized average as the old full FFT.
+    for(auto& side:scratch.power)for(auto& p:side)p*=0x1p-19f;
+}
+template<class Reader,class Convert>
+an::Estimate compact_measure(CompactScratch& scratch,const Selection& selection,
+                    uint32_t rate,bool qualified,Reader read,Convert convert){
+    if(!qualified||!rate)return {an::Status::Invalid,an::unavailable};
+    compact_power(scratch,selection,read);
+    int16_t db[2][an::cells]{};
+    uint8_t mask[2]={selection.lm,selection.rm};
+    const float inv_enbw=256.0f/(1.5f*float(rate));
+    for(unsigned side=0;side<2;++side)for(unsigned j=0;j<an::cells;++j){
+        if((mask[side]&(1u<<j))&&!convert(scratch.power[side][j]*inv_enbw,db[side][j]))
+            mask[side]&=uint8_t(~(1u<<j));
+    }
+    return an::estimate(db[0],mask[0],db[1],mask[1],true);
+}
+// Compact native converter reuses the already-linked exact scalar log.
+// Keep the independent FP32 candidate and its strict regression suite.
+inline bool compact_convert(float p,int16_t& out){
+    if(!(p>0)||!std::isfinite(p))return false;
+    const double exact=100*compact_math::log10(double(p));
+    if(exact<-2000||exact>100)return false;
+    out=int16_t(exact+(exact>=0?0.5:-0.5));return true;
+}
 template<class Reader,class Transform,class Convert>
 an::Estimate measure(neptun_dsp::Block& work,neptun_dsp::Power& power,
                     const Selection& s,uint32_t rate,bool qualified,Reader read,Transform transform,Convert convert){

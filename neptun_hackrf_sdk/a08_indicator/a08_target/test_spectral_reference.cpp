@@ -55,6 +55,38 @@ int main(){
     assert(reads==2048&&measured.status==an::Status::Ready);
     const double expected=100*std::log10(2*0.03*0.03/12/20000000);
     assert(std::abs(measured.density-expected)<35);
+    // Compare every selected linear cell against the independent full
+    // DFT, on identical deterministic IQ. Keep the original tests intact.
+    sr::CompactScratch compact{};
+    unsigned cell_checks=0;double worst=0;
+    for(unsigned pass=0;pass<6;++pass){
+        sr::Selection chosen{};
+        const int offset=int(pass%3)*200000-200000;
+        assert(sr::select(20000000,10000000,offset-500000,offset+500000,chosen));
+        neptun_dsp::Complex samples[2048];
+        rng=0x12345678u+pass;
+        for(unsigned j=0;j<2048;++j){
+            auto u=[&](){rng=1664525u*rng+1013904223u;return float(rng>>16)/65536.0f-0.5f;};
+            const double phase=6.283185307179586*(7+pass)*j/256.0;
+            samples[j]={0.15f*u()+0.04f*float(std::cos(phase)),0.15f*u()+0.04f*float(std::sin(phase))};
+        }
+        auto reader=[&](unsigned j){return samples[j];};
+        neptun_dsp::Power ref_power{};
+        const auto reference=sr::measure(work,ref_power,chosen,20000000,true,reader,transform,convert);
+        unsigned count=0;
+        const auto candidate=sr::compact_measure(compact,chosen,20000000,true,[&](unsigned j){++count;return reader(j);},sr::compact_convert);
+        assert(count==2048&&candidate.status==reference.status);
+        if(candidate.status==an::Status::Ready)assert(std::abs(candidate.density-reference.density)<=1);
+        for(unsigned side=0;side<2;++side)for(unsigned j=0;j<an::cells;++j){
+            const unsigned k=side?chosen.right[j]:chosen.left[j];
+            const unsigned mask=side?chosen.rm:chosen.lm;
+            if(!(mask&(1u<<j)))continue;
+            const double err=std::abs(double(compact.power[side][j])/ref_power[k]-1);
+            worst=std::max(worst,err);assert(err<0.001);++cell_checks;
+        }
+    }
+    assert(sr::compact_measure(compact,s,20000000,false,sample,sr::compact_convert).status==an::Status::Invalid);
+    std::printf("A09_COMPACT_SELECTED_FFT_HOST_PASS cells=%u max_rel=%.9g scratch=%zu\n",cell_checks,worst,sizeof compact);
     ro::Context ctx{100000000,20000000,2000000,1,633,16,16,0,0};
     ro::Observation a{ctx,1,1,0,true},b=a;
     ro::Calibration cal{ctx,-1000,true,true};

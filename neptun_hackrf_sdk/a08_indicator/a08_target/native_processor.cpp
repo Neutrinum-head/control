@@ -10,7 +10,6 @@
 #include "gain_reset.hpp"
 #include "band_moments.hpp"
 #include "spectral_reference.hpp"
-#include "../../p07a/native_fft.hpp"
 #include "rx_cycle.hpp"
 #include "rx_mailbox.hpp"
 #include "/core_pin/core_audio/audio_service.hpp"
@@ -31,7 +30,7 @@ namespace sr=neptun_indicator::spectral_reference;
 namespace an=neptun_indicator::adaptive_noise;
 // One reusable FFT workspace; allocated on demand, never per channel or
 // per DMA block. Candidate only until a measured RF response is provided.
-struct NoiseScratch {neptun_dsp::Block work;neptun_dsp::Power power;};
+using NoiseScratch=sr::CompactScratch;
 // Channel-owned coefficients survive round-robin retuning. Filter delay
 // elements are still cleared on every finite block (no continuity claim).
 struct Channel {
@@ -217,10 +216,10 @@ private:
                 if(sr::select(rate,rate/2,center-int32_t(width/2),center+int32_t((width+1)/2),bins)){
                     if(!noise_)noise_.reset(new(std::nothrow) NoiseScratch);
                     if(noise_){
-                        const auto e=sr::measure(noise_->work,noise_->power,bins,rate,true,[](unsigned i){
+                        const auto e=sr::compact_measure(*noise_,bins,rate,true,[](unsigned i){
                             const auto x=neptun_rx::samples[i];
                             return neptun_dsp::Complex(float(x.real())*0x1p-7f,float(x.imag())*0x1p-7f);
-                        },neptun_dsp::native_transform,sr::convert_power);
+                        },sr::compact_convert);
                         if(e.status==an::Status::Ready){
                             const auto bw=selected->bandwidth.get(selected->band,rate,decimate);
                             if(bw.effective_hz>0){
