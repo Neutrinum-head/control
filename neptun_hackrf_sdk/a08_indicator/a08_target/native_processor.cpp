@@ -237,7 +237,7 @@ private:
             }
             return bt::Capture::Complete;
         };
-        if(!bt::serve_accepted<true,neptun_indicator::fractional_moments::Block>(producer_,request,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
+        if(!bt::serve_accepted<true,neptun_indicator::fractional_moments::Block,true>(producer_,request,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
             fault_=true;return;
         }
         selected->cursor=bp::advance(slice,logical.stop);

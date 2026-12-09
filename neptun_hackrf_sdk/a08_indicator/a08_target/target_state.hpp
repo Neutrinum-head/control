@@ -62,6 +62,12 @@ inline bool finite_avg_fp32(double power,const Scale* scale,Level& result,Bar& b
     }
     result={true,db};return true;
 }
+// The native transaction may supply its final ACT level before any LED
+// conversion. The ordinary state API keeps the unadjusted measurement
+// and remains the independent reference path.
+struct UnadjustedActivity {
+    Level operator()(Level level,double,double)const{return level;}
+};
 class State {
 public:
     bool configure(const Settings& s,neptun_core::Hz lo,neptun_core::Hz hi) {
@@ -119,9 +125,14 @@ public:
         if(m.contiguous)return Publish::Rejected;
         return accept_impl<false>(m);
     }
+    template<class Adjust>
+    Publish accept_finite_combined(const FractionalMeasurement& m,Adjust adjust){
+        if(m.contiguous)return Publish::Rejected;
+        return accept_impl<false>(m,adjust);
+    }
 private:
-    template<bool MayBeContinuous,class M>
-    Publish accept_impl(const M& m) {
+    template<bool MayBeContinuous,class M,class Adjust=UnadjustedActivity>
+    Publish accept_impl(const M& m,Adjust adjust={}) {
         constexpr bool fractional=std::is_same<M,FractionalMeasurement>::value;
         const auto t=ticket();
         if(!t.epoch||m.ticket.epoch!=t.epoch||m.ticket.id!=t.id||
@@ -182,7 +193,9 @@ private:
         // Keep the last statically qualified native conversion until
         // the FP32 candidate fits the protected shared image budget.
         // The candidate and its independent HOST/UBSan tests are retained.
-        next.avg=compact_math::dbfs(avg_);next.act=compact_math::dbfs(peak_.value().value*peak_.value().value);
+        next.avg=compact_math::dbfs(avg_);
+        const double amplitude=peak_.value().value;
+        next.act=adjust(compact_math::dbfs(amplitude*amplitude),envelope,amplitude);
         next.display_avg=next.avg;
         if(settings_.mode==Mode::Auto) {
             // Relative scale is not silently substituted before learning.

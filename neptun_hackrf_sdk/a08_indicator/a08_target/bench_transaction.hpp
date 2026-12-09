@@ -129,6 +129,7 @@ inline pv::Db10 decimal_db_native(bool valid,double db){
 }
 // Native wire projection: identical to adapt()+project(), without the
 // intermediate UI-only ViewRecord. Preserve every independent validity bit.
+template<bool KnownState=false>
 inline bool project_snapshot_levels(const ch::Snapshot& s,Level act,Bar act_bar,
                                     pv::Identity id,ch::Mode mode,
                                     const Stamp& stamp,wire::IndicatorResult& r){
@@ -143,9 +144,16 @@ inline bool project_snapshot_levels(const ch::Snapshot& s,Level act,Bar act_bar,
     const auto secondary=decimal_db_native(act.valid,act.db);
     // In MANUAL/GUARD the absolute and primary levels are the same
     // measurement. Also handle arbitrary independent synthetic snapshots.
-    const auto absolute=s.avg.valid==s.display_avg.valid&&
-        compact_math::bits(s.avg.db)==compact_math::bits(s.display_avg.db)?
-        primary:decimal_db_native(s.avg.valid,s.avg.db);
+    pv::Db10 absolute;
+    if constexpr(KnownState){
+        // Only State's combined path: MANUAL/GUARD assign display_avg=avg.
+        // AUTO can have independent primary and absolute measurements.
+        absolute=mode!=ch::Mode::Auto?primary:decimal_db_native(s.avg.valid,s.avg.db);
+    }else{
+        absolute=s.avg.valid==s.display_avg.valid&&
+            compact_math::bits(s.avg.db)==compact_math::bits(s.display_avg.db)?
+            primary:decimal_db_native(s.avg.valid,s.avg.db);
+    }
     if(pv::finite(primary)){
         r.primary_db10=primary;r.valid_mask|=1u;
         if(s.avg_bar.valid&&s.avg_bar.lit<=60u){
@@ -202,7 +210,7 @@ inline bool pulse_may_raise(Level current,double activity,double pulse){
 // Precondition: request is the exact local value returned by accept()
 // for this producer, with no concurrent writer. The pinned producer still
 // checks the accepted identity on completion. All context checks follow.
-template<bool NativeFinite=false,class Block=bm::Block,class State,class Acquire,class Clock>
+template<bool NativeFinite=false,class Block=bm::Block,bool CombinedActivity=false,class State,class Acquire,class Clock>
 bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorRequest& request,
                     State& channel,uint64_t& sequence,Context context,Acquire acquire,Clock clock){
     if(producer.state()!=wire::State::Pending)return false;
@@ -218,6 +226,7 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
         return producer.complete(wire::Status::Fault,nullptr,false);
     constexpr bool fractional=std::is_same<Block,fractional_moments::Block>::value;
     static_assert(!fractional||NativeFinite,"fractional finite owner only");
+    static_assert(!CombinedActivity||(NativeFinite&&fractional),"combined ACT is native fractional only");
     Block block{};
     const auto status=acquire(block);
     if(status==Capture::Fault)return producer.complete(wire::Status::Fault,nullptr,false);
@@ -242,7 +251,21 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
     measurement.qualified_background=context.qualified_background;
     measurement.moments=block;
     const auto accepted=[&](){
-        if constexpr(NativeFinite)return channel.accept_finite(measurement);
+        if constexpr(CombinedActivity){
+            return channel.accept_finite_combined(measurement,[&](Level act,double mean,double amplitude){
+                if(!context.pulse)return act;
+                const double peak=context.pulse->update_peak(mean,
+                    compact_math::sqrt_uint(block.peak_power)*0x1p-8,stamp.end_us,cfg);
+                // Preserve the exact legacy comparison, including the
+                // logarithmic near-boundary path. Only the redundant
+                // preliminary LED calculation is removed.
+                if(pulse_may_raise(act,amplitude,peak)){
+                    const auto level=compact_math::dbfs(peak*peak);
+                    if(level.valid&&(!act.valid||level.db>act.db))return level;
+                }
+                return act;
+            });
+        }else if constexpr(NativeFinite)return channel.accept_finite(measurement);
         else return channel.accept(measurement);
     }();
     if(accepted!=ch::Publish::Accepted){
@@ -257,7 +280,7 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
         if(!snapshot)return producer.complete(wire::Status::NoData,nullptr,true);
         auto act=snapshot->act;
         auto bar=snapshot->act_bar;
-        if(context.pulse){
+        if constexpr(!CombinedActivity)if(context.pulse){
             const double peak=context.pulse->update_peak(channel.accepted_envelope(),
                 compact_math::sqrt_uint(block.peak_power)*(fractional?0x1p-8:1.0),stamp.end_us,cfg);
             if(pulse_may_raise(act,channel.accepted_activity_amplitude(),peak)){
@@ -267,7 +290,7 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
                 }
             }
         }
-        projected=project_snapshot_levels(*snapshot,act,bar,id,cfg.mode,stamp,result);
+        projected=project_snapshot_levels<CombinedActivity>(*snapshot,act,bar,id,cfg.mode,stamp,result);
     }else{
         auto snapshot=channel.snapshot(stamp.end_us);
         if(context.pulse&&snapshot.quality==ch::Quality::Fresh){

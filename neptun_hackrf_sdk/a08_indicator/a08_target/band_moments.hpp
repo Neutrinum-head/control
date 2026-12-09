@@ -74,6 +74,12 @@ static_assert(sizeof(Workspace)==64,"bounded cached direct filter workspace");
 inline unsigned warmup(uint64_t width,uint32_t rate){
     return width?unsigned((uint64_t(6)*rate+width-1)/width):n;
 }
+// Both native filter and noise integral have already validated width
+// and the supported sample rates. Their largest numerator is < 2^27.
+// Keep the unrestricted host helper as a separate reference.
+inline unsigned warmup_validated(uint32_t width,uint32_t rate){
+    return (6u*rate+width-1u)/width;
+}
 inline bool supported(uint64_t width){return band_plan::supported(width,{});}
 // The validated prewarp argument is in [0,pi/4]. Restricted polynomial
 // avoids general-purpose argument reduction and its large constant tables.
@@ -133,7 +139,7 @@ inline NoiseBandwidth finite_noise_bandwidth(const Workspace& ws,uint32_t input_
     if(!ws.width||(input_rate!=5000000&&input_rate!=10000000&&input_rate!=fs)||
        ws.rate!=(decimate?input_rate/2:input_rate)||ws.width<(input_rate+255)/256||
        ws.width>input_rate/2||(decimate&&!can_decimate(ws.width,input_rate,0)))return {};
-    const unsigned total=decimate?fir_count:n,skip=warmup(ws.width,ws.rate);
+    const unsigned total=decimate?fir_count:n,skip=warmup_validated(ws.width,ws.rate);
     if(skip>=total)return {};
     auto a=ws.first,b=ws.second;a.reset();b.reset();
     float past[16]{},energy=0,sum=0;
@@ -177,7 +183,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     const auto w=uint32_t(width);
     const uint32_t dsp_rate=decimate?rate/2:rate;
     const unsigned total=decimate?fir_count:n;
-    const unsigned skip=(6u*dsp_rate+w-1u)/w;
+    const unsigned skip=warmup_validated(w,dsp_rate);
     if(skip>=total)return false;
     if(ws.width!=w||ws.rate!=dsp_rate){
         const float k=prewarp(1.57079632679f*float(w)/float(dsp_rate));

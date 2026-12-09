@@ -127,6 +127,68 @@ int main(){
         assert(st.accepted_envelope()==1.0/16&&st.accepted_activity_amplitude()==0);
         std::puts("A09_FRACTIONAL_TRANSACTION_HOST_PASS");
     }
+    // Replay identical fractional measurements through the old and
+    // combined native transaction engines. Compare exact complete wire
+    // payloads and pulse history, across all modes and failure/recovery.
+    {
+        namespace fm=fractional_moments;
+        unsigned checks=0;
+        for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
+            auto config=cfg;config.mode=mode;config.peak.hold=0.05;config.peak.release=0.1;
+            uint8_t old_bytes[512]{},new_bytes[512]{};
+            neptun_ipc::SharedWindow ow(old_bytes,sizeof old_bytes),nw(new_bytes,sizeof new_bytes);
+            neptun_ipc::IndicatorClient oc(ow),nc(nw);
+            neptun_ipc::IndicatorProducer op(ow),np(nw);
+            target_state::State old_state,new_state;
+            assert(old_state.configure(config,0,7000000000LL)&&new_state.configure(config,0,7000000000LL));
+            assert(old_state.set_running(true)&&new_state.set_running(true));
+            if(mode==channel::Mode::Guard)assert(old_state.begin_reference()&&new_state.begin_reference());
+            assert(oc.open(1)&&nc.open(1)&&op.open(1)&&np.open(1));
+            bt::PulseMemory old_peak,new_peak;
+            uint64_t os=0,ns=0;
+            uint32_t random=0x56f9a211u;
+            for(unsigned k=1;k<=2048;++k){
+                if(k==64&&mode==channel::Mode::Guard)assert(old_state.freeze_reference()==new_state.freeze_reference());
+                fm::Block sample{};
+                sample.count=1+(k%256);
+                for(unsigned j=0;j<sample.count;++j){
+                    random=1664525u*random+1013904223u;
+                    uint32_t e=(random>>16)%fm::max_env;
+                    if(k%17==0)e=0;else if(k%13==0)e=16;else if(k%11==0)e=j==0?24000:0;
+                    const uint32_t power=e*e;
+                    if(power>fm::max_power)e=0;
+                    const uint32_t p=e*e;
+                    sample.sum_envelope+=e;sample.sum_envelope_squared+=p;sample.sum_power+=p;
+                    sample.peak_power=std::max(sample.peak_power,p);
+                }
+                if(k%29==0)sample.rail_count=1;
+                assert(fm::valid(sample));
+                const auto capture=[&](fm::Block& out){
+                    out=sample;return k%31==0?bt::Capture::NoData:k%37==0?bt::Capture::DmaError:bt::Capture::Complete;
+                };
+                const auto time=[&](){return bt::stamp_milliseconds(uint64_t(k)*23+(k/97)*2000);};
+                assert(oc.submit(request)&&nc.submit(request));
+                neptun_ipc::IndicatorRequest a{},b{};
+                assert(op.accept(a)&&np.accept(b));
+                const bool background=k%7!=0;
+                const bool r1=bt::serve_accepted<true,fm::Block>(op,a,old_state,os,{true,background,20000000,&old_peak},capture,time);
+                const bool r2=bt::serve_accepted<true,fm::Block,true>(np,b,new_state,ns,{true,background,20000000,&new_peak},capture,time);
+                assert(r1&&r2&&os==ns);
+                neptun_ipc::IndicatorResult x{},y{};
+                neptun_ipc::Status xs=neptun_ipc::Status::Fault,ys=xs;
+                assert(oc.collect(true,x,xs)&&nc.collect(true,y,ys)&&xs==ys);
+                if(xs==neptun_ipc::Status::Complete){
+                    uint8_t xb[68],yb[68];
+                    assert(neptun_ipc::pack_result(xb,x)&&neptun_ipc::pack_result(yb,y));
+                    assert(!std::memcmp(xb,yb,sizeof xb));
+                }
+                assert(compact_math::bits(old_peak.held)==compact_math::bits(new_peak.held)&&
+                    old_peak.valid==new_peak.valid&&old_peak.peak_us==new_peak.peak_us&&old_peak.last_us==new_peak.last_us);
+                ++checks;
+            }
+        }
+        std::printf("A09_COMBINED_ACT_WIRE_HOST_PASS cases=%u\n",checks);
+    }
     double max_abs=0,max_rel=0,previous=1;
     for(unsigned k=0;k<=65536;++k){
         const double x=16.0*k/65536;
