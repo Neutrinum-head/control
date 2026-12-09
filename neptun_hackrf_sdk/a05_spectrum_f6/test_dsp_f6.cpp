@@ -109,6 +109,74 @@ int main(){
  }
  assert(weight_error<5e-7&&fft_error<2e-6&&compared==368640);
  std::printf("F4 SIZE DSP DIFFERENTIAL PASS: %u bins; cos %.9g weight %.9g FFT %.9g\n",compared,cos_error,weight_error,fft_error);
+ // New stock FFT versus the same independent double-window/radix-2
+ // reference. Keep the established complex and display tolerances.
+ unsigned stock_compared=0;double stock_error=0;
+ for(unsigned n=256;n<=2048;n*=2)for(unsigned w=0;w<3;++w){
+     const auto window=static_cast<Window>(w);
+     ws.prepare(n,w);
+     for(unsigned trial=0;trial<32;++trial){
+         WindowInfo info{};assert(window_info(n,20000000,window,info));
+         for(unsigned i=0;i<n;++i){
+             input[i]=Complex((int(rng()%256)-128)/128.f,(int(rng()%256)-128)/128.f);
+             if(trial<16){
+                 const double x=2*pi*(trial+0.31)*i/n;
+                 input[i]=Complex(float(.25*std::cos(x)),float(.25*std::sin(x)));
+             }
+             reference[i]=input[i]*float(weight(window,i,n));
+         }
+         assert(fft(reference,n));
+         neptun_target::load_weighted(ws,0,n,[&](unsigned i){return input[i];});
+         neptun_target::fft_qualified(ws);
+         for(unsigned i=0;i<n;++i){
+             const auto x=reference[i]*float(1.0/info.sum);
+             const Complex y(ws.work[i].re*ws.scale,ws.work[i].im*ws.scale);
+             stock_error=std::max(stock_error,double(std::abs(x-y)));
+             assert(std::abs(int(neptun_dsp::quantize(std::norm(x)))-int(neptun_dsp::quantize(std::norm(y))))<=1);
+             ++stock_compared;
+         }
+     }
+ }
+ assert(stock_error<2e-6&&stock_compared==368640);
+ std::printf("F7 STOCK FFT DIFFERENTIAL PASS: %u bins; max normalized complex error %.9g\n",stock_compared,stock_error);
+ // Simulate the split finite capture: read only while the raw buffer
+ // is idle, arm after the entire load, and retire before the next read.
+ // Exercise all configurations incl. failure to arm/retire.
+ unsigned overlap_cases=0;
+ for(unsigned shift=0;shift<4;++shift)for(unsigned avg:{1u,2u,4u,8u})for(unsigned win=0;win<3;++win){
+     Request q{uint8_t(win),uint8_t(shift),uint8_t(avg),0};
+     const unsigned n=size(q);
+     if(n==256&&win<2)continue;
+     const bool separate=n*avg>2048;
+     unsigned block=0,reads=0,arms=0,ends=0;bool pending=false;
+     auto sample=[&](unsigned i){
+         assert(!pending&&i<2048);++reads;
+         return Complex(float(int((i+block*17)%127)-63)/128.f,float(int((i+block*7)%123)-61)/128.f);
+     };
+     auto retire=[&](){assert(pending);pending=false;++ends;++block;return true;};
+     auto arm=[&](bool more){
+         assert(!pending&&reads==n);
+         reads=0;
+         if(more){pending=true;++arms;}
+         return true;
+     };
+     assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,retire,
+         neptun_target::NoPrefetch{},neptun_target::NoProgress{},arm));
+     assert(!pending&&arms==(separate?avg-1:0)&&ends==arms);
+     std::copy(bins,bins+n,copy);
+     block=0;reads=0;
+     assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,[&](){++block;return true;}));
+     assert(std::equal(bins,bins+n,copy));
+     if(separate){
+         block=0;reads=0;
+         assert(!neptun_target::acquire(ws,work,power,bins,q,sample,transform,[](){return true;},
+             neptun_target::NoPrefetch{},neptun_target::NoProgress{},[](bool more){return !more;}));
+         block=0;reads=0;
+         assert(!neptun_target::acquire(ws,work,power,bins,q,sample,transform,[](){return false;}));
+     }
+     ++overlap_cases;
+ }
+ std::printf("F7 FINITE AVG OVERLAP CONTRACT HOST PASS: %u configurations\n",overlap_cases);
  // F5 stream flag roundtrip and exact block plan across every FFT/AVG/window.
  for(unsigned shift=0;shift<4;++shift)for(unsigned avg:{1u,2u,4u,8u})
      for(unsigned win=0;win<3;++win)for(unsigned settle=0;settle<3;++settle){

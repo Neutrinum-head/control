@@ -2,6 +2,7 @@
 #pragma once
 #include "measurement_core.hpp"
 #include "windowed_spectrum_f6.hpp"
+#include "spec_an_dsp.hpp" // pinned Mayhem, no new library
 namespace neptun_target {
 using namespace neptun_measure_core;
 // Fixed phase grid covers every supported FFT size (256..2048).
@@ -96,22 +97,47 @@ inline uint8_t quantize_target(float p){
         return neptun_dsp::quantize(p);
     return uint8_t(lo);
 }
+// Reuse Mayhem's actual FFT (radix-4 first pass, quarter-wave table,
+// direct float butterflies). Keep NEPTUN time-domain window, coherent gain,
+// 128 normalization, fftshift, linear power average and quantizer.
+static_assert(spec_an::kMaxFft==max_fft,"pinned stock FFT extent");
 struct Workspace {
-    Complex work[max_fft];float power[max_fft];float weights[max_fft];
-    unsigned cached_n{0},cached_window{0};
+    spec_an::dsp::CFloat work[max_fft];
+    float power[max_fft];float weights[max_fft];
+    float sin_q[max_fft/4+1];
+    unsigned cached_n{0},cached_window{0},log2n{0};
+    float scale{0};
     void prepare(unsigned n,unsigned w){
         if(cached_n==n&&cached_window==w)return;
-        for(unsigned i=0;i<n;++i)weights[i]=window_weight(w,i*(2048u/n));
+        if(!cached_n)spec_an::dsp::init_sin_table(sin_q);
+        log2n=8;while((1u<<log2n)<n)++log2n;
+        const unsigned stride=2048u/n;
+        for(unsigned i=0;i<n;++i)weights[i]=window_weight(w,i*stride);
+        scale=1.0f/(float(n)*(w==0?1.0f:w==1?0.5f:0.21557895f));
         cached_n=n;cached_window=w;
     }
 };
-static_assert(sizeof(Workspace)==32776,"F4 bounded workspace");
+static_assert(sizeof(Workspace)==34836,"F7 bounded workspace");
+template<class Sample>
+__attribute__((noinline)) inline void load_weighted(Workspace& ws,unsigned first,unsigned n,Sample sample){
+    // Read each IQ once, directly into the bit-reversed FFT workspace.
+    // After return, the raw input buffer is no longer read by this block.
+    for(unsigned i=0;i<n;++i){
+        const auto v=sample(first+i);
+        const float w=ws.weights[i];
+        ws.work[spec_an::dsp::bit_reverse(i,ws.log2n)]={v.real()*w,v.imag()*w};
+    }
+}
+__attribute__((noinline)) inline void fft_qualified(Workspace& ws){
+    spec_an::dsp::fft(ws.work,ws.log2n,ws.sin_q);
+}
 struct NoPrefetch {bool operator()(unsigned)const{return true;}};
 struct NoProgress {void operator()()const{}};
-template<class Sample,class Native,class Recapture,class Before=NoPrefetch,class Progress=NoProgress>
+struct NoAfterLoad {bool operator()(bool)const{return true;}};
+template<class Sample,class Native,class Recapture,class Before=NoPrefetch,class Progress=NoProgress,class AfterLoad=NoAfterLoad>
 bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_power,
              uint8_t (&out)[max_fft],const neptun_config_wire::Request& r,
-             Sample sample,Native native,Recapture recapture,Before before={},Progress progress={}){
+             Sample sample,Native native,Recapture recapture,Before before={},Progress progress={},AfterLoad after_load={}){
     if(!neptun_config_wire::valid(r)||r.page)return false;
     const unsigned n=neptun_config_wire::size(r);
     const bool separate=n*r.blocks>2048u;
@@ -124,24 +150,29 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
         return true;
     }
     ws.prepare(n,r.window);
-    for(unsigned i=0;i<n;++i)ws.power[i]=0;
-    // Periodic cosine harmonics sum to zero at all supported N.
-    // Coherent gain is N times the constant coefficient of each window.
-    const float scale=1.0f/(float(n)*(r.window==0?1.0f:r.window==1?0.5f:0.21557895f));
+    // First block overwrites every accumulator; no separate zero-fill pass.
+    const float scale=ws.scale;
+    const float inv_blocks=1.0f/float(r.blocks); // valid AVG is a power of two
+    const unsigned mask=n-1;
     for(unsigned j=0;j<r.blocks;++j){
         if(separate&&j&&!recapture())return false;
         if(!before(j))return false;
         const unsigned first=base+(separate?0u:j*n);
-        for(unsigned i=0;i<n;++i)
-            ws.work[i]=sample(first+i)*ws.weights[i];
-        progress();if(!fft_target(ws.work,n))return false;progress();
+        load_weighted(ws,first,n,sample);
+        if(!after_load(separate&&j+1<r.blocks))return false;
+        progress();fft_qualified(ws);progress();
+        // Fuse last power accumulation with quantization; preserve arithmetic
+        // order (scale each component before squaring) and exact FFT shift.
         for(unsigned k=0;k<n;++k){
             if(!(k&63u))progress();
-            const auto v=ws.work[(k+n/2)%n]*scale;
-            ws.power[k]+=v.real()*v.real()+v.imag()*v.imag();
+            const auto& v=ws.work[(k+n/2)&mask];
+            const float re=v.re*scale,im=v.im*scale;
+            const float p=re*re+im*im;
+            const float sum=j?ws.power[k]+p:p;
+            if(j+1==r.blocks)out[k]=quantize_target(sum*inv_blocks);
+            else ws.power[k]=sum;
         }
     }
-    for(unsigned k=0;k<n;++k){if(!(k&31u))progress();out[k]=quantize_target(ws.power[k]/float(r.blocks));}
     return true;
 }
 }

@@ -9,7 +9,7 @@
 #include "spectrum_wire.hpp"
 #include "rx_result.hpp"
 #include "rx_lifecycle.hpp"
-#include "rx_m4_adapter.hpp"
+#include "rx_finite_f7.hpp"
 #include "config_wire.hpp"
 #include "target_dsp.hpp"
 #include "channel_config.hpp"
@@ -53,7 +53,8 @@ class NeptunSpectrumProcessor final:public BasebandProcessor {
 public:
     void execute(const buffer_c8_t&) override {}
     void on_message(const Message* const msg) override {
-        // All capture and FFT work is serialized by EventDispatcher (not ISR).
+        // EventDispatcher owns capture/FFT and release; finite DMA may run
+        // during FFT after the current IQ has been copied into work.
         if(msg->id==Message::ID::SpectrumStreamingConfig){
             const auto* request=static_cast<const SpectrumStreamingConfigMessage*>(msg);
             if(shared_memory.bb_data.data[neptun_csv_wire::tag]==neptun_csv_wire::discriminator){
@@ -105,8 +106,29 @@ public:
             if(!neptun_target::acquire(target_work,work,power,target_bins,r,[](unsigned n){
                 const auto v=neptun_rx::samples[n];
                 return neptun_dsp::Complex{v.real()/128.0f,v.imag()/128.0f};
-            },neptun_dsp::native_transform,[&](){const auto start=chTimeNow();result=neptun_rx::capture();timing.capture+=chTimeNow()-start;return result==neptun_rx::CaptureStatus::Complete;})){
+            },neptun_dsp::native_transform,[&](){
+                const auto start=chTimeNow();
+                result=neptun_rx::capture_end();
+                timing.capture+=chTimeNow()-start;
+                return result==neptun_rx::CaptureStatus::Complete;
+            },neptun_target::NoPrefetch{},neptun_target::NoProgress{},[&](bool more){
+                if(!more)return true;
+                // Same RF tune only. Raw samples are no longer needed by
+                // the current FFT; arm exactly one finite descriptor.
+                const auto start=chTimeNow();
+                result=neptun_rx::capture_begin();
+                timing.capture+=chTimeNow()-start;
+                return result==neptun_rx::CaptureStatus::Complete;
+            })){
+                if(neptun_rx::capture_pending()){
+                    const auto drained=neptun_rx::capture_end();
+                    if(drained==neptun_rx::CaptureStatus::OwnershipFault)result=drained;
+                }
                 if(result==neptun_rx::CaptureStatus::Complete)result=neptun_rx::CaptureStatus::OwnershipFault;
+            }else if(neptun_rx::capture_pending()){
+                // An unretired transfer is never publishable, even if drain succeeds.
+                (void)neptun_rx::capture_end();
+                result=neptun_rx::CaptureStatus::OwnershipFault;
             }else{
                 frame.tick=chTimeNow();frame.fft_ticks=frame.tick-before;
                 const auto extra=timing.capture-first_capture;

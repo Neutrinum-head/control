@@ -642,7 +642,7 @@ jobs:
             /tmp/f5f3_session
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp -o /tmp/f6_controls
             /tmp/f6_controls | tee -a evidence/F6_controls.log
-            g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 -Ineptun_hackrf_sdk/a04_f7 neptun_hackrf_sdk/a05_spectrum_f6/test_dsp_f6.cpp -o /tmp/f6_dsp
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 -Ineptun_hackrf_sdk/a04_f6 -Ineptun_hackrf_sdk/a04_f7 -Imayhem/firmware/baseband -Imayhem/firmware/common neptun_hackrf_sdk/a05_spectrum_f6/test_dsp_f6.cpp -o /tmp/f6_dsp
             /tmp/f6_dsp | tee -a evidence/F6_dsp.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a05_spectrum_f6/test_hann_compact.cpp -o /tmp/f6_hann
             /tmp/f6_hann | tee -a evidence/F6_hann.log
@@ -879,6 +879,12 @@ jobs:
                   return False
               return True
           assert physical_event_only(p,symbols), "physical event or legacy publisher gate failed"
+          rx=Path("neptun_hackrf_sdk/a05_spectrum_f6/rx_finite_f7.hpp").read_text()
+          assert 'capture_pending_flag' in rx and 'reinterpret_cast<uint32_t>(samples), 0, control' in rx
+          assert 'const bool quiet = dma_inactive() && LPC_SGPIO->CTRL_ENABLE == 0 && disable_asserted();' in rx
+          assert 'if (!quiet || ownership_fault)' in rx and 'if (failed) return CaptureStatus::DmaError;' in rx and 'if (!done) return CaptureStatus::NoData;' in rx
+          assert 'neptun_rx::capture_pending()' in p and 'neptun_rx::capture_end()' in p and 'neptun_rx::capture_begin()' in p
+          assert 'neptun_rx::ring::' not in p and 'neptun_rx4ring' not in symbols
           assert "neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true};" in m
           assert "r.reuse=reuse_next_" not in m
           # Negative fixtures retain the previous protection and reject an
@@ -909,6 +915,22 @@ jobs:
           docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4c2_f6_f2":/sdk:ro -v "$PWD/evidence/trace_producer":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/trace_gate.py linked' | tee evidence/F6-F2_linked.log
       - name: Actual linked M0 budget (read-only)
         run: python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/F7_linked_budget.json mayhem/build/firmware/application/application.map
+      - name: F7 linked DSP instruction evidence
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/mayhem":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'arm-none-eabi-objdump -d -C /havoc/build/firmware/baseband/baseband_neptun_memory.elf' > evidence/F7_M4_disassembly.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          data=Path("evidence/F7_M4_disassembly.txt").read_text()
+          groups=re.split(r"(?m)^(?=[0-9a-fA-F]+ <)",data)
+          load="\n".join(g for g in groups if "neptun_target::load_weighted" in g.split("\n",1)[0] or "spec_an::dsp::bit_reverse" in g.split("\n",1)[0])
+          fft="\n".join(g for g in groups if "neptun_target::fft_qualified" in g.split("\n",1)[0] or "spec_an::dsp::fft(" in g.split("\n",1)[0])
+          assert load and re.search(r"\brbit\b",load), "F7 linked weighted load lacks RBIT"
+          assert fft and re.search(r"\bv(?:mul|add|sub|mla|mls|fma|fms)\.f32\b",fft), "F7 linked FFT lacks FPU arithmetic"
+          Path("evidence/F7_DSP_instructions.txt").write_text(load+"\n"+fft)
+          print("F7 LINKED RBIT AND FPU PASS")
+          PY
       - name: Full firmware and reference M4 QA
         id: stock_qa
         if: ${{ success() && steps.arm_build.conclusion == 'success' }}
@@ -968,7 +990,7 @@ jobs:
           for n in measurement.hpp range_export.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
-          for n in rx_ring_f5_f4.hpp scan_session_f5_f3.hpp rx_stream_f5.hpp proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp channel_config.hpp plot_columns.hpp csv_view.hpp csv_wire.hpp csv_service.hpp; do
+          for n in rx_ring_f5_f4.hpp scan_session_f5_f3.hpp rx_stream_f5.hpp rx_finite_f7.hpp proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp channel_config.hpp plot_columns.hpp csv_view.hpp csv_wire.hpp csv_service.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/baseband/$n
           done
           cmp neptun_hackrf_sdk/a05_spectrum_f6/windowed_spectrum_f6.hpp mayhem/firmware/baseband/windowed_spectrum.hpp
