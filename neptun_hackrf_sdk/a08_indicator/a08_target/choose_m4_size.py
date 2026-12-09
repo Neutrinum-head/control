@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Bounded source-local NIN1 size trials, actual linked images only."""
-import hashlib,json,shlex,subprocess,sys
+"""NIN1-only SDK object-library optimization; preserve every other target."""
+import hashlib,json,shlex,struct,subprocess,sys
 from pathlib import Path
 sys.path.insert(0,"/sdk/p06e4a")
 import validate_m4_baseline as m4
@@ -8,70 +8,190 @@ root=Path("/havoc")
 ev=Path("/evidence")
 p=root/"firmware/baseband/CMakeLists.txt"
 original=p.read_text()
-anchor='set(MODE_FLAGS "-Os -fno-ipa-cp -fno-ipa-sra -fno-partial-inlining -I/core_pin -I/sdk/p07a")'
+anchor="DeclareTargets(NIN1 neptun_indicator)"
 assert original.count(anchor)==1
 db=root/"build/compile_commands.json"
 elf=root/"build/firmware/baseband/baseband_neptun_indicator.elf"
 blob=elf.with_name("NIN1.bin")
+stock_dir="CMakeFiles/baseband_shared.dir/"
+private_dir="CMakeFiles/neptun_indicator_shared.dir/"
+nin_dir="CMakeFiles/baseband_neptun_indicator.elf.dir/"
 def command(row):
     return row.get("arguments") or shlex.split(row["command"])
+def is_private(row):
+    return any(private_dir in x for x in command(row))
+def is_shared(row):
+    return any(stock_dir in x for x in command(row))
 def inventory():
     rows=json.loads(db.read_text())
-    target=[r for r in rows if r["file"].endswith("/baseband/proc_neptun_indicator.cpp")]
-    assert len(target)==1
-    others=sorted(json.dumps(r,sort_keys=True) for r in rows if r not in target)
-    return command(target[0]),others
-base_cmd,others=inventory()
-assert "-Os" in base_cmd and "-mcpu=cortex-m4" in base_cmd and "-mfloat-abi=hard" in base_cmd
-assert not any(x.startswith("-flto") or x=="-ffast-math" for x in base_cmd)
-def configure(flags):
-    chosen=anchor[:-2]+(" "+" ".join(flags) if flags else "")+'")'
-    wanted=original.replace(anchor,chosen)
+    private=[r for r in rows if is_private(r)]
+    stock=[r for r in rows if not is_private(r)]
+    return stock,private
+base_rows,private=inventory()
+assert not private
+base_stock=sorted(json.dumps(r,sort_keys=True) for r in base_rows)
+shared={r["file"]:command(r) for r in base_rows if is_shared(r)}
+assert shared and len(shared)==sum(is_shared(r) for r in base_rows)
+nin=[command(r) for r in base_rows if r["file"].endswith("/baseband/proc_neptun_indicator.cpp")]
+assert len(nin)==1 and "-Os" in nin[0] and "-mcpu=cortex-m4" in nin[0] and "-mfloat-abi=hard" in nin[0]
+assert not any(x.startswith("-flto") or x=="-ffast-math" for x in nin[0])
+def links():
+    return {str(q.relative_to(root/"build")):q.read_text() for q in (root/"build").rglob("link.txt")}
+base_links=links()
+link_keys=[k for k in base_links if nin_dir in k]
+assert len(link_keys)==1,"NIN1 link command must be independently auditable"
+link_key=link_keys[0]
+def inserted_only(old,new,allowed):
+    # Preserve order of all original arguments and allow only specified
+    # additions, including when an existing option appears more than once.
+    j=0
+    for x in new:
+        if j<len(old) and x==old[j]: j+=1
+        elif x not in allowed: return False
+    return j==len(old)
+def configure(flags,link_flags):
+    if not flags:
+        wanted=original
+    else:
+        # Clone the exact SDK shared source list, in the same directory,
+        # without editing any source file or changing the original library.
+        # Only the new NIN1 target consumes the private object library.
+        block="""
+get_target_property(NEPTUN_NIN1_SHARED_SOURCES baseband_shared SOURCES)
+add_library(neptun_indicator_shared OBJECT ${NEPTUN_NIN1_SHARED_SOURCES})
+get_target_property(NEPTUN_NIN1_SOURCES baseband_neptun_indicator.elf SOURCES)
+set(NEPTUN_NIN1_REPLACED)
+set(NEPTUN_NIN1_COUNT 0)
+foreach(NEPTUN_NIN1_SOURCE IN LISTS NEPTUN_NIN1_SOURCES)
+    if(NEPTUN_NIN1_SOURCE STREQUAL "$<TARGET_OBJECTS:baseband_shared>")
+        list(APPEND NEPTUN_NIN1_REPLACED "$<TARGET_OBJECTS:neptun_indicator_shared>")
+        math(EXPR NEPTUN_NIN1_COUNT "${NEPTUN_NIN1_COUNT}+1")
+    else()
+        list(APPEND NEPTUN_NIN1_REPLACED "${NEPTUN_NIN1_SOURCE}")
+    endif()
+endforeach()
+if(NOT NEPTUN_NIN1_COUNT EQUAL 1)
+    message(FATAL_ERROR "NIN1 shared-object source identity")
+endif()
+set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN1_REPLACED}")
+"""
+        for flag in flags:
+            block+='target_compile_options(neptun_indicator_shared PRIVATE "$<$<COMPILE_LANGUAGE:C>:'+flag+'>" "$<$<COMPILE_LANGUAGE:CXX>:'+flag+'>")\n'
+        if link_flags:
+            block+="target_link_libraries(baseband_neptun_indicator.elf "+" ".join(link_flags)+")\n"
+        wanted=original.replace(anchor,anchor+"\n"+block)
     if p.read_text()!=wanted:
         p.write_text(wanted)
         subprocess.run(["cmake","-S",".","-B","build","-DBOARD=PRALINE","-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"],cwd=root,check=True,stdout=subprocess.DEVNULL)
-    cmd,rest=inventory()
-    assert rest==others,"non-target compile command changed"
-    assert [f for f in cmd if f not in flags]==base_cmd and all(cmd.count(f)==1 for f in flags),"unexpected NIN1 compiler flags"
+    stock,private=inventory()
+    assert sorted(json.dumps(r,sort_keys=True) for r in stock)==base_stock,"original compiler commands changed"
+    if flags:
+        assert len(private)==len(shared) and {r["file"] for r in private}==set(shared),"private SDK source inventory differs"
+        for r in private:
+            old=shared[r["file"]]
+            cmd=command(r)
+            normalized=[x.replace(private_dir,stock_dir) for x in cmd]
+            # The assembly startup and IRQ routines retain exact flags.
+            if Path(r["file"]).suffix.lower() in (".s",".asm"):
+                assert normalized==old,"assembly command changed"
+            else:
+                assert inserted_only(old,normalized,set(flags)),"private compiler flags escaped scope"
+                for f in flags:
+                    assert normalized.count(f)==old.count(f)+1,(r["file"],f)
+                opt=[f for f in normalized if f in ("-O0","-O1","-O2","-O3","-Os","-Ofast","-Og")]
+                assert opt[-1]==flags[0],(r["file"],opt)
+    else:
+        assert not private
+    current=links()
+    assert {k:v for k,v in current.items() if k!=link_key}=={k:v for k,v in base_links.items() if k!=link_key},"stock link commands changed"
+    old=shlex.split(base_links[link_key])
+    new=shlex.split(current[link_key])
+    if flags:
+        assert any(private_dir in x for x in new) and not any(stock_dir in x for x in new)
+        normalized=[x.replace(private_dir,stock_dir) for x in new]
+        assert inserted_only(old,normalized,set(link_flags)),"unexpected NIN1 link command"
+        for f in link_flags:
+            assert normalized.count(f)==old.count(f)+1
+    else:
+        assert old==new
+def vector_identity(image):
+    nm=subprocess.check_output(["arm-none-eabi-nm","-S","--defined-only",str(elf)],text=True)
+    symbols={}
+    vector_size=0
+    for line in nm.splitlines():
+        f=line.split()
+        if len(f)<3: continue
+        try: addr=int(f[0],16)
+        except ValueError: continue
+        if f[-1]=="_vectors":
+            assert len(f)>=4 and addr==0
+            vector_size=int(f[1],16)
+        if f[-2] in ("T","t","W","w"):
+            symbols.setdefault(addr&~1,set()).add(f[-1])
+    assert vector_size>=8 and vector_size%4==0 and vector_size<=len(image)
+    words=struct.unpack_from("<"+"I"*(vector_size//4),image)
+    entries=[]
+    for address in words[1:]:
+        if address:
+            assert address&1 and (address&~1)<len(image),"invalid vector target"
+            entries.append(sorted(symbols.get(address&~1,())))
+            assert entries[-1],"vector target not symbolized"
+        else: entries.append([])
+    return {"stack":words[0],"handlers":entries}
 def build(log):
     with log.open("w") as f:
         result=subprocess.run(["cmake","--build","build","--target","baseband_neptun_indicator.elf","--","-j2"],cwd=root,stdout=f,stderr=subprocess.STDOUT)
     if result.returncode:
-        raise RuntimeError("NIN1 link failed: "+log.read_text(errors="replace")[-5000:])
+        raise RuntimeError("NIN1 link failed: "+log.read_text(errors="replace")[-4000:])
     subprocess.run(["arm-none-eabi-objcopy","-O","binary",str(elf),str(blob)],check=True)
     image,_=m4.inspect_elf(elf.read_bytes())
     assert image==blob.read_bytes(),"ELF reconstruction mismatch"
     sym=m4.read_symbols(subprocess.check_output(["arm-none-eabi-readelf","-sW",str(elf)],text=True))
     heap,static=m4.layout(sym)
-    return {"bytes":len(image),"sha256":hashlib.sha256(image).hexdigest(),"heap":heap,"static":static}
-# Only size/inlining/alignment policy; no math, ABI, LTO or safety
-# settings changed. All candidates reuse pinned SDK and existing toolchain.
-variants=[(),("-falign-functions=2",),
-          ("-falign-functions=2","-fno-inline-functions-called-once"),
-          ("-falign-functions=2","-fno-inline-small-functions"),
-          ("-falign-functions=2","-fno-inline-functions-called-once","-fno-inline-small-functions"),
-          ("-falign-functions=2","-fno-inline-functions","-fno-inline-functions-called-once","-fno-inline-small-functions")]
+    vectors=vector_identity(image)
+    return {"bytes":len(image),"sha256":hashlib.sha256(image).hexdigest(),"heap":heap,"static":static,"vectors":vectors}
+def same_vectors(a,b):
+    if a["stack"]!=b["stack"] or len(a["handlers"])!=len(b["handlers"]):return False
+    return all((not x and not y) or bool(set(x)&set(y)) for x,y in zip(a["handlers"],b["handlers"]))
+# Native DSP TU, HAL sources, original shared object target and every stock
+# image remain exactly unchanged. Only the private SDK library varies.
+# LTO consumes its own C/C++ objects; the original NIN1 TU remains machine
+# code. The linker plugin supports mixing the two (GCC 9.2 manual).
+variants=[
+    ("baseline",(),()),
+    ("private_shared_size",("-Os","-falign-functions=2"),()),
+    ("private_shared_lto_speed",("-O3","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-O3","-Werror=lto-type-mismatch")),
+    ("private_shared_lto_size",("-Os","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-Os","-Werror=lto-type-mismatch"))
+]
+# -O3 is already in the original stock command. Use a separate explicit
+# final -O3 for the private variant, verified by count and last position.
 rows=[];best=None;baseline=None
 try:
-    for i,flags in enumerate(variants):
-        configure(flags)
-        rec=build(ev/("m4_size_trial_%d.log"%i))
-        rec["flags"]=list(flags)
-        if i==0: baseline=rec
+    for i,(name,flags,link_flags) in enumerate(variants):
+        # Scope mismatch is fatal, not a candidate size failure.
+        configure(flags,link_flags)
+        try:
+            rec=build(ev/("m4_size_trial_%d.log"%i))
+        except (RuntimeError,ValueError,AssertionError,subprocess.CalledProcessError) as exc:
+            if i==0:raise
+            rec={"name":name,"flags":list(flags),"link_flags":list(link_flags),"eligible":False,"reason":str(exc)}
+            rows.append(rec);print("A09_M4_SDK_TRIAL_REJECTED",json.dumps(rec),flush=True)
+            continue
+        rec.update(name=name,flags=list(flags),link_flags=list(link_flags))
+        if i==0:baseline=rec
         assert baseline is not None
-        rec["eligible"]=rec["heap"]>=baseline["heap"] and rec["static"]<=baseline["static"]
+        rec["eligible"]=rec["heap"]>=baseline["heap"] and rec["static"]<=baseline["static"] and same_vectors(baseline["vectors"],rec["vectors"])
         rows.append(rec)
-        print("A09_M4_SIZE_TRIAL",json.dumps(rec),flush=True)
-        if rec["eligible"] and (best is None or rec["bytes"]<best["bytes"]): best=rec
+        print("A09_M4_SDK_TRIAL",json.dumps({k:v for k,v in rec.items() if k!="vectors"}),flush=True)
+        if rec["eligible"] and (best is None or rec["bytes"]<best["bytes"]):best=rec
     assert best is not None
-    configure(tuple(best["flags"]))
+    configure(tuple(best["flags"]),tuple(best["link_flags"]))
     final=build(ev/"m4_size_selected.log")
-    assert all(final[k]==best[k] for k in ("bytes","sha256","heap","static")),"selected link not reproducible"
+    assert all(final[k]==best[k] for k in ("bytes","sha256","heap","static","vectors")),"selected SDK link not reproducible"
     report={"baseline":baseline,"trials":rows,"selected":best,"saved_bytes":baseline["bytes"]-final["bytes"],
-            "scope":"NIN1 source-local only; existing P0/P1/P2/P3 qualification unchanged"}
+            "scope":"NIN1 private SDK objects only; stock commands, native DSP TU, physical budget and P0/P1/P2/P3 unchanged; HW timing not tested"}
     (ev/"m4_size_trials.json").write_text(json.dumps(report,indent=2)+"\n")
-    print("A09_M4_SIZE_SELECTED",json.dumps(report),flush=True)
+    print("A09_M4_SIZE_SELECTED",json.dumps({"saved_bytes":report["saved_bytes"],"scope":report["scope"],"selected":{k:v for k,v in best.items() if k!="vectors"}}),flush=True)
 except BaseException:
-    # Restore generated SDK source before propagating the failure.
     p.write_text(original)
     raise
