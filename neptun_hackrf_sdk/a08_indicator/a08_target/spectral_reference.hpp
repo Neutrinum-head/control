@@ -24,18 +24,23 @@ inline bool select(uint32_t rate,uint32_t usable,int32_t channel_lo,int32_t chan
     // The entire admissible bin interval is symmetric about DC.
     const int32_t limit=(edge-step)/step;
     if(edge<step)return false;
-    unsigned l=0,r=0;
-    for(int32_t k=limit;k>=-limit&&l<an::cells;--k){
-        if(k*step<=left_edge&&(k< -2||k>2)){
-            out.left[l]=uint8_t(k+128);out.lm|=uint8_t(1u<<l++);
+    // Reflect the right side around DC, use the same floor and
+    // descending-bin loop on both sides. Jump directly to the nearest
+    // eligible bin, not a search over 256 possible coordinates.
+    for(unsigned side=0;side<2;++side){
+        const int32_t boundary=side?-right_edge:left_edge;
+        int32_t k=boundary>=0?boundary/step:-((-boundary+step-1)/step);
+        if(k>limit)k=limit;
+        auto* bins=side?out.right:out.left;
+        unsigned n=0;
+        while(k>=-limit&&n<an::cells){
+            if(k>=-2&&k<=2){k=-3;continue;}
+            bins[n++]=uint8_t(128+(side?-k:k));
+            --k;
         }
+        (side?out.rm:out.lm)=uint8_t((1u<<n)-1u);
     }
-    for(int32_t k=-limit;k<=limit&&r<an::cells;++k){
-        if(k*step>=right_edge&&(k< -2||k>2)){
-            out.right[r]=uint8_t(k+128);out.rm|=uint8_t(1u<<r++);
-        }
-    }
-    return l>=3&&r>=3;
+    return out.lm>=7&&out.rm>=7;
 }
 // Spectral-only candidate: quantize to the existing 0.1 dB cell format.
 // Guard the range endpoints and half-integer rounding boundaries with

@@ -27,7 +27,7 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
           if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp ]; then echo PLAN_ONLY; exit 0; fi
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
-          python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py neptun_hackrf_sdk/a08_indicator/a08_target/pro_p3_qualify.py neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
+          python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/choose_m4_size.py neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py neptun_hackrf_sdk/a08_indicator/a08_target/pro_p3_qualify.py neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest
           mkdir -p /tmp/a08-core-pin
           for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp mayhem_ipc_adapter.hpp test_transaction.cpp; do
@@ -136,7 +136,7 @@ jobs:
       - name: PRO P0 independent NIN1 link and physical budget evidence
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake --build build --target baseband_neptun_indicator.elf -- -j2 && arm-none-eabi-objcopy -O binary build/firmware/baseband/baseband_neptun_indicator.elf build/firmware/baseband/NIN1.bin'
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/choose_m4_size.py'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
           python3 - <<'PY'
           import hashlib, json

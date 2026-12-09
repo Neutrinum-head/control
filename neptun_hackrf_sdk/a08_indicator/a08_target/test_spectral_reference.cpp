@@ -62,7 +62,25 @@ int main(){
             ++selection_checks;
         }
     }
-    std::printf("A09_BIN_SELECTION_EXACT_HOST_PASS cases=%u\n",selection_checks);
+    // Exhaust bin-edge/guard/DC decisions including odd usable
+    // bandwidths. Compare complete selection, not just status.
+    unsigned edge_checks=0;
+    for(uint32_t rate:{5000000u,10000000u,20000000u}){
+        for(int edge=-128;edge<=128;++edge){
+            for(int delta:{-1,0,1}){
+                const int32_t lo=int32_t(int64_t(edge)*rate/256)+delta;
+                const int32_t hi=lo+int32_t(rate/128);
+                for(uint32_t usable:{rate/4-1,rate/4,rate/2,rate-1,rate}){
+                    sr::Selection old{},now{};
+                    assert(select_reference(rate,usable,lo,hi,old)==sr::select(rate,usable,lo,hi,now));
+                    assert(old.lm==now.lm&&old.rm==now.rm);
+                    for(unsigned i=0;i<an::cells;++i)assert(old.left[i]==now.left[i]&&old.right[i]==now.right[i]);
+                    ++edge_checks;
+                }
+            }
+        }
+    }
+    std::printf("A09_BIN_SELECTION_EXACT_HOST_PASS cases=%u edges=%u\n",selection_checks,edge_checks);
     sr::Selection s{};
     assert(sr::select(20000000,10000000,-1000000,1000000,s));
     assert(s.lm==255&&s.rm==255);
