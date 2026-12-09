@@ -49,8 +49,9 @@ def run(limit):
     for name in ("abi_common","abi_candidate"):
         (ev/name).mkdir(exist_ok=True)
     sdk=pathlib.Path("neptun_hackrf_sdk").resolve()
-    docker("python3 /sdk/abi_probe.py",("-v",str(sdk/"p06e4b")+":/sdk:ro",
-           "-v",str((ev/"abi_common").resolve())+":/evidence"))
+    docker("python3 /sdk/a08_indicator/a08_target/common_abi.py",
+           ("-v",str(sdk/"p06e4b")+":/abi_sdk:ro","-v",str(sdk)+":/sdk:ro",
+            "-v",str((ev/"abi_common").resolve())+":/evidence"))
     docker("python3 /sdk/a08_indicator/a08_target/candidate_abi.py",
            ("-v",str(sdk/"p06e4b")+":/abi_sdk:ro","-v",str(sdk)+":/sdk:ro",
             "-v","/tmp/a08-core-pin:/core_pin:ro","-v",str((ev/"abi_candidate").resolve())+":/evidence"))

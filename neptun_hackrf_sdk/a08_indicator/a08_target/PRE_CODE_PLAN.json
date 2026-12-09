@@ -308,6 +308,10 @@
     {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_spectral_reference.cpp",
       "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/common_abi.py",
+      "reference": null
     }
   ],
   "reviews": {
