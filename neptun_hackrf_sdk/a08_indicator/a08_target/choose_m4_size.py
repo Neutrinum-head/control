@@ -82,13 +82,25 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
         if link_flags:
             block+="target_link_libraries(baseband_neptun_indicator.elf "+" ".join(link_flags)+")\n"
         if native_flags:
-            block+="target_compile_options(baseband_neptun_indicator.elf PRIVATE "+" ".join(native_flags)+")\n"
+            # DeclareTargets also compiles HALSRC and PLATFORMSRC. Target-
+            # wide options leak into those TUs; use the unique NIN1 source.
+            # APPEND preserves the original source COMPILE_FLAGS (-Os).
+            block+="set_property(SOURCE proc_neptun_indicator.cpp APPEND PROPERTY COMPILE_OPTIONS "+" ".join(native_flags)+")\n"
         wanted=original.replace(anchor,anchor+"\n"+block)
     if p.read_text()!=wanted:
         p.write_text(wanted)
         subprocess.run(["cmake","-S",".","-B","build","-DBOARD=PRALINE","-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"],cwd=root,check=True,stdout=subprocess.DEVNULL)
     stock,private=inventory()
-    assert sorted(json.dumps(r,sort_keys=True) for r in stock if not is_nin(r))==base_stock,"original compiler commands changed"
+    actual_stock=sorted(json.dumps(r,sort_keys=True) for r in stock if not is_nin(r))
+    if actual_stock!=base_stock:
+        # Keep the failure fatal; preserve exact changed commands for diagnosis.
+        from collections import Counter
+        expected,actual=Counter(base_stock),Counter(actual_stock)
+        (ev/"m4_scope_mismatch.json").write_text(json.dumps({
+            "missing":list((expected-actual).elements()),
+            "added":list((actual-expected).elements()),
+            "native_flags":list(native_flags)},indent=2)+"\n")
+    assert actual_stock==base_stock,"original compiler commands changed"
     current_nin=[command(r) for r in stock if is_nin(r)]
     assert len(current_nin)==1
     assert inserted_only(nin[0],current_nin[0],set(native_flags)),"unexpected NIN1 compiler command"
