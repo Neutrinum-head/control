@@ -211,6 +211,34 @@ int main(){
     assert(bt::pulse_decay(std::numeric_limits<double>::infinity())==0);
     std::printf("A08_PULSE_DECAY_REFERENCE_PASS abs=%.9g rel=%.9g\n",max_abs,max_rel);
     namespace cm=compact_math;
+#if defined(NEPTUN_A09_EXPONENT_BITS)
+    assert(cm::bits(1.4142135623730950488)==0x3ff6a09e667f3bcdULL);
+    auto check_mantissa=[](uint64_t u){
+        int a=0,b=0;
+        double reference=cm::number((u&0x000fffffffffffffULL)|0x3ff0000000000000ULL);
+        if(reference>1.4142135623730950488){reference*=0.5;++a;}
+        assert(cm::bits(reference)==cm::bits(cm::normalized_mantissa(u,b))&&a==b);
+    };
+    uint64_t bit_rng=0x583587;
+    for(unsigned i=0;i<1048576;++i){
+        bit_rng=bit_rng*6364136223846793005ULL+1;
+        check_mantissa(bit_rng);
+        const double y=cm::number((bit_rng&0x000fffffffffffffULL)|
+            ((bit_rng&1)?0x3ff0000000000000ULL:0x3fe0000000000000ULL));
+        const int k=int((bit_rng>>40)%2046)-1022;
+        assert(cm::bits(cm::scale_normal(y,k))==cm::bits(y*cm::pow2(k)));
+    }
+    const uint64_t boundary[]={0x3fe0000000000000ULL,0x3fefffffffffffffULL,
+        0x3ff0000000000000ULL,0x3ff6a09e667f3bccULL,0x3ff6a09e667f3bcdULL,
+        0x3ff6a09e667f3bceULL,0x3fffffffffffffffULL};
+    for(uint64_t u:boundary){
+        check_mantissa(u);
+        for(int k=-1022;k<=1023;++k)
+            assert(cm::bits(cm::scale_normal(cm::number(u),k))==
+                   cm::bits(cm::number(u)*cm::pow2(k)));
+    }
+    std::puts("A09_EXPONENT_BITS_EXACT_HOST_PASS random_pairs=1048576 boundary_scales=14322");
+#endif
     double err_log=0,err_exp=0;
     for(int e=-1074;e<=1023;++e){
         const double x=std::ldexp(1.0,e);

@@ -3,11 +3,6 @@
 #include "../a08_4c_f1/compact_numeric.hpp"
 namespace neptun_indicator::local_format {
 namespace pv=neptun_indicator::presentation;
-// Exact floor(n/10) on the complete uint16_t domain. 10*52429=2^19+2.
-// Error < 1/10 because 2*n < 2^19. The product fits uint32_t.
-// Use the quotient for both digit and remainder; no division/LUT.
-static_assert(52429u<=UINT32_MAX/UINT16_MAX && 2u*UINT16_MAX<(1u<<19),"decimal reciprocal domain");
-inline constexpr uint32_t div10_u16(uint16_t n){return (uint32_t(n)*52429u)>>19;}
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
@@ -43,14 +38,10 @@ inline void decimal(pv::Db10 code,char (&out)[8]){
     }
     int32_t n=code;unsigned k=0;
     if(n<0){out[k++]='-';n=-n;}
-    uint32_t whole=div10_u16(uint16_t(n));
-    const char fraction=char('0'+uint32_t(n)-whole*10u);
+    uint32_t whole=uint32_t(n)/10u;
     char reversed[4];unsigned digits=0;
-    do {
-        const uint32_t q=div10_u16(uint16_t(whole));
-        reversed[digits++]=char('0'+whole-q*10u);whole=q;
-    }while(whole);
+    do {reversed[digits++]=char('0'+whole%10u);whole/=10u;}while(whole);
     while(digits)out[k++]=reversed[--digits];
-    out[k++]='.';out[k++]=fraction;
+    out[k++]='.';out[k++]=char('0'+uint32_t(n)%10u);
 }
 }

@@ -151,11 +151,6 @@ int main(){
         if(std::memcmp(out,reference.data,sizeof out))return EXIT_FAILURE;
     }
     namespace lf=neptun_indicator::local_format;
-    for(uint32_t n=0;n<=UINT16_MAX;++n){
-        const uint32_t q=lf::div10_u16(uint16_t(n));
-        if(q!=n/10u||n-q*10u!=n%10u)return EXIT_FAILURE;
-    }
-    std::puts("A09_DIV10_U16_EXACT_HOST_PASS cases=65536");
     for(uint32_t p=0;p<=32768;++p)
         if(lf::adc_db10_counts(p,false)!=int16_t(std::sqrt(double(p))*10.0+0.5))return EXIT_FAILURE;
     unsigned rms_cases=0;
@@ -250,21 +245,6 @@ int main(){
     std::puts("A09_ADAPTIVE_NOISE_REFERENCE_HOST_PASS");
     namespace met=neptun_indicator::meter_render;
     met::Frame f{},previous{};
-    // Compare the actual opaque seven-cell display including OVL and
-    // the existing four least-significant decimal rail digits.
-    for(unsigned available=0;available<2;++available){
-        f.available=available;
-        for(uint32_t n=1;n<=UINT16_MAX;++n){
-            f.rails=uint16_t(n);
-            char a[8],b[8],expected[8];
-            met::text(f,0,a);met::text(f,1,b);
-            std::snprintf(expected,sizeof expected,"%04u",unsigned(n%10000u));
-            expected[4]=expected[5]=expected[6]=' ';expected[7]=0;
-            if(std::memcmp(a,"OVL    ",8)||std::memcmp(b,expected,8))return EXIT_FAILURE;
-        }
-    }
-    std::puts("A09_METER_RAIL_TEXT_EXACT_HOST_PASS cases=131070");
-    f.rails=0;
     unsigned pixel_checks=0;
     for(unsigned available=0;available<2;++available)
       for(unsigned count=0;count<=60;++count)

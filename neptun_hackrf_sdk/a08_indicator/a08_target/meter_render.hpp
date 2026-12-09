@@ -33,10 +33,7 @@ inline void text(const Frame& f,unsigned j,char (&out)[8]){
         if(!j){out[0]='O';out[1]='V';out[2]='L';out[3]=0;}
         else{
             unsigned n=f.rails;
-            for(unsigned i=4;i;){
-                const uint32_t q=local_format::div10_u16(uint16_t(n));
-                out[--i]=char('0'+n-q*10u);n=q;
-            }
+            for(unsigned i=4;i;){out[--i]=char('0'+n%10);n/=10;}
             out[4]=0;
         }
     }

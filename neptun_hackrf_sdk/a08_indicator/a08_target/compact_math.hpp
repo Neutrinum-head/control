@@ -17,6 +17,27 @@ static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559,"binary6
 inline uint64_t bits(double x){uint64_t u;std::memcpy(&u,&x,8);return u;}
 inline double number(uint64_t u){double x;std::memcpy(&x,&u,8);return x;}
 inline double pow2(int k){return number(uint64_t(k+1023)<<52);}
+#if defined(NEPTUN_A09_EXPONENT_BITS)
+// Exactly scale a normal binary64 value by a power of two when the
+// result remains normal. Keep original rounding path for subnormal,
+// overflow and special values; k belongs to the normal pow2 domain.
+inline double scale_normal(double y,int k){
+    const uint64_t u=bits(y);
+    const int e=int((u>>52)&2047);
+    const int target=e+k;
+    if(e>0&&e<2047&&target>0&&target<2047)
+        return number((u&0x800fffffffffffffULL)|(uint64_t(target)<<52));
+    return y*pow2(k);
+}
+// The input mantissa is first made positive and normal in [1,2).
+// 0x3ff6a09e667f3bcd is the original binary64 sqrt(2) threshold.
+// Halving a normal [1,2) mantissa changes only its exponent.
+inline double normalized_mantissa(uint64_t u,int& e){
+    uint64_t m=(u&0x000fffffffffffffULL)|0x3ff0000000000000ULL;
+    if(m>0x3ff6a09e667f3bcdULL){m-=uint64_t(1)<<52;++e;}
+    return number(m);
+}
+#endif
 // Preserve the binary64 Horner order, including the innermost sum.
 // One loop replaces two unrolled polynomial bodies on Cortex-M4.
 NEPTUN_MATH_SHARED inline double horner(double x,double tail,const double* coefficients,unsigned count){
@@ -39,7 +60,11 @@ NEPTUN_MATH_SHARED inline double exp(double x){
     const double y=1+exp_tail(r);
     if(k>1023)return (y*2)*pow2(1023);
     if(k< -1022)return (y*pow2(k+54))*0x1p-54;
+#if defined(NEPTUN_A09_EXPONENT_BITS)
+    return scale_normal(y,k);
+#else
     return y*pow2(k);
+#endif
 }
 NEPTUN_MATH_SHARED inline double expm1(double x){
     if(x>=-0.34657359027997265&&x<=0.34657359027997265)return exp_tail(x);
@@ -51,8 +76,12 @@ NEPTUN_MATH_SHARED inline double log(double x){
     if(!std::isfinite(x))return x;
     uint64_t u=bits(x);int e=int((u>>52)&2047)-1023;
     if(e==-1023){u=bits(x*0x1p54);e=int((u>>52)&2047)-1023-54;}
+#if defined(NEPTUN_A09_EXPONENT_BITS)
+    const double m=normalized_mantissa(u,e);
+#else
     double m=number((u&0x000fffffffffffffULL)|0x3ff0000000000000ULL);
     if(m>1.4142135623730950488){m*=0.5;++e;}
+#endif
     const double t=(m-1)/(m+1),z=t*t;
     static constexpr double coefficients[]={1.0/13,1.0/11,1.0/9,1.0/7,1.0/5,1.0/3,1.0};
     const double y=2*t*horner(z,1.0/15+z/17,coefficients,sizeof coefficients/sizeof *coefficients);

@@ -112,7 +112,8 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
     allowed_native={"-Wdouble-promotion","-Wno-error=double-promotion",
                     "-DNEPTUN_A09_ADAPTIVE=1","-DNEPTUN_A09_SIMD=1",
                     "-flto","-fno-inline-functions-called-once",
-                    "-DNEPTUN_A09_STRUCTURAL=1","-DNEPTUN_A09_OUTLINE=1","-DNEPTUN_A09_SHARED=1"}
+                    "-DNEPTUN_A09_STRUCTURAL=1","-DNEPTUN_A09_OUTLINE=1","-DNEPTUN_A09_SHARED=1",
+                    "-DNEPTUN_A09_EXPONENT_BITS=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -268,6 +269,10 @@ for suffix,extra in (
     ("structural_outline",("-DNEPTUN_A09_STRUCTURAL=1","-DNEPTUN_A09_OUTLINE=1")),
     ("structural_shared",("-DNEPTUN_A09_STRUCTURAL=1","-DNEPTUN_A09_SHARED=1"))):
     variants.append(("private_shared_lto_size_"+suffix,size_flags,size_link,audit+("-flto",)+extra))
+# Exact binary64 exponent/mantissa arithmetic, native-only. Retain the
+# entire previous trial inventory so #587 numeric behavior remains a candidate.
+variants.append(("private_shared_lto_size_exponent_bits",size_flags,size_link,
+                 audit+("-flto","-DNEPTUN_A09_EXPONENT_BITS=1")))
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
 rows=[];best=None;baseline=None
