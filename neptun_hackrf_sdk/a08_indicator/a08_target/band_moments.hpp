@@ -82,6 +82,26 @@ inline float prewarp(float x){
     const float cs=1.0f+z*(-1.0f/2+z*(1.0f/24+z*(-1.0f/720+z*(1.0f/40320-z/3628800))));
     return sn/cs;
 }
+// Digital response evaluated from the actual rounded Section coefficients.
+// c=cos(omega). Squared denominator uses the real and imaginary parts
+// after multiplication by exp(j*omega); no complex temporaries.
+inline double section_power(const Section& s,double c){
+    const double a=double(s.a1)+(1.0+double(s.a2))*c;
+    const double z=1.0-double(s.a2);
+    const double numerator=2.0*double(s.b)*(1.0+c);
+    return numerator*numerator/(a*a+z*z*(1.0-c*c));
+}
+inline double digital_response_power(const Workspace& ws,uint32_t input_rate,bool decimate,double f){
+    const double w=6.2831853071795864769*f/input_rate;
+    double fir=1;
+    if(decimate){
+        fir=16384;
+        for(unsigned k=0;k<8;++k)fir+=2.0*fir_decimate2::side[k]*std::cos(w*(2*k+1));
+        fir/=32768;
+    }
+    const double c=std::cos(decimate?2*w:w);
+    return fir*fir*section_power(ws.first,c)*section_power(ws.second,c);
+}
 template<class Reader,class Block=bm::Block>
 bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false){
     if(rail_count)*rail_count=0;

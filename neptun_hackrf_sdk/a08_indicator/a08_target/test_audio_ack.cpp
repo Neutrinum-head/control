@@ -63,11 +63,16 @@ int main(){
     assert(!a::tone_ready(shared,sizeof shared,client.identity()));
     assert(client.submit(request)&&producer.accept(got));
     id=client.identity();r.sequence=4;assert(producer.complete(Status::Complete,&r,true));
-    raw.rails=0;assert(d::publish(shared,sizeof shared,id,raw));
+    raw.rails=0;
+    raw.noise_candidate=d::candidate(-1100);
+    assert(raw.noise_candidate&&d::candidate_valid(raw.noise_candidate));
+    assert(!d::candidate(-2001)&&!d::candidate(101)&&!d::candidate_valid(0x20000));
+    assert(d::publish(shared,sizeof shared,id,raw));
     assert(d::collect(shared,sizeof shared,id,got_diag)&&a::tone_ready(shared,sizeof shared,id));
     assert(!a::collect_measurement(shared,sizeof shared,id,10000000,retired_diag)&&retired_diag.rate==raw.rate);
     assert(retired_diag.sum_i==raw.sum_i&&retired_diag.sum_q==raw.sum_q&&retired_diag.sum_power==raw.sum_power&&
         retired_diag.peak_power==raw.peak_power&&retired_diag.rails==raw.rails&&retired_diag.capture_ms==raw.capture_ms&&retired_diag.dsp_ms==raw.dsp_ms);
+    assert(retired_diag.noise_candidate==raw.noise_candidate);
     assert(!a::collect_measurement(shared,sizeof shared,id,5000000,retired_diag)&&!retired_diag.rate);
     assert(!a::tone_ready(shared,sizeof shared,{id.epoch,id.transaction+1}));
     for(size_t i=0;i<64;++i){shared[256+i]^=1;assert(!a::tone_ready(shared,sizeof shared,id));
@@ -78,7 +83,8 @@ int main(){
     assert(client.submit(request)&&producer.accept(got));
     id=client.identity();assert(!d::collect(shared,sizeof shared,id,got_diag));
     assert(producer.complete(Status::NoData,nullptr,true));
-    raw.rails=17;assert(d::publish(shared,sizeof shared,id,raw));
+    raw.rails=17;assert(!d::publish(shared,sizeof shared,id,raw));
+    raw.noise_candidate=0;assert(d::publish(shared,sizeof shared,id,raw));
     assert(d::collect(shared,sizeof shared,id,got_diag)&&got_diag.rails==17);
     assert(a::collect_measurement(shared,sizeof shared,id,10000000,retired_diag)==17&&retired_diag.rate==10000000);
     for(size_t i=0;i<32;++i){

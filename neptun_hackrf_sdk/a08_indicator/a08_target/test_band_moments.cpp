@@ -341,6 +341,55 @@ int main(){
     uint64_t variance=1;assert(fm::variance_numerator(largest,variance)&&variance==0);
     assert(!fm::merge(largest,largest,largest));
     std::printf("A09_FRACTIONAL_IQ_HOST_PASS checks=%u\n",fractional_checks);
+    // Integrate the ACTUAL rounded coefficient response across the
+    // original sample clock, including FIR alias bands. Independent
+    // impulse-energy oracle includes both decimator input phases.
+    unsigned enbw_checks=0;
+    for(uint32_t rate:{5000000u,10000000u,20000000u}){
+        for(uint32_t width:{(rate+255)/256,rate/100,rate/32,rate/5,rate/2}){
+            for(bool decimate:{false,true}){
+                if(decimate&&!d::can_decimate(width,rate,0))continue;
+                d::Workspace coeff{};
+                bounded::Block dummy{};
+                assert(d::measure(coeff,cw,width,dummy,0,nullptr,rate,nullptr,decimate));
+                const double dc=d::digital_response_power(coeff,rate,decimate,0);
+                assert(dc>0.95&&dc<1.05);
+                constexpr unsigned points=16384;
+                double response=0;
+                for(unsigned j=0;j<points;++j){
+                    const double f=(j+0.5)*double(rate)/(2*points);
+                    response+=d::digital_response_power(coeff,rate,decimate,f);
+                }
+                const double enbw=rate*response/(points*dc);
+                double energy=0;
+                // For decimation, the two input polyphases together
+                // account for all independent input samples.
+                for(unsigned phase=0;phase<(decimate?2u:1u);++phase){
+                    auto w=coeff;w.first.reset();w.second.reset();
+                    for(unsigned j=0;j<8192;++j){
+                        float i=0,q=0;
+                        if(decimate){
+                            const int lag=int(2*j+phase);
+                            if(lag==15)i=0.5f;
+                            else if(lag>=0&&lag<=30&&!(lag&1)){
+                                const unsigned offset=unsigned(std::abs(lag-15));
+                                i=float(fir_decimate2::side[(offset-1)/2])/32768.0f;
+                            }
+                        }else i=j==0?1.0f:0.0f;
+                        w.first.apply(i,q);w.second.apply(i,q);
+                        energy+=double(i)*i;
+                    }
+                }
+                const double oracle=rate*energy/dc;
+                assert(std::isfinite(enbw)&&enbw>0&&enbw<=rate);
+                assert(std::abs(enbw/oracle-1)<0.015);
+                std::printf("A09_DIGITAL_ENBW rate=%u width=%u decimate=%u hz=%.3f impulse=%.3f\n",
+                    rate,width,unsigned(decimate),enbw,oracle);
+                ++enbw_checks;
+            }
+        }
+    }
+    std::printf("A09_DIGITAL_ENBW_HOST_PASS checks=%u\n",enbw_checks);
     std::puts("A08_ADAPTIVE_DECIMATION_HOST_PASS");
     std::puts("A08_LOGICAL_BAND_SLICES_PASS");
     std::puts("A08_BAND_MOMENTS_HOST_PASS");

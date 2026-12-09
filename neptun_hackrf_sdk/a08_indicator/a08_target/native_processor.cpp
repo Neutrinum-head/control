@@ -9,6 +9,8 @@
 #include "audio_ack.hpp"
 #include "gain_reset.hpp"
 #include "band_moments.hpp"
+#include "spectral_reference.hpp"
+#include "../../p07a/native_fft.hpp"
 #include "rx_cycle.hpp"
 #include "rx_mailbox.hpp"
 #include "/core_pin/core_audio/audio_service.hpp"
@@ -25,6 +27,11 @@ namespace diag=neptun_indicator::rf_diag;
 namespace gr=neptun_indicator::gain_reset;
 namespace rc=neptun_indicator::rx_cycle;
 namespace mb=neptun_indicator::rx_mailbox;
+namespace sr=neptun_indicator::spectral_reference;
+namespace an=neptun_indicator::adaptive_noise;
+// One reusable FFT workspace; allocated on demand, never per channel or
+// per DMA block. Candidate only until a measured RF response is provided.
+struct NoiseScratch {neptun_dsp::Block work;neptun_dsp::Power power;};
 // Channel-owned coefficients survive round-robin retuning. Filter delay
 // elements are still cleared on every finite block (no continuity claim).
 struct Channel {
@@ -199,6 +206,24 @@ private:
             const bool ok=neptun_indicator::band_moments::measure(selected->band,[](unsigned i){
                 const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
             },width,one,shift,&rails,rate,&last_diag_,decimate);
+            // Last complete IQ block remains owned by this serialized RX
+            // transaction. No additional RF capture or copied IQ buffer.
+            // The selected nominal region is merely a diagnostic search
+            // region, NOT qualified analog usable bandwidth or ENBW.
+            if(ok&&block+1==bp::blocks(rf)&&selected->state.settings().mode!=ch::Mode::Manual){
+                sr::Selection bins{};
+                const int32_t center=shift>0?int32_t(rate/8):shift<0?-int32_t(rate/8):0;
+                if(sr::select(rate,rate/2,center-int32_t(width/2),center+int32_t((width+1)/2),bins)){
+                    if(!noise_)noise_.reset(new(std::nothrow) NoiseScratch);
+                    if(noise_){
+                        const auto e=sr::measure(noise_->work,noise_->power,bins,rate,true,[](unsigned i){
+                            const auto x=neptun_rx::samples[i];
+                            return neptun_dsp::Complex(float(x.real())*0x1p-7f,float(x.imag())*0x1p-7f);
+                        },neptun_dsp::native_transform,sr::convert_power);
+                        if(e.status==an::Status::Ready)last_diag_.noise_candidate=diag::candidate(e.density);
+                    }
+                }
+            }
             last_diag_.dsp_ms=uint32_t(chTimeNow()-dsp_start);
             diag::retain_capture_peak(last_diag_,capture_peak);
             if(!ok)return bt::Capture::NoData;
@@ -217,6 +242,7 @@ private:
     ipc::IndicatorProducer producer_{wire_};
     std::unique_ptr<Channel[]> states_{};
     diag::Stats last_diag_{};
+    std::unique_ptr<NoiseScratch> noise_{};
     uint64_t epoch_{},profile_{},sequence_{};
     uint32_t count_{},next_{},transaction_{};
     bool owns_{},configured_{},fault_{},audio_clock_{};

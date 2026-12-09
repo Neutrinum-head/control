@@ -201,6 +201,7 @@ int main(){
     std::puts("A09_DIRECTORY_MIGRATION_HOST_PASS");
     // Real Store implementation with injected FatFs failures; no SD device
     // claim. Independent global calibration records, never profile writes.
+    {
     namespace rc=ns::rfcal;
     namespace ro=neptun_indicator::rf_observation;
     ro::Calibration source[3]{
@@ -260,6 +261,7 @@ int main(){
     assert(!too_small.load_calibration(sa,ss)&&sa.count==0&&too_small.recovery_pending());
     assert(!too_small.save_calibration(candidate,scratch_table));
     std::printf("A09_RF_CAL_AB_HOST_PASS cuts=%zu corruptions=%zu contexts=3\n",saved.size(),newest.size());
+    }
     std::puts("A08_F17_TEN_BANKS_GENERAL_RECOVERY_HOST_PASS");
     std::puts("A08_PROFILE_BANKS_HOST_PASS");
     std::printf("A08_NATIVE_STORAGE_RECOVERY_PASS cuts=%u\n",cases);
