@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """NIN1-only SDK object-library optimization; preserve every other target."""
-import hashlib,json,shlex,struct,subprocess,sys
+import hashlib,json,re,shlex,struct,subprocess,sys
 from pathlib import Path
 sys.path.insert(0,"/sdk/p06e4a")
 import validate_m4_baseline as m4
@@ -149,7 +149,18 @@ def build(log):
     sym=m4.read_symbols(subprocess.check_output(["arm-none-eabi-readelf","-sW",str(elf)],text=True))
     heap,static=m4.layout(sym)
     vectors=vector_identity(image)
-    return {"bytes":len(image),"sha256":hashlib.sha256(image).hexdigest(),"heap":heap,"static":static,"vectors":vectors}
+    # ChibiOS 2.6 _port_thread_start invokes the thread work function
+    # and then chThdExit through basic asm. LTO cannot infer that edge.
+    # Require the actual direct BL and a defined real text symbol;
+    # no stub, weak substitute, or ignored unresolved reference.
+    symbols=subprocess.check_output(["arm-none-eabi-nm","--defined-only",str(elf)],text=True)
+    targets=[int(m.group(1),16)&~1 for m in re.finditer(r"^([0-9a-fA-F]+) [Tt] chThdExit$",symbols,re.M)]
+    assert len(targets)==1 and 0<targets[0]<len(image),"thread exit text symbol missing"
+    disasm=subprocess.check_output(["arm-none-eabi-objdump","-d","--disassemble=_port_thread_start",str(elf)],text=True)
+    calls=[int(m.group(1),16)&~1 for m in re.finditer(r"\bbl(?:\.w)?\s+([0-9a-fA-F]+)\s+<chThdExit>",disasm)]
+    assert calls==targets,"ChibiOS thread-return call edge missing"
+    (log.with_suffix(".thread_exit.txt")).write_text(disasm)
+    return {"bytes":len(image),"sha256":hashlib.sha256(image).hexdigest(),"heap":heap,"static":static,"vectors":vectors,"thread_exit_edge":True}
 def same_vectors(a,b):
     if a["stack"]!=b["stack"] or len(a["handlers"])!=len(b["handlers"]):return False
     return all((not x and not y) or bool(set(x)&set(y)) for x,y in zip(a["handlers"],b["handlers"]))
@@ -160,8 +171,8 @@ def same_vectors(a,b):
 variants=[
     ("baseline",(),()),
     ("private_shared_size",("-Os","-falign-functions=2"),()),
-    ("private_shared_lto_speed",("-O3","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-O3","-Werror=lto-type-mismatch")),
-    ("private_shared_lto_size",("-Os","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-Os","-Werror=lto-type-mismatch"))
+    ("private_shared_lto_speed",("-O3","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-O3","-Werror=lto-type-mismatch","-Wl,--undefined=chThdExit")),
+    ("private_shared_lto_size",("-Os","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-Os","-Werror=lto-type-mismatch","-Wl,--undefined=chThdExit"))
 ]
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
@@ -187,7 +198,7 @@ try:
     assert best is not None
     configure(tuple(best["flags"]),tuple(best["link_flags"]))
     final=build(ev/"m4_size_selected.log")
-    assert all(final[k]==best[k] for k in ("bytes","sha256","heap","static","vectors")),"selected SDK link not reproducible"
+    assert all(final[k]==best[k] for k in ("bytes","sha256","heap","static","vectors","thread_exit_edge")),"selected SDK link not reproducible"
     report={"baseline":baseline,"trials":rows,"selected":best,"saved_bytes":baseline["bytes"]-final["bytes"],
             "scope":"NIN1 private SDK objects only; stock commands, native DSP TU, physical budget and P0/P1/P2/P3 unchanged; HW timing not tested"}
     (ev/"m4_size_trials.json").write_text(json.dumps(report,indent=2)+"\n")
