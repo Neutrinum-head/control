@@ -384,7 +384,7 @@ private:
     void capture_live();
     void finish_live();
     void captured_early();
-    bool pretuned_{false};uint32_t pretuned_at_{0},prefetch_hits_{0};
+    bool pretuned_{false};uint32_t pretuned_at_{0};
     bool retire_capture(bool wait);
     bool pending_{false};uint32_t requested_at_{0};
     neptun_config::SweepStats speed_{};
@@ -631,7 +631,7 @@ bool M4LabView::close_record(){
 bool M4LabView::prepare_grid(){
     if(!grid_.configure(int64_t(channel_.start_khz)*1000,int64_t(channel_.stop_khz)*1000,
         int64_t(neptun_config::max_khz)*1000,live_fs(),neptun_config::fft_size(channel_),neptun_config::sweep_width(channel_,record_open_)))return false;
-    tile_index_=0;tile_ready_=false;settling_=false;prefetch_hits_=0;
+    tile_index_=0;tile_ready_=false;settling_=false;
     profile_.reset();tune_ticks_=0;plot.take_paint_ticks();
     return plot.configure_trace(grid_);
 }
@@ -815,7 +815,7 @@ void M4LabView::finish_live(){
     tile_ready_=false;captured_valid_=false;
     neptun_config_wire::Bulk v{};
     bool complete=result==neptun_rx_result::Status::Complete&&
-        neptun_config_wire::read_bulk(shared_memory.bb_data.data,live_request_,n,v)&&
+        neptun_config_wire::read_bulk(shared_memory.bb_data.data,live_request_,n,v)&&v.flags==0&&
         neptun_config_wire::copy_bulk(shared_memory.bb_data.data,v,reinterpret_cast<const volatile uint8_t*>(uintptr_t(v.address)),captured_bins_);
     if(complete){captured_.seq=v.seq;captured_.tick=v.tick;captured_.fft_ticks=v.fft_ticks;}
     if(complete&&!pretuned_&&!tune_checked(tile.center_hz))complete=false;
@@ -823,7 +823,6 @@ void M4LabView::finish_live(){
     if(complete){
         if(wide&&!record_open_){neptun_config_wire::Timing t{};const bool ok=neptun_config_wire::timing_read(shared_memory.bb_data.data,live_request_,t);
             profile_.add(tune_ticks_,received-requested_at_,chTimeNow()-received,t,ok);}
-        if((v.flags&1u)&&prefetch_hits_<9999u)++prefetch_hits_;
         plot.live_changed();
         if(record_open_){
             FileSink sink{&record_file_};
@@ -1233,8 +1232,7 @@ __attribute__((noipa)) void M4LabView::show_frame(uint32_t fft_ticks){
     if(seq_!=UINT32_MAX)++seq_;
     char label[]="F000000 D000000 G000000 P0000";
     six_digits(label+1,seq_);six_digits(label+9,fft_ticks);six_digits(label+17,gaps_);
-    unsigned hits=prefetch_hits_;
-    for(int i=28;i>=25;--i){label[i]=char('0'+hits%10u);hits/=10u;}
+    // Finite-only producer never publishes a ring-prefetch result.
     frame_line.set(std::string_view{label,sizeof(label)-1});
 }
 void M4LabView::shutdown_owned(){

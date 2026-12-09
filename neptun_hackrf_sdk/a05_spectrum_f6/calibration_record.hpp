@@ -4,9 +4,7 @@ namespace neptun_a05 {
 // Explicit byte layout, independent of target struct padding. Two slots on SD.
 struct CalibrationRecord {static constexpr unsigned size=96; uint8_t bytes[size];};
 inline uint32_t calibration_checksum(const CalibrationRecord& r){
-    uint32_t h=2166136261u;
-    for(unsigned i=0;i<92;++i){h^=r.bytes[i];h*=16777619u;}
-    return h;
+    return record_checksum(r.bytes,92);
 }
 __attribute__((noipa)) inline bool encode_calibration(CalibrationRecord& r,uint32_t gen,const neptun_cal::Calibration& c){
     if(c.count!=0&&c.count!=2)return false;

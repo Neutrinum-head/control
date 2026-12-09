@@ -5,14 +5,17 @@ struct SettingsRecord {
     static constexpr unsigned size=56;
     uint8_t bytes[size];
 };
-inline void put32(uint8_t* p,uint32_t v){for(unsigned i=0;i<4;++i){p[i]=uint8_t(v);v>>=8;}}
-inline uint32_t get32(const uint8_t* p){uint32_t v=0;for(unsigned i=0;i<4;++i)v|=uint32_t(p[i])<<(8u*i);return v;}
-inline void put64(uint8_t* p,uint64_t v){put32(p,uint32_t(v));put32(p+4,uint32_t(v>>32));}
-inline uint64_t get64(const uint8_t* p){return uint64_t(get32(p))|(uint64_t(get32(p+4))<<32);}
-inline uint32_t settings_checksum(const SettingsRecord& r){
+__attribute__((noipa)) inline void put32(uint8_t* p,uint32_t v){for(unsigned i=0;i<4;++i){p[i]=uint8_t(v);v>>=8;}}
+__attribute__((noipa)) inline uint32_t get32(const uint8_t* p){uint32_t v=0;for(unsigned i=0;i<4;++i)v|=uint32_t(p[i])<<(8u*i);return v;}
+__attribute__((noipa)) inline void put64(uint8_t* p,uint64_t v){put32(p,uint32_t(v));put32(p+4,uint32_t(v>>32));}
+__attribute__((noipa)) inline uint64_t get64(const uint8_t* p){return uint64_t(get32(p))|(uint64_t(get32(p+4))<<32);}
+__attribute__((noipa)) inline uint32_t record_checksum(const uint8_t* bytes,unsigned size){
     uint32_t h=2166136261u;
-    for(unsigned i=0;i<52;++i){h^=r.bytes[i];h*=16777619u;}
+    for(unsigned i=0;i<size;++i){h^=bytes[i];h*=16777619u;}
     return h;
+}
+inline uint32_t settings_checksum(const SettingsRecord& r){
+    return record_checksum(r.bytes,52);
 }
 __attribute__((noipa)) inline bool settings_valid(const neptun_config::Channel& c,const neptun_cal::Reference& ref,const Markers& m){
     constexpr int64_t max_hz=int64_t(neptun_config::max_khz)*1000;
