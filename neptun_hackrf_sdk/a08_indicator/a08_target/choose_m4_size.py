@@ -144,6 +144,14 @@ def build(log):
     if result.returncode:
         raise RuntimeError("NIN1 link failed: "+log.read_text(errors="replace")[-4000:])
     subprocess.run(["arm-none-eabi-objcopy","-O","binary",str(elf),str(blob)],check=True)
+    # Capture startup evidence even when the strict ELF validator rejects
+    # a trial. KEEP(vectors) is a linker GC root, not necessarily an LTO root.
+    # Never repair or rewrite vector bytes after linking.
+    raw=blob.read_bytes()
+    (log.with_suffix(".startup.txt")).write_text(
+        "first_32_bytes="+raw[:32].hex()+"\n"+
+        subprocess.check_output(["arm-none-eabi-readelf","-SW",str(elf)],text=True)+
+        subprocess.check_output(["arm-none-eabi-nm","-S","--defined-only",str(elf)],text=True))
     image,_=m4.inspect_elf(elf.read_bytes())
     assert image==blob.read_bytes(),"ELF reconstruction mismatch"
     sym=m4.read_symbols(subprocess.check_output(["arm-none-eabi-readelf","-sW",str(elf)],text=True))
@@ -168,11 +176,14 @@ def same_vectors(a,b):
 # image remain exactly unchanged. Only the private SDK library varies.
 # LTO consumes its own C/C++ objects; the original NIN1 TU remains machine
 # code. The linker plugin supports mixing the two (GCC 9.2 manual).
+# Keep the actual startup table as an explicit LTO root: hardware reads
+# it at address zero, independently of C/C++ call graph references.
+# Existing ELF, MSP, vector identity and thread exit gates stay strict.
 variants=[
     ("baseline",(),()),
     ("private_shared_size",("-Os","-falign-functions=2"),()),
-    ("private_shared_lto_speed",("-O3","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-O3","-Werror=lto-type-mismatch","-Wl,--undefined=chThdExit")),
-    ("private_shared_lto_size",("-Os","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-Os","-Werror=lto-type-mismatch","-Wl,--undefined=chThdExit"))
+    ("private_shared_lto_speed",("-O3","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-O3","-Werror=lto-type-mismatch","-Wl,--undefined=chThdExit","-Wl,--undefined=_vectors")),
+    ("private_shared_lto_size",("-Os","-flto","-falign-functions=2"),("-flto","-fuse-linker-plugin","-Os","-Werror=lto-type-mismatch","-Wl,--undefined=chThdExit","-Wl,--undefined=_vectors"))
 ]
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
