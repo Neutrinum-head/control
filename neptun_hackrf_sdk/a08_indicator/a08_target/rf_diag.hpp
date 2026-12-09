@@ -47,7 +47,7 @@ inline bool full_coverage(uint32_t c){
 inline bool status_matches(const Stats& s,uint8_t status){
     // Legacy diagnostics remain readable, but cannot attest F1 coverage.
     if(status==uint8_t(w::Status::Complete))
-        return !s.coverage||full_coverage(s.coverage);
+        return !s.coverage||(!s.rails&&full_coverage(s.coverage));
     return status==uint8_t(w::Status::NoData)&&!s.noise_candidate&&!s.noise_bw_hz;
 }
 // Deliberately no bit representing qualified background. This private
@@ -122,7 +122,7 @@ inline PublishResult publish_once(volatile uint8_t* b,size_t extent,w::Identity 
     uint8_t status=0;
     if(!completion_status(wire,id,status)||
        (status!=uint8_t(w::Status::Complete)&&status!=uint8_t(w::Status::NoData)))return PublishResult::Failed;
-    if(status==uint8_t(w::Status::Complete)&&s.coverage&&!full_coverage(s.coverage))return PublishResult::Failed;
+    if(status==uint8_t(w::Status::Complete)&&!status_matches(s,status))return PublishResult::Failed;
     const bool complete=status==uint8_t(w::Status::Complete);
     uint8_t p[64];for(unsigned i=0;i<64;++i)p[i]=0;
     // Distinct record type: a legacy D reader cannot misinterpret F1

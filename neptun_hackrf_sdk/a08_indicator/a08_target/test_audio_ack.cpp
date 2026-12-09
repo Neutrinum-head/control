@@ -114,6 +114,8 @@ int main(){
     r.sequence=5;assert(producer.complete(Status::Complete,&r,true));
     auto partial=raw;partial.noise_candidate=partial.noise_bw_hz=0;partial.coverage=d::coverage(4,3);
     assert(d::valid(partial)&&d::publish_once(shared,sizeof shared,id,partial)==d::PublishResult::Failed);
+    auto overloaded=partial;overloaded.coverage=raw.coverage;overloaded.rails=1;
+    assert(d::valid(overloaded)&&d::publish_once(shared,sizeof shared,id,overloaded)==d::PublishResult::Failed);
     assert(d::publish(shared,sizeof shared,id,raw));
     assert(d::collect(shared,sizeof shared,id,got_diag)&&got_diag.coverage==raw.coverage&&got_diag.noise_candidate==raw.noise_candidate);
     assert(a::tone_ready(shared,sizeof shared,id));

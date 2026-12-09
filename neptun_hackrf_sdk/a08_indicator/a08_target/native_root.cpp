@@ -308,6 +308,15 @@ private:
         tuned_slice_=slice;tuned_center_=center;tuned_rate_=rate;
         tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();
     }
+    // Re-read applied model state at both ends of the finite transaction.
+    // The pre-dispatch and post-retirement checks are intentionally separate.
+    __attribute__((noipa)) bool tuned_context_matches()const{
+        const auto& e=entries_[tuned_index_];
+        const auto& rx=portapack::receiver_model;
+        const auto g=applied_gain(tuned_index_);
+        return uint64_t(rx.target_frequency())==tuned_center_&&rx.sampling_rate()==tuned_rate_&&
+               rx.rf_amp()==e.amp&&rx.lna()==g.lna&&rx.vga()==g.vga;
+    }
     bool ready_capture()const{return mb::done_hint(shared_memory.bb_data.data);}
     __attribute__((noipa)) void queue_next(){
         if(running_&&!next_queued_&&!controller_.pending())next_queued_=post_kick();
@@ -320,11 +329,8 @@ private:
         if(!tuned_){prime_next();if(!running_)return;}
         if(!tuned_){stop_live();return;}
         const auto& e=entries_[tuned_index_];
-        const auto& s=e.settings;auto& rx=portapack::receiver_model;
-        const auto g=applied_gain(tuned_index_);
-        if(uint64_t(rx.target_frequency())!=tuned_center_||rx.sampling_rate()!=tuned_rate_||
-           rx.rf_amp()!=e.amp||rx.lna()!=g.lna||rx.vga()!=g.vga||
-           !clock_now(capture_begin_)){fail_live();return;}
+        const auto& s=e.settings;
+        if(!tuned_context_matches()||!clock_now(capture_begin_)){fail_live();return;}
         const auto delay=rc::settle_remaining(chTimeNow(),settle_tick_,MS2ST(e.settle_ms));
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,tuned_slice_.start,tuned_slice_.stop},
                                     owned_,uint16_t(delay))){fail_live();return;}
@@ -347,6 +353,8 @@ private:
         rd::Stats discarded{};
         if(!aa::collect_retired(shared_memory.bb_data.data,512,id,rate,publish?state.diag:discarded,measured_rails))
             return false;
+        if(publish&&(!tuned_context_matches()||
+           (state.diag.rate&&((state.diag.coverage&255u)!=bp::blocks(e.rf)))))return false;
         if(!controller_.pending_sound(publish&&s.audio)){fail_live();return false;}
         // Submission is an oldest bound on capture time, including any
         // deferred settling. No subtraction of unrelated M4/M0 clocks.
@@ -354,6 +362,10 @@ private:
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
         if(controller_.pending()){fail_live();return false;}
         if(!publish){tuned_=false;return true;}
+        // An F1 native Complete must carry the exact capture coverage.
+        // Empty retirement and legacy diagnostics cannot authorize fresh
+        // measurements in this paired M0/M4 build.
+        if(fresh&&(!state.diag.rate||!rd::full_coverage(state.diag.coverage)))return false;
         state.record=fresh?controller_.view():empty_record();
         state.rails=fresh?0:measured_rails;
         if(state.rails)state.record.end_us=capture_begin_;
