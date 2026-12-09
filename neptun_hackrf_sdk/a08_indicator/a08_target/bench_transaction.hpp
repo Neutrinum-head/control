@@ -32,7 +32,7 @@ struct PulseMemory {
     uint64_t peak_us{},last_us{};
     bool valid{};
     void reset(){valid=false;held=0;peak_us=last_us=0;}
-    double update_mean(double mean,uint32_t peak_power,uint64_t now,const ch::Settings& cfg,uint32_t count){
+    double update_mean(double mean,uint32_t peak_power,uint64_t now,const ch::Settings& cfg){
         const double peak=compact_math::sqrt_uint(peak_power);
         const double excess=std::max<double>(0.0,peak-mean);
         if(!valid||now<last_us||now-last_us>cfg.max_age_us||excess>=held){
@@ -42,16 +42,18 @@ struct PulseMemory {
             const double dt=double(now-last_us)*1e-6;
             const double release=std::min(dt,std::max<double>(0.0,age-cfg.peak.hold));
             held=compact_math::decay_toward(excess,held,release,cfg.peak.release);
-            // A zero measured excess has no infinitely resolvable tail.
-            // Retire only a released, purely historical peak smaller than
-            // one Q4 mean quantum of this qualified block. Never clamp
-            // a positive measured excess or the configured hold interval.
-            if(excess==0&&release>0&&count&&held*double(16u*count)<1.0)held=0;
+            // 2^-21 ADC units is below ONE Q4 mean quantum even for
+            // the maximum legal count (131071). Use a conservative
+            // common bound, no per-block division/multiply or FP64 compare.
+            // Only zero-excess released history may be retired.
+            static_assert(bm::max_count*16u<(1u<<21),"Q4 tail bound");
+            if(!compact_math::bits(excess)&&compact_math::bits(release)&&
+               uint32_t(compact_math::bits(held)>>32)<0x3ea00000u)held=0;
         }
         last_us=now;valid=true;return held;
     }
     double update(const bm::Block& b,uint64_t now,const ch::Settings& cfg){
-        return update_mean(double(b.sum_q4)/(16.0*b.count),b.peak_power,now,cfg,b.count);
+        return update_mean(double(b.sum_q4)/(16.0*b.count),b.peak_power,now,cfg);
     }
 };
 struct Context {
@@ -253,7 +255,7 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
         auto act=snapshot->act;
         auto bar=snapshot->act_bar;
         if(context.pulse){
-            const double peak=context.pulse->update_mean(channel.accepted_envelope(),block.peak_power,stamp.end_us,cfg,block.count);
+            const double peak=context.pulse->update_mean(channel.accepted_envelope(),block.peak_power,stamp.end_us,cfg);
             if(pulse_may_raise(act,channel.accepted_activity_amplitude(),peak)){
                 const auto level=compact_math::dbfs(peak*peak);
                 if(level.valid&&(!act.valid||level.db>act.db)){

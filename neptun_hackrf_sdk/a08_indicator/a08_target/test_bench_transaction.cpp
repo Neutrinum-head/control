@@ -86,6 +86,13 @@ int main(){
     for(unsigned k=2;k<=40;++k)memory.update(zero,21000+100000u*k,tail_cfg);
     assert(memory.held==0);
     assert(memory.update(zero,4121000,tail_cfg)==0);
+    // The shared cutoff is strictly below the smallest possible Q4
+    // mean quantum. Verify the binary64 threshold and hold protection.
+    assert(compact_math::bits(0x1p-21)==0x3ea0000000000000ULL);
+    assert(0x1p-21<1.0/(16.0*bounded::max_count));
+    bt::PulseMemory tiny{0x1p-22,1000,1000,true};
+    assert(tiny.update(zero,21000,tail_cfg)==0x1p-22);
+    assert(tiny.update(zero,121000,tail_cfg)==0);
     const auto no_level=compact_math::dbfs(memory.held);
     assert(no_level.valid&&std::isinf(no_level.db)&&no_level.db<0);
     assert(memory.update(burst,4221000,tail_cfg)==initial_peak);
