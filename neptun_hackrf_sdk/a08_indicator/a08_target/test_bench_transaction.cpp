@@ -75,6 +75,22 @@ int main(){
     assert(memory.update(quiet,152000,cfg)<p);
     assert(memory.update(quiet,2000000,cfg)<0.01);
     memory.reset();assert(!memory.valid);
+    // A prior real burst followed by zero-power observations must not
+    // manufacture hundreds of dB from its decaying historical peak.
+    auto tail_cfg=cfg;tail_cfg.peak.hold=0.05;tail_cfg.peak.release=0.1;
+    bounded::Block zero{};zero.count=2048;assert(bounded::valid(zero));
+    const auto initial_peak=memory.update(burst,1000,tail_cfg);
+    assert(initial_peak>0);
+    assert(memory.update(zero,21000,tail_cfg)==initial_peak);
+    assert(memory.update(zero,121000,tail_cfg)>0);
+    for(unsigned k=2;k<=40;++k)memory.update(zero,21000+100000u*k,tail_cfg);
+    assert(memory.held==0);
+    assert(memory.update(zero,4121000,tail_cfg)==0);
+    const auto no_level=compact_math::dbfs(memory.held);
+    assert(no_level.valid&&std::isinf(no_level.db)&&no_level.db<0);
+    assert(memory.update(burst,4221000,tail_cfg)==initial_peak);
+    memory.reset();
+    std::puts("A09_ACT_ZERO_TAIL_HOST_PASS");
     double max_abs=0,max_rel=0,previous=1;
     for(unsigned k=0;k<=65536;++k){
         const double x=16.0*k/65536;

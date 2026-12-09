@@ -219,8 +219,10 @@ private:
     void show_value(unsigned n,LocalButton& b){
         auto& e=item();auto& s=e.settings;const auto& d=runtime_[index_].diag;
         if(n<=5||n==10){show_rf(n,b);return;}
-        if(n>=18&&!rd::valid(d)){b.set_text("---");return;}
-        if(n>=18&&n<=26){show_diag(n,b,d);return;}
+        if(n>=18&&n<=26){
+            if(!rd::valid(d)){b.set_text("---");return;}
+            show_diag(n,b,d);return;
+        }
         if(n>=12&&n<=15){const auto& scale=n<14?s.avg_scale:s.act_scale;decimal(b,int16_t(std::round(10*((n&1)?cal::high(scale):scale.low))));return;}
         if(n==16){decimal(b,int16_t(s.tone_scale.squelch*10));return;}
         switch(n){

@@ -110,7 +110,7 @@ private:
     WORKING_AREA(watchdog_wa_,512);
     Thread* watchdog_thread_{};
     uint64_t capture_begin_{};
-    uint32_t issue_end_tick_{},last_finish_tick_{};
+    uint32_t issue_end_tick_{},last_finish_tick_{},issue_start_tick_{},issue_delay_{};
     bool next_queued_{},have_finish_{};
     MessageHandlerRegistration frame_handler_{Message::ID::DisplayFrameSync,[this](Message* const){sample();}};
     MessageHandlerRegistration capture_handler_{Message::ID::SpecAnCaptured,[this](Message* const m){
@@ -330,11 +330,9 @@ private:
                                     owned_,uint16_t(delay))){fail_live();return;}
         issue_end_tick_=chTimeNow();
         if(!controller_.pending()){fail_live();return;}
-        auto& state=runtime_[tuned_index_];
-        state.timing_valid=false;
-        state.timing[0]=issue_end_tick_-started;
-        state.timing[3]=have_finish_?started-last_finish_tick_:0;
-        state.timing[4]=delay;
+        // Retain the previous complete timing snapshot during a pending
+        // request, including when STOP discards that unfinished request.
+        issue_start_tick_=started;issue_delay_=delay;
     }
     __attribute__((noipa)) bool finish_capture(bool publish,bool recovered=false){
         const uint32_t started=chTimeNow();
@@ -373,6 +371,9 @@ private:
         state.cursor=bp::advance(slice,s.range.stop);
         next_=j+1;if(next_==active_.count)next_=0;
         tuned_=!changed&&whole_band&&enabled_from(next_)==j;
+        state.timing[0]=issue_end_tick_-issue_start_tick_;
+        state.timing[3]=have_finish_?issue_start_tick_-last_finish_tick_:0;
+        state.timing[4]=issue_delay_;
         last_finish_tick_=chTimeNow();have_finish_=true;
         state.timing[1]=started-issue_end_tick_;
         state.timing[2]=last_finish_tick_-started;
@@ -500,7 +501,10 @@ private:
         refresh_rows(true);
     }
     void edit(size_t index,bool settings=false,bool overview=false){
-        if(owned_){if(settings)set_profile("STOP BEFORE SET",running_);return;}
+        // Menu is a stopped editor, not a second RX owner. Complete
+        // the existing safe stop path before opening it; no auto restart.
+        if(owned_)stop_live();
+        if(owned_)return;
         if(active_.count!=neptun_indicator::native_storage::channel_slots){set_profile("LEGACY >6 / F16",false,storage_.bank());return;}
         if(editor_.begin(active_,draft_,capacity,lo,hi)!=pe::Result::Ok)return;
         const ProfileActions actions{this,stopped,finished};
@@ -526,7 +530,9 @@ private:
         if(c==Command::Select){edit(j);return;}
         if(c==Command::AutoGain||c==Command::FixedGain){
             const bool on=c==Command::AutoGain;
-            if(on&&entries_[j].settings.mode!=pe::c::Mode::Manual)return;
+            if(on&&entries_[j].settings.mode!=pe::c::Mode::Manual){
+                set_profile("AR: MANUAL MODE",running_,storage_.bank());return;
+            }
             if(on==runtime_[j].range.automatic)return;
             if(!drain_capture(true)){fail_live();return;}
             runtime_[j].range.mode(on);clear_channel(j);
