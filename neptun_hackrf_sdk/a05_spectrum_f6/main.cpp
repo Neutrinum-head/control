@@ -391,7 +391,11 @@ private:
     neptun_config_wire::Profile profile_{};uint32_t tune_ticks_{};
     void show_speed();
     void disable_live_radio();
-    void live_fault();
+    void live_fault(const char* hint="NEPTUN RX OWNERSHIP");
+    void ensure_image();
+    neptun_rx_result::Status read_live_result() const;
+    bool valid_live_request() const;
+    void clear_live_grant();
     uint32_t live_fs()const{return neptun_config::sample_rate(channel_);}
     neptun_config::Channel channel_{},captured_config_{};
     neptun_spectrum::Frame captured_{};
@@ -663,7 +667,7 @@ bool M4LabView::tune_checked(int64_t center){
     return true;
 }
 void M4LabView::measure_live(){
-    if(live_running_||setup_||state_==LabState::Error||!neptun_config::valid_request(channel_))return;
+    if(live_running_||setup_||state_==LabState::Error||!valid_live_request())return;
     if(const auto* why=live_block_reason()){
         set_messages(why,"");return;
     }
@@ -691,10 +695,7 @@ void M4LabView::measure_live(){
         rx.set_target_frequency(saved_center_);
         set_messages("RX TUNE SET ERROR","");return;
     }
-    if(!owned_){
-        baseband::run_image(portapack::spi_flash::image_tag_t{'N','M','E','2'});
-        owned_=true;live_quiet_=true;
-    }
+    ensure_image();
     rx.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
     rx.set_sampling_rate(live_fs());rx.set_baseband_bandwidth(neptun_config::fast_wide(channel_,record_open_)?15000000u:12000000u);
     rx.set_rf_amp(channel_.amp!=0);rx.set_lna(channel_.lna);rx.set_vga(channel_.vga);rx.set_hidden_offset(0);
@@ -713,7 +714,7 @@ void M4LabView::disable_live_radio(){
     // F9 finite-only: every terminal result proves physical retirement.
     if(owned_&&!live_quiet_){live_fault();return;}
     tile_ready_=false;settling_=false;pretuned_=false;
-    if(owned_)neptun_config_wire::clear_grant(shared_memory.bb_data.data);
+    if(owned_)clear_live_grant();
     plot.trace().freeze();sync_run_button();
     if(!rx_enabled_){close_record();return;}
     auto& rx=portapack::receiver_model;
@@ -724,11 +725,25 @@ void M4LabView::disable_live_radio(){
     rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
     close_record();
 }
-void M4LabView::live_fault(){
+__attribute__((noipa)) void M4LabView::ensure_image(){
+    if(owned_)return;
+    baseband::run_image(portapack::spi_flash::image_tag_t{'N','M','E','2'});
+    owned_=true;live_quiet_=true;csv_request_=0;
+}
+__attribute__((noipa)) neptun_rx_result::Status M4LabView::read_live_result() const{
+    return neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+}
+__attribute__((noipa)) bool M4LabView::valid_live_request() const{
+    return neptun_config::valid_request(channel_);
+}
+__attribute__((noipa)) void M4LabView::clear_live_grant(){
+    neptun_config_wire::clear_grant(shared_memory.bb_data.data);
+}
+__attribute__((noipa)) void M4LabView::live_fault(const char* hint){
     // Never retune, release, or exit while M4 ownership is uncertain.
     live_running_=false;state_=LabState::Error;
     set_messages("RX OWNERSHIP FAULT","POWER OFF");
-    chDbgPanic("NEPTUN RX OWNERSHIP");
+    chDbgPanic(hint);
 }
 void M4LabView::capture_live(){
     if(!live_running_||pending_)return;
@@ -740,7 +755,7 @@ void M4LabView::capture_live(){
     const uint8_t settle=settling_?(neptun_config::fast_wide(channel_,record_open_)?1:2):0;
     neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true}; // Recovery: finite RX for every span
     r.early=neptun_config::fast_wide(channel_,record_open_);
-    neptun_config_wire::clear_grant(shared_memory.bb_data.data);
+    clear_live_grant();
     ++live_request_;
     if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
     requested_at_=chTimeNow();pending_=true;live_quiet_=false;
@@ -749,16 +764,14 @@ void M4LabView::capture_live(){
 bool M4LabView::retire_capture(bool wait){
     if(!pending_)return live_quiet_;
     do{
-        const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+        const auto result=read_live_result();
         if(result!=neptun_rx_result::Status::Invalid){
             if(result==neptun_rx_result::Status::Fault||!shared_memory.baseband_ready||shared_memory.m4_panic_msg[0]){
                 const auto why=neptun_config_wire::ring_diag_read(shared_memory.bb_data.data,live_request_);
-                if(why==1)chDbgPanic("NEPTUN RX ARM");
-                if(why==2)chDbgPanic("NEPTUN RX GATE");
-                if(why==3)chDbgPanic("NEPTUN RX QUIET");
-                if(why==4)chDbgPanic("NEPTUN RX SESSION");
-                if(why==5)chDbgPanic("NEPTUN RX DSP");
-                live_fault();return false;
+                const char* hint=why==1?"NEPTUN RX ARM":why==2?"NEPTUN RX GATE":
+                    why==3?"NEPTUN RX QUIET":why==4?"NEPTUN RX SESSION":
+                    why==5?"NEPTUN RX DSP":"NEPTUN RX OWNERSHIP";
+                live_fault(hint);return false;
             }
             // A valid result alone is not ownership. Wait for the command
             // pointer to retire, retaining pending_ and the original timeout.
@@ -794,7 +807,7 @@ void M4LabView::finish_live(){
     if(!live_running_||!pending_)return;
     const auto received=chTimeNow();
     if(!retire_capture(false)){if(!pending_)live_fault();return;}
-    const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+    const auto result=read_live_result();
     const unsigned n=neptun_config::fft_size(channel_);
     const bool wide=neptun_config::wide(channel_);
     neptun_module::Tile tile{};
@@ -823,7 +836,6 @@ void M4LabView::finish_live(){
                 const bool closed=close_record();
                 disable_live_radio();state_=LabState::Stopped;
                 const bool ended=closed&&export_cache();
-                if(seq_!=UINT32_MAX)++seq_;
                 show_frame(captured_.fft_ticks);
                 set_messages(ended&&closed?"CSV COMPLETE / RF OFF":"CSV INCOMPLETE","");start_button.focus();return;
             }
@@ -832,7 +844,6 @@ void M4LabView::finish_live(){
         if(wide){
             if(plot.trace().complete()){
                 captured_config_=channel_;captured_valid_=true;
-                if(seq_!=UINT32_MAX)++seq_;
                 show_frame(captured_.fft_ticks);if(!record_open_){profile_.finish(plot.take_paint_ticks());show_speed();}
             }
             if(!prepare_tile()){stop_error("RX PLAN / TUNE ERROR");return;}
@@ -848,7 +859,6 @@ void M4LabView::finish_live(){
         captured_diag_.rate=applied_rate_;captured_diag_.model_ok=true;
         captured_diag_.peak_hz=level?neptun_config::bin_hz(channel_,peak):0;
         captured_diag_.dbfs=int16_t(int(level)-80);captured_diag_.peak_valid=level!=0;
-        if(seq_!=UINT32_MAX)++seq_;
         show_frame(captured_.fft_ticks);
         set_status("");
         int dbm10=0;
@@ -1101,10 +1111,7 @@ __attribute__((noipa)) void M4LabView::open_csv(bool compare,int direction){
     plot.reference_trace(nullptr);
     using namespace neptun_csv_wire;
     bool ok=f_size(&file)>0&&f_size(&file)<=4194304u&&!live_block_reason();
-    if(ok&&!owned_){
-        baseband::run_image(portapack::spi_flash::image_tag_t{'N','M','E','2'});
-        owned_=true;live_quiet_=true;csv_request_=0;
-    }
+    if(ok)ensure_image();
     Packet packet{};uint8_t buffer[capacity];
     if(ok)ok=csv_rpc(packet,Begin);
     while(ok){UINT n=0;const auto rc=f_read(&file,buffer,sizeof buffer,&n);
@@ -1143,7 +1150,7 @@ __attribute__((noipa)) bool M4LabView::export_cache(){
     neptun_export::CacheHeader got,want;want.set(channel_,unsigned(grid_.count()));
     const unsigned n=grid_.fft();
     const auto count=grid_.count();
-    bool ok=count<=710u&&f_size(&cache_input_)==sizeof(got)+unsigned(count)*(sizeof(neptun_export::CacheTile)+n)&&
+    bool ok=f_size(&cache_input_)==sizeof(got)+count*(sizeof(neptun_export::CacheTile)+n)&&
         read_exact(cache_input_,&got,sizeof(got))&&got.matches(want);
     if(ok){
         csv_filename(path,csv_file_no_);
@@ -1165,7 +1172,7 @@ __attribute__((noipa)) bool M4LabView::export_cache(){
 }
 __attribute__((noipa)) void M4LabView::save_measurement(){
     const bool wide=neptun_config::wide(channel_);
-    if(view_active_||record_open_||live_running_||(!wide&&!captured_valid_)||(owned_&&!live_quiet_)||!neptun_config::valid_request(channel_)){
+    if(view_active_||record_open_||live_running_||(!wide&&!captured_valid_)||(owned_&&!live_quiet_)||!valid_live_request()){
         csv_status("NO CURRENT FRAME");return;
     }
     // Explicit operator SAVE only. FA_CREATE_NEW never truncates an existing path.
@@ -1223,6 +1230,7 @@ __attribute__((noipa)) void M4LabView::show_speed(){
     plot.message(2,std::string_view{l.data,l.len});
 }
 __attribute__((noipa)) void M4LabView::show_frame(uint32_t fft_ticks){
+    if(seq_!=UINT32_MAX)++seq_;
     char label[]="F000000 D000000 G000000 P0000";
     six_digits(label+1,seq_);six_digits(label+9,fft_ticks);six_digits(label+17,gaps_);
     unsigned hits=prefetch_hits_;
