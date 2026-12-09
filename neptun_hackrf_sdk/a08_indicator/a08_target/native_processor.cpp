@@ -124,9 +124,19 @@ private:
         // Only now may the current CORE Request be retired. Its marker is
         // the physical-owner's proof, never merely the CORE result status.
         bool retired=false;
+#if defined(NEPTUN_A09_STRUCTURAL)
+        const auto result=diag::publish_once(shared_memory.bb_data.data,512,id,last_diag_);
+        retired=result==diag::PublishResult::Published;
+        // A transport failure is never reclassified as absent diagnostics.
+        if(result==diag::PublishResult::InvalidStats){
+            if(rails)retired=neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,rails,true,true);
+            else retired=diag::publish_empty(shared_memory.bb_data.data,512,id);
+        }
+#else
         if(diag::valid(last_diag_))retired=diag::publish(shared_memory.bb_data.data,512,id,last_diag_);
         else if(rails)retired=neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,rails,true,true);
         else retired=diag::publish_empty(shared_memory.bb_data.data,512,id);
+#endif
         if(!retired){fault_=true;return;}
         // Notification is a hint, never the authoritative retirement.
         // Retry boundedly if the stock application queue is temporarily full.
@@ -137,6 +147,9 @@ private:
         }
     }
     rc::Deferred deferred_;
+#if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
     void reset_gain(){
         const ipc::Identity id{epoch_,transaction_};unsigned index=0;
         if(!states_||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
@@ -152,12 +165,26 @@ private:
         c.pulse.reset();
         if(!gr::send(shared_memory.bb_data.data,512,id,index,gr::ack))fault_=true;
     }
+#if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
     void configure(){
         uint8_t record[cfg::bytes];
         if(!setup_.snapshot(record,cfg::ready)){fault_=true;return;}
         const auto id=cfg::identity(record);
+#if defined(NEPTUN_A09_STRUCTURAL)
+        neptun_indicator::settings_validation::CheckedSettings checked;
+        const bool decoded=cfg::decode_checked(record,id,checked,0,7000000000LL);
+        const auto* value=checked.get(0,7000000000LL);
+        if(!decoded||!value){
+            cfg::ack(record,id,false);setup_.publish(record,cfg::ready);fault_=true;return;
+        }
+        const auto& settings=*value;
+        bool ok=id.index==next_;
+#else
         ch::Settings settings{};
         bool ok=cfg::decode(record,id,settings,0,7000000000LL)&&id.index==next_;
+#endif
         if(ok&&next_==0){
             ok=id.count<=SIZE_MAX/sizeof(Channel);
             if(ok)states_.reset(new(std::nothrow) Channel[id.count]);
@@ -167,11 +194,20 @@ private:
         ok=ok&&states_&&id.epoch==epoch_&&id.count==count_&&
             id.audio_clock==audio_clock_&&settings.profile_generation==profile_&&next_<count_;
         if(ok)for(uint32_t i=0;i<next_;++i)if(states_[i].state.settings().id==settings.id)ok=false;
-        if(ok){states_[next_].rf=id.rf;ok=states_[next_].state.configure(settings,0,7000000000LL)&&states_[next_].state.set_running(true);}
+        if(ok){states_[next_].rf=id.rf;
+#if defined(NEPTUN_A09_STRUCTURAL)
+            ok=states_[next_].state.configure(checked,0,7000000000LL)&&states_[next_].state.set_running(true);
+#else
+            ok=states_[next_].state.configure(settings,0,7000000000LL)&&states_[next_].state.set_running(true);
+#endif
+        }
         if(ok){++next_;configured_=next_==count_;}
         cfg::ack(record,id,ok);
         if(!setup_.publish(record,cfg::ready)||!ok)fault_=true;
     }
+#if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
     void capture(uint32_t& rails){
         if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
         if(producer_.state()==ipc::State::Idle&&!producer_.open(epoch_)){fault_=true;return;}

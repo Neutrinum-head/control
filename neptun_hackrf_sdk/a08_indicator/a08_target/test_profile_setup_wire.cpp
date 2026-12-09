@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "profile_setup_wire.hpp"
+#include "target_state.hpp"
 #include "scale_calibration.hpp"
 #include "profile_storage.hpp"
 #include <vector>
@@ -43,6 +44,26 @@ int main(){
     std::puts("A08_WIRE_FIELD_ORDER_PASS");
     channel::Settings decoded{};
     assert(cfg::decode(packet,id,decoded,0,7000000000LL));
+    settings_validation::CheckedSettings checked;
+    assert(!checked.get(0,7000000000LL));
+    assert(cfg::decode_checked(packet,id,checked,0,7000000000LL));
+    assert(!checked.get(0,6999999999LL));
+    target_state::State ordinary,optimized;
+    assert(ordinary.configure(decoded,0,7000000000LL)&&optimized.configure(checked,0,7000000000LL));
+    assert(ordinary.set_running(true)&&optimized.set_running(true));
+    assert(ordinary.ticket().epoch==optimized.ticket().epoch);
+    assert(cfg::encode(copy,id,optimized.settings(),0,7000000000LL)&&!std::memcmp(copy,packet,sizeof copy));
+    for(size_t byte=0;byte<sizeof packet;++byte){
+        for(unsigned bit=0;bit<8;++bit){
+            packet[byte]^=uint8_t(1u<<bit);
+            assert(!cfg::decode_checked(packet,id,checked,0,7000000000LL));
+            assert(!checked.get(0,7000000000LL));
+            assert(!optimized.configure(checked,0,7000000000LL));
+            packet[byte]^=uint8_t(1u<<bit);
+            assert(cfg::decode_checked(packet,id,checked,0,7000000000LL));
+        }
+    }
+    std::puts("A09_CHECKED_SETUP_HOST_PASS cases=2048");
     std::memcpy(copy,packet,sizeof copy);
     for(unsigned offset:{43u,51u}){
         copy[offset]|=0x80;neptun_ipc::put32(copy+252,neptun_ipc::checksum(copy+1,251));

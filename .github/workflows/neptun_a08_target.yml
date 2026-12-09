@@ -41,6 +41,13 @@ jobs:
               /tmp/a08_target
             done
           done
+          # Structural source variants retain the original exact tests.
+          for src in "$r/a08_target/test_profile_setup_wire.cpp" "$r/a08_target/test_audio_ack.cpp" "$r/a08_target/test_bench_transaction.cpp"; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_STRUCTURAL=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_SHARED=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_structural
+              /tmp/a08_structural
+            done
+          done
           # Retain reference suite and repeat affected tests with both
           # candidate defines, under the same HOST and UBSan conditions.
           for src in "$r/a08_target/test_spectral_reference.cpp" "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_band_moments.cpp"; do

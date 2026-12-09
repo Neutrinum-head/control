@@ -111,7 +111,8 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
     # Never allow other LTO forms, fast-math, ABI or target changes.
     allowed_native={"-Wdouble-promotion","-Wno-error=double-promotion",
                     "-DNEPTUN_A09_ADAPTIVE=1","-DNEPTUN_A09_SIMD=1",
-                    "-flto","-fno-inline-functions-called-once"}
+                    "-flto","-fno-inline-functions-called-once",
+                    "-DNEPTUN_A09_STRUCTURAL=1","-DNEPTUN_A09_OUTLINE=1","-DNEPTUN_A09_SHARED=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -250,6 +251,12 @@ for suffix,extra in (
     ("native_lto_simd",("-flto","-DNEPTUN_A09_SIMD=1")),
     ("native_lto_simd_outline",("-flto","-DNEPTUN_A09_SIMD=1","-fno-inline-functions-called-once"))):
     variants.append(("private_shared_lto_size_"+suffix,size_flags,size_link,audit+extra))
+# Three source-architecture trials, same qualified full native LTO.
+for suffix,extra in (
+    ("structural",("-DNEPTUN_A09_STRUCTURAL=1",)),
+    ("structural_outline",("-DNEPTUN_A09_STRUCTURAL=1","-DNEPTUN_A09_OUTLINE=1")),
+    ("structural_shared",("-DNEPTUN_A09_STRUCTURAL=1","-DNEPTUN_A09_SHARED=1"))):
+    variants.append(("private_shared_lto_size_"+suffix,size_flags,size_link,audit+("-flto",)+extra))
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
 rows=[];best=None;baseline=None
@@ -274,6 +281,15 @@ try:
     assert best is not None
     configure(tuple(best["flags"]),tuple(best["link_flags"]),tuple(best["native_flags"]))
     final=build(ev/"m4_size_selected.log")
+    disassembly=subprocess.check_output(["arm-none-eabi-objdump","-d","-C",str(elf)],text=True)
+    (ev/"m4_selected_disassembly.txt").write_text(disassembly)
+    caller="";edges=[]
+    for line in disassembly.splitlines():
+        if re.match(r"^[0-9a-fA-F]+ <.*>:$",line):
+            caller=line
+        if re.search(r"\b(?:bl|blx|b\.w)\b.*<__(?:aeabi_|udivmoddi4|divmoddi4|adddf3|subdf3|muldf3|divdf3)",line):
+            edges.append(caller+"\n"+line)
+    (ev/"m4_selected_numeric_edges.txt").write_text("\n".join(edges)+"\n")
     assert all(final[k]==best[k] for k in ("bytes","sha256","heap","static","vectors","thread_exit_edge")),"selected SDK link not reproducible"
     report={"baseline":baseline,"trials":rows,"selected":best,"saved_bytes":baseline["bytes"]-final["bytes"],
             "scope":"NIN1 private SDK and exact audited source-local optional native LTO/defines only; all other compile/link commands, ABI probes, physical budget and P0/P1/P2/P3 unchanged; HW timing not tested"}

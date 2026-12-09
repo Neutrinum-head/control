@@ -6,6 +6,9 @@
 using namespace neptun_indicator;
 namespace bt=bench_transaction;
 int main(){
+    for(uint32_t count=1;count<=fractional_moments::max_count;++count)
+        assert(compact_math::bits(double(count)*65536.0)==compact_math::bits(double(count*65536u)));
+    std::puts("A09_Q16_DENOMINATOR_EXACT_HOST_PASS cases=16384");
     uint8_t shared[512]{};
     neptun_ipc::SharedWindow window(shared,sizeof shared);
     neptun_ipc::IndicatorClient client(window);

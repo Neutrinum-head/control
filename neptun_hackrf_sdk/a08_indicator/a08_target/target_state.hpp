@@ -71,13 +71,23 @@ struct UnadjustedActivity {
 class State {
 public:
     bool configure(const Settings& s,neptun_core::Hz lo,neptun_core::Hz hi) {
-        if(!settings_validation::compact(s,lo,hi)||!can_advance())return false;
+        if(!settings_validation::compact(s,lo,hi))return false;
+        return apply_config(s);
+    }
+    bool configure(const settings_validation::CheckedSettings& checked,neptun_core::Hz lo,neptun_core::Hz hi){
+        const auto* s=checked.get(lo,hi);
+        return s&&apply_config(*s);
+    }
+private:
+    bool apply_config(const Settings& s){
+        if(!can_advance())return false;
         settings_=s;
         if(s.audio)tone_endpoints_=compact_math::tone_endpoints(s.tone_scale);
         configured_=true;++epoch_;config_generation_=epoch_;
         background_.reset();reference_.reset();learning_=false;
         clear_observation();return true;
     }
+public:
     bool configured() const{return configured_;}
     const Settings& settings() const{return settings_;}
     bool enabled() const{return enabled_;}
@@ -151,14 +161,18 @@ private:
             invalidate(Quality::Invalid);return Publish::InvalidMeasurement;
         }
         if(m.moments.rail_count){invalidate(Quality::Rail);return Publish::InvalidMeasurement;}
-        const double n=m.moments.count;
         double raw,envelope;
         const double q4n=double(m.moments.count*(fractional?256u:16u));
         if constexpr(fractional){
-            raw=double(m.moments.sum_power)/(n*65536.0);
+#if defined(NEPTUN_A09_STRUCTURAL)
+            static_assert(fm::max_count<=UINT32_MAX/65536u,"Q16 normalization bound");
+            raw=double(m.moments.sum_power)/double(m.moments.count*65536u);
+#else
+            raw=double(m.moments.sum_power)/(double(m.moments.count)*65536.0);
+#endif
             envelope=double(m.moments.sum_envelope)/q4n;
         }else{
-            raw=double(m.moments.sum_power)/n;
+            raw=double(m.moments.sum_power)/double(m.moments.count);
             envelope=double(m.moments.sum_q4)/q4n;
         }
         // FPU-seeded exact integer remainder path. The binary64 result

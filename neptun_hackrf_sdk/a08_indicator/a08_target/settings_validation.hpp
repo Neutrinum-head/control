@@ -72,5 +72,23 @@ NEPTUN_VALIDATE_SHARED inline bool compact(const channel::Settings& s,neptun_cor
 NEPTUN_VALIDATE_SHARED inline bool valid(const channel::Settings& s,neptun_core::Hz lo,neptun_core::Hz hi){
     return compact(s,lo,hi);
 }
+// Own the exact validated value and its validation domain; never borrow
+// mutable IPC bytes. No unchecked constructor or writable accessor.
+class CheckedSettings {
+public:
+    bool assign(const channel::Settings& s,neptun_core::Hz lo,neptun_core::Hz hi){
+        ready_=compact(s,lo,hi);
+        if(ready_){value_=s;lo_=lo;hi_=hi;}
+        return ready_;
+    }
+    const channel::Settings* get(neptun_core::Hz lo,neptun_core::Hz hi)const{
+        return ready_&&lo==lo_&&hi==hi_?&value_:nullptr;
+    }
+    void clear(){ready_=false;}
+private:
+    channel::Settings value_{};
+    neptun_core::Hz lo_{},hi_{};
+    bool ready_{};
+};
 #undef NEPTUN_VALIDATE_SHARED
 }

@@ -85,10 +85,11 @@ inline bool encode_bytes(uint8_t* p,const Identity& id,const c::Settings& s,
     private_codec::put32(p+232,s.avg_scale.segments);private_codec::put32(p+236,s.act_scale.segments);
     p[240]=id.audio_clock?1:0;p[241]=id.rf.rate;p[242]=id.rf.dc;p[243]=id.rf.average;private_codec::put32(p+252,private_codec::checksum(p+1,251));p[0]=ready;return true;
 }
+template<class Out>
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
-inline bool decode_bytes(const uint8_t* p,const Identity& expected,c::Settings& out,
+inline bool decode_bytes(const uint8_t* p,const Identity& expected,Out& out,
                    neptun_core::Hz lo,neptun_core::Hz hi){
     if(!match_header(p,expected,ready,'C')||p[60]>2||p[61]>1||p[62]||p[63])return false;
     if(p[240]!=(expected.audio_clock?1:0)||p[241]!=expected.rf.rate||p[242]!=expected.rf.dc||p[243]!=expected.rf.average)return false;
@@ -112,8 +113,13 @@ inline bool decode_bytes(const uint8_t* p,const Identity& expected,c::Settings& 
 #endif
     s.mode=static_cast<c::Mode>(p[60]);s.audio=p[61]!=0;
     s.avg_scale.segments=private_codec::get32(p+232);s.act_scale.segments=private_codec::get32(p+236);
-    if(!settings_validation::valid(s,lo,hi))return false;
-    out=s;return true;
+    if constexpr(std::is_same<Out,settings_validation::CheckedSettings>::value)
+        return out.assign(s,lo,hi);
+    else{
+        static_assert(std::is_same<Out,c::Settings>::value,"settings decoder output");
+        if(!settings_validation::valid(s,lo,hi))return false;
+        out=s;return true;
+    }
 }
 
 inline bool encode(uint8_t (&p)[bytes],const Identity& id,const c::Settings& s,
@@ -122,6 +128,11 @@ inline bool encode(uint8_t (&p)[bytes],const Identity& id,const c::Settings& s,
 }
 inline bool decode(const uint8_t (&p)[bytes],const Identity& id,c::Settings& s,
                    neptun_core::Hz lo,neptun_core::Hz hi){
+    return decode_bytes(p,id,s,lo,hi);
+}
+inline bool decode_checked(const uint8_t (&p)[bytes],const Identity& id,
+                           settings_validation::CheckedSettings& s,neptun_core::Hz lo,neptun_core::Hz hi){
+    s.clear();
     return decode_bytes(p,id,s,lo,hi);
 }
 // All setup access occurs under the exclusive image lease, before the first

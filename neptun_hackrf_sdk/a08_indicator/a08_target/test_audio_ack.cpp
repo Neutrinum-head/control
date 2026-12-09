@@ -70,7 +70,9 @@ int main(){
     invalid_bw.noise_bw_hz=2u*raw.rate+1u;assert(!d::valid(invalid_bw));
     assert(raw.noise_candidate&&d::candidate_valid(raw.noise_candidate));
     assert(!d::candidate(-2001)&&!d::candidate(101)&&!d::candidate_valid(0x20000));
-    assert(d::publish(shared,sizeof shared,id,raw));
+    assert(d::publish_once(shared,sizeof shared,id,invalid_bw)==d::PublishResult::InvalidStats);
+    assert(d::publish_once(shared,sizeof shared,{id.epoch,id.transaction+1},raw)==d::PublishResult::Failed);
+    assert(d::publish_once(shared,sizeof shared,id,raw)==d::PublishResult::Published);
     assert(d::collect(shared,sizeof shared,id,got_diag)&&a::tone_ready(shared,sizeof shared,id));
     assert(!a::collect_measurement(shared,sizeof shared,id,10000000,retired_diag)&&retired_diag.rate==raw.rate);
     assert(retired_diag.sum_i==raw.sum_i&&retired_diag.sum_q==raw.sum_q&&retired_diag.sum_power==raw.sum_power&&

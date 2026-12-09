@@ -43,7 +43,7 @@ inline void retain_capture_peak(Stats& last,uint32_t& maximum){
     if(last.peak_power>maximum)maximum=last.peak_power;
     last.peak_power=maximum;
 }
-#if defined(__ARM_ARCH_6M__)
+#if defined(__ARM_ARCH_6M__) || (defined(__ARM_ARCH_7EM__) && defined(NEPTUN_A09_SHARED))
 __attribute__((noipa))
 #endif
 inline bool valid(const Stats& s){
@@ -53,7 +53,7 @@ inline bool valid(const Stats& s){
         ((!s.noise_candidate&&!s.noise_bw_hz)||(s.noise_candidate&&s.noise_bw_hz&&s.noise_bw_hz<=2u*s.rate))&&
         (s.rate==5000000||s.rate==10000000||s.rate==20000000);
 }
-#if defined(__ARM_ARCH_6M__)
+#if defined(__ARM_ARCH_6M__) || (defined(__ARM_ARCH_7EM__) && defined(NEPTUN_A09_SHARED))
 __attribute__((noipa))
 #endif
 inline bool completion_status(const w::SharedWindow& wire,w::Identity id,uint8_t& status){
@@ -90,10 +90,15 @@ inline bool completion(const w::SharedWindow& wire,w::Identity id){
     return completion_status(wire,id,status)&&
         (status==uint8_t(w::Status::Complete)||status==uint8_t(w::Status::NoData));
 }
-inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats& s){
-    if(!b||extent!=512||!valid(s))return false;
+enum class PublishResult:uint8_t {InvalidStats,Failed,Published};
+#if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline PublishResult publish_once(volatile uint8_t* b,size_t extent,w::Identity id,const Stats& s){
+    if(!b||extent!=512)return PublishResult::Failed;
+    if(!valid(s))return PublishResult::InvalidStats;
     w::SharedWindow wire(b,extent);
-    if(!completion(wire,id))return false;
+    if(!completion(wire,id))return PublishResult::Failed;
     uint8_t p[64];for(unsigned i=0;i<64;++i)p[i]=0;
     p[1]='N';p[2]='D';p[3]=1;
     private_codec::put32(p+8,id.transaction);private_codec::put64(p+12,id.epoch);
@@ -104,7 +109,10 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats
     private_codec::put32(p+52,s.noise_candidate);
     private_codec::put32(p+56,s.noise_bw_hz);
     private_codec::put32(p+60,private_codec::checksum(p+1,59));
-    p[0]=0xaa;write_slot(b,p);return true;
+    p[0]=0xaa;write_slot(b,p);return PublishResult::Published;
+}
+inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats& s){
+    return publish_once(b,extent,id,s)==PublishResult::Published;
 }
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
