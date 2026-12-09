@@ -10,8 +10,10 @@ int main(){
  assert(plot_message_rows("RX NO DATA","RING E4")==0);
  assert(plot_message_rows("RX DMA ERROR","RING E5")==0);
  assert(plot_message_rows("RX FRAME INVALID","RING E7")==0);
- assert(plot_message_rows("CSV CAPTURE / RX","")==1);
- assert(plot_message_rows("","CAL -040.0 dBm")==1);
+ assert(plot_message_rows("CSV CAPTURE / RX","")==0);
+ assert(plot_message_rows("","CAL -040.0 dBm")==0);
+ assert(plot_message_rows("CSV COMPARE / WHITE REF","F7_0047.csv")==0);
+ assert(plot_message_rows("CSV EXPORT / RF OFF","50%")==0);
  uint32_t rng=123;
  auto rnd=[&](){rng=rng*1664525u+1013904223u;return rng>>16;};
  // Reference colors use distinct IDs, even when hardware colors coincide.

@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "component": "F4-F10 STABILITY STORAGE CALIBRATION integrated candidate",
+  "baseline": "408a8e3d27a6e004b9acb45dc0988238f700604f",
+  "sdk_toolchain": "Mayhem 834076356ef40c1cd5160a920ce6d912e83db427; qualified GCC 9.2.1 and existing workflow cache. F9c CI48310981772 static M0 40932/40960, combined 63692/65536. No SDK or toolchain changes.",
+  "api_evidence": "Pinned gpdma.hpp Config.h bit18, a bit17, e bit0; disable clears only E. Arm DDI0196G clean DMA stop HALT then ACTIVE clear then E clear. Preserve existing physical gate and fault. Existing FatFs f_open/read/write/close/sync/size and same serialized RF-off CSV RPC. DisplayFrameSync sample already owns UI. No new virtual API, thread, DMA descriptor, FFT or firmware changes.",
+  "memory_lifecycle": "One storage owner in UI event loop; bounded row chunks and byte/RPC work, exclusive output names, raw cache retained, incomplete CSV rejected by END, no RF while storage active. Persistent 512B output staging and small cursors in existing root; exact linked/runtime footprint required. Guided CAL uses existing validated reference/add/SD record; no dBm outside qualified local reference. Fixed viewport uses existing header rows. Shared decimal width conversion eliminates duplicate digit loop. All ownership and validity checks retained.",
+  "placement_review": "R01-R08: no new View/nav template, API import, heap call, callback, virtual, pointer table or generic switch; source-local noipa and existing buffer. Exact introduced-pattern scan; existing ARM import/placement/ABI/root/combined gates required. No increase of 40960/65536 limits. No release from partial stages.",
+  "test_plan": "Preserve old host/ARM gates; add byte-identical sliced narrow/v7 export across chunk sizes, bad continuation, fixed status viewport assertions; source audit before F10 preparation. HW 625/626 cold/live both directions, no stale RX, CSV save/read/compare/cancel and complete END/raw preservation, guided CAL, matched speed, lifecycle. Actual M0/M4 image, stack/heap/timing required.",
+  "rollback": "Immutable F9c 408a8e3d27a6e004b9acb45dc0988238f700604f static speed baseline HW fail; F8 speed reference F7 earlier scoped rollback. Single candidate commit; no firmware/FPGA or critical data change.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/rx_finite_f7.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/rx_finite_f7.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_span_painter.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_span_painter.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_f6.cpp"
+    }
+  ],
+  "reviews": {}
+}

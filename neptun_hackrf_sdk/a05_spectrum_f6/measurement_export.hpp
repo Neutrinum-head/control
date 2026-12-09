@@ -13,11 +13,13 @@ struct Line {
     char data[96];unsigned len{0};bool ok{true};
     __attribute__((noipa)) void ch(char c){if(len<sizeof data)data[len++]=c;else ok=false;}
     __attribute__((noipa)) void str(const char* s){while(*s)ch(*s++);}
-    __attribute__((noipa)) void u32(uint32_t v){
+    __attribute__((noipa)) void u32_width(uint32_t v,unsigned width){
         char digits[10];unsigned n=0;
         do{digits[n++]=char('0'+v%10u);v/=10u;}while(v);
+        while(width>n){ch('0');--width;}
         while(n)ch(digits[--n]);
     }
+    void u32(uint32_t v){u32_width(v,0);}
     __attribute__((noipa)) void s64(int64_t v){
         if(v<0){ch('-');v=-v;}
         uint64_t mag=uint64_t(v);
@@ -25,9 +27,7 @@ struct Line {
         while(mag>=1000000000u){mag-=1000000000u;++billions;}
         if(!billions){u32(uint32_t(mag));return;}
         u32(billions);
-        uint32_t rest=uint32_t(mag);
-        uint32_t divisor=100000000u;
-        for(unsigned i=0;i<9;++i){ch(char('0'+rest/divisor));rest%=divisor;divisor/=10u;}
+        u32_width(uint32_t(mag),9);
     }
     __attribute__((noipa)) void power(uint8_t v){if(v<80)ch('-');u32(80u-v);}
     __attribute__((noipa)) void end(){ch('\r');ch('\n');}
@@ -58,11 +58,14 @@ __attribute__((noipa)) bool acquisition(Sink& sink,const neptun_config::Channel&
     return metadata(sink,keys_measurement_0,values,8);
 }
 template<class Sink>
-__attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr){
+__attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr,unsigned start=0,unsigned limit=UINT32_MAX){
     if(!neptun_config::valid(c)||!f.seq)return false;
     if(!bins)return false;
     const unsigned n=neptun_config::fft_size(c);
+    if(start>=n||!limit)return false;
+    const unsigned end=start+(limit<n-start?limit:n-start);
     for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
+    if(!start){
     const int64_t head[]={f.seq,f.tick,int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000,
         neptun_config::center(c),neptun_config::sample_rate(c)};
     if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,NEPTUN-A05-F5-F6-DEV\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
@@ -90,11 +93,12 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
         }else if(!literal(sink,"cal_status,UNCALIBRATED\r\n"))return false;
     }
     if(!literal(sink,"bin,nominal_hz,dbfs,in_requested,limit\r\n"))return false;
-    for(unsigned i=0;i<n;++i){
+    }
+    for(unsigned i=start;i<end;++i){
         Line l;l.field(i);l.field(neptun_config::bin_hz(c,i));
         l.field(int(bins[i])-80);l.field(neptun_config::bin_included(c,i)?1:0);
         if(!write_bin_line(sink,l,bins[i]))return false;
     }
-    return kv(sink,"END",n);
+    return end!=n||kv(sink,"END",n);
 }
 }

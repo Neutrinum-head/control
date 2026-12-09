@@ -130,17 +130,21 @@ static CaptureStatus capture_end() {
 
     chSysLock();
     sgpio.streaming_disable();
-    channel.disable();
-    // SGPIO owns the RX slices for this image. Stop all its slices,
-    // including the PRALINE clock slice; bit 10 alone is not proof of quiet.
+    // Stop requests first. DDI0196G: HALT, wait for ACTIVE/FIFO empty,
+    // only then clear E. Disabling an active channel is not a drain.
     LPC_SGPIO->CTRL_ENABLE = 0;
+    auto& dma_config = LPC_GPDMA->CH[portapack::sgpio_gpdma_channel_number].CONFIG;
+    if (dma_config & 1u) dma_config |= 1u << 18;
+    asm volatile("dsb" ::: "memory");
     chSysUnlock();
 
     const auto stop = chTimeNow();
-    while (!dma_inactive() && chTimeNow() - stop < MS2ST(20))
+    while ((dma_config & (1u << 17)) && chTimeNow() - stop < MS2ST(20))
         chThdSleepMilliseconds(1);
 
     chSysLock();
+    if ((dma_config & enable_active_mask) == 1u) channel.disable();
+    asm volatile("dsb" ::: "memory");
     const bool failed = error_irq || (LPC_GPDMA->INTERRSTAT & channel_mask);
     const bool done = complete_irq;
     const bool quiet = dma_inactive() && LPC_SGPIO->CTRL_ENABLE == 0 && disable_asserted();
@@ -151,7 +155,7 @@ static CaptureStatus capture_end() {
 
     capture_pending_flag = false;
     if (!quiet || ownership_fault) {
-        ownership_fault = true;fault_reason=3;
+        ownership_fault = true;fault_reason=!dma_inactive()?6:LPC_SGPIO->CTRL_ENABLE?8:3;
         return CaptureStatus::OwnershipFault;
     }
     if (failed) return CaptureStatus::DmaError;

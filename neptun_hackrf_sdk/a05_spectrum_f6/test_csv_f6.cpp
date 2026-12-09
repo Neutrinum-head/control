@@ -17,6 +17,12 @@ int main(){
  uint8_t bins[2048]{};for(unsigned i=0;i<2048;++i)bins[i]=30;bins[1024]=70;
  std::string data;auto sink=[&](const char* p,unsigned n){data.append(p,n);return true;};
  assert(neptun_export::encode(sink,c,f,bins));
+ const auto narrow_expected=data;
+ for(unsigned chunk:{1u,17u,64u,257u,2048u}){
+     data.clear();
+     for(unsigned i=0;i<2048;i+=chunk)assert(neptun_export::encode(sink,c,f,bins,nullptr,nullptr,i,chunk));
+     assert(data==narrow_expected);
+ }
  SavedTrace t;
  {CsvDecoder d(t);for(char ch:data)assert(d.feed(&ch,1));assert(d.finish());}
  assert(t.valid&&t.rate==1250000&&t.compatible(c,1250000)&&t.level[102]==70);
@@ -97,6 +103,19 @@ int main(){
      assert((s.append<decltype(out),true>(out,i,bins,256,rec.seq,rec.seq,rec.tick)));
  }
  assert(s.finish(out)&&replay==expected);
+ for(unsigned chunk:{1u,17u,64u,257u}){
+     replay.clear();assert((s.begin<decltype(out),true>(out,g,c)));
+     for(unsigned i=0;i<g.count();++i){
+         do{assert((s.append<decltype(out),true>(out,i,bins,256,i+1,i+1,1,chunk)));}while(s.partial());
+     }
+     assert(s.finish(out)&&replay==expected);
+ }
+ replay.clear();assert((s.begin<decltype(out),true>(out,g,c)));
+ assert((s.append<decltype(out),true>(out,0,bins,256,1,1,1,1)));
+ assert(s.partial());
+ assert(!(s.append<decltype(out),true>(out,0,bins,256,1,1,2,1)));
+ assert(!s.finish(out));
+ std::cout<<"F10 SLICED CSV BYTE EQUIVALENCE AND CONTINUATION HOST PASS\n";
  std::cout<<"F9 CACHE V7 BYTE ROUNDTRIP AND CORRUPTION HOST PASS\n";
  neptun_config::SweepStats stats;
  assert(!stats.complete(UINT32_MAX-199u));

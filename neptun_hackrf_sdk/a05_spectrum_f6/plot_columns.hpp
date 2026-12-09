@@ -6,7 +6,8 @@ constexpr uint8_t no_row=255;
 // RX faults replace AP/SWT, never allocate extra plot rows. CSV/CAL layouts
 // are deliberately unchanged; explicit marker delta rows remain independent.
 inline bool rx_fault_message(const char* status){return status[0]=='R'&&status[1]=='X'&&status[2]==' ';}
-inline unsigned plot_message_rows(const char* status,const char* note){return rx_fault_message(status)?0u:unsigned(status[0]!=0)+unsigned(note[0]!=0);}
+// Status replaces header content, never changes the graph rectangle.
+inline unsigned plot_message_rows(const char*,const char*){return 0u;}
 struct ColumnRun {
     uint8_t lo,hi;
     void reset(){lo=no_row;hi=0;}
