@@ -374,7 +374,7 @@ private:
     LabState state_{LabState::Cold};
     bool owned_{false};
     uint32_t seq_{0},gaps_{0};
-    bool live_running_{false},live_quiet_{false},rx_enabled_{false},ring_live_{false};
+    bool live_running_{false},live_quiet_{false},rx_enabled_{false};
     uint32_t live_request_{0},csv_request_{0};
     rf::Frequency saved_center_{0};
     uint32_t saved_rate_{0},saved_bandwidth_{0};
@@ -384,7 +384,7 @@ private:
     void capture_live();
     void finish_live();
     void captured_early();
-    bool pretuned_{false},reuse_next_{false};uint32_t pretuned_at_{0},prefetch_hits_{0};
+    bool pretuned_{false};uint32_t pretuned_at_{0},prefetch_hits_{0};
     bool retire_capture(bool wait);
     bool pending_{false};uint32_t requested_at_{0};
     neptun_config::SweepStats speed_{};
@@ -522,12 +522,19 @@ void M4LabView::visibility(){
     setup_grid.hidden(!show_setup);
     set_dirty();
 }
-// One shared bounded read and close; callers own an already opened FIL.
-static __attribute__((noipa)) bool read_exact_close(FIL& file,void* data,UINT length){
+// Shared checked FatFs operations. Always close, even after a failed IO.
+static __attribute__((noipa)) bool read_exact(FIL& file,void* data,UINT length){
     UINT count=0;
-    const auto result=f_read(&file,data,length,&count);
+    return f_read(&file,data,length,&count)==FR_OK&&count==length;
+}
+static __attribute__((noipa)) bool sync_close(FIL& file){
+    const auto synced=f_sync(&file),closed=f_close(&file);
+    return synced==FR_OK&&closed==FR_OK;
+}
+static __attribute__((noipa)) bool read_exact_close(FIL& file,void* data,UINT length){
+    const bool ok=read_exact(file,data,length);
     const auto closed=f_close(&file);
-    return result==FR_OK&&count==length&&closed==FR_OK;
+    return ok&&closed==FR_OK;
 }
 static __attribute__((noipa)) unsigned read_record(FIL& file,const char16_t* path,void* data,UINT size){
     const auto opened=f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_READ);
@@ -541,9 +548,9 @@ static __attribute__((noipa)) bool write_record(const char16_t* path,const void*
     const auto dir=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN"));
     if(dir!=FR_OK&&dir!=FR_EXIST)return false;
     FIL file{};if(f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
-    UINT written=0;const bool complete=f_write(&file,data,size,&written)==FR_OK&&written==size;
-    const auto synced=f_sync(&file),closed=f_close(&file);
-    return complete&&synced==FR_OK&&closed==FR_OK&&read_record(file,path,check,size)==1&&std::memcmp(data,check,size)==0;
+    FileSink sink{&file};const bool complete=sink(static_cast<const char*>(data),size);
+    const bool closed=sync_close(file);
+    return complete&&closed&&read_record(file,path,check,size)==1&&std::memcmp(data,check,size)==0;
 }
 __attribute__((noipa)) void M4LabView::load_calibration(){
     FIL file{};neptun_a05::CalibrationRecord r;bool found=false,bad=false;
@@ -615,14 +622,12 @@ void M4LabView::sync_run_button(){
 bool M4LabView::close_record(){
     if(!record_open_)return true;
     record_open_=false;
-    const auto synced=f_sync(&record_file_);
-    const auto closed=f_close(&record_file_);
-    return synced==FR_OK&&closed==FR_OK;
+    return sync_close(record_file_);
 }
 bool M4LabView::prepare_grid(){
     if(!grid_.configure(int64_t(channel_.start_khz)*1000,int64_t(channel_.stop_khz)*1000,
         int64_t(neptun_config::max_khz)*1000,live_fs(),neptun_config::fft_size(channel_),neptun_config::sweep_width(channel_,record_open_)))return false;
-    tile_index_=0;tile_ready_=false;settling_=false;reuse_next_=false;prefetch_hits_=0;
+    tile_index_=0;tile_ready_=false;settling_=false;prefetch_hits_=0;
     profile_.reset();tune_ticks_=0;plot.take_paint_ticks();
     return plot.configure_trace(grid_);
 }
@@ -637,7 +642,6 @@ bool M4LabView::prepare_tile(){
     auto& rx=portapack::receiver_model;
     const bool change=rx.target_frequency()!=tile.center_hz;
     settling_=change||(pretuned_&&!neptun_config_wire::pretune_settled(chTimeNow(),pretuned_at_));
-    reuse_next_=!change&&pretuned_;
     pretuned_=false;
     if(change){
         // Pinned PRALINE stock spectrum uses this same fast-retune switch.
@@ -706,15 +710,9 @@ void M4LabView::measure_live(){
 void M4LabView::disable_live_radio(){
     live_running_=false;
     if(pending_&&!retire_capture(true)){live_fault();return;}
-    if(ring_live_){
-        baseband::spectrum_streaming_stop();
-        if(!shared_memory.baseband_ready||shared_memory.baseband_message||shared_memory.m4_panic_msg[0]||
-           neptun_config_wire::session_read(shared_memory.bb_data.data,neptun_config_wire::stop_ack_offset,live_request_)!=neptun_rx_result::Status::Complete){
-            live_fault();return;
-        }
-        ring_live_=false;live_quiet_=true;
-    }
-    tile_ready_=false;settling_=false;pretuned_=false;reuse_next_=false;
+    // F9 finite-only: every terminal result proves physical retirement.
+    if(owned_&&!live_quiet_){live_fault();return;}
+    tile_ready_=false;settling_=false;pretuned_=false;
     if(owned_)neptun_config_wire::clear_grant(shared_memory.bb_data.data);
     plot.trace().freeze();sync_run_button();
     if(!rx_enabled_){close_record();return;}
@@ -735,26 +733,23 @@ void M4LabView::live_fault(){
 void M4LabView::capture_live(){
     if(!live_running_||pending_)return;
     neptun_module::Tile tile{};
-    if(!owned_||(!live_quiet_&&!ring_live_)||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
+    if(!owned_||!live_quiet_||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
     if(!tile_ready_||!grid_.tile(tile_index_,tile)||!tune_checked(tile.center_hz)){
         stop_error("RX PLAN / MODEL ERROR");return;
     }
     const uint8_t settle=settling_?(neptun_config::fast_wide(channel_,record_open_)?1:2):0;
     neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true}; // Recovery: finite RX for every span
     r.early=neptun_config::fast_wide(channel_,record_open_);
-    reuse_next_=false;
     neptun_config_wire::clear_grant(shared_memory.bb_data.data);
     ++live_request_;
     if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
-    ring_live_=r.stream;
     requested_at_=chTimeNow();pending_=true;live_quiet_=false;
     baseband::spectrum_streaming_start();
 }
 bool M4LabView::retire_capture(bool wait){
     if(!pending_)return live_quiet_;
     do{
-        const auto result=ring_live_?neptun_config_wire::session_read(shared_memory.bb_data.data,neptun_config_wire::tile_status_offset,live_request_):
-            neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+        const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
         if(result!=neptun_rx_result::Status::Invalid){
             if(result==neptun_rx_result::Status::Fault||!shared_memory.baseband_ready||shared_memory.m4_panic_msg[0]){
                 const auto why=neptun_config_wire::ring_diag_read(shared_memory.bb_data.data,live_request_);
@@ -768,7 +763,7 @@ bool M4LabView::retire_capture(bool wait){
             // A valid result alone is not ownership. Wait for the command
             // pointer to retire, retaining pending_ and the original timeout.
             if(!shared_memory.baseband_message){
-                live_quiet_=!ring_live_;pending_=false;return true;
+                live_quiet_=true;pending_=false;return true;
             }
         }
         if(shared_memory.m4_panic_msg[0]||chTimeNow()-requested_at_>=MS2ST(3000)){live_fault();return false;}
@@ -780,7 +775,7 @@ void M4LabView::captured_early(){
     if(!live_running_||!pending_||pretuned_||!neptun_config::fast_wide(channel_,record_open_))return;
     // Only a matching finite quiet proof permits early RETUNE. No grant
     // or next capture is issued until the normal result is consumed.
-    if(ring_live_||neptun_config_wire::session_read(shared_memory.bb_data.data,
+    if(neptun_config_wire::session_read(shared_memory.bb_data.data,
         neptun_config_wire::early_release_offset,live_request_)!=neptun_rx_result::Status::Complete)return;
     neptun_module::Tile current{},next{};
     if(!grid_.tile(tile_index_,current)||!tune_checked(current.center_hz))return;
@@ -799,8 +794,7 @@ void M4LabView::finish_live(){
     if(!live_running_||!pending_)return;
     const auto received=chTimeNow();
     if(!retire_capture(false)){if(!pending_)live_fault();return;}
-    const auto result=ring_live_?neptun_config_wire::session_read(shared_memory.bb_data.data,neptun_config_wire::tile_status_offset,live_request_):
-        neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+    const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
     const unsigned n=neptun_config::fft_size(channel_);
     const bool wide=neptun_config::wide(channel_);
     neptun_module::Tile tile{};
@@ -869,11 +863,8 @@ void M4LabView::finish_live(){
         capture_live();return;
     }
     if(gaps_!=UINT32_MAX)++gaps_;
-    const bool was_ring=ring_live_;
-    const auto reason=was_ring?neptun_config_wire::ring_diag_read(shared_memory.bb_data.data,live_request_):0;
     disable_live_radio();plot.clear();text_literal(frame_line,"NO VALID FRAME");
     state_=LabState::Stopped;set_note("");
-    if(was_ring){char note[]="RING E0";note[6]=char('0'+(reason?reason:7));set_note(note);}
     if(result==neptun_rx_result::Status::NoData)set_status("RX NO DATA");
     else if(result==neptun_rx_result::Status::DmaError)set_status("RX DMA ERROR");
     else set_status("RX FRAME INVALID");
@@ -1046,9 +1037,10 @@ __attribute__((noipa)) void M4LabView::edit_setup(int d,bool select,int64_t numb
 }
 // Share the exact filename template and formatting between save and browse.
 static constexpr char16_t csv_path_template[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv_path"),used))=u"/NEPTUN/MEASUREMENTS/F7_0000.csv";
-static __attribute__((noipa)) void csv_filename(char16_t* path,unsigned n){
+static __attribute__((noipa)) void csv_filename(char16_t* path,unsigned n,bool raw=false){
     std::memcpy(path,csv_path_template,sizeof(csv_path_template));
     for(int i=27;i>=24;--i){path[i]=char16_t(u'0'+n%10u);n/=10u;}
+    if(raw){path[29]=u'r';path[30]=u'a';path[31]=u'w';}
 }
 __attribute__((noipa)) void M4LabView::edit_csv(unsigned id,int d,bool select,int64_t number){
     if(id==25){
@@ -1143,21 +1135,16 @@ __attribute__((noipa)) void M4LabView::open_csv(bool compare,int direction){
     if(compare)csv_file_note(path,false);else set_note("START LIVE");
     plot.focus();
 }
-static void cache_filename(char16_t* path,unsigned n){
-    csv_filename(path,n);
-    constexpr unsigned end=sizeof(csv_path_template)/sizeof(char16_t)-1;
-    path[end-3]=u'r';path[end-2]=u'a';path[end-1]=u'w';
-}
 __attribute__((noipa)) bool M4LabView::export_cache(){
     if(rx_enabled_||live_running_||pending_||!live_quiet_||record_open_)return false;
     char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];
-    cache_filename(path,csv_file_no_);
+    csv_filename(path,csv_file_no_,true);
     if(f_open(&cache_input_,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK)return false;
     neptun_export::CacheHeader got,want;want.set(channel_,unsigned(grid_.count()));
-    UINT read=0;
     const unsigned n=grid_.fft();
-    bool ok=f_size(&cache_input_)==sizeof(got)+grid_.count()*(sizeof(neptun_export::CacheTile)+n)&&
-        f_read(&cache_input_,&got,sizeof(got),&read)==FR_OK&&read==sizeof(got)&&got.matches(want);
+    const auto count=grid_.count();
+    bool ok=count<=710u&&f_size(&cache_input_)==sizeof(got)+unsigned(count)*(sizeof(neptun_export::CacheTile)+n)&&
+        read_exact(cache_input_,&got,sizeof(got))&&got.matches(want);
     if(ok){
         csv_filename(path,csv_file_no_);
         record_open_=f_open(&record_file_,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_NEW)==FR_OK;
@@ -1165,10 +1152,10 @@ __attribute__((noipa)) bool M4LabView::export_cache(){
     }
     FileSink sink{&record_file_};
     if(ok)ok=recording_.begin<FileSink,true>(sink,grid_,channel_);
-    for(unsigned i=0;ok&&i<grid_.count();++i){
+    for(unsigned i=0;ok&&i<count;++i){
         neptun_export::CacheTile tile;
-        ok=f_read(&cache_input_,&tile,sizeof(tile),&read)==FR_OK&&read==sizeof(tile)&&
-           f_read(&cache_input_,captured_bins_,n,&read)==FR_OK&&read==n&&tile.valid(i,captured_bins_,n)&&
+        ok=read_exact(cache_input_,&tile,sizeof(tile))&&
+           read_exact(cache_input_,captured_bins_,n)&&tile.valid(i,captured_bins_,n)&&
            recording_.append<FileSink,true>(sink,i,captured_bins_,n,tile.seq,tile.seq,tile.tick);
     }
     if(f_close(&cache_input_)!=FR_OK)ok=false;
@@ -1195,7 +1182,7 @@ __attribute__((noipa)) void M4LabView::save_measurement(){
             const auto exists=f_open(&record_file_,reinterpret_cast<const TCHAR*>(filename),FA_READ);
             if(exists==FR_OK){if(f_close(&record_file_)!=FR_OK){csv_status("SD CLOSE ERROR");return;}continue;}
             if(exists!=FR_NO_FILE){csv_status("SD OPEN ERROR");return;}
-            cache_filename(filename,file_no_);
+            csv_filename(filename,file_no_,true);
         }
         rc=f_open(&record_file_,reinterpret_cast<const TCHAR*>(filename),FA_WRITE|FA_CREATE_NEW);
         if(rc!=FR_EXIST)break;

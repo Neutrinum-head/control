@@ -4,7 +4,7 @@ namespace neptun_export {
 // F9 staging: native little-endian 32-bit words, explicit sizes, no padding.
 struct CacheHeader {
     uint32_t words[12];
-    void set(const neptun_config::Channel& c,unsigned tiles){
+    __attribute__((noipa)) void set(const neptun_config::Channel& c,unsigned tiles){
         words[0]=0x3943534eu;words[1]=c.start_khz;words[2]=c.stop_khz;
         words[3]=neptun_config::sample_rate(c);words[4]=neptun_config::fft_size(c);
         words[5]=c.hann;words[6]=c.average;words[7]=c.lna;words[8]=c.vga;
@@ -14,7 +14,7 @@ struct CacheHeader {
 };
 struct CacheTile {
     uint32_t index,seq,tick,digest;
-    static uint32_t hash(uint32_t index,uint32_t seq,uint32_t tick,const uint8_t* bins,unsigned n){
+    static __attribute__((noipa)) uint32_t hash(uint32_t index,uint32_t seq,uint32_t tick,const uint8_t* bins,unsigned n){
         uint32_t h=2166136261u;const uint32_t v[]={index,seq,tick,n};
         for(auto x:v)for(unsigned k=0;k<4;++k){h=(h^uint8_t(x))*16777619u;x>>=8;}
         for(unsigned k=0;k<n;++k)h=(h^bins[k])*16777619u;
