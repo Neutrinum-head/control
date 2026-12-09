@@ -81,6 +81,15 @@ def compile_root():
     scope={"NIN1":effective_opt("/baseband/proc_neptun_indicator.cpp"),
            "PSAN":effective_opt("/baseband/proc_spec_an.cpp")}
     assert scope=={"NIN1":"-Os","PSAN":"-O3"},scope
+    nin=[r for r in rows if r["file"].endswith("/baseband/proc_neptun_indicator.cpp")]
+    assert len(nin)==1
+    argv=nin[0].get("arguments") or shlex.split(nin[0]["command"])
+    compact_flags=("-fno-ipa-cp","-fno-ipa-sra","-fno-partial-inlining")
+    assert all(argv.count(flag)==1 for flag in compact_flags)
+    psan=[r for r in rows if r["file"].endswith("/baseband/proc_spec_an.cpp")]
+    assert len(psan)==1
+    psan_args=psan[0].get("arguments") or shlex.split(psan[0]["command"])
+    assert not any(flag in psan_args for flag in compact_flags)
     Path("/evidence/m4_optimization_scope.json").write_text(json.dumps(scope,indent=2)+"\n")
     print("A08_M4_OPTIMIZATION_SCOPE_PASS",scope)
     matches=[r for r in rows if r["file"].endswith("/external/neptun_indicator/main.cpp")]

@@ -15,22 +15,24 @@ struct Selection {
 inline bool select(uint32_t rate,uint32_t usable,int32_t channel_lo,int32_t channel_hi,Selection& out){
     out={};
     if((rate!=5000000&&rate!=10000000&&rate!=20000000)||!usable||usable>rate||
-       channel_lo>=channel_hi||int64_t(channel_lo)*2< -int64_t(usable)||int64_t(channel_hi)*2>usable)return false;
-    const int64_t lo=int64_t(channel_lo)*256,hi=int64_t(channel_hi)*256;
+       channel_lo>=channel_hi||channel_lo< -int32_t(usable/2)||channel_hi>int32_t(usable/2))return false;
+    // All three supported rates divide by 64 exactly. Scale the old
+    // Hz*256 coordinates by 1/64 without rounding; 32-bit signed
+    // bounds are < 41 million. No software 64-bit multiply in this loop.
+    const int32_t step=int32_t(rate/64),edge=int32_t(usable)*2;
+    const int32_t left_edge=channel_lo*4-3*step,right_edge=channel_hi*4+3*step;
+    // The entire admissible bin interval is symmetric about DC.
+    const int32_t limit=(edge-step)/step;
+    if(edge<step)return false;
     unsigned l=0,r=0;
-    for(unsigned j=0;j<256;++j){
-        // Start nearest the channel on each side, moving outward.
-        const unsigned k=255-j;
-        const int64_t x=(int64_t(k)-128)*rate;
-        const int64_t y=(int64_t(j)-128)*rate;
-        const int64_t guard=3*int64_t(rate);
-        if(l<an::cells&&x<=lo-guard&&2*(x-rate)>=-int64_t(usable)*256&&
-           2*(x+rate)<=int64_t(usable)*256&&(k<126||k>130)){
-            out.left[l]=uint8_t(k);out.lm|=uint8_t(1u<<l++);
+    for(int32_t k=limit;k>=-limit&&l<an::cells;--k){
+        if(k*step<=left_edge&&(k< -2||k>2)){
+            out.left[l]=uint8_t(k+128);out.lm|=uint8_t(1u<<l++);
         }
-        if(r<an::cells&&y>=hi+guard&&2*(y-rate)>=-int64_t(usable)*256&&
-           2*(y+rate)<=int64_t(usable)*256&&(j<126||j>130)){
-            out.right[r]=uint8_t(j);out.rm|=uint8_t(1u<<r++);
+    }
+    for(int32_t k=-limit;k<=limit&&r<an::cells;++k){
+        if(k*step>=right_edge&&(k< -2||k>2)){
+            out.right[r]=uint8_t(k+128);out.rm|=uint8_t(1u<<r++);
         }
     }
     return l>=3&&r>=3;

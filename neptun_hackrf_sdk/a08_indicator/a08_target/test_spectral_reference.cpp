@@ -20,7 +20,49 @@ static void transform(neptun_dsp::Block& x){
     }
     x=y;
 }
+// Preserve the original 64-bit implementation as an independent oracle.
+static bool select_reference(uint32_t rate,uint32_t usable,int32_t channel_lo,int32_t channel_hi,sr::Selection& out){
+    out={};
+    if((rate!=5000000&&rate!=10000000&&rate!=20000000)||!usable||usable>rate||
+       channel_lo>=channel_hi||int64_t(channel_lo)*2< -int64_t(usable)||int64_t(channel_hi)*2>usable)return false;
+    const int64_t lo=int64_t(channel_lo)*256,hi=int64_t(channel_hi)*256;
+    unsigned l=0,r=0;
+    for(unsigned j=0;j<256;++j){
+        // Start nearest the channel on each side, moving outward.
+        const unsigned k=255-j;
+        const int64_t x=(int64_t(k)-128)*rate;
+        const int64_t y=(int64_t(j)-128)*rate;
+        const int64_t guard=3*int64_t(rate);
+        if(l<an::cells&&x<=lo-guard&&2*(x-rate)>=-int64_t(usable)*256&&
+           2*(x+rate)<=int64_t(usable)*256&&(k<126||k>130)){
+            out.left[l]=uint8_t(k);out.lm|=uint8_t(1u<<l++);
+        }
+        if(r<an::cells&&y>=hi+guard&&2*(y-rate)>=-int64_t(usable)*256&&
+           2*(y+rate)<=int64_t(usable)*256&&(j<126||j>130)){
+            out.right[r]=uint8_t(j);out.rm|=uint8_t(1u<<r++);
+        }
+    }
+    return l>=3&&r>=3;
+}
 int main(){
+    unsigned selection_checks=0;
+    uint32_t seed=0x16ac2789u;
+    for(uint32_t rate:{5000000u,10000000u,20000000u}){
+        for(unsigned j=0;j<16384;++j){
+            seed=seed*1664525u+1013904223u;
+            const uint32_t usable=1+seed%rate;
+            seed=seed*1664525u+1013904223u;
+            const int32_t lo=int32_t(seed%(usable+1))-int32_t(usable/2);
+            seed=seed*1664525u+1013904223u;
+            const int32_t hi=int32_t(seed%(usable+1))-int32_t(usable/2);
+            sr::Selection old{},now{};
+            assert(select_reference(rate,usable,lo,hi,old)==sr::select(rate,usable,lo,hi,now));
+            assert(old.lm==now.lm&&old.rm==now.rm);
+            for(unsigned i=0;i<an::cells;++i)assert(old.left[i]==now.left[i]&&old.right[i]==now.right[i]);
+            ++selection_checks;
+        }
+    }
+    std::printf("A09_BIN_SELECTION_EXACT_HOST_PASS cases=%u\n",selection_checks);
     sr::Selection s{};
     assert(sr::select(20000000,10000000,-1000000,1000000,s));
     assert(s.lm==255&&s.rm==255);
