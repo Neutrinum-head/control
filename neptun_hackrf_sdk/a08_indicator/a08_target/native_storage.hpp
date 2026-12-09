@@ -2,6 +2,7 @@
 #pragma once
 // Native FatFs I/O, same SDK interface as qualified SPECTRUM recording.
 #include "profile_storage.hpp"
+#include "rf_observation.hpp"
 namespace neptun_indicator::native_storage {
 namespace store=profile_storage;
 namespace pe=profiles;
@@ -104,6 +105,98 @@ inline bool decode_general(const uint8_t (&b)[general_bytes],General& g,uint32_t
     if(!valid_general(t))return false;
     g=t;return true;
 }
+// RF calibration is a separate, versioned global table, not a profile.
+// Only complete terminated references are serializable. Explicit LE fields,
+// no struct padding or raw pointer serialization. Header binds the complete
+// ordered table digest and revision. Capacity belongs to the caller.
+namespace rfcal {
+namespace ro=rf_observation;
+constexpr size_t header_bytes=24,entry_bytes=28;
+struct Table {
+    ro::Calibration* entries{};
+    unsigned count{},capacity{};
+    uint32_t revision{};
+};
+inline bool entry_valid(const ro::Calibration& c){
+    return c.complete&&c.terminated&&ro::valid(c.context)&&adaptive_noise::density_valid(c.density_db10);
+}
+inline bool table_valid(const Table& t){
+    if(!t.entries||!t.count||t.count>t.capacity||!t.revision)return false;
+    for(unsigned i=0;i<t.count;++i){
+        if(!entry_valid(t.entries[i]))return false;
+        for(unsigned j=0;j<i;++j)if(ro::same(t.entries[i].context,t.entries[j].context))return false;
+    }
+    return true;
+}
+inline void put16(uint8_t* p,int16_t v){const auto u=uint16_t(v);p[0]=uint8_t(u);p[1]=uint8_t(u>>8);}
+inline int16_t get16(const uint8_t* p){
+    const unsigned u=unsigned(p[0])|(unsigned(p[1])<<8);
+    return int16_t(u<=32767?int(u):int(u)-65536);
+}
+inline void encode_entry(uint8_t (&b)[entry_bytes],const ro::Calibration& c){
+    const auto& k=c.context;
+    private_codec::put64(b,k.center);private_codec::put32(b+8,k.rate);
+    private_codec::put32(b+12,k.width);private_codec::put32(b+16,k.response_id);
+    put16(b+20,k.enbw_db10);put16(b+22,c.density_db10);
+    b[24]=k.lna;b[25]=k.vga;b[26]=k.amp;b[27]=k.dc;
+}
+inline bool decode_entry(const uint8_t (&b)[entry_bytes],ro::Calibration& c){
+    c={{private_codec::get64(b),private_codec::get32(b+8),private_codec::get32(b+12),
+        private_codec::get32(b+16),get16(b+20),b[24],b[25],b[26],b[27]},get16(b+22),true,true};
+    return entry_valid(c);
+}
+inline uint32_t digest(const Table& t){
+    uint32_t sum=2166136261u;
+    uint8_t b[entry_bytes];
+    for(unsigned i=0;i<t.count;++i){
+        encode_entry(b,t.entries[i]);sum=store::combine(sum,private_codec::checksum(b,sizeof b));
+    }
+    return sum;
+}
+inline bool encode(const Table& t,void* ctx,store::Write write){
+    if(!table_valid(t))return false;
+    uint8_t h[header_bytes]{},b[entry_bytes];
+    h[0]='N';h[1]='R';h[2]='C';h[3]=1;
+    private_codec::put32(h+4,t.revision);private_codec::put32(h+8,t.count);
+    private_codec::put32(h+12,digest(t));private_codec::put32(h+20,private_codec::checksum(h,20));
+    if(!write(ctx,h,sizeof h))return false;
+    for(unsigned i=0;i<t.count;++i){encode_entry(b,t.entries[i]);if(!write(ctx,b,sizeof b))return false;}
+    return true;
+}
+// Decode only into caller-owned scratch. A partial decode never becomes active.
+inline bool decode(Table& t,uint64_t size,void* ctx,store::Read read){
+    uint8_t h[header_bytes],b[entry_bytes];
+    if(size<header_bytes||!read(ctx,h,sizeof h)||h[0]!='N'||h[1]!='R'||h[2]!='C'||h[3]!=1||
+       private_codec::get32(h+16)||private_codec::get32(h+20)!=private_codec::checksum(h,20))return false;
+    const uint32_t n=private_codec::get32(h+8),rev=private_codec::get32(h+4);
+    if(!rev||!n||!t.entries||n>t.capacity||size!=header_bytes+uint64_t(n)*entry_bytes)return false;
+    uint32_t sum=2166136261u;
+    for(unsigned i=0;i<n;++i){
+        if(!read(ctx,b,sizeof b)||!decode_entry(b,t.entries[i]))return false;
+        for(unsigned j=0;j<i;++j)if(ro::same(t.entries[i].context,t.entries[j].context))return false;
+        sum=store::combine(sum,private_codec::checksum(b,sizeof b));
+    }
+    if(sum!=private_codec::get32(h+12))return false;
+    t.count=n;t.revision=rev;return true;
+}
+inline bool equal(const Table& a,const Table& b){
+    if(a.count!=b.count||a.revision!=b.revision)return false;
+    for(unsigned i=0;i<a.count;++i)if(!ro::same(a.entries[i].context,b.entries[i].context)||
+        a.entries[i].density_db10!=b.entries[i].density_db10)return false;
+    return true;
+}
+inline bool separate(const Table& a,const Table& b){
+    if(!a.entries||!b.entries||!a.capacity||!b.capacity||
+       a.capacity>SIZE_MAX/sizeof(ro::Calibration)||b.capacity>SIZE_MAX/sizeof(ro::Calibration))return false;
+    const auto x=reinterpret_cast<uintptr_t>(a.entries),y=reinterpret_cast<uintptr_t>(b.entries);
+    return x<y?y-x>=size_t(a.capacity)*sizeof(ro::Calibration):
+        x-y>=size_t(b.capacity)*sizeof(ro::Calibration);
+}
+inline void adopt(Table& a,const Table& b){
+    for(unsigned i=0;i<b.count;++i)a.entries[i]=b.entries[i];
+    a.count=b.count;a.revision=b.revision;
+}
+}
 class Store {
 public:
     static constexpr unsigned banks=10;
@@ -141,6 +234,40 @@ public:
         unsigned missing=0;
         if(!read_general(slot,verify,missing,false)||std::memcmp(b,verify,sizeof b))return false;
         general_revision_=rev;general_slot_=slot;return true;
+    }
+    // Same FatFs owner, same read/write/sync/close helpers as profiles.
+    // Load before saving. A missing file is distinguishable from a damaged
+    // file; never overwrite two damaged records or an ambiguous same revision.
+    bool load_calibration(rfcal::Table& active,rfcal::Table& scratch){
+        cal_writable_=false;cal_revision_=0;
+        if(!rfcal::separate(active,scratch)||scratch.capacity<active.capacity)return false;
+        unsigned missing=0;bool found=false;
+        for(unsigned i=0;i<2;++i){
+            if(!read_calibration(i,scratch,missing))continue;
+            if(scratch.count>active.capacity){recovery_=true;return false;}
+            if(found&&scratch.revision==active.revision&&!rfcal::equal(active,scratch)){
+                recovery_=true;return false;
+            }
+            if(!found||scratch.revision>active.revision){
+                rfcal::adopt(active,scratch);cal_slot_=i;found=true;
+            }
+        }
+        if(fault_)return false;
+        if(found){cal_revision_=active.revision;cal_writable_=true;return true;}
+        cal_writable_=missing==3;cal_slot_=1;
+        if(!cal_writable_)recovery_=true;
+        return false;
+    }
+    bool save_calibration(const rfcal::Table& candidate,rfcal::Table& scratch){
+        if(fault_||!cal_writable_||cal_revision_==UINT32_MAX||
+           candidate.revision!=cal_revision_+1||!rfcal::table_valid(candidate)||
+           !rfcal::separate(candidate,scratch)||scratch.capacity<candidate.count)return false;
+        const unsigned next=cal_slot_^1u;
+        if(!open_write(calibration_path(next)))return false;
+        if(!finish_write(rfcal::encode(candidate,&file_,write)))return false;
+        unsigned missing=0;
+        if(!read_calibration(next,scratch,missing)||!rfcal::equal(candidate,scratch))return false;
+        cal_slot_=next;cal_revision_=candidate.revision;return true;
     }
     bool load(pe::Profile& active,pe::Entry* scratch_entries){
         if(load_pair(active,scratch_entries,false)){writable_=true;return true;}
@@ -194,6 +321,18 @@ private:
     TCHAR filename_[40]{};
     unsigned general_slot_{1};uint32_t general_revision_{};
     bool general_writable_{};
+    unsigned cal_slot_{1};uint32_t cal_revision_{};
+    bool cal_writable_{};
+    const TCHAR* calibration_path(unsigned slot){
+        copy_path(u"/NEPTUN/INDICATOR/RF_CAL_A.BIN");
+        filename_[24]=TCHAR('A'+slot);
+        return filename_;
+    }
+    bool read_calibration(unsigned slot,rfcal::Table& t,unsigned& missing){
+        if(!open_read(calibration_path(slot),missing,slot))return false;
+        const bool ok=rfcal::decode(t,f_size(&file_),&file_,read);
+        return close()&&ok;
+    }
     static bool directory(const char16_t* path){
         const auto result=f_mkdir(reinterpret_cast<const TCHAR*>(path));
         return result==FR_OK||result==FR_EXIST;

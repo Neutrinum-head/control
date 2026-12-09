@@ -13,8 +13,8 @@ using UINT=unsigned;
 enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR,FR_EXIST,FR_NO_PATH};
 constexpr unsigned FA_READ=1,FA_WRITE=2,FA_CREATE_ALWAYS=8;
 struct FIL {unsigned slot{};size_t pos{};bool writing{},open{};};
-static std::vector<uint8_t> files[44];
-static bool exists[44]{},dirs[3]{},sync_fail{},close_fail{},mkdir_fail{};
+static std::vector<uint8_t> files[46];
+static bool exists[46]{},dirs[3]{},sync_fail{},close_fail{},mkdir_fail{};
 static FRESULT f_mkdir(const TCHAR* path){
     if(mkdir_fail)return FR_DISK_ERR;
     const std::u16string_view n(path);
@@ -27,7 +27,9 @@ static size_t budget=std::numeric_limits<size_t>::max();
 static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     const std::u16string_view name(path);
     unsigned s=0;
-    if(name==u"/NEPTUN/INDICATOR/GENERAL_A.BIN"){if(!dirs[1])return FR_NO_PATH;s=20;}
+    if(name==u"/NEPTUN/INDICATOR/RF_CAL_A.BIN"){if(!dirs[1])return FR_NO_PATH;s=44;}
+    else if(name==u"/NEPTUN/INDICATOR/RF_CAL_B.BIN"){if(!dirs[1])return FR_NO_PATH;s=45;}
+    else if(name==u"/NEPTUN/INDICATOR/GENERAL_A.BIN"){if(!dirs[1])return FR_NO_PATH;s=20;}
     else if(name==u"/NEPTUN/INDICATOR/GENERAL_B.BIN"){if(!dirs[1])return FR_NO_PATH;s=21;}
     else if(name.size()==36&&name.substr(0,28)==u"/NEPTUN/INDICATOR/PROFILES/P"){
         if(!dirs[2])return FR_NO_PATH;
@@ -71,7 +73,7 @@ static pe::Profile profile(pe::Entry* entries,uint64_t rev){
     pe::Profile p{};p.entries=entries;p.capacity=1;p.generation=1;p.revision=rev;
     assert(p.name.assign("Lab"));return p;
 }
-static void reset(){for(unsigned i=0;i<44;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
+static void reset(){for(unsigned i=0;i<46;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
 int main(){
     pe::Entry e[1]{},scratch[1]{},loaded[1]{};
     auto p=profile(e,1);p.count=1;assert(e[0].name.assign("CW"));
@@ -197,6 +199,57 @@ int main(){
     reset();mkdir_fail=true;ns::Store no_dir;active=profile(loaded,1);
     assert(no_dir.recovery_pending()&&!no_dir.load(active,scratch)&&!no_dir.save(p,scratch));
     std::puts("A09_DIRECTORY_MIGRATION_HOST_PASS");
+    // Real Store implementation with injected FatFs failures; no SD device
+    // claim. Independent global calibration records, never profile writes.
+    namespace rc=ns::rfcal;
+    namespace ro=neptun_indicator::rf_observation;
+    ro::Calibration source[3]{
+        {{100000000,20000000,1000000,1,600,16,16,0,0},-1100,true,true},
+        {{200000000,20000000,1000000,1,600,16,16,0,0},-1110,true,true},
+        {{200000000,20000000,1000000,1,600,24,16,0,0},-1030,true,true}};
+    ro::Calibration active_cal[3]{},scratch_cal[3]{};
+    rc::Table candidate{source,3,3,1},loaded_cal{active_cal,0,3,0},scratch_table{scratch_cal,0,3,0};
+    reset();ns::Store cal;
+    assert(!cal.save_calibration(candidate,scratch_table)); // load first
+    assert(!cal.load_calibration(loaded_cal,scratch_table));
+    assert(cal.save_calibration(candidate,scratch_table));
+    const auto saved=files[44];assert(saved.size()==rc::header_bytes+3*rc::entry_bytes);
+    assert(!exists[45]&&!exists[0]&&!exists[20]);
+    assert(!cal.save_calibration(candidate,scratch_table)); // revision replay
+    ++candidate.revision;source[0].density_db10=-1120;
+    for(size_t cut=0;cut<saved.size();++cut){
+        reset();exists[44]=true;files[44]=saved;
+        ns::Store writer;assert(writer.load_calibration(loaded_cal,scratch_table)&&loaded_cal.revision==1);
+        budget=cut;assert(!writer.save_calibration(candidate,scratch_table));
+        assert(files[44]==saved);
+        budget=std::numeric_limits<size_t>::max();
+        ns::Store reboot;
+        assert(reboot.load_calibration(loaded_cal,scratch_table)&&loaded_cal.revision==1&&active_cal[0].density_db10==-1100);
+    }
+    reset();exists[44]=true;files[44]=saved;
+    ns::Store writer;assert(writer.load_calibration(loaded_cal,scratch_table));
+    assert(writer.save_calibration(candidate,scratch_table));
+    const auto newest=files[45];assert(files[44]==saved);
+    ns::Store reboot;assert(reboot.load_calibration(loaded_cal,scratch_table)&&rc::equal(candidate,loaded_cal));
+    for(size_t j=0;j<newest.size();++j){
+        files[45]=newest;files[45][j]^=1;
+        ns::Store damaged;assert(damaged.load_calibration(loaded_cal,scratch_table)&&loaded_cal.revision==1);
+    }
+    files[45]=newest;files[44]=saved;
+    ++candidate.revision;source[0].complete=false;
+    ns::Store protected_store;assert(protected_store.load_calibration(loaded_cal,scratch_table));
+    assert(!protected_store.save_calibration(candidate,scratch_table)&&files[44]==saved&&files[45]==newest);
+    source[0].complete=true;
+    auto old_context=source[1];source[1]=source[0];
+    assert(!protected_store.save_calibration(candidate,scratch_table));source[1]=old_context;
+    sync_fail=true;assert(!protected_store.save_calibration(candidate,scratch_table)&&files[45]==newest);sync_fail=false;
+    reset();exists[44]=exists[45]=true;files[44]={1};files[45]={2};
+    ns::Store corrupt;assert(!corrupt.load_calibration(loaded_cal,scratch_table));
+    assert(!corrupt.save_calibration(candidate,scratch_table)&&files[44][0]==1&&files[45][0]==2);
+    reset();exists[44]=true;files[44]=saved;
+    ns::Store alias;assert(!alias.load_calibration(loaded_cal,loaded_cal));
+    assert(!alias.save_calibration(candidate,scratch_table));
+    std::printf("A09_RF_CAL_AB_HOST_PASS cuts=%zu corruptions=%zu contexts=3\n",saved.size(),newest.size());
     std::puts("A08_F17_TEN_BANKS_GENERAL_RECOVERY_HOST_PASS");
     std::puts("A08_PROFILE_BANKS_HOST_PASS");
     std::printf("A08_NATIVE_STORAGE_RECOVERY_PASS cuts=%u\n",cases);
