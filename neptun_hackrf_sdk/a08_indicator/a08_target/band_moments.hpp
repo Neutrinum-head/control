@@ -8,6 +8,7 @@
 #include "rf_diag.hpp"
 #include "fir_decimate2.hpp"
 #include <type_traits>
+#include <array>
 // Filtered observations are not integer ADC samples. Q16 power and
 // Q8 envelope preserve fractional information on the native finite path.
 // Eight 2048-sample captures are the largest current averaging transaction.
@@ -102,6 +103,70 @@ inline double digital_response_power(const Workspace& ws,uint32_t input_rate,boo
     const double c=std::cos(decimate?2*w:w);
     return fir*fir*section_power(ws.first,c)*section_power(ws.second,c);
 }
+// Exact FIR autocorrelation at the output clock. Compute from the same
+// Q15 coefficients used by output(); no independent response table.
+constexpr int32_t fir_tap(unsigned i){
+    return i==15?16384:(i&1u)?0:fir_decimate2::side[(i<15?14-i:i-16)/2];
+}
+constexpr std::array<float,16> noise_correlation(){
+    std::array<float,16> out{};
+    for(unsigned m=0;m<16;++m){
+        int64_t sum=0;
+        for(unsigned i=0;i+2*m<31;++i)sum+=int64_t(fir_tap(i))*fir_tap(i+2*m);
+        out[m]=float(sum)*0x1p-30f;
+    }
+    return out;
+}
+inline constexpr auto fir_noise_correlation=noise_correlation();
+struct NoiseBandwidth {float effective_hz{},enbw_hz{};};
+// Finite-block white-input energy. For IIR impulse h[j], adding the
+// next shifted FIR impulse increases cumulative row energy by
+// h[j]^2 R[0] + 2*h[j]*sum_{m=1..15} h[j-m] R[m].
+// R is the FIR autocorrelation at the output clock; direct path R=delta.
+// Average ONLY the retained rows, including the actual zero-state start.
+// effective_hz is for uncorrected total power. enbw_hz divides by the
+// actual steady-state DC power gain. Neither is analog RF qualification.
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline NoiseBandwidth finite_noise_bandwidth(const Workspace& ws,uint32_t input_rate,bool decimate){
+    if(!ws.width||(input_rate!=5000000&&input_rate!=10000000&&input_rate!=fs)||
+       ws.rate!=(decimate?input_rate/2:input_rate)||ws.width<(input_rate+255)/256||
+       ws.width>input_rate/2||(decimate&&!can_decimate(ws.width,input_rate,0)))return {};
+    const unsigned total=decimate?fir_count:n,skip=warmup(ws.width,ws.rate);
+    if(skip>=total)return {};
+    auto a=ws.first,b=ws.second;a.reset();b.reset();
+    float past[16]{},energy=0,sum=0;
+    for(unsigned j=0;j<total;++j){
+        float x=a.step(j==0?1.0f:0.0f,a.i1,a.i2);
+        x=b.step(x,b.i1,b.i2);
+        float cross=0;
+        if(decimate){
+            for(unsigned m=1;m<16;++m)cross+=past[(j-m)&15u]*fir_noise_correlation[m];
+            energy+=x*(x*fir_noise_correlation[0]+2*cross);
+            past[j&15u]=x;
+        }else energy+=x*x;
+        if(j>=skip)sum+=energy;
+    }
+    const float ga=(4*a.b)/((a.a1+1)+a.a2),gb=(4*b.b)/((b.a1+1)+b.a2);
+    const float g=ga*gb,dc=g*g;
+    const float effective=float(input_rate)*sum/float(total-skip);
+    const float enbw=effective/dc;
+    if(!(effective>0&&effective<=2.0f*input_rate&&enbw>0&&enbw<=1.001f*input_rate))return {};
+    return {effective,enbw};
+}
+struct NoiseBandwidthCache {
+    uint32_t width{},rate_key{};
+    NoiseBandwidth value{};
+    NoiseBandwidth get(const Workspace& ws,uint32_t rate,bool decimate){
+        const uint32_t key=rate|(decimate?0x80000000u:0u);
+        if(width!=ws.width||rate_key!=key){
+            value=finite_noise_bandwidth(ws,rate,decimate);
+            width=ws.width;rate_key=key;
+        }
+        return value;
+    }
+};
 template<class Reader,class Block=bm::Block>
 bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false){
     if(rail_count)*rail_count=0;

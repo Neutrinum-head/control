@@ -27,6 +27,7 @@ struct Stats {
     int32_t sum_i{},sum_q{};
     uint32_t sum_power{},peak_power{},rails{},rate{},capture_ms{},dsp_ms{};
     uint32_t noise_candidate{}; // zero unavailable, otherwise unqualified signed db10
+    uint32_t noise_bw_hz{}; // digital finite-row noise integral, not analog RF ENBW
 
 };
 // Deliberately no bit representing qualified background. This private
@@ -49,6 +50,7 @@ inline bool valid(const Stats& s){
     return s.sum_i>=-262144&&s.sum_i<=260096&&s.sum_q>=-262144&&s.sum_q<=260096&&
         s.peak_power<=32768&&s.sum_power<=2048u*s.peak_power&&s.rails<=2048&&
         candidate_valid(s.noise_candidate)&&(!s.rails||!s.noise_candidate)&&
+        ((!s.noise_candidate&&!s.noise_bw_hz)||(s.noise_candidate&&s.noise_bw_hz&&s.noise_bw_hz<=2u*s.rate))&&
         (s.rate==5000000||s.rate==10000000||s.rate==20000000);
 }
 #if defined(__ARM_ARCH_6M__)
@@ -100,6 +102,7 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats
     private_codec::put32(p+36,s.rails);private_codec::put32(p+40,s.rate);
     private_codec::put32(p+44,s.capture_ms);private_codec::put32(p+48,s.dsp_ms);
     private_codec::put32(p+52,s.noise_candidate);
+    private_codec::put32(p+56,s.noise_bw_hz);
     private_codec::put32(p+60,private_codec::checksum(p+1,59));
     p[0]=0xaa;write_slot(b,p);return true;
 }
@@ -117,7 +120,8 @@ inline bool decode_stats(const uint8_t (&p)[64],w::Identity id,Stats& s){
     s.rails=private_codec::get32(p+36);s.rate=private_codec::get32(p+40);
     s.capture_ms=private_codec::get32(p+44);s.dsp_ms=private_codec::get32(p+48);
     s.noise_candidate=private_codec::get32(p+52);
-    return !private_codec::get32(p+56)&&valid(s);
+    s.noise_bw_hz=private_codec::get32(p+56);
+    return valid(s);
 }
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,Stats& s){
     if(!b||extent!=512)return false;

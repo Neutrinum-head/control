@@ -390,6 +390,58 @@ int main(){
         }
     }
     std::printf("A09_DIGITAL_ENBW_HOST_PASS checks=%u\n",enbw_checks);
+    // Independent finite convolution row-energy reference in binary64.
+    // It deliberately does NOT use the candidate autocorrelation recurrence.
+    unsigned finite_checks=0;double worst_finite=0;
+    d::NoiseBandwidthCache cache{};
+    for(uint32_t rate:{5000000u,10000000u,20000000u}){
+        for(uint32_t width:{(rate+255)/256,rate/100,rate/32,rate/5,rate/2}){
+            for(bool decimate:{false,true}){
+                if(decimate&&!d::can_decimate(width,rate,0))continue;
+                d::Workspace coeff{};bounded::Block dummy{};
+                assert(d::measure(coeff,cw,width,dummy,0,nullptr,rate,nullptr,decimate));
+                const auto got=cache.get(coeff,rate,decimate);
+                assert(got.effective_hz>0&&got.enbw_hz>0);
+                const auto hit=cache.get(coeff,rate,decimate);
+                assert(hit.effective_hz==got.effective_hz&&hit.enbw_hz==got.enbw_hz);
+                const unsigned total=decimate?d::fir_count:d::n,skip=d::warmup(width,coeff.rate);
+                double h[2*d::n+31]{},z1[2]{},z2[2]{},sum=0;
+                const d::Section sections[2]={coeff.first,coeff.second};
+                for(unsigned j=0;j<total;++j){
+                    double x=j==0?1.0:0.0;
+                    for(unsigned k=0;k<2;++k){
+                        const auto& s=sections[k];const double t=double(s.b)*x;
+                        x=t+z1[k];z1[k]=2*t-double(s.a1)*x+z2[k];z2[k]=t-double(s.a2)*x;
+                    }
+                    if(decimate){
+                        h[2*j+15]+=x*0.5;
+                        for(unsigned k=0;k<8;++k){
+                            const unsigned m=2*k+1;
+                            const double tap=double(fir_decimate2::side[k])/32768;
+                            h[2*j+15-m]+=x*tap;h[2*j+15+m]+=x*tap;
+                        }
+                    }else h[j]+=x;
+                    if(j>=skip){
+                        double e=0;
+                        for(unsigned k=0;k<=(decimate?2*j+30:j);++k)e+=h[k]*h[k];
+                        sum+=e;
+                    }
+                }
+                const double expected=rate*sum/(total-skip);
+                const double dc=d::digital_response_power(coeff,rate,decimate,0);
+                const double err=std::max(std::abs(got.effective_hz/expected-1),
+                    std::abs(got.enbw_hz/(expected/dc)-1));
+                worst_finite=std::max(worst_finite,err);
+                assert(err<0.002);
+                // Delay states do not participate in the cached geometry.
+                coeff.first.i1=123;coeff.second.q2=-456;
+                assert(cache.get(coeff,rate,decimate).effective_hz==got.effective_hz);
+                ++finite_checks;
+            }
+        }
+    }
+    assert(!d::finite_noise_bandwidth({},20000000,false).effective_hz);
+    std::printf("A09_FINITE_ENBW_CACHE_HOST_PASS checks=%u max_rel=%.9g\n",finite_checks,worst_finite);
     std::puts("A08_ADAPTIVE_DECIMATION_HOST_PASS");
     std::puts("A08_LOGICAL_BAND_SLICES_PASS");
     std::puts("A08_BAND_MOMENTS_HOST_PASS");

@@ -40,6 +40,7 @@ struct Channel {
     bt::PulseMemory pulse;
     uint64_t cursor{};
     neptun_indicator::band_moments::Workspace band{};
+    neptun_indicator::band_moments::NoiseBandwidthCache bandwidth{};
 };
 static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
 bt::Stamp stamp(){
@@ -220,7 +221,13 @@ private:
                             const auto x=neptun_rx::samples[i];
                             return neptun_dsp::Complex(float(x.real())*0x1p-7f,float(x.imag())*0x1p-7f);
                         },neptun_dsp::native_transform,sr::convert_power);
-                        if(e.status==an::Status::Ready)last_diag_.noise_candidate=diag::candidate(e.density);
+                        if(e.status==an::Status::Ready){
+                            const auto bw=selected->bandwidth.get(selected->band,rate,decimate);
+                            if(bw.effective_hz>0){
+                                last_diag_.noise_candidate=diag::candidate(e.density);
+                                last_diag_.noise_bw_hz=uint32_t(bw.effective_hz+0.5f);
+                            }
+                        }
                     }
                 }
             }
