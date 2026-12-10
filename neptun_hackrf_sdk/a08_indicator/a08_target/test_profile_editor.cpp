@@ -14,6 +14,7 @@ static p::Entry entry(uint64_t id){
 }
 int main(){
 #if defined(NEPTUN_A09_SPARSE_ENTRY) || defined(NEPTUN_A09_DIRECT_ENTRY)
+    {
     // Compare every named field with the independent typed default.
     constexpr p::Entry reference{p::Entry::DefaultTag{}};
     alignas(p::Entry) unsigned char poisoned[sizeof(p::Entry)];
@@ -34,6 +35,7 @@ int main(){
         check(std::memcmp(reinterpret_cast<const unsigned char*>(&a)+offset,
                           reinterpret_cast<const unsigned char*>(&b)+offset,8)==0,"exact double default");
     e->~Entry();
+    }
 #endif
     p::EntryBanks<8> banks{};
     p::EntryBanks<8> default_banks;
