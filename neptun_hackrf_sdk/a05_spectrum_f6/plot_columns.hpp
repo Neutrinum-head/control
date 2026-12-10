@@ -8,6 +8,16 @@ constexpr uint8_t no_row=255;
 inline bool rx_fault_message(const char* status){return status[0]=='R'&&status[1]=='X'&&status[2]==' ';}
 // Status replaces header content, never changes the graph rectangle.
 inline unsigned plot_message_rows(const char*,const char*){return 0u;}
+// Exact text cache update: compare only initialized cache bytes on a
+// full redraw, and use the cache itself as the padded output buffer.
+__attribute__((noipa)) inline bool cache_line(char* cache,unsigned n,const char* data,unsigned len,bool changed){
+    for(unsigned i=0;i<n;++i){
+        const char c=i<len?data[i]:' ';
+        if(!changed&&cache[i]!=c)changed=true;
+        cache[i]=c;
+    }
+    return changed;
+}
 struct ColumnRun {
     uint8_t lo,hi;
     void reset(){lo=no_row;hi=0;}

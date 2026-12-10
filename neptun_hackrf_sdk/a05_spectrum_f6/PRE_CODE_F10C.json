@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "F4-F10c structural M0 renderer and transaction consolidation",
+  "baseline": "9585368a772de1110cc53260cd7ab394972bca45",
+  "sdk_toolchain": "Existing Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, GCC9.2.1 unchanged; #52 CI48506060304 HOST/UBSan/M4 pass, M0 41992/40960 (+1032), selected no_dom raw40587; NME2.bin21780. No new flags or dependencies.",
+  "api_evidence": "Actual #52 object and MAP downloaded, archive SHA256 verified 303a5221deedefb82a7da7202b29075ffd8b5735be70166394116327a30be5a5, candidate.o SHA256 18e5fc9660eda1e61a1dfd9b57e10ab9d30884a8cdba22716f180e6467f1b41d. llvm-objdump/nm: paint_live3012/70 THM_CALL sites, finish_live1768/56, M4LabView constructor1264/13 memset, SpectrumPlot constructor412/12 memset, finish_storage904/34. Reuse existing synchronous Painter::draw_string backing cache; same style/font and fixed width, black background invariant, green vs yellow only. Existing draw and storage APIs unchanged.",
+  "memory_lifecycle": "Aggregate render/storage buffers value-initialized as before, no alias sharing between active IO and capture; same extents, no additional persistent memory except possible compiler alignment changes. Header cache directly supplies padded bytes to same synchronous Painter call, no ownership transfer. Shared successful-frame continuation retains physical quiet, tile/sequence/digest/readback/ownership and fault gates, CAL validation, SD exclusive name, END and cancellation semantics. No data/ABI/layout limit changes.",
+  "placement_review": "R01-R08 existing APIs and direct local helpers, no new heap/virtual/callback/pointer table/external linkage; all original gates and 20 compiler probes unchanged. New plan/scan, existing target import/placement/linked resource/combined/firmware QA required. Aggregate constructor machine code savings unproven.",
+  "test_plan": "All existing host/UBSan exact CSV/FFT/geometry/controls/raster tests retained; add 10000 header cache differential tests including empty/truncated/full/repeated values. Exact target M0<=40960, combined<=65536, unchanged ABI/placement/QA; inspect machine code deltas and actual stack/heap. HW audit 625/626 transitions, CSV read/write/cancel/layout, CAL, repeated lifecycle and matched >=2GHz/s speed remains pending. Host tests do not establish physical UI/RF equivalence.",
+  "rollback": "Immutable F10b 9585368a772de1110cc53260cd7ab394972bca45 failed-link baseline; F9c static/speed HW fail, F7 scoped HW rollback; no release from incomplete qualification. Verified fast-forward only, no firmware/SDK/FPGA/CORE edits.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_span_painter.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_span_painter.cpp"
+    }
+  ],
+  "reviews": {}
+}

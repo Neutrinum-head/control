@@ -38,5 +38,22 @@ int main(){
         assert(out[y]==expected);
     }
  }
+ // Header cache uses the same padded output, color/full invalidation and
+ // equality rule, including empty and truncated messages.
+ char cache[29]{},expected[29]{};
+ uint32_t seed=0x12345678u;
+ for(unsigned trial=0;trial<10000;++trial){
+    seed=seed*1664525u+1013904223u;
+    const unsigned n=1u+(seed%29u),len=(seed>>8)%40u;
+    char input[40];
+    for(unsigned j=0;j<40;++j)input[j]=char('A'+((seed>>((j%4)*8))+j)%26);
+    const bool full=(trial%7u)==0;
+    bool changed=full;
+    for(unsigned j=0;j<n;++j){const char c=j<len?input[j]:' ';if(expected[j]!=c)changed=true;expected[j]=c;}
+    assert(cache_line(cache,n,input,len,full)==changed);
+    for(unsigned j=0;j<29;++j)assert(cache[j]==expected[j]);
+    assert(!cache_line(cache,n,input,len,false));
+ }
+ std::cout<<"F10C HEADER CACHE DIFFERENTIAL PASS\n";
  std::cout<<"F6 SPAN PAINTER PIXEL EQUIVALENCE HOST PASS\n";
 }
