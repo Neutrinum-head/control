@@ -338,6 +338,23 @@ private:
 };
 static const uint32_t phosphor_ms[8] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f11_times"),used))={500,1000,3000,5000,10000,30000,0,10000};
 static const uint32_t message_ms[6] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f11_times"),used))={1000,2000,3000,5000,10000,15000};
+// ChibiOS system ticks: 1 ms resolution, unsigned modular subtraction.
+static_assert(CH_FREQUENCY==1000,"PERF UI tick frequency");
+static_assert(sizeof(systime_t)==4&&!std::numeric_limits<systime_t>::is_signed,"PERF UI tick width");
+struct UiPerf {
+    uint32_t last=0,max=0;
+    void observe(uint32_t begin,uint32_t end){
+        last=uint32_t(end-begin);
+        if(last>max)max=last;
+    }
+    void format(char (&line)[27])const{
+        uint32_t a=last,b=max;
+        for(int k=12;k>=3;--k){
+            line[k]=char('0'+a%10u);a/=10u;
+            line[k+11]=char('0'+b%10u);b/=10u;
+        }
+    }
+};
 class M4LabView final : public View {
 public:
     explicit M4LabView(NavigationView& nav);
@@ -370,6 +387,7 @@ private:
     uint32_t settings_generation_=0;unsigned settings_slot_=0,rail_pairs_=0,rail_total_=0;
     uint32_t valid_blocks_=0,invalid_blocks_=0,gap_blocks_=0,plot_sample_at_=0,quality_at_=0;
     bool plot_hold_=false,plot_mixed_=false,plot_live_=false;
+    UiPerf ui_perf_{};
     uint32_t phosphor_ticks()const{return MS2ST(phosphor_ms[ph_index_]);}
     uint32_t message_ticks()const{return MS2ST(message_ms[msg_index_]);}
     QuietText frame_line{{4,0,232,16},"RX 000000 / SYNC 000000",250u,0x7e01f8u};
@@ -401,6 +419,7 @@ private:
     QuietText quality_line{{4,240,232,16},"V 000000 X 000000 G 000000",250u,0x3f9fcfcu};
     QuietText rail_line{{4,240,232,16},"RAIL -- / NO DATA",250u};
     EncoderField scale_field{{4,256,120,22},"SCALE AUTO",&scale_delta_};
+    QuietText perf_line{{4,256,232,22},"UI 0000000000/0000000000ms",250u};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
     bool channel_empty() const {return neptun_spectrum::empty(shared_memory.bb_data.data);}
     const char* live_block_reason() const;
@@ -419,6 +438,7 @@ private:
     void load_settings();
     bool save_settings();
     void render_rail();
+    void render_perf();
     void apply_graphics();
     void render_quality();
     void render_plot_title(uint32_t now);
@@ -512,7 +532,7 @@ private:
 M4LabView::M4LabView(NavigationView& nav){
     add_children({&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&mod_title,&mod_plot,&mod_stats,&identification,&rf_peak_text,
                   &mode_field,&lna_field,&vga_field,&start_button,&stop_button,&rate_field,&settings_button,&exit_button,
-                  &ph_field,&msg_field,&hold_field,&clear_button,&quality_line,&rail_line,&scale_field});
+                  &ph_field,&msg_field,&hold_field,&clear_button,&quality_line,&rail_line,&scale_field,&perf_line});
     start_button.on_select=[this](Button&){start();};
     stop_button.on_select=[this](Button&){stop();};
     exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
@@ -540,7 +560,7 @@ void M4LabView::sync_run_button(){
     rate_field.set_editable(!live_running_);
 }
 void M4LabView::next_settings(){
-    settings_page_=(settings_page_+1u)%3u;graphics_refresh();settings_button.focus();
+    settings_page_=(settings_page_+1u)%4u;graphics_refresh();settings_button.focus();
 }
 void M4LabView::graphics_action(){
     if(settings_page_==1u)clear_mod();
@@ -551,10 +571,10 @@ void M4LabView::graphics_action(){
     }
 }
 void M4LabView::graphics_refresh(){
-    const bool normal=settings_page_==0,graphics=settings_page_==1,advanced=settings_page_==2;
+    const bool normal=settings_page_==0,graphics=settings_page_==1,advanced=settings_page_==2,perf=settings_page_==3;
     mode_field.hidden(!normal);lna_field.hidden(!normal);vga_field.hidden(!normal);rate_field.hidden(!normal);
-    ph_field.hidden(!graphics);msg_field.hidden(!graphics);hold_field.hidden(!graphics);clear_button.hidden(normal);
-    rf_peak_text.hidden(!normal);quality_line.hidden(!graphics);rail_line.hidden(!advanced);scale_field.hidden(!advanced);
+    ph_field.hidden(!graphics);msg_field.hidden(!graphics);hold_field.hidden(!graphics);clear_button.hidden(normal||perf);
+    rf_peak_text.hidden(!normal);quality_line.hidden(!graphics);rail_line.hidden(!(advanced||perf));scale_field.hidden(!advanced);perf_line.hidden(!perf);
     clear_button.set_text(advanced?"APPLY":"CLEAR");
     char ph[]="PH 00s",msg[]="MSG 00s";
     const unsigned p=phosphor_ms[ph_index_]/1000u,m=message_ms[msg_index_]/1000u;
@@ -564,6 +584,7 @@ void M4LabView::graphics_refresh(){
     scale_field.set_text(scale_mode_==0?"SCALE X1":scale_mode_==1?"SCALE AUTO":scale_mode_==2?"SCALE X2":scale_mode_==3?"SCALE X4":"SCALE X8");
     if(graphics){render_quality();quality_line.flush(chTimeNow(),true);}
     if(advanced){render_rail();rail_line.flush(chTimeNow(),true);}
+    if(perf){rail_line.set("PERF UI LAST/MAX (NO LCD)");render_perf();const auto now=chTimeNow();rail_line.flush(now,true);perf_line.flush(now,true);}
 }
 void M4LabView::apply_graphics(){
     if(!ph_delta_&&!msg_delta_&&!hold_delta_&&!scale_delta_)return;
@@ -572,6 +593,11 @@ void M4LabView::apply_graphics(){
     if(scale_delta_){const int v=(int(scale_mode_)+scale_delta_)%5;scale_mode_=unsigned(v<0?v+5:v);clear_mod();}
     if(hold_delta_%2){plot_hold_=!plot_hold_;plot_live_=false;mod_plot.advance(chTimeNow(),phosphor_ticks(),true);}
     ph_delta_=msg_delta_=hold_delta_=scale_delta_=0;graphics_refresh();
+}
+void M4LabView::render_perf(){
+    char line[]="UI 0000000000/0000000000ms";
+    ui_perf_.format(line);
+    perf_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::render_rail(){
     if(!rail_total_){rail_line.set("RAIL -- / NO DATA");return;}
@@ -798,7 +824,7 @@ void M4LabView::service_ui(bool force){
         if(!plot_hold_&&phosphor_ticks()&&now-plot_sample_at_>=phosphor_ticks())clear_mod();
         else{mod_plot.present();render_plot_title(now);mod_title.flush(now,true);mod_stats.flush(now,true);}
     }
-    if(settings_page_&&(force||now-quality_at_>=MS2ST(250))){quality_at_=now;if(settings_page_==1u)render_quality();else render_rail();}
+    if(settings_page_&&(force||now-quality_at_>=MS2ST(250))){quality_at_=now;if(settings_page_==1u)render_quality();else if(settings_page_==2u)render_rail();else render_perf();}
     if(rf_valid_){
         meter.present(true,bar_segments(power_loss_q8(avg_display_)),avg_peak_.value(now));
         act_meter.present(true,act_flash_.value(now),act_peak_.value(now));
@@ -806,6 +832,9 @@ void M4LabView::service_ui(bool force){
     frame_line.flush(now,force);frequency.flush(now,force);status.flush(now,force);
     level.flush(now,force);act_level.flush(now,force);rf_peak_text.flush(now,force);
     quality_line.flush(now,force);rail_line.flush(now,force);identification.flush(now,message_ticks(),force);
+    if(settings_page_==3u)perf_line.flush(now,force);
+    // Measure this service call, not the later Painter/LCD transfer.
+    ui_perf_.observe(now,chTimeNow());
 }
 void M4LabView::render_counts(){
     char line[]="RX 000000 / SYNC 000000";
