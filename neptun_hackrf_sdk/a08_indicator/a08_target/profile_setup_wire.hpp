@@ -116,7 +116,10 @@ inline bool decode_bytes(const uint8_t* p,const Identity& expected,Out& out,
     for(size_t i=244;i<252;++i)if(p[i])return false;
     // Both wire frequencies are nonnegative signed 64-bit values.
     if((p[43]|p[51])&0x80u)return false;
-    #if defined(__ARM_ARCH_6M__)
+    // The original M0 template is available only on the original
+    // initialization route. Both alternate routes use typed defaults.
+    // All wire fields are decoded below before any result is published.
+    #if defined(__ARM_ARCH_6M__) && !defined(NEPTUN_A09_SPARSE_ENTRY) && !defined(NEPTUN_A09_DIRECT_ENTRY)
     c::Settings s=profiles::entry_defaults().settings;
     #else
     c::Settings s{};
