@@ -13,6 +13,7 @@
 #include "config_wire.hpp"
 #include "target_dsp.hpp"
 #include "channel_config.hpp"
+#include "narrow_rx_target.hpp"
 #include "neptun_core/trace_tools.hpp"
 #include "plot_columns.hpp"
 #pragma GCC push_options
@@ -102,7 +103,17 @@ public:
         const auto started=chTimeNow();
         if(r.settle)chThdSleep(r.settle==1?MS2ST(2):MS2ST(20));
         const auto capture_start=chTimeNow();timing.settle=capture_start-started;
-        auto result=neptun_rx::capture();
+        neptun_rx::CaptureStatus result;
+        if(r.narrow_shift){
+            const neptun_f11::Plan p{neptun_f11::rx_rate/(2u<<r.narrow_shift),r.narrow_shift,neptun_config_wire::size(r)};
+            const auto status=neptun_f11::target_narrow(target_work,p,r.window,r.blocks,target_bins,sizeof target_bins);
+            using N=neptun_f11::RxStatus;using R=neptun_rx::CaptureStatus;
+            result=status==N::Complete?R::Complete:status==N::NoData?R::NoData:status==N::DmaError?R::DmaError:R::OwnershipFault;
+            frame.tick=chTimeNow();frame.fft_ticks=frame.tick-capture_start;
+            timing.capture=frame.fft_ticks;
+            if(!neptun_rx::quiet_after_capture())result=R::OwnershipFault;
+        }else{
+        result=neptun_rx::capture();
         timing.capture=chTimeNow()-capture_start;
         if(result==neptun_rx::CaptureStatus::Complete){
             const auto before=chTimeNow();const auto first_capture=timing.capture;
@@ -146,6 +157,7 @@ public:
                 const auto extra=timing.capture-first_capture;
                 timing.dsp=frame.fft_ticks>=extra?frame.fft_ticks-extra:0u;
             }
+        }
         }
         if(result==neptun_rx::CaptureStatus::OwnershipFault||
            (result==neptun_rx::CaptureStatus::Complete&&!physical_lifecycle.ready(id))||

@@ -3,6 +3,12 @@
 #include "measurement_core.hpp"
 #include "windowed_spectrum_f6.hpp"
 #include "spec_an_dsp.hpp" // pinned Mayhem, no new library
+// Pinned GCC 9.2.1/newlib hard-float ABI; this is the exact kernel
+// called by log10f in CI58. Do not change the shared public math library.
+#if defined(BASEBAND_neptun_memory) && defined(__NEWLIB__) && defined(__ARM_ARCH_7EM__) && defined(__ARM_PCS_VFP) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 9 && __GNUC_MINOR__ == 2
+extern "C" float __ieee754_log10f(float);
+#define NEPTUN_F11_PINNED_LOG_KERNEL 1
+#endif
 namespace neptun_target {
 using namespace neptun_measure_core;
 // Fixed phase grid covers every supported FFT size (256..2048).
@@ -105,7 +111,17 @@ inline uint8_t quantize_target(float p){
     // roundoff; use original rounding for all values within it.
     if((lo&&p<=level_threshold[lo-1]*1.001f)||
        (lo<80&&p>=level_threshold[lo]*0.999f))
+    {
+#if defined(NEPTUN_F11_PINNED_LOG_KERNEL)
+        // Entry guards above prove 1e-8 < p < 1. The archived wrapper
+        // returns this exact kernel result unchanged throughout that domain.
+        // Preserve q expression and the original rounding, not an approximate LUT.
+        const float q=80.0f+10.0f*::__ieee754_log10f(p);
+        return q>0.0f?static_cast<uint8_t>(q+0.5f):0u;
+#else
         return neptun_dsp::quantize(p);
+#endif
+    }
     return uint8_t(lo);
 }
 // Reuse Mayhem's actual FFT (radix-4 first pass, quarter-wave table,

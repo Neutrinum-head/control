@@ -21,7 +21,9 @@ struct SavedTrace {
             a.amp==c.amp&&a.hann==c.hann&&a.fft_shift==c.fft_shift&&a.average==c.average;
     }
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
-        const unsigned x=marker_column(grid.low(),grid.high(),f);
+        add_at(marker_column(grid.low(),grid.high(),f),tile,bin,v);
+    }
+    void add_at(unsigned x,unsigned tile,unsigned bin,uint8_t v){
         if(x>=plot_width)return;
         if(level[x]==255||v>level[x]){level[x]=v;key[x]=tile*2048u+bin;}
     }
@@ -44,7 +46,7 @@ __attribute__((noipa)) inline bool csv_khz(char* p,uint32_t& v){
 class CsvDecoder {
 public:
     explicit CsvDecoder(SavedTrace& t):trace_(t){restart();}
-    void restart(){trace_.reset();tile_={};first_seq_=last_seq_=tick_=rows_=0;len_=version_=fields_=headers_=tiles_=tile_id_=bin_=footer_=0;peak_hz_=0;peak_level_=0;data_=done_=failed_=false;}
+    void restart(){trace_.reset();tile_={};first_seq_=last_seq_=tick_=rows_=0;len_=version_=fields_=headers_=tiles_=tile_id_=bin_=footer_=column_=0;span_=boundary_=0;peak_hz_=0;peak_level_=0;data_=done_=failed_=false;}
     bool feed(const char* p,unsigned n){
         for(unsigned i=0;i<n;++i){
             if(done_||failed_)return fail();
@@ -103,6 +105,7 @@ private:
             neptun_config::fft_size(c),wide?10000000u:trace_.rate,0))return false;
         if(wide&&(!(fields_&(1u<<11))||tiles_!=trace_.grid.count()))return false;
         if(!trace_.grid.tile(0,tile_))return false;
+        span_=uint64_t(trace_.grid.high()-trace_.grid.low());boundary_=span_;
         tile_id_=0;bin_=wide?tile_.first:0;data_=true;return true;
     }
     __attribute__((noipa)) bool row(char** part,unsigned n){
@@ -128,7 +131,12 @@ private:
         if(wide&&!included)return false;
         const uint8_t level=uint8_t(v[power]+80);
         if(!csv_equal(part[n-1],level==0?"FLOOR":level==80?"CEILING":"NONE"))return false;
-        if(included)trace_.add(tile_id_,bin_,f,level);
+        if(included){
+            // Validated tile/bin order is monotonic. Visit each boundary once.
+            const uint64_t scaled=uint64_t(f-trace_.grid.low())*plot_width;
+            while(column_+1<plot_width&&scaled>=boundary_){++column_;boundary_+=span_;}
+            trace_.add_at(column_,tile_id_,bin_,level);
+        }
         if(wide&&(!rows_||level>peak_level_)){peak_level_=level;peak_hz_=hz;}
         ++rows_;++bin_;
         if(bin_==(wide?tile_.end:trace_.grid.fft())){
@@ -174,7 +182,8 @@ private:
     SavedTrace& trace_;
     neptun_module::Tile tile_{};
     uint32_t first_seq_{0},last_seq_{0},tick_{0},rows_{0};
-    unsigned len_{0},version_{0},fields_{0},headers_{0},tiles_{0},tile_id_{0},bin_{0},footer_{0};
+    unsigned len_{0},version_{0},fields_{0},headers_{0},tiles_{0},tile_id_{0},bin_{0},footer_{0},column_{0};
+    uint64_t span_{0},boundary_{0};
     int64_t peak_hz_{0};uint8_t peak_level_{0};
     bool data_{false},done_{false},failed_{false};
     char line_[128]{};

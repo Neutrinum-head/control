@@ -44,6 +44,23 @@ int main(){
  int estimate=0;assert(restored.estimate10(c,d,estimate)&&estimate==-500);
  for(unsigned i=0;i<cr.size;++i){cr.bytes[i]^=1;assert(!decode_calibration(cr,restored));cr.bytes[i]^=1;}
  cal.clear();assert(encode_calibration(cr,5,cal)&&decode_calibration(cr,restored)&&!restored.count);
+ {
+     auto p=c;p.hann=2;neptun_cal::Calibration f11;
+     auto x=d;x.seq=10;x.ref.input_dbm=-40;x.dbfs=-30;x.peak_hz=100500000;
+     assert(f11.add(p,x));
+     x.seq=11;x.ref.input_dbm=-50;x.dbfs=-40;x.peak_hz=neptun_config::bin_hz(p,1025);
+     assert(f11.add(p,x));
+     assert(encode_calibration(cr,6,f11)&&decode_calibration(cr,restored));
+     assert(restored.estimate10(p,x,estimate)==1&&estimate==-500);
+     x.dbfs=-41;assert(!restored.estimate10(p,x,estimate));
+     assert(restored.estimate10(p,x,estimate,true)==2&&estimate==-500);
+     x.dbfs=-42;assert(!restored.estimate10(p,x,estimate,true));
+     x.dbfs=-40;x.peak_hz=neptun_config::bin_hz(p,1028);
+     assert(!neptun_cal::near_reference(p,x)&&!restored.estimate10(p,x,estimate));
+     uint8_t bins[2048]{};bins[1023]=bins[1024]=bins[1025]=45;
+     assert(neptun_cal::select_peak(p,x.ref,bins,2048)==1024);
+     x.ref.enabled=false;assert(neptun_cal::select_peak(p,x.ref,bins,2048)==1023);
+ }
  // Encoder overshoot clamps exactly to the drawable half-open interval.
  c.start_khz=100000;c.stop_khz=101000;c.step_khz=1000;
  m.a_hz=100500000;m.b_hz=100500000;

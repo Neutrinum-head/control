@@ -215,9 +215,16 @@ public:
         unsigned n=231u/fw;if(n>29)n=29;
         const unsigned bit=1u<<slot;
         char* line=render_.text_cache[slot];
-        if(!neptun_a05::cache_line(line,n,value.data(),unsigned(value.size()),full||green!=bool(text_green_&bit)))return;
+        const bool repaint=full||green!=bool(text_green_&bit);
+        unsigned first=0,last=n;
+        if(!repaint&&slot!=6){
+            while(first<n&&line[first]==(first<value.size()?value[first]:' '))++first;
+            if(first==n)return;
+            while(last>first&&line[last-1]==(last-1<value.size()?value[last-1]:' '))--last;
+        }
+        if(!neptun_a05::cache_line(line,n,value.data(),unsigned(value.size()),repaint))return;
         if(green)text_green_|=bit;else text_green_&=~bit;
-        p.draw_string(Point{x,y},st,std::string_view{line,n});
+        p.draw_string(Point{x+int(first*fw),y},st,std::string_view{line+first,last-first});
         if(slot==6){
             const Style unit{st.font,st.background,Color::cyan()};
             for(unsigned i=2;i<n;++i){
@@ -512,7 +519,8 @@ private:
     void browse_csv(int direction);
     void csv_file_note(bool saved);
     bool csv_rpc(neptun_csv_wire::Packet& packet,unsigned op,const uint8_t* data=nullptr,unsigned length=0);
-    bool cal_clear_{false},cal_auto_{false};
+    bool cal_clear_{false},cal_auto_{false};uint32_t cal_note_tick_{0};
+    static const char* cal_error(neptun_cal::RefError e);
     void add_cal_point();
     neptun_a05::SetupCursor setup_cursor_{};
     int setup_delta_{0};bool setup_select_{false};
@@ -758,6 +766,18 @@ bool M4LabView::prepare_tile(){
     tile_ready_=true;tune_ticks_=chTimeNow()-started;
     return true;
 }
+const char* M4LabView::cal_error(neptun_cal::RefError e){
+    using E=neptun_cal::RefError;
+    switch(e){
+    case E::Config:return "CAL REF / CONFIG";
+    case E::Frame:return "CAL NO FRAME";
+    case E::Rate:return "CAL RATE ERROR";
+    case E::Low:return "CAL SIGNAL LOW";
+    case E::High:return "CAL SIGNAL HIGH";
+    case E::Frequency:return "CAL FREQ ERROR";
+    default:return nullptr;
+    }
+}
 bool M4LabView::tune_checked(int64_t center){
     // ReceiverModel is the sole RF tuning owner. This is model readback only.
     auto& rx=portapack::receiver_model;
@@ -803,6 +823,7 @@ void M4LabView::measure_live(){
     }
     live_running_=true;state_=LabState::Live;tile_ready_=true;settling_=true;
     if(!record_open_){speed_.reset();plot.message(2,{});}
+    cal_note_tick_=chTimeNow()-MS2ST(250);
     set_messages(record_open_?"CSV CAPTURE / RX":"","");
     sync_run_button();start_button.focus();capture_live();
 }
@@ -950,9 +971,8 @@ void M4LabView::finish_live(){
     if(!wide||plot.trace().complete()){
         captured_config_=channel_;captured_valid_=true;
         if(!wide){
-            unsigned peak=0;uint8_t level=0;
-            for(unsigned i=0;i<n;++i)
-                if(buffers_.captured_bins[i]>level&&neptun_config::bin_included(channel_,i)){peak=i;level=buffers_.captured_bins[i];}
+            const unsigned peak=neptun_cal::select_peak(channel_,reference_,buffers_.captured_bins,n);
+            const uint8_t level=peak<n?buffers_.captured_bins[peak]:0;
             captured_diag_.ref=reference_;captured_diag_.seq=captured_.seq;
             captured_diag_.rate=applied_rate_;captured_diag_.model_ok=true;
             captured_diag_.peak_hz=level?neptun_config::bin_hz(channel_,peak):0;
@@ -968,13 +988,20 @@ void M4LabView::finish_live(){
                 setup_return();add_cal_point();return;
             }
             set_status("");
-            int dbm10=0;
-            if(calibration_.estimate10(channel_,captured_diag_,dbm10)){
-                char line[]="CAL -000.0 dBm";
-                neptun_cal::format_dbm10(dbm10,line);set_note(line);
-            }else if(reference_.enabled){
-                set_note(neptun_cal::near_reference(channel_,captured_diag_)?"REF MATCH / UNCAL":"REF FREQ/LEVEL ERROR");
-            }else set_note("");
+            // Publish a fresh display result at 4 Hz; strict export remains independent.
+            if(reference_.enabled&&received-cal_note_tick_>=MS2ST(250)){
+                cal_note_tick_=received;int dbm10=0;
+                const auto quality=calibration_.estimate10(channel_,captured_diag_,dbm10,true);
+                if(quality){
+                    char line[]="CAL -000.0 dBm~";
+                    if(quality==1)line[14]=0;
+                    neptun_cal::format_dbm10(dbm10,line);set_note(line);
+                }else{
+                    const auto* why=cal_error(neptun_cal::reference_error(channel_,captured_diag_));
+                    set_note(why?why:calibration_.count==2&&calibration_.compatible(channel_,captured_diag_)?
+                        "CAL OUTSIDE RANGE":"REF MATCH / UNCAL");
+                }
+            }else if(!reference_.enabled)set_note("");
             show_speed();
         }
     }
@@ -1163,8 +1190,8 @@ F10E_UI_ATTR void M4LabView::edit_setup(int d,bool select,int64_t number){
 F10E_UI_ATTR void M4LabView::add_cal_point(){
     char line[]="CAL -000.0 dB SAVED";
     const char* status;
-    if(!neptun_cal::near_reference(captured_config_,captured_diag_))status="CAL REF FREQ/LEVEL ERROR";
-    else if(!calibration_.add(captured_config_,captured_diag_))status="CAL CHECK 10dB / SAME BIN";
+    if(const auto* why=cal_error(neptun_cal::reference_error(captured_config_,captured_diag_)))status=why;
+    else if(!calibration_.add(captured_config_,captured_diag_))status="CAL 10dB / CONFIG / LINEAR";
     else if(calibration_.count<2)status="NEW LEVEL / ADD CAL 2";
     else if(!save_calibration())status="CAL VALID / SD ERROR";
     else{
@@ -1273,10 +1300,17 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
     const auto started=chTimeNow();
     for(unsigned pass=0;pass<64u;++pass){
         if(reading){
-            neptun_csv_wire::Packet packet{};uint8_t buffer[neptun_csv_wire::capacity];UINT n=0;
-            if(f_read(&buffers_.cache_input,buffer,sizeof buffer,&n)!=FR_OK){finish_storage(false);return;}
+            // Existing exclusive 512 B SD staging buffer; keep bounded RPC ABI.
+            neptun_csv_wire::Packet packet{};UINT n=0;
+            auto* buffer=reinterpret_cast<uint8_t*>(buffers_.csv_buffer);
+            if(f_read(&buffers_.cache_input,buffer,sizeof buffers_.csv_buffer,&n)!=FR_OK){finish_storage(false);return;}
             if(!n){finish_storage(true);return;}
-            if(!csv_rpc(packet,neptun_csv_wire::Feed,buffer,n)){finish_storage(false);return;}
+            for(unsigned i=0;i<n;){
+                const unsigned left=n-i;
+                const unsigned chunk=left<neptun_csv_wire::capacity?left:neptun_csv_wire::capacity;
+                if(!csv_rpc(packet,neptun_csv_wire::Feed,buffer+i,chunk)){finish_storage(false);return;}
+                i+=chunk;
+            }
         }else{
             FileSink sink{&buffers_.record_file,buffers_.csv_buffer};
             bool ok;

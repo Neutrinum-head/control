@@ -25,12 +25,35 @@ struct Diagnostic {
     bool model_ok{false},peak_valid{false};
 };
 inline int64_t residual(const Diagnostic& d){return d.peak_hz-int64_t(d.ref.khz)*1000;}
-__attribute__((noipa)) inline bool near_reference(const neptun_config::Channel& c,const Diagnostic& d){
-    if(!neptun_config::valid(c)||!d.ref.enabled||!valid(d.ref,c)||!d.model_ok||!d.peak_valid||!d.seq||
-       d.rate!=neptun_config::sample_rate(c)||d.dbfs<=-80||d.dbfs>=0)return false;
+enum class RefError:uint8_t {None,Config,Frame,Rate,Low,High,Frequency};
+__attribute__((noipa)) inline RefError reference_error(const neptun_config::Channel& c,const Diagnostic& d){
+    if(!neptun_config::valid(c)||!d.ref.enabled||!valid(d.ref,c))return RefError::Config;
+    if(!d.model_ok||!d.peak_valid||!d.seq)return RefError::Frame;
+    if(d.rate!=neptun_config::sample_rate(c))return RefError::Rate;
+    if(d.dbfs<=-80)return RefError::Low;
+    if(d.dbfs>=0)return RefError::High;
     const int64_t err=residual(d);
-    const int32_t tolerance=int32_t(neptun_config::sample_rate(c)>>(9u+c.fft_shift))+501;
-    return err>=-tolerance&&err<=tolerance;
+    const int32_t half=int32_t(neptun_config::sample_rate(c)>>(9u+c.fft_shift));
+    // FLAT TOP's broad quantized maximum can occupy an adjacent bin.
+    const int32_t tolerance=(c.hann==2?3*half:half)+501;
+    return err>=-tolerance&&err<=tolerance?RefError::None:RefError::Frequency;
+}
+inline bool near_reference(const neptun_config::Channel& c,const Diagnostic& d){return reference_error(c,d)==RefError::None;}
+inline unsigned select_peak(const neptun_config::Channel& c,const Reference& ref,const uint8_t* bins,unsigned n){
+    unsigned best=n;uint8_t level=0;
+    const bool tied=ref.enabled&&valid(ref,c);
+    const int32_t target=tied?int32_t((ref.khz-c.start_khz)*1000u):0;
+    for(unsigned i=0;i<n;++i){
+        const auto v=bins[i];
+        if(!v||v<level||(v==level&&!tied)||!neptun_config::bin_included(c,i))continue;
+        if(v==level){
+            const int32_t a=neptun_config::bin_relative(c,i)-target;
+            const int32_t b=neptun_config::bin_relative(c,best)-target;
+            if((a<0?-a:a)>=(b<0?-b:b))continue;
+        }
+        best=i;level=v;
+    }
+    return best;
 }
 struct Point {
     uint32_t seq{0},ref_khz{0};
@@ -45,7 +68,7 @@ struct Calibration {
     void clear(){count=0;}
     __attribute__((noipa)) bool compatible(const neptun_config::Channel& c,const Diagnostic& d)const{
         return count&&neptun_config::same_settings(settings,c)&&
-               a.ref_khz==d.ref.khz&&a.bin_hz==d.peak_hz;
+               a.ref_khz==d.ref.khz&&near_reference(c,d);
     }
     __attribute__((noipa)) bool add(const neptun_config::Channel& c,const Diagnostic& d){
         if(count>=2||!near_reference(c,d))return false;
@@ -59,12 +82,17 @@ struct Calibration {
         if((delta>-10&&delta<10)||error>20||error< -20)return false;
         b=p;count=2;return true;
     }
-    __attribute__((noipa)) bool estimate10(const neptun_config::Channel& c,const Diagnostic& d,int& dbm10)const{
-        if(count!=2||!near_reference(c,d)||!compatible(c,d))return false;
+    // 0 rejected, 1 inside interval, 2 marked display-only endpoint.
+    // Strict callers (including CSV export) cannot extrapolate.
+    __attribute__((noipa)) unsigned estimate10(const neptun_config::Channel& c,const Diagnostic& d,int& dbm10,bool edge=false)const{
+        if(count!=2||!compatible(c,d))return 0;
         const int lo=a.raw_dbfs<b.raw_dbfs?a.raw_dbfs:b.raw_dbfs;
         const int hi=a.raw_dbfs>b.raw_dbfs?a.raw_dbfs:b.raw_dbfs;
-        if(d.dbfs<lo||d.dbfs>hi)return false;
-        dbm10=10*int(d.dbfs)+(a.correction10()+b.correction10())/2;return true;
+        const int raw=d.dbfs;
+        if(raw<lo-int(edge)||raw>hi+int(edge))return 0;
+        const int bounded=raw<lo?lo:raw>hi?hi:raw;
+        dbm10=10*bounded+(a.correction10()+b.correction10())/2;
+        return raw==bounded?1u:2u;
     }
 };
 inline void format_dbm10(int value,char* line){
