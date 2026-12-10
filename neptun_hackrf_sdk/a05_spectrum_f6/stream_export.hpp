@@ -35,10 +35,11 @@ public:
         if(!neptun_config::valid_request(c)||!g.count()||g.fft()!=neptun_config::fft_size(c)||
            g.low()!=neptun_mk::khz_hz(c.start_khz)*neptun_module::units||
            g.high()!=neptun_mk::khz_hz(c.stop_khz)*neptun_module::units)return false;
-        const int64_t head[]={neptun_mk::khz_hz(c.start_khz),neptun_mk::khz_hz(c.stop_khz),
-            neptun_config::sample_rate(c),int64_t(g.count())};
-        if(!literal(sink,Bulk?"NEPTUN_SPECTRUM_CSV,7\r\n":"NEPTUN_SPECTRUM_CSV,6\r\n")||!literal(sink,"build,NEPTUN-A05-F5-F6-DEV\r\nrecording,EXPLICIT_NEW_SWEEP\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\ntune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\n")||
-           !metadata(sink,keys_stream_5,head,4)||!acquisition(sink,c)||
+        const uint32_t head[]={c.start_khz,c.stop_khz,neptun_config::sample_rate(c)};
+        if(!literal(sink,Bulk?"NEPTUN_SPECTRUM_CSV,7\r\n":"NEPTUN_SPECTRUM_CSV,6\r\n")||!build_csv(sink)||
+           !literal(sink,"recording,EXPLICIT_NEW_SWEEP\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\n")||!common_csv(sink)||
+           !literal(sink,"tune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\n")||
+           !metadata(sink,keys_stream_5,head,3,2u|(2u<<2))||!kv(sink,"tiles",int64_t(g.count()))||!acquisition(sink,c)||
            !literal(sink,"tile,bin,center_hz,nominal_hz,dbfs,first_seq,last_seq,m4_tick,limit\r\n"))return false;
         grid_=&g;active_=true;return true;
     }

@@ -126,6 +126,30 @@ int main(){
         assert(neptun_mk::dense_span(span,rate,sh)==(uint64_t(span)*1000u*fft>=uint64_t(rate)*205u));
     }
     std::cout<<"F10A KHZ GRID AND DENSE THRESHOLD DIFFERENTIAL PASS\n";
+    // Generic odd-width / clipped edges, plus exact stock geometry. The
+    // immutable legacy implementation independently binary-searches bins
+    // on each tile; compare every resulting endpoint, not only count.
+    unsigned tile_checks=0;
+    for(unsigned i=0;i<10000;++i){
+        neptun_module::Grid a;legacy_module::Grid b;
+        const uint32_t fft=2u<<(rand()%11);
+        const uint32_t rate=fft*(1u+rand()%1000u);
+        const uint32_t width=rate/fft*(1u+rand()%fft);
+        const int64_t lo=rand()%7000000000ULL;
+        const int64_t hi=lo+1+rand()%(5*width);
+        const bool x=a.configure(lo,hi,7100000000LL,rate,fft,width);
+        const bool y=b.configure(lo,hi,7100000000LL,rate,fft,width);
+        assert(x==y);
+        if(!x)continue;
+        assert(a.count()==b.count());
+        for(uint64_t j=0;j<a.count();++j){
+            neptun_module::Tile at;legacy_module::Tile bt;
+            assert(a.tile(j,at)==b.tile(j,bt));
+            assert(at.low_hz==bt.low_hz&&at.high_hz==bt.high_hz&&at.center_hz==bt.center_hz&&at.first==bt.first&&at.end==bt.end);
+            ++tile_checks;
+        }
+    }
+    std::cout<<"F10D CACHED TILE BOUNDS DIFFERENTIAL PASS "<<tile_checks<<" tiles\n";
     for(uint32_t k:{0u,1u,7100000u,14200000u,34359738u,34359739u,UINT32_MAX})
         assert(neptun_mk::khz_hz(k)==int64_t(k)*1000);
     for(unsigned i=0;i<100000;++i){

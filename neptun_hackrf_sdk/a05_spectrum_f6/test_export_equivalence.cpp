@@ -36,5 +36,18 @@ int main(){
         neptun_export::Line n;previous_export::Line o;n.s64(v);o.s64(v);
         assert(std::string(n.data,n.len)==std::string(o.data,o.len));
     }
+    // Packed metadata preserves signed and unsigned 32-bit words and
+    // exact half-kHz fields, including RF endpoints above UINT32_MAX Hz.
+    for(uint32_t v:{0u,1u,7100000u,14200000u,0x7fffffffu,0x80000000u,UINT32_MAX}){
+        assert(neptun_export::metadata_value(v,0)==int64_t(v));
+        assert(neptun_export::metadata_value(v,1)==int64_t(int32_t(v)));
+        assert(neptun_export::metadata_value(v,2)==int64_t(v)*1000);
+        assert(neptun_export::metadata_value(v,3)==int64_t(v)*500);
+    }
+    c.start_khz=7099000;c.stop_khz=7099001;c.fft_shift=3;
+    f.seq=UINT32_MAX;f.tick=0x80000000u;
+    a.clear();b.clear();
+    assert(neptun_export::encode(sa,c,f,bins)&&previous_export::encode(sb,c,f,bins)&&a==b);
+    std::cout<<"F10D PACKED METADATA EXACT BYTE EQUIVALENCE PASS\n";
     std::cout<<"F6 CSV BYTE EQUIVALENCE AND DECIMAL HOST PASS\n";
 }

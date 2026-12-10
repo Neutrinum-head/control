@@ -107,7 +107,7 @@ static __attribute__((noipa)) unsigned format_number(int64_t value,char* out){
 }
 class SpectrumPlot final:public Widget {
 public:
-    SpectrumPlot(){set_parent_rect({4,0,232,276});set_focusable(true);}
+    __attribute__((noipa)) SpectrumPlot(){set_parent_rect({4,0,232,276});set_focusable(true);}
     __attribute__((noipa)) void set_channel(const neptun_config::Channel& c){channel_=c;view_rate_=0;if(ref_trace_&&!ref_trace_->compatible(c,neptun_config::sample_rate(c))){ref_trace_=nullptr;render_valid_=false;}clear();}
     void reference_trace(const neptun_a05::SavedTrace* p){ref_trace_=p;invalidate();}
     bool restore_trace(const neptun_a05::SavedTrace& saved){
@@ -368,7 +368,7 @@ private:
 class M4LabView;
 class SetupGrid final:public Widget {
 public:
-    explicit SetupGrid(M4LabView& owner):Widget{Rect{4,0,232,256}},owner_{owner}{set_focusable(true);}
+    __attribute__((noipa)) explicit SetupGrid(M4LabView& owner):Widget{Rect{4,0,232,256}},owner_{owner}{set_focusable(true);}
     void reset();
     void paint(Painter& p) override;
     void on_focus() override {set_dirty();}
@@ -1012,18 +1012,17 @@ __attribute__((noipa)) void SetupGrid::paint(Painter& p){
         const int vx=left+(C::pair(i)?64:144),vw=C::pair(i)?52:88;
         p.draw_string(Point{left,top},label,local_view(neptun_a05::setup_label(i)));
         l.len=0;
-        if(id==4)l.str(c.amp?"ON":"OFF");
-        else if(id==5)l.str(c.hann==0?"RECT":c.hann==1?"HANN":"FLAT TOP");
-        else if(id==6)l.u32(c.average);
-        else if(id==10)l.u32(neptun_config::fft_size(c));
-        else if(id==11)l.str(o.reference_.enabled?"ON":"OFF");
-        else if(id==12){char digits[11];const auto n=format_number(int64_t(o.reference_.khz)*1000,digits);for(unsigned j=0;j<n;++j)l.ch(digits[j]);}
+        const char* literal=nullptr;
+        const unsigned bit=neptun_a05::marker_bit(id);
+        if(id==4||id==11||bit)literal=(id==4?c.amp:id==11?o.reference_.enabled:bool(o.markers_.mode&bit))?"ON":"OFF";
+        else if(id==5)literal=c.hann==0?"RECT":c.hann==1?"HANN":"FLAT TOP";
+        else if(id==6||id==10||id==25)l.u32(id==6?c.average:id==10?neptun_config::fft_size(c):o.csv_file_no_);
+        else if(id==12){l.len=format_number(neptun_mk::khz_hz(o.reference_.khz),l.data);}
         else if(id==13)l.s64(o.reference_.input_dbm);
-        else if(id==14){l.u32(o.calibration_.count);l.str("/2");}
-        else if(id==29)l.str(o.cal_clear_?"YES?":"--");
-        else if(neptun_a05::marker_bit(id))l.str(o.markers_.mode&neptun_a05::marker_bit(id)?"ON":"OFF");
-        else if(id==25)l.u32(o.csv_file_no_);
-        else l.str(id==28?"CLEAR":"OPEN");
+        else if(id==14){l.u32(o.calibration_.count);literal="/2";}
+        else if(id==29)literal=o.cal_clear_?"YES?":"--";
+        else literal=id==28?"CLEAR":"OPEN";
+        if(literal)l.str(literal);
         const bool selected=i==o.setup_cursor_.index&&has_focus();
         if(selected)p.fill_rectangle(Rect{vx,top,vw,16},Color::yellow());
         p.draw_string(Point{vx,top},selected?active:value,std::string_view{l.data,l.len});
@@ -1102,16 +1101,17 @@ __attribute__((noipa)) void M4LabView::edit_setup(int d,bool select,int64_t numb
     text_literal(setup_result,(id==11||id==12||id==13)?(reference_.enabled?"SET LEVEL / ADD CAL":"SET REF / CAL MODE ON"):"RF OFF / EDIT");setup_refresh();
 }
 __attribute__((noipa)) void M4LabView::add_cal_point(){
-    if(!neptun_cal::near_reference(captured_config_,captured_diag_))text_literal(setup_result,"CAL REF FREQ/LEVEL ERROR");
-    else if(!calibration_.add(captured_config_,captured_diag_))text_literal(setup_result,"CAL CHECK 10dB / SAME BIN");
-    else if(calibration_.count<2)text_literal(setup_result,"NEW LEVEL / ADD CAL 2");
-    else if(!save_calibration())text_literal(setup_result,"CAL VALID / SD ERROR");
+    char line[]="CAL -000.0 dB SAVED";
+    const char* status;
+    if(!neptun_cal::near_reference(captured_config_,captured_diag_))status="CAL REF FREQ/LEVEL ERROR";
+    else if(!calibration_.add(captured_config_,captured_diag_))status="CAL CHECK 10dB / SAME BIN";
+    else if(calibration_.count<2)status="NEW LEVEL / ADD CAL 2";
+    else if(!save_calibration())status="CAL VALID / SD ERROR";
     else{
-        char line[]="CAL -000.0 dB SAVED";
         neptun_cal::format_dbm10((calibration_.a.correction10()+calibration_.b.correction10())/2,line);
-        text_literal(setup_result,line);
+        status=line;
     }
-    setup_refresh();
+    text_literal(setup_result,status);setup_refresh();
 }
 // Share the exact filename template and formatting between save and browse.
 static constexpr char16_t csv_path_template[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv_path"),used))=u"/NEPTUN/MEASUREMENTS/F7_0000.csv";
