@@ -74,22 +74,22 @@ static __attribute__((noipa)) void text_literal(Text& t,const char* s){
 static __attribute__((noipa)) void draw_literal(Painter& p,Point pt,const Style& style,const char* s){
     p.draw_string(pt,style,local_view(s));
 }
-// All export paths share the exact same sink type and write contract.
+// Raw cache and record writes use one direct checked FatFs primitive.
+static __attribute__((noipa)) bool write_exact(FIL* file,const void* data,unsigned size){
+    UINT written=0;
+    return f_write(file,data,size,&written)==FR_OK&&written==size;
+}
+// Only formatted CSV uses the staging buffer.
 struct FileSink {
     FIL* file;
-    char* buffer{nullptr};
+    char* buffer;
     unsigned used{0};
-    __attribute__((noipa)) bool write(const char* data,unsigned size){
-        UINT written=0;
-        return f_write(file,data,size,&written)==FR_OK&&written==size;
-    }
     __attribute__((noipa)) bool flush(){
         if(!used)return true;
-        const bool ok=write(buffer,used);used=0;return ok;
+        const bool ok=write_exact(file,buffer,used);used=0;return ok;
     }
     __attribute__((noipa)) bool operator()(const char* data,unsigned size){
-        if(!buffer)return write(data,size);
-        if(size>512u)return flush()&&write(data,size);
+        if(size>512u)return flush()&&write_exact(file,data,size);
         if(size>512u-used&&!flush())return false;
         std::memcpy(buffer+used,data,size);used+=size;return true;
     }
@@ -189,8 +189,11 @@ public:
         for(auto& c:columns_)c.valid=false;
         set_dirty();
     }
-    __attribute__((noipa)) void cached_line(Painter& p,unsigned slot,int x,int y,int w,const Style& st,std::string_view value,bool full){
-        unsigned n=unsigned(w/st.font.char_width());
+    struct HeaderPaint {Painter& painter;int x;bool full;};
+    __attribute__((noipa)) void cached_line(const HeaderPaint& hp,unsigned slot,int y,std::string_view value,bool green=false){
+        const Style st{style().font,Color::black(),green?Color::green():Color::yellow()};
+        auto& p=hp.painter;const int x=hp.x;const bool full=hp.full;
+        unsigned n=unsigned(231/st.font.char_width());
         if(n>29)n=29;
         char line[29];bool changed=full||text_bg_[slot]!=st.background.v||text_fg_[slot]!=st.foreground.v;
         for(unsigned i=0;i<n;++i){
@@ -232,12 +235,12 @@ public:
         const bool full=!render_valid_||last_top_!=top||last_x_!=x||last_h_!=h||last_depth_!=depth||(parent()&&parent()->dirty());
         if(full)p.fill_rectangle(r,Color::black());
         const Style grey{style().font,Color::black(),Color::grey()};
-        const Style yellow{style().font,Color::black(),Color::yellow()};
+        const HeaderPaint hp{p,ox+1,full};
         for(unsigned i=0;i<4;++i)quick_text(p,ox+int(i%2)*116,oy+int(i/2)*16,i,full);
         for(unsigned i=4;i<12;++i)quick_text(p,ox+int(i%2)*116,oy+212+int((i-4)/2)*16,i,full);
         neptun_module::Peak peaks[3]{};
         auto& peak=peaks[0];auto& first=peaks[1];auto& second=peaks[2];
-        const int64_t lo=int64_t(channel_.start_khz)*1000,hi=int64_t(channel_.stop_khz)*1000;
+        const int64_t lo=neptun_mk::khz_hz(channel_.start_khz),hi=neptun_mk::khz_hz(channel_.stop_khz);
         const unsigned a=neptun_a05::marker_column(lo,hi,markers_.a_hz),b=neptun_a05::marker_column(lo,hi,markers_.b_hz);
         const uint32_t rate=view_rate_?view_rate_:neptun_config::sample_rate(channel_);
         const uint32_t step=rate<<(3-channel_.fft_shift);
@@ -246,14 +249,14 @@ public:
         const bool have_second=(markers_.mode&4)&&neptun_a05::marker_sample(columns_,b,markers_.b_hz*neptun_module::units,step,second);
         const bool found=have_ap||have_first||have_second;
         if(!have_ap){if(have_first)peak=first;else if(have_second)peak=second;}
-        if(rx_fault||(messages_[0][0]&&messages_[1][0]))cached_line(p,5,ox+1,oy+32,231,yellow,local_view(messages_[0]),full);
+        if(rx_fault||(messages_[0][0]&&messages_[1][0]))cached_line(hp,5,oy+32,local_view(messages_[0]));
         else if(found){
             char pk[]="PK 0000.000M -00dBFS";
             neptun_measure::format_full_peak(marker_khz((uint64_t(peak.sample.frequency)+1024u)>>11u),peak.sample.level,pk);
             if(have_ap){pk[0]='A';pk[1]='P';}else{pk[0]='M';pk[1]=have_first?'1':'2';}
             if(!view_rate_&&neptun_config::wide(channel_)&&!trace_.complete())pk[2]='*';
-            cached_line(p,5,ox+1,oy+32,231,yellow,local_view(pk),full);
-        }else cached_line(p,5,ox+1,oy+32,231,yellow,local_view("NO MARKER DATA"),full);
+            cached_line(hp,5,oy+32,local_view(pk));
+        }else cached_line(hp,5,oy+32,local_view("NO MARKER DATA"));
 
         if(full)p.draw_rectangle(Rect{x-1,top-1,207,h+2},Color::grey());
         if(full)for(unsigned j=0;j<=4;++j){
@@ -268,9 +271,8 @@ public:
         const unsigned m2=(markers_.mode&4)?b:neptun_a05::no_row;
         const unsigned horizontal=(markers_.mode&8)?neptun_a05::plot_y(unsigned(80+markers_.level),depth,unsigned(h)):neptun_a05::no_row;
         const unsigned horizontal2=(markers_.mode&16)?neptun_a05::plot_y(unsigned(80+markers_.level2),depth,unsigned(h)):neptun_a05::no_row;
-        const Style green{style().font,Color::black(),Color::green()};
         const char* status=messages_[1][0]?messages_[1]:messages_[0][0]&&!rx_fault?messages_[0]:nullptr;
-        cached_line(p,4,ox+1,oy+48,231,rx_fault||status?yellow:green,local_view(status?status:messages_[2][0]?messages_[2]:"SWT -- RATE --"),full);
+        cached_line(hp,4,oy+48,local_view(status?status:messages_[2][0]?messages_[2]:"SWT -- RATE --"),!rx_fault&&!status);
         unsigned detail_y=oy+64;
         if((markers_.mode&6)==6){
             neptun_core::Delta delta{};
@@ -282,13 +284,13 @@ public:
                 l.s64(delta.level_db);l.str("dB");
                 if(!delta.same_generation)l.ch('*');
                 if(!first.sample.level||first.sample.level==80||!second.sample.level||second.sample.level==80)l.ch('~');
-                cached_line(p,6,ox+1,detail_y,231,yellow,std::string_view{l.data,l.len},full);
-            }else cached_line(p,6,ox+1,detail_y,231,yellow,"DELTA NO DATA",full);
+                cached_line(hp,6,detail_y,std::string_view{l.data,l.len});
+            }else cached_line(hp,6,detail_y,"DELTA NO DATA");
             detail_y+=16;
         }
         if((markers_.mode&24)==24){
             neptun_export::Line l;l.str("H1 ");l.s64(markers_.level);l.str(" H2 ");l.s64(markers_.level2);l.str(" D ");l.s64(int(markers_.level2)-markers_.level);l.str("dB");
-            cached_line(p,7,ox+1,detail_y,231,yellow,std::string_view{l.data,l.len},full);
+            cached_line(hp,7,detail_y,std::string_view{l.data,l.len});
         }
         const bool dense=neptun_mk::dense_span(channel_.stop_khz-channel_.start_khz,rate,channel_.fft_shift);
         neptun_a05::raster_columns(columns_,next_runs_,depth,unsigned(h),step,dense);
@@ -448,6 +450,9 @@ private:
     void setup_queue(int d);
     void setup_open();
     void setup_refresh();
+    void setup_return();
+    void invalidate_measurement(const neptun_config::Channel& c);
+    void start_storage(const char* status);
     void setup_close();
     void edit_setup(int d,bool select,int64_t number=-1);
     neptun_a05::Markers markers_{};
@@ -570,7 +575,7 @@ static __attribute__((noipa)) bool write_record(const char16_t* path,const void*
     const auto dir=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN"));
     if(dir!=FR_OK&&dir!=FR_EXIST)return false;
     FIL file{};if(f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
-    FileSink sink{&file};const bool complete=sink(static_cast<const char*>(data),size);
+    const bool complete=write_exact(&file,data,size);
     const bool closed=sync_close(file);
     return complete&&closed&&read_record(file,path,check,size)==1&&std::memcmp(data,check,size)==0;
 }
@@ -697,9 +702,8 @@ void M4LabView::measure_live(){
         set_messages("RANGE SETUP ERROR","REF OFF / RETRY");return;
     }
     if(record_open_){
-        FileSink sink{&record_file_};
         neptun_export::CacheHeader header;header.set(channel_,unsigned(grid_.count()));
-        if(!sink(reinterpret_cast<const char*>(&header),sizeof(header))){close_record();set_status("CACHE HEADER ERROR");return;}
+        if(!write_exact(&record_file_,&header,sizeof(header))){close_record();set_status("CACHE HEADER ERROR");return;}
     }
     auto& rx=portapack::receiver_model;
     saved_rate_=rx.sampling_rate();
@@ -843,10 +847,9 @@ void M4LabView::finish_live(){
             profile_.add(tune_ticks_,received-requested_at_,chTimeNow()-received,t,ok);}
         plot.live_changed();
         if(record_open_){
-            FileSink sink{&record_file_};
             neptun_export::CacheTile tile{unsigned(tile_index_),live_request_,captured_.tick,0};
             tile.digest=neptun_export::CacheTile::hash(tile.index,tile.seq,tile.tick,captured_bins_,n);
-            if(!sink(reinterpret_cast<const char*>(&tile),sizeof(tile))||!sink(reinterpret_cast<const char*>(captured_bins_),n)){
+            if(!write_exact(&record_file_,&tile,sizeof(tile))||!write_exact(&record_file_,captured_bins_,n)){
                 stop_error("CSV WRITE ERROR");set_note("INCOMPLETE / RF OFF");return;
             }
             if(plot.trace().complete()){
@@ -880,7 +883,7 @@ void M4LabView::finish_live(){
         if(cal_auto_){
             disable_live_radio();state_=LabState::Stopped;
             setup_=true;setup_grid.reset();setup_cursor_.select(11);
-            setup_refresh();visibility();setup_grid.focus();add_cal_point();return;
+            setup_return();add_cal_point();return;
         }
         set_status("");
         int dbm10=0;
@@ -1021,7 +1024,16 @@ void M4LabView::setup_open(){
         for(unsigned i=0;i<6;++i)neptun_mk::fixed_decimal(label+5*i+1,3,profile_.latest[i]);
         setup_result.set(std::string_view{label,sizeof(label)-1});
     }else text_literal(setup_result,neptun_config::wide(channel_)?"CSV: NEW FULL SWEEP":"RF OFF / EDIT");
+    setup_return();
+}
+__attribute__((noipa)) void M4LabView::setup_return(){
     setup_refresh();visibility();setup_grid.focus();
+}
+__attribute__((noipa)) void M4LabView::invalidate_measurement(const neptun_config::Channel& c){
+    captured_valid_=false;plot.set_channel(c);speed_.reset();plot.message(2,{});
+}
+__attribute__((noipa)) void M4LabView::start_storage(const char* status){
+    setup_=false;visibility();set_messages(status,"");start_button.focus();
 }
 __attribute__((noipa)) void M4LabView::setup_refresh(){
     plot.set_quick_channel(channel_);plot.set_markers(markers_);setup_grid.set_dirty();
@@ -1063,7 +1075,7 @@ __attribute__((noipa)) void M4LabView::edit_setup(int d,bool select,int64_t numb
     auto c=channel_;auto ref=reference_;auto m=markers_;
     if(!neptun_a05::edit_setup_value(c,ref,m,id,d,select,number)){text_literal(setup_result,id==11?"CAL: NARROW / REF IN BAND":"INVALID / REF RANGE");return;}
     if(!neptun_config::same_settings(c,channel_)||!neptun_cal::same(ref,reference_)){
-        captured_valid_=false;plot.set_channel(c);speed_.reset();plot.message(2,{});text_literal(frame_line,"NO CURRENT FRAME");
+        invalidate_measurement(c);text_literal(frame_line,"NO CURRENT FRAME");
     }
     channel_=c;reference_=ref;markers_=m;
     settings_pending_=true;settings_changed_=chTimeNow();
@@ -1151,7 +1163,7 @@ __attribute__((noipa)) void M4LabView::open_csv(bool compare,int direction){
     storage_job_=compare?StorageJob::ReadCompare:StorageJob::ReadView;
     neptun_csv_wire::Packet packet{};
     if(!csv_rpc(packet,neptun_csv_wire::Begin)){finish_storage(false);return;}
-    setup_=false;visibility();set_messages("CSV READ / RF OFF","");start_button.focus();
+    start_storage("CSV READ / RF OFF");
 }
 
 bool M4LabView::export_cache(){
@@ -1286,11 +1298,11 @@ __attribute__((noipa)) void M4LabView::save_measurement(){
     csv_file_no_=file_no_;csv_browsing_=false;++file_no_;record_open_=true;
     if(wide){
         setup_=false;plot.invalidate();visibility();measure_live();
-        if(!live_running_){close_record();setup_=true;setup_grid.reset();setup_refresh();visibility();setup_grid.focus();csv_status("CSV START ERROR");}
+        if(!live_running_){close_record();setup_=true;setup_grid.reset();setup_return();csv_status("CSV START ERROR");}
         return;
     }
     storage_job_=StorageJob::Narrow;export_index_=0;
-    setup_=false;visibility();set_messages("CSV EXPORT / RF OFF","");start_button.focus();
+    start_storage("CSV EXPORT / RF OFF");
 }
 __attribute__((noipa)) void M4LabView::csv_file_note(bool saved){
     char label[]="SAVED F7_0000.csv";
@@ -1358,7 +1370,7 @@ __attribute__((noipa)) void M4LabView::quick_apply(const neptun_config::Channel&
     const bool changed=!neptun_config::same_settings(channel_,c);
     if(changed&&live_running_){disable_live_radio();state_=LabState::Stopped;}
     channel_=c;markers_=m;reference_=ref;plot.set_markers(m);
-    if(changed){captured_valid_=false;plot.set_channel(c);speed_.reset();plot.message(2,{});}
+    if(changed)invalidate_measurement(c);
     else plot.set_quick_channel(c);
     settings_pending_=true;settings_changed_=chTimeNow();
     if(resume&&!live_running_)measure_live();

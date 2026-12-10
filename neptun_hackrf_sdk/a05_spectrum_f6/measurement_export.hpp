@@ -66,7 +66,7 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
     const unsigned end=start+(limit<n-start?limit:n-start);
     for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
     if(!start){
-    const int64_t head[]={f.seq,f.tick,int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000,
+    const int64_t head[]={f.seq,f.tick,neptun_mk::khz_hz(c.start_khz),neptun_mk::khz_hz(c.stop_khz),
         neptun_config::center(c),neptun_config::sample_rate(c)};
     if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,NEPTUN-A05-F5-F6-DEV\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
        !metadata(sink,keys_measurement_1,head,6)||
@@ -78,7 +78,7 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
            !kv(sink,"ref_enabled",diag->ref.enabled)||!kv(sink,"peak_valid",diag->peak_valid))return false;
         if(diag->peak_valid&&(!kv(sink,"peak_hz",diag->peak_hz)||!kv(sink,"peak_dbfs",diag->dbfs)))return false;
         if(diag->ref.enabled){
-            const int64_t values[]={int64_t(diag->ref.khz)*1000,diag->ref.input_dbm,neptun_cal::near_reference(c,*diag)};
+            const int64_t values[]={neptun_mk::khz_hz(diag->ref.khz),diag->ref.input_dbm,neptun_cal::near_reference(c,*diag)};
             if(!metadata(sink,keys_measurement_3,values,3))return false;
             if(diag->peak_valid&&!kv(sink,"frequency_residual_hz",neptun_cal::residual(*diag)))return false;
         }
@@ -94,9 +94,14 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
     }
     if(!literal(sink,"bin,nominal_hz,dbfs,in_requested,limit\r\n"))return false;
     }
+    // One bin offset, center and span reused by both CSV fields.
+    const int64_t center_hz=neptun_config::center(c);
+    const uint32_t span_hz=(c.stop_khz-c.start_khz)*1000u;
     for(unsigned i=start;i<end;++i){
-        Line l;l.field32(i);l.field(neptun_config::bin_hz(c,i));
-        l.field(int(bins[i])-80);l.field32(neptun_config::bin_included(c,i)?1u:0u);
+        const int32_t offset=neptun_config::bin_offset(c,i);
+        const int32_t relative=int32_t(span_hz/2u)+offset;
+        Line l;l.field32(i);l.field(center_hz+offset);
+        l.power(bins[i]);l.ch(',');l.field32(relative>=0&&uint32_t(relative)<span_hz?1u:0u);
         if(!write_bin_line(sink,l,bins[i]))return false;
     }
     return end!=n||kv(sink,"END",n);

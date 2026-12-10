@@ -35,11 +35,11 @@ struct Markers {
 // Requested cursors are constrained to the half-open visible interval.
 // Preserve an in-band request; re-home out-of-band cursors independently.
 __attribute__((noipa)) inline bool marker_in_range(const neptun_config::Channel& c,int64_t hz){
-    return hz>=int64_t(c.start_khz)*1000&&hz<int64_t(c.stop_khz)*1000;
+    return hz>=neptun_mk::khz_hz(c.start_khz)&&hz<neptun_mk::khz_hz(c.stop_khz);
 }
 __attribute__((noipa)) inline void keep_markers_visible(const neptun_config::Channel& c,Markers& m){
     if(c.stop_khz<=c.start_khz)return;
-    const int64_t lo=int64_t(c.start_khz)*1000;
+    const int64_t lo=neptun_mk::khz_hz(c.start_khz);
     const uint32_t width=c.stop_khz-c.start_khz,q=width/3u,r=width-q*3u;
     const int64_t third=int64_t(q)*1000+(r*1000u)/3u;
     if(!marker_in_range(c,m.a_hz))m.a_hz=lo+third;
@@ -108,11 +108,11 @@ inline NumberResult apply_profile_range(neptun_config::Channel& c,uint64_t start
 // The keypad's decimal representation is MHz for frequencies and a plain
 // integer dB for gain/scale. In both cases KeypadEntry returns units * 1e6.
 __attribute__((noipa)) inline int64_t quick_value(const neptun_config::Channel& c,const Markers& m,unsigned id){
-    if(id==0)return int64_t(c.start_khz)*1000;
-    if(id==1)return int64_t(c.stop_khz)*1000;
+    if(id==0)return neptun_mk::khz_hz(c.start_khz);
+    if(id==1)return neptun_mk::khz_hz(c.stop_khz);
     if(id==8)return neptun_config::center(c);
-    if(id==15)return int64_t(c.stop_khz-c.start_khz)*1000;
-    if(id==9)return int64_t(c.step_khz)*1000;
+    if(id==15)return neptun_mk::khz_hz(c.stop_khz-c.start_khz);
+    if(id==9)return neptun_mk::khz_hz(c.step_khz);
     if(id==17)return m.a_hz;
     if(id==18)return m.b_hz;
     if(id==19||id==24)return int64_t(-int(id==19?m.level:m.level2))*1000000;

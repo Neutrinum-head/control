@@ -33,9 +33,9 @@ public:
     __attribute__((noipa)) bool begin(Sink& sink,const neptun_module::Grid& g,const neptun_config::Channel& c){
         active_=false;grid_=nullptr;next_=0;rows_=0;last_seq_=0;peak_level_=0;peak_hz_=0;partial_=0;
         if(!neptun_config::valid_request(c)||!g.count()||g.fft()!=neptun_config::fft_size(c)||
-           g.low()!=int64_t(c.start_khz)*1000*neptun_module::units||
-           g.high()!=int64_t(c.stop_khz)*1000*neptun_module::units)return false;
-        const int64_t head[]={int64_t(c.start_khz)*1000,int64_t(c.stop_khz)*1000,
+           g.low()!=neptun_mk::khz_hz(c.start_khz)*neptun_module::units||
+           g.high()!=neptun_mk::khz_hz(c.stop_khz)*neptun_module::units)return false;
+        const int64_t head[]={neptun_mk::khz_hz(c.start_khz),neptun_mk::khz_hz(c.stop_khz),
             neptun_config::sample_rate(c),int64_t(g.count())};
         if(!literal(sink,Bulk?"NEPTUN_SPECTRUM_CSV,7\r\n":"NEPTUN_SPECTRUM_CSV,6\r\n")||!literal(sink,"build,NEPTUN-A05-F5-F6-DEV\r\nrecording,EXPLICIT_NEW_SWEEP\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\ntune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\n")||
            !metadata(sink,keys_stream_5,head,4)||!acquisition(sink,c)||
@@ -57,7 +57,7 @@ public:
             const auto hz=int64_t((uint64_t(grid_->bin(t,k))+1024u)>>11u);
             const uint8_t v=bins[k];
             Line l;l.field(index);l.field32(k);l.field(t.center_hz);
-            l.field(hz);l.field(int(v)-80);l.field32(first);l.field32(last);l.field32(tick);
+            l.field(hz);l.power(v);l.ch(',');l.field32(first);l.field32(last);l.field32(tick);
             if(!write_bin_line(sink,l,v))return fail();
             if(!rows_||v>peak_level_){peak_level_=v;peak_hz_=hz;}
             ++rows_;

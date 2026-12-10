@@ -126,6 +126,22 @@ int main(){
         assert(neptun_mk::dense_span(span,rate,sh)==(uint64_t(span)*1000u*fft>=uint64_t(rate)*205u));
     }
     std::cout<<"F10A KHZ GRID AND DENSE THRESHOLD DIFFERENTIAL PASS\n";
+    for(uint32_t k:{0u,1u,7100000u,14200000u,34359738u,34359739u,UINT32_MAX})
+        assert(neptun_mk::khz_hz(k)==int64_t(k)*1000);
+    for(unsigned i=0;i<100000;++i){
+        const uint32_t k=rand();
+        assert(neptun_mk::khz_hz(k)==int64_t(k)*1000);
+        neptun_config::Channel a,b;
+        a.start_khz=b.start_khz=rand()%7100000u;
+        a.stop_khz=b.stop_khz=a.start_khz+1;
+        a.step_khz=1;b.step_khz=100;
+        assert(neptun_config::same_settings(a,b));
+        uint8_t controls[7];neptun_config::write_controls(controls,b);
+        controls[i%7]^=1;
+        neptun_config::read_controls(b,controls);
+        assert(!neptun_config::same_settings(a,b));
+    }
+    std::cout<<"F10B EXACT KHZ AND CONTROL EQUALITY PASS\n";
     std::cout<<"F4-F6 grouped exact raster progressive PASS: "<<checked<<" column comparisons\n";
     std::cout<<"F6 SHARED CONTROL AND GEOMETRY DIFFERENTIAL PASS\n";
 }

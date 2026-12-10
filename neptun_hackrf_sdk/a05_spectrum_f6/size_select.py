@@ -20,6 +20,15 @@ VARIANTS=(
  ("no_tree_pre",("-fno-tree-pre",)),
  ("no_switch_conversion",("-fno-tree-switch-conversion",)),
  ("no_early_small",("-fno-early-inlining","-fno-inline-small-functions")),
+ # Additional local size probes, same exact import/placement/linked gates.
+ ("no_ipa_sra",("-fno-ipa-sra",)),
+ ("no_dom",("-fno-tree-dominator-opts",)),
+ ("no_guess",("-fno-guess-branch-probability",)),
+ ("no_reorder",("-fno-reorder-blocks",)),
+ ("no_forward",("-fno-tree-forwprop",)),
+ ("no_ipa_cp",("-fno-ipa-cp",)),
+ ("no_ipa_sra_once",("-fno-ipa-sra","-fno-inline-functions-called-once")),
+ ("no_tail_merge",("-fno-tree-tail-merge",)),
 )
 
 def probes():

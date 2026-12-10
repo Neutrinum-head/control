@@ -53,7 +53,7 @@ __attribute__((noipa)) inline bool valid_request(const Channel& c){
 }
 inline bool valid(const Channel& c){return valid_request(c)&&c.stop_khz-c.start_khz<=max_span;}
 inline bool wide(const Channel& c){return c.stop_khz>c.start_khz&&c.stop_khz-c.start_khz>max_span;}
-inline int64_t center(const Channel& c){return int64_t(c.start_khz+c.stop_khz)*500;}
+__attribute__((noipa)) inline int64_t center(const Channel& c){return neptun_mk::khz_hz(c.start_khz+c.stop_khz)/2;}
 inline unsigned fft_size(const Channel& c){return 256u<<c.fft_shift;}
 // Pinned PRALINE ClockManager uses the stock FPGA FIR decimator (up to x32).
 // Restrict output rates to >=1.25 MS/s so the AFE remains at 40 MS/s.
@@ -98,7 +98,7 @@ __attribute__((noipa)) inline int32_t bin_offset(const Channel& c,unsigned k){
         int32_t((uint64_t(abs_d)*sample_rate(c)+fft_size(c)/2u)>>(8u+c.fft_shift));
     return d<0?-hz:hz;
 }
-inline int64_t bin_hz(const Channel& c,unsigned k){return center(c)+bin_offset(c,k);}
+__attribute__((noipa)) inline int64_t bin_hz(const Channel& c,unsigned k){return center(c)+bin_offset(c,k);}
 inline int32_t bin_relative(const Channel& c,unsigned k){
     return int32_t((c.stop_khz-c.start_khz)*500u)+bin_offset(c,k);
 }
@@ -125,7 +125,7 @@ inline uint32_t peak_tenth_mhz(const Channel& c,unsigned i){
     const int32_t r=relative_hz(c,i);
     return (c.start_khz+uint32_t((r+500)/1000)+50u)/100u;
 }
-inline uint32_t enbw_millihz(const Channel& c){
+__attribute__((noipa)) inline uint32_t enbw_millihz(const Channel& c){
     const uint32_t base=c.hann==0?78125000u:c.hann==1?117187500u:294550469u;
     return base>>(c.fft_shift+rate_shift(c));
 }
@@ -167,7 +167,7 @@ __attribute__((noipa)) inline void edit_draft(Channel& c,unsigned field,int d){
 }
 __attribute__((noipa)) inline bool same_settings(const Channel& a,const Channel& b){
     return a.start_khz==b.start_khz&&a.stop_khz==b.stop_khz&&
-        a.lna==b.lna&&a.vga==b.vga&&a.amp==b.amp&&a.hann==b.hann&&
-        a.average==b.average&&a.depth==b.depth&&a.fft_shift==b.fft_shift;
+        __builtin_memcmp(reinterpret_cast<const uint8_t*>(&a)+__builtin_offsetof(Channel,lna),
+                        reinterpret_cast<const uint8_t*>(&b)+__builtin_offsetof(Channel,lna),7)==0;
 }
 }

@@ -2,6 +2,13 @@
 #pragma once
 #include <stdint.h>
 namespace neptun_mk {
+// Exact kHz conversion: 125*k fits uint32 up to 34,359,738 kHz.
+// Retain the generic result for every uint32 argument, not just RF inputs.
+__attribute__((noipa)) inline int64_t khz_hz(uint32_t k){
+    if(k<=34359738u)return int64_t(uint64_t(k*125u)<<3u);
+    return int64_t(k)*1000;
+}
+
 // Exact decimal keypad conversion over existing 0..9999 input domain.
 __attribute__((noipa)) inline bool exact_million(int64_t n,unsigned& out){
     if(n<0||n>9999000000LL)return false;
