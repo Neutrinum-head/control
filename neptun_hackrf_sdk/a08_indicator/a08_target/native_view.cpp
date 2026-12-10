@@ -71,11 +71,11 @@ NativeView::NativeView(Actions actions):actions_{actions}{
         row.meter.set_parent_rect(Rect{0,Coord(area.y+14),240,30});add_child(&row.meter);
         clear(i);
     }
-    LocalButton* buttons[]={&run_,&profiles_,&settings_};
     for(unsigned i=0;i<3;++i){
         const auto& d=neptun_indicator::widget_layout::footer[i];
-        bind(*buttons[i],d.region(),d.id);
-        buttons[i]->set_text(i==0?"START":i==1?"PROFILE":"SET");
+        auto& button=footer_[i==0?0:3-i];
+        bind(button,d.region(),d.id);
+        button.set_text(i==0?"START":i==1?"PROFILE":"SET");
     }
     profile_.set_text("NO PROFILE");
 }
@@ -104,12 +104,12 @@ void NativeView::dispatch(LocalButton& b){
     actions_.request(actions_.context,cmd,0);
 }
 std::string NativeView::title() const{return app_title();}
-void NativeView::focus(){run_.focus();}
+void NativeView::focus(){run_button().focus();}
 void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
     if(bank<10)bank_=uint8_t(bank);
     char line[48];bank_prefix(line,bank_);
     label(line+4,sizeof line-4,name);profile_.set_text(line);
-    if(running_!=running){running_=running;run_.set_text(running?"STOP":"START");}
+    if(running_!=running){running_=running;run_button().set_text(running?"STOP":"START");}
 }
 __attribute__((noipa)) void NativeView::Row::set_initialized(bool value){
     initialized=value;

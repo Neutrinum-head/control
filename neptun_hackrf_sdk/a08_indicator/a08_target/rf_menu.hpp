@@ -133,13 +133,13 @@ public:
        settings_(settings),general_(general),config_(config){
         if(!editor_.draft()->count&&!settings_)page_index_=7;
         set_style(&normal_);
-        bind(edge_[0],{4,4,232,16},11,true);edge_[0].set_focusable(!settings_);
+        bind(edge(0),{4,4,232,16},11,true);edge(0).set_focusable(!settings_);
         for(unsigned i=0;i<6;++i){
-            auto& l=rows_[i];l.as_label();place(l,{4,Coord(26+34*i),116,30},normal_);
-            bind(rows_[6+i],{122,Coord(26+34*i),114,30},int16_t(i),true);
+            auto& l=label_widget(i);l.as_label();place(l,{4,Coord(26+34*i),116,30},normal_);
+            bind(value_widget(i),{122,Coord(26+34*i),114,30},int16_t(i),true);
         }
         for(unsigned i=0;i<5;++i){
-            auto& b=i<4?edge_[i+1]:cancel_;
+            auto& b=i<4?edge(i+1):cancel_widget();
             const auto& d=neptun_indicator::widget_layout::menu[i];
             bind(b,{Coord(d.x),Coord(d.y),Dim(d.w),Dim(d.h)},d.id,false);
             b.set_text(i==0?"CH-":i==1?"CH+":i==2?"":i==3?"APPLY":"CANCEL");
@@ -149,7 +149,7 @@ public:
     std::string title() const override {
         return app_title();
     }
-    void focus() override {finish_input();refresh();cancel_.focus();}
+    void focus() override {finish_input();refresh();cancel_widget().focus();}
 private:
     NavigationView& nav_;pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
     size_t index_{};unsigned page_index_{};
@@ -158,8 +158,13 @@ private:
     bool settings_{},changed_{},general_changed_{};ns::General general_;const ConfigActions& config_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
-    // Same construction order: six labels, then six values.
-    LocalButton edge_[5],rows_[12],cancel_;
+    // Preserve all 18 objects and their original construction order:
+    // five edge controls, six labels, six values, cancel.
+    LocalButton widgets_[18];
+    LocalButton& edge(unsigned i){return widgets_[i];}
+    LocalButton& label_widget(unsigned i){return widgets_[5+i];}
+    LocalButton& value_widget(unsigned i){return widgets_[11+i];}
+    LocalButton& cancel_widget(){return widgets_[17];}
     __attribute__((noipa)) void bind(LocalButton& b,Rect r,int16_t id,bool value){
         place_button(b,r,id,value?value_style_:normal_,this,select,value?rotate:nullptr);
     }
@@ -169,7 +174,6 @@ private:
         if(b.id==11&&!self.settings_){self.change_profile(delta);return;}
         if(self.settings_||self.page_index_==0||self.page_index_==2||(self.page_index_==6&&b.id>=4))self.action(b.id,delta);
     }
-    static __attribute__((noipa)) int wrap(int v,int delta,int count){return (v+delta%count+count)%count;}
     static __attribute__((noipa)) int bounded(int v,int delta,int lo,int hi){
         if(delta>hi-lo)delta=hi-lo;if(delta<lo-hi)delta=lo-hi;
         const int n=v+delta;return n<lo?lo:n>hi?hi:n;
@@ -197,7 +201,7 @@ private:
         const auto& field=rf_scalars[k];
         auto* p=settings_?reinterpret_cast<uint8_t*>(&general_)+field.global_offset:
             reinterpret_cast<uint8_t*>(&item())+field.channel_offset;
-        if(delta)*p=uint8_t(field.step*wrap(*p/field.step,delta,field.count));
+        if(delta)*p=uint8_t(field.step*mr::wrap(*p/field.step,delta,field.count));
         return *p;
     }
     __attribute__((noipa)) void show_rf(unsigned n,LocalButton& b){
@@ -251,11 +255,6 @@ private:
         }
     }
     bool has_channel()const{return index_<editor_.draft()->count;}
-    void set_frequency(unsigned field,int64_t hz){
-        if(!has_channel()||hz<0||hz>7000000000LL)return;
-        auto& range=item().settings.range;
-        if(field==2)range.start=hz;else range.stop=hz;changed_=true;
-    }
     void finish_input(){
         if(pending_==255)return;
         const unsigned field=pending_;pending_=255;
@@ -263,7 +262,13 @@ private:
         if(field==0)ok=editor_.rename(input_)==pe::Result::Ok;
         else if(has_channel()){
             if(field==1)ok=item().name.assign(input_);
-            else {int64_t hz=0;ok=pe::parse_hz(input_,hz)&&hz>=0&&hz<=7000000000LL;if(ok)set_frequency(field,hz);}
+            else {
+                int64_t hz=0;ok=pe::parse_hz(input_,hz)&&hz>=0&&hz<=7000000000LL;
+                if(ok){
+                    auto& range=item().settings.range;
+                    if(field==2)range.start=hz;else range.stop=hz;
+                }
+            }
         }
         input_.clear();
         if(!ok)input_error_=true;else changed_=true;
@@ -287,7 +292,7 @@ private:
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void identity_row(unsigned i,bool has){
-        auto& b=rows_[6+i];
+        auto& b=value_widget(i);
         if(i==0){number(b,unsigned(index_+1));return;}
         if(!has){b.set_text("---");return;}
         const auto& e=item();
@@ -299,7 +304,7 @@ private:
         }
     }
     void manage_row(unsigned i){
-        auto& b=rows_[6+i];char name[]="CH 1";name[3]=char('1'+i);rows_[i].set_text(name);
+        auto& b=value_widget(i);char name[]="CH 1";name[3]=char('1'+i);label_widget(i).set_text(name);
         const auto* d=editor_.draft();
         b.set_text(i<d->count?d->entries[i].name.text():std::string_view("---"));
     }
@@ -319,43 +324,43 @@ private:
     }
     void change_profile(int delta){
         finish_input();
-        if(changed_){edge_[0].set_text("APPLY / CANCEL FIRST");return;}
-        if(!config_.bank||!config_.bank(actions_.context,delta)){edge_[0].set_text("PROFILE READ FAILED");return;}
+        if(changed_){edge(0).set_text("APPLY / CANCEL FIRST");return;}
+        if(!config_.bank||!config_.bank(actions_.context,delta)){edge(0).set_text("PROFILE READ FAILED");return;}
         index_=0;page_index_=7;refresh();
     }
     void refresh(){
         const auto* draft=editor_.draft();if(!draft)return;
         if(index_>=draft->count)index_=0;
         const bool channel_nav=mr::channel_nav(settings_,page_index_);
-        if(input_error_)edge_[0].set_text("INVALID INPUT");
-        else if(settings_&&!channel_nav)edge_[0].set_text(page_index_==5?"GLOBAL RF CAL":"SET / DEFAULTS");
-        else if(draft->count!=ns::channel_slots)edge_[0].set_text("LEGACY >6 / F16");
+        if(input_error_)edge(0).set_text("INVALID INPUT");
+        else if(settings_&&!channel_nav)edge(0).set_text(page_index_==5?"GLOBAL RF CAL":"SET / DEFAULTS");
+        else if(draft->count!=ns::channel_slots)edge(0).set_text("LEGACY >6 / F16");
         else {
             char line[40];size_t n=4;
             if(settings_){
                 line[0]='C';line[1]='H';line[2]=char('1'+index_);line[3]=' ';
             }else bank_prefix(line,config_.current?config_.current(actions_.context):0);
             const auto name=settings_?draft->entries[index_].name.text():draft->name.text();
-            for(char c:name)if(n<sizeof line-1)line[n++]=c;line[n]=0;edge_[0].set_text(line);
+            for(char c:name)if(n<sizeof line-1)line[n++]=c;line[n]=0;edge(0).set_text(line);
         }
         input_error_=false;
-        edge_[3].set_text(label(page_index_==9?63:page_index_==0&&!settings_?56:47+page_index_));
-        edge_[1].set_focusable(channel_nav);edge_[2].set_focusable(channel_nav);
-        edge_[1].hidden(!channel_nav);edge_[2].hidden(!channel_nav);
+        edge(3).set_text(label(page_index_==9?63:page_index_==0&&!settings_?56:47+page_index_));
+        edge(1).set_focusable(channel_nav);edge(2).set_focusable(channel_nav);
+        edge(1).hidden(!channel_nav);edge(2).hidden(!channel_nav);
         const bool general=settings_&&page_index_<2;
         const bool overview=page_index_==7;
         const bool has=has_channel();
         // Same stopped diagnostic snapshot for the entire refresh.
         const bool diag_valid=(page_index_==3||page_index_==4)&&has&&rd::valid(runtime_[index_].diag);
         for(unsigned i=0;i<6;++i){
-            auto& b=rows_[6+i];
+            auto& b=value_widget(i);
             const auto code=mr::route(settings_,page_index_,i);
             const unsigned n=mr::field(code);
             const bool available=general||(overview?i<draft->count:has);
             b.set_focusable(mr::editable(code)&&available);
-            if(n==mr::blank){rows_[i].set_text("");b.set_text("");continue;}
+            if(n==mr::blank){label_widget(i).set_text("");b.set_text("");continue;}
             if(overview){manage_row(i);continue;}
-            rows_[i].set_text(label(n));
+            label_widget(i).set_text(label(n));
             if(page_index_==6){identity_row(i,has);continue;}
             if(settings_&&page_index_==5)b.set_text("NOT READY");
             else if(general)general_value(n,b);
@@ -370,7 +375,7 @@ private:
         if(page_index_==7){if(id<editor_.draft()->count){index_=id;page_index_=6;refresh();}return;}
         if(!has_channel()||id==0)return;
         if(id<4){prompt(id);return;}
-        if(id==4)item().settings.mode=static_cast<pe::c::Mode>(wrap(int(item().settings.mode),delta,3));
+        if(id==4)item().settings.mode=static_cast<pe::c::Mode>(mr::wrap(int(item().settings.mode),delta,3));
         else if(id==5)item().enabled=!item().enabled;
         edited(false);
     }
@@ -381,17 +386,25 @@ private:
         if(id==10){editor_.cancel();if(actions_.finished)actions_.finished(actions_.context,false);return;}
         if(id==11){if(!settings_)prompt(0);return;}
         if(id==9){
-            if(!actions_.stopped||!actions_.stopped(actions_.context)){edge_[0].set_text("STOP REQUIRED");return;}
-            if(draft->count!=ns::channel_slots){edge_[0].set_text("LEGACY >6 / F16");return;}
-            if(settings_&&general_changed_&&(!config_.save||!config_.save(actions_.context,general_))){edge_[0].set_text("SET SAVE FAILED");return;}
+            if(!actions_.stopped||!actions_.stopped(actions_.context)){edge(0).set_text("STOP REQUIRED");return;}
+            if(draft->count!=ns::channel_slots){edge(0).set_text("LEGACY >6 / F16");return;}
+            if(settings_&&general_changed_&&(!config_.save||!config_.save(actions_.context,general_))){edge(0).set_text("SET SAVE FAILED");return;}
             const bool applied=!settings_&&changed_;
             if(applied){
-                if(editor_.commit(active_,true)!=pe::Result::Ok){edge_[0].set_text("INVALID SETTINGS");return;}
+                if(editor_.commit(active_,true)!=pe::Result::Ok){edge(0).set_text("INVALID SETTINGS");return;}
             }else editor_.cancel();
             if(actions_.finished)actions_.finished(actions_.context,applied);
             return;
         }
-        if(id==6||id==7){if(draft->count&&mr::channel_nav(settings_,page_index_))index_=(index_+draft->count+(id==6?draft->count-1:1))%draft->count;refresh();return;}
+        if(id==6||id==7){
+            if(draft->count&&mr::channel_nav(settings_,page_index_)){
+                // Normal refresh keeps index in range; retain the original
+                // modulo recovery if an inconsistent index ever arrives.
+                index_=index_<draft->count?mr::channel_step(index_,draft->count,id==6):
+                    (index_+draft->count+(id==6?draft->count-1:1))%draft->count;
+            }
+            refresh();return;
+        }
         if(id==8){
             page_index_=mr::next(settings_,page_index_);
             refresh();return;

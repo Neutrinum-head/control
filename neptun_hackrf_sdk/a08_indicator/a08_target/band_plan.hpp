@@ -32,22 +32,29 @@ inline Slice slice(uint64_t lo,uint64_t hi,uint64_t cursor,Config c){
     const uint64_t start=cursor?cursor:lo;
     const uint64_t left=hi-start;
     const uint32_t cap=max_width(c);
-    return {start,left<=cap?hi:start+(left<2u*cap?(left+1u)/2u:cap)};
+    // Narrow only in the bounded branch: left < 2*cap <= 20 MHz.
+    return {start,left<=cap?hi:start+(left<2u*cap?(uint32_t(left)+1u)/2u:cap)};
 }
 inline uint64_t advance(Slice s,uint64_t hi){return s.stop==hi?0:s.stop;}
 inline bool supported(uint64_t width,Config c){
     if(!valid(c))return false;
     return width>=min_width(c)&&width<=max_width(c);
 }
+// Both consumers share the exact original offset admission conditions.
+inline bool offset_enabled(uint64_t start,uint64_t stop,uint64_t width,Config c){
+    return c.dc==2&&start<stop&&stop<=max_hz&&valid(c)&&width<=max_width(c);
+}
 inline int32_t shift(uint64_t start,uint64_t stop,Config c={}){
-    if(c.dc!=2||start>=stop||stop>max_hz||!valid(c)||stop-start>max_width(c))return 0;
-    const uint64_t center=start+(stop-start)/2;
+    const uint64_t width=stop-start;
+    if(!offset_enabled(start,stop,width,c))return 0;
+    const uint64_t center=start+width/2;
     return center>=sample_rate(c)/8?offset_bins:-offset_bins;
 }
 inline uint64_t tune(uint64_t start,uint64_t stop,Config c={}){
-    const uint64_t center=start+(stop-start)/2;
-    const int32_t bins=shift(start,stop,c);
+    const uint64_t width=stop-start;
+    const uint64_t center=start+width/2;
+    if(!offset_enabled(start,stop,width,c))return center;
     const auto offset=sample_rate(c)/8;
-    return bins>0?center-offset:bins<0?center+offset:center;
+    return center>=offset?center-offset:center+offset;
 }
 }

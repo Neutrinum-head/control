@@ -59,7 +59,8 @@ private:
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
     LocalButton profile_;
     Row rows_[geom::visible_rows];
-    LocalButton run_,settings_,profiles_;
+    LocalButton footer_[3];
+    LocalButton& run_button(){return footer_[0];}
     bool running_{};
     uint8_t bank_{};
 };

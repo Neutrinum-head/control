@@ -115,15 +115,25 @@ private:
         uint32_t issue_end_tick{},last_finish_tick{},issue_start_tick{},issue_delay{};
         bool next_queued{},have_finish{};
     } timing_{};
-    MessageHandlerRegistration frame_handler_{Message::ID::DisplayFrameSync,[this](Message* const){sample();}};
-    MessageHandlerRegistration capture_handler_{Message::ID::SpecAnCaptured,[this](Message* const m){
-        const auto& msg=*static_cast<const SpecAnCapturedMessage*>(m);
-        const auto id=controller_.transaction_identity();
-        if(controller_.pending()&&msg.gen==uint16_t(id.epoch)&&msg.seq==id.transaction)on_capture();
-    }};
-    MessageHandlerRegistration kick_handler_{Message::ID::UpdateSpectrum,[this](Message* const){
+    // Keep the three exact SDK registrations and their lifetime/order,
+    // but use one callable type and one std::function construction path.
+    enum class EventRoute:uint8_t {Frame,Capture,Kick};
+    void handle_event(EventRoute route,Message* m){
+        if(route==EventRoute::Frame){sample();return;}
+        if(route==EventRoute::Capture){
+            const auto& msg=*static_cast<const SpecAnCapturedMessage*>(m);
+            const auto id=controller_.transaction_identity();
+            if(controller_.pending()&&msg.gen==uint16_t(id.epoch)&&msg.seq==id.transaction)on_capture();
+            return;
+        }
         timing_.next_queued=false;watchdog();
-    }};
+    }
+    static __attribute__((noipa)) std::function<void(Message*)> event_callback(ControllerView* owner,EventRoute route){
+        return [owner,route](Message* m){owner->handle_event(route,m);};
+    }
+    MessageHandlerRegistration frame_handler_{Message::ID::DisplayFrameSync,event_callback(this,EventRoute::Frame)};
+    MessageHandlerRegistration capture_handler_{Message::ID::SpecAnCaptured,event_callback(this,EventRoute::Capture)};
+    MessageHandlerRegistration kick_handler_{Message::ID::UpdateSpectrum,event_callback(this,EventRoute::Kick)};
     static constexpr uint8_t resources=gate::Image|gate::Transport|gate::Audio;
     static bool audio_command(void* p,uint16_t hz){
         auto& self=*static_cast<ControllerView*>(p);
@@ -465,7 +475,7 @@ private:
         if(session_.owned||!delta)return false;
         save_profile();if(dirty_)return false;
         constexpr int banks=neptun_indicator::native_storage::Store::banks;
-        const unsigned bank=unsigned((int(storage_.bank())+delta%banks+banks)%banks);
+        const unsigned bank=unsigned(mr::wrap(int(storage_.bank()),delta,banks));
         if(!storage_.select(bank,active_,banks_.draft()))return false;
         neptun_indicator::native_storage::fill_slots(active_,general_);
         general_.bank=uint8_t(bank);

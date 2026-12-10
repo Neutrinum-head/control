@@ -41,6 +41,15 @@ constexpr const char* label_at(const char* pool,const uint16_t (&checkpoint)[8],
     for(unsigned left=n&7u;left;--left)while(*p++){}
     return p;
 }
+// Shared stopped-profile / RF encoder arithmetic. Preconditions:
+ // count > 0, 0 <= v < count, small menu domains (at most 32).
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline int wrap(int v,int delta,int count){return (v+delta%count+count)%count;}
+inline unsigned channel_step(unsigned v,unsigned count,bool previous){
+    return previous?(v?v-1:count-1):(v+1==count?0:v+1);
+}
 constexpr unsigned field(uint8_t code){return code&127u;}
 constexpr bool editable(uint8_t code){return (code&edit_bit)!=0;}
 // Page sequence unchanged, including recovery to first page.

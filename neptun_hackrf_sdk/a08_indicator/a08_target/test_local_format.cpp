@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "local_format.hpp"
 #include "menu_routes.hpp"
+#include "band_plan.hpp"
 #include "widget_layout.hpp"
 #include "rf_lifecycle.hpp"
 #include "channel_readout.hpp"
@@ -82,6 +83,54 @@ int main(){
     if(mr::label_at(pool,checkpoint,64)!=pool+offset[35]||
        mr::label_at(pool,checkpoint,UINT32_MAX)!=pool+offset[35])return EXIT_FAILURE;
     std::puts("A09_RF_LABEL_CHECKPOINT_HOST_PASS cases=66");
+    // Independent old arithmetic oracle, including extreme encoder deltas.
+    unsigned nav_checks=0;
+    for(int count=1;count<=32;++count)for(int v=0;v<count;++v){
+        for(int d:{INT32_MIN,-1000,-31,-1,0,1,31,1000,INT32_MAX}){
+            int64_t expected=(int64_t(v)+d)%count;if(expected<0)expected+=count;
+            if(mr::wrap(v,d,count)!=expected)return EXIT_FAILURE;
+            ++nav_checks;
+        }
+        for(unsigned prev=0;prev<2;++prev){
+            if(mr::channel_step(v,count,prev)!=(unsigned(v)+unsigned(count)+(prev?unsigned(count-1):1u))%unsigned(count))return EXIT_FAILURE;
+            ++nav_checks;
+        }
+    }
+    namespace bp=neptun_indicator::band_plan;
+    const auto compare_band=[](uint64_t lo,uint64_t hi,uint64_t cursor,bp::Config c){
+        const uint64_t start=cursor?cursor:lo,left=hi-start;
+        const uint32_t cap=bp::max_width(c);
+        const uint64_t stop=left<=cap?hi:start+(left<2u*cap?(left+1u)/2u:cap);
+        const auto slice=bp::slice(lo,hi,cursor,c);
+        if(slice.start!=start||slice.stop!=stop)return false;
+        const uint64_t width=stop-start,center=start+width/2;
+        const auto offset=bp::sample_rate(c)/8;
+        const int32_t bins=c.dc!=2||start>=stop||stop>bp::max_hz||!bp::valid(c)||width>cap?0:
+            center>=offset?bp::offset_bins:-bp::offset_bins;
+        const uint64_t tune=bins>0?center-offset:bins<0?center+offset:center;
+        return bp::shift(start,stop,c)==bins&&bp::tune(start,stop,c)==tune;
+    };
+    unsigned band_checks=0;uint64_t seed=123456789;
+    for(unsigned i=0;i<1048576;++i){
+        seed=seed*6364136223846793005ULL+1;const uint64_t lo=seed%7000000001ULL;
+        seed=seed*6364136223846793005ULL+1;uint64_t hi=lo+seed%40000001ULL;
+        if(hi>bp::max_hz)hi=bp::max_hz;
+        const bp::Config c{uint8_t(i%3),uint8_t((i/3)%3),uint8_t((i/9)%4)};
+        if(!compare_band(lo,hi,0,c))return EXIT_FAILURE;
+        if(!compare_band(lo,hi,lo+(hi-lo)/2,c))return EXIT_FAILURE;
+        band_checks+=2;
+    }
+    for(unsigned rate=0;rate<3;++rate)for(unsigned dc=0;dc<4;++dc)for(unsigned avg=0;avg<5;++avg){
+        const bp::Config c{uint8_t(rate),uint8_t(dc),uint8_t(avg)};
+        const uint64_t off=bp::sample_rate(c)/8,cap=bp::max_width(c);
+        const uint64_t starts[]={0,1,off-1,off,off+1,4294967295ULL,4294967296ULL,6999999999ULL,7000000000ULL};
+        const uint64_t widths[]={0,1,2,cap-1,cap,cap+1,2*cap-1,2*cap,2*cap+1};
+        for(auto lo:starts)for(auto width:widths){
+            if(!compare_band(lo,lo+width,0,c))return EXIT_FAILURE;
+            ++band_checks;
+        }
+    }
+    std::printf("A09_SHARED_M0_ARITHMETIC_HOST_PASS band=%u navigation=%u\n",band_checks,nav_checks);
     namespace wl=neptun_indicator::widget_layout;
     const unsigned expected_footer[3][5]={{1,281,78,22,18},{81,281,78,22,20},{161,281,78,22,19}};
     const unsigned expected_menu[5][5]={{4,234,48,24,6},{56,234,48,24,7},{108,234,128,24,8},{4,270,112,28,9},{124,270,112,28,10}};

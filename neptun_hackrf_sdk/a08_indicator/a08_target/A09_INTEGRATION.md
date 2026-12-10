@@ -231,3 +231,12 @@ Baseline ea543b80: extended M0 link 35092/34976 B, M4 28508 B; 116 B deficit, un
 - Reuse menu row storage and label routing; validate the same stopped diagnostic snapshot once per relevant refresh. No removal of labels, controls or checks.
 - Reuse path prefixes; preserve all current and legacy filenames and existing A/B read/write/recovery behavior. Existing FatFs regression covers actual paths and failures.
 Compare linked M0/M4, imports, placement and physical reserve using existing qualification. Local isolated compiler probe is not evidence of integrated savings. Target recovery 2–3 KiB remains unqualified; no reduced gate or new dependencies.
+
+
+## A09 structural M0 continuation after #609
+Baseline 5d092a6f: PRO_P3_STATIC_PASS, M0 34672 B, M4 28508 B, shared reserve 2352 B, internal candidate 63184 B, release_allowed false. Existing resource gates, storage wire, RF calibration scope, SDK and CORE pins remain unchanged.
+- Use one callable type and shared std::function construction for the three existing SDK subscriptions (same IDs, order, and completion identity checks).
+- Flatten menu widgets into a single 18-object array and use a fixed footer array; preserve object lifetime/order, attachment order, IDs, focus, geometry and labels.
+- Share wrap arithmetic with the bank selector, use conditional channel stepping for valid indices and retain old modulo recovery. Eliminate repeated input range validation only after the existing parse and bounds check in the same stopped draft operation.
+- Share offset admission and compute midpoint once; narrow the balanced tile remainder only where the proven maximum is 20 MHz. Keep full 64-bit frequencies and exact output. Add independent original arithmetic oracle in existing host/UBSan regression.
+Actual linked savings, ARM imports/placement, runtime and hardware behavior require qualification. This is not a final functional A09 release; no new dependencies, gates or SDK changes.
