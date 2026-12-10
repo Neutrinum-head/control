@@ -229,7 +229,7 @@ public:
             auto& c=density_[a][j];c=uint8_t(c>loss?c-loss:0u);
         }
     }
-    bool accumulate(const neptun_mod::View& v,unsigned context,uint32_t now,uint32_t span,bool frozen){
+    bool accumulate(const neptun_mod::View& v,unsigned context,uint32_t now,uint32_t span,bool frozen,unsigned weight){
         if(!v.count||!neptun_mod::context_allowed(active_,context_,context,now-context_at_,span,frozen))return false;
         if(!active_||context!=context_){
             std::memset(density_,0,sizeof(density_));context_=context;context_at_=decay_=now;remainder_=0;active_=true;
@@ -238,7 +238,7 @@ public:
             const auto* points=a?v.phase:v.iq;
             for(unsigned j=0;j<neptun_mod::slots;++j){
                 const unsigned code=points[j];if(!code)break;
-                auto& c=density_[a][code&1023u];const unsigned sum=unsigned(c)+4u*(code>>10);
+                auto& c=density_[a][code&1023u];const unsigned sum=unsigned(c)+weight*(code>>10);
                 c=uint8_t(sum>255u?255u:sum);
             }
         }
@@ -336,7 +336,7 @@ private:
     unsigned age_=0;
     bool have_result_=false,have_warning_=false;
 };
-static const uint32_t phosphor_ms[7] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f11_times"),used))={500,1000,3000,5000,10000,30000,0};
+static const uint32_t phosphor_ms[8] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f11_times"),used))={500,1000,3000,5000,10000,30000,0,10000};
 static const uint32_t message_ms[6] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f11_times"),used))={1000,2000,3000,5000,10000,15000};
 class M4LabView final : public View {
 public:
@@ -365,10 +365,11 @@ private:
     uint8_t saved_lna_{0},saved_vga_{0},lna_=24,vga_=20;
     bool saved_amp_{false};
     int mode_delta_=0,lna_delta_=0,vga_delta_=0,rate_delta_=0;
-    int ph_delta_=0,msg_delta_=0,hold_delta_=0;
-    unsigned ph_index_=3,msg_index_=3,plot_context_=0;
+    int ph_delta_=0,msg_delta_=0,hold_delta_=0,scale_delta_=0;
+    unsigned ph_index_=3,msg_index_=3,plot_context_=0,plot_zoom_=0,scale_mode_=1,settings_page_=0;
+    uint32_t settings_generation_=0;unsigned settings_slot_=0,rail_pairs_=0,rail_total_=0;
     uint32_t valid_blocks_=0,invalid_blocks_=0,gap_blocks_=0,plot_sample_at_=0,quality_at_=0;
-    bool graphics_page_=false,plot_hold_=false,plot_mixed_=false,plot_live_=false;
+    bool plot_hold_=false,plot_mixed_=false,plot_live_=false;
     uint32_t phosphor_ticks()const{return MS2ST(phosphor_ms[ph_index_]);}
     uint32_t message_ticks()const{return MS2ST(message_ms[msg_index_]);}
     QuietText frame_line{{4,0,232,16},"RX 000000 / SYNC 000000",250u,0x7e01f8u};
@@ -398,6 +399,8 @@ private:
     EncoderField hold_field{{164,256,72,22},"LIVE",&hold_delta_};
     Button clear_button{{78,278,66,26},"CLEAR"};
     QuietText quality_line{{4,240,232,16},"V 000000 X 000000 G 000000",250u,0x3f9fcfcu};
+    QuietText rail_line{{4,240,232,16},"RAIL -- / NO DATA",250u};
+    EncoderField scale_field{{4,256,120,22},"SCALE AUTO",&scale_delta_};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
     bool channel_empty() const {return neptun_spectrum::empty(shared_memory.bb_data.data);}
     const char* live_block_reason() const;
@@ -411,6 +414,11 @@ private:
     void setup_refresh();
     void apply_encoder();
     void graphics_refresh();
+    void next_settings();
+    void graphics_action();
+    void load_settings();
+    bool save_settings();
+    void render_rail();
     void apply_graphics();
     void render_quality();
     void render_plot_title(uint32_t now);
@@ -424,7 +432,7 @@ private:
     }
     void show_mod(const neptun_mod::View& v,bool clipped){
         if(!v.count)return;
-        mod_valid_=true;plot_sample_at_=chTimeNow();plot_context_=index_;plot_mixed_=clipped;plot_live_=!clipped;
+        mod_valid_=true;plot_sample_at_=chTimeNow();plot_context_=index_;plot_zoom_=v.zoom;plot_mixed_=clipped;plot_live_=!clipped;
         char stats[]="CV2 0.00 K 0.00 R2 0.00";
         const unsigned vals[3]={v.cv2,v.kurt,v.r1sq};
         for(unsigned j=0;j<3;++j){
@@ -504,13 +512,13 @@ private:
 M4LabView::M4LabView(NavigationView& nav){
     add_children({&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&mod_title,&mod_plot,&mod_stats,&identification,&rf_peak_text,
                   &mode_field,&lna_field,&vga_field,&start_button,&stop_button,&rate_field,&settings_button,&exit_button,
-                  &ph_field,&msg_field,&hold_field,&clear_button,&quality_line});
+                  &ph_field,&msg_field,&hold_field,&clear_button,&quality_line,&rail_line,&scale_field});
     start_button.on_select=[this](Button&){start();};
     stop_button.on_select=[this](Button&){stop();};
     exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
-    settings_button.on_select=[this](Button&){graphics_page_=!graphics_page_;graphics_refresh();settings_button.focus();};
-    clear_button.on_select=[this](Button&){clear_mod();};
-    sync_run_button();setup_refresh();graphics_refresh();service_ui(true);
+    settings_button.on_select=[this](Button&){next_settings();};
+    clear_button.on_select=[this](Button&){graphics_action();};
+    load_settings();sync_run_button();setup_refresh();graphics_refresh();service_ui(true);
 }
 const char* M4LabView::live_block_reason() const {
     if(shared_memory.m4_panic_msg[0]!=0)return "BLOCK: M4 PANIC";
@@ -531,24 +539,84 @@ void M4LabView::sync_run_button(){
     vga_field.set_editable(!live_running_);
     rate_field.set_editable(!live_running_);
 }
+void M4LabView::next_settings(){
+    settings_page_=(settings_page_+1u)%3u;graphics_refresh();settings_button.focus();
+}
+void M4LabView::graphics_action(){
+    if(settings_page_==1u)clear_mod();
+    else if(settings_page_==2u){
+        if(live_running_)status.set("STOP BEFORE APPLY");
+        else {apply_encoder();apply_graphics();status.set(save_settings()?"SET SAVED":"SET SD ERROR");}
+        service_ui(true);
+    }
+}
 void M4LabView::graphics_refresh(){
-    mode_field.hidden(graphics_page_);lna_field.hidden(graphics_page_);vga_field.hidden(graphics_page_);rate_field.hidden(graphics_page_);
-    ph_field.hidden(!graphics_page_);msg_field.hidden(!graphics_page_);hold_field.hidden(!graphics_page_);clear_button.hidden(!graphics_page_);
-    rf_peak_text.hidden(graphics_page_);quality_line.hidden(!graphics_page_);
+    const bool normal=settings_page_==0,graphics=settings_page_==1,advanced=settings_page_==2;
+    mode_field.hidden(!normal);lna_field.hidden(!normal);vga_field.hidden(!normal);rate_field.hidden(!normal);
+    ph_field.hidden(!graphics);msg_field.hidden(!graphics);hold_field.hidden(!graphics);clear_button.hidden(normal);
+    rf_peak_text.hidden(!normal);quality_line.hidden(!graphics);rail_line.hidden(!advanced);scale_field.hidden(!advanced);
+    clear_button.set_text(advanced?"APPLY":"CLEAR");
     char ph[]="PH 00s",msg[]="MSG 00s";
     const unsigned p=phosphor_ms[ph_index_]/1000u,m=message_ms[msg_index_]/1000u;
-    ph[3]=char('0'+p/10u);ph[4]=char('0'+p%10u);
-    msg[4]=char('0'+m/10u);msg[5]=char('0'+m%10u);
-    ph_field.set_text(ph_index_==6u?"PH INF":ph_index_==0u?"PH 0.5":ph);
+    ph[3]=char('0'+p/10u);ph[4]=char('0'+p%10u);msg[4]=char('0'+m/10u);msg[5]=char('0'+m%10u);
+    ph_field.set_text(ph_index_==7u?"PH ENG":ph_index_==6u?"PH INF":ph_index_==0u?"PH 0.5":ph);
     msg_field.set_text(msg);hold_field.set_text(plot_hold_?"HOLD":"LIVE");
-    if(graphics_page_){render_quality();quality_line.flush(chTimeNow(),true);}
+    scale_field.set_text(scale_mode_==0?"SCALE X1":scale_mode_==1?"SCALE AUTO":scale_mode_==2?"SCALE X2":scale_mode_==3?"SCALE X4":"SCALE X8");
+    if(graphics){render_quality();quality_line.flush(chTimeNow(),true);}
+    if(advanced){render_rail();rail_line.flush(chTimeNow(),true);}
 }
 void M4LabView::apply_graphics(){
-    if(!ph_delta_&&!msg_delta_&&!hold_delta_)return;
-    if(ph_delta_){const int v=(int(ph_index_)+ph_delta_)%7;ph_index_=unsigned(v<0?v+7:v);clear_mod();}
+    if(!ph_delta_&&!msg_delta_&&!hold_delta_&&!scale_delta_)return;
+    if(ph_delta_){const int v=(int(ph_index_)+ph_delta_)%8;ph_index_=unsigned(v<0?v+8:v);clear_mod();}
     if(msg_delta_){const int v=(int(msg_index_)+msg_delta_)%6;msg_index_=unsigned(v<0?v+6:v);}
+    if(scale_delta_){const int v=(int(scale_mode_)+scale_delta_)%5;scale_mode_=unsigned(v<0?v+5:v);clear_mod();}
     if(hold_delta_%2){plot_hold_=!plot_hold_;plot_live_=false;mod_plot.advance(chTimeNow(),phosphor_ticks(),true);}
-    ph_delta_=msg_delta_=hold_delta_=0;graphics_refresh();
+    ph_delta_=msg_delta_=hold_delta_=scale_delta_=0;graphics_refresh();
+}
+void M4LabView::render_rail(){
+    if(!rail_total_){rail_line.set("RAIL -- / NO DATA");return;}
+    char line[]="RAIL 00000/00000 000.00%";
+    unsigned r=rail_pairs_,t=rail_total_,pct=neptun_mod::rail_percent100(r,t);
+    for(unsigned k=0;k<5;++k){line[9-k]=char('0'+r%10u);r/=10u;line[15-k]=char('0'+t%10u);t/=10u;}
+    line[22]=char('0'+pct%10u);pct/=10u;line[21]=char('0'+pct%10u);pct/=10u;
+    line[19]=char('0'+pct%10u);pct/=10u;line[18]=char('0'+pct%10u);pct/=10u;line[17]=char('0'+pct%10u);
+    rail_line.set(std::string_view{line,sizeof(line)-1});
+}
+static const char16_t* settings_path(unsigned slot){return slot?u"/NEPTUN/NBL11B.CFG":u"/NEPTUN/NBL11A.CFG";}
+static unsigned read_settings_record(unsigned slot,uint8_t* bytes){
+    FIL file{};const auto open=f_open(&file,reinterpret_cast<const TCHAR*>(settings_path(slot)),FA_READ);
+    if(open!=FR_OK)return open==FR_NO_FILE||open==FR_NO_PATH?0u:2u;
+    UINT got=0;const bool ok=f_size(&file)==neptun_mod::settings_bytes&&
+        f_read(&file,bytes,neptun_mod::settings_bytes,&got)==FR_OK&&got==neptun_mod::settings_bytes;
+    const auto closed=f_close(&file);return ok&&closed==FR_OK?1u:2u;
+}
+void M4LabView::load_settings(){
+    bool bad=false;
+    for(unsigned slot=0;slot<2;++slot){
+        uint8_t bytes[neptun_mod::settings_bytes];neptun_mod::Settings s;uint32_t gen=0;
+        const unsigned read=read_settings_record(slot,bytes);if(!read)continue;
+        if(read!=1||!neptun_mod::decode_settings(bytes,gen,s)){bad=true;continue;}
+        if(!settings_generation_||neptun_mod::newer_settings(gen,settings_generation_)){
+            settings_generation_=gen;settings_slot_=slot;
+            mode_=s.mode;lna_=s.lna;vga_=s.vga;fpga_rate_=s.rate!=0;ph_index_=s.ph;msg_index_=s.msg;scale_mode_=s.scale;
+        }
+    }
+    if(bad)status.set(settings_generation_?"SET RECOVERED / RF OFF":"SET DEFAULT / SD ERROR");
+}
+bool M4LabView::save_settings(){
+    if(live_running_||rx_enabled_||state_==LabState::Error||(owned_&&!live_quiet_))return false;
+    uint8_t bytes[neptun_mod::settings_bytes],check[neptun_mod::settings_bytes];
+    const neptun_mod::Settings s{uint8_t(mode_),lna_,vga_,uint8_t(fpga_rate_),uint8_t(ph_index_),uint8_t(msg_index_),uint8_t(scale_mode_)};
+    if(settings_generation_&&read_settings_record(settings_slot_,check)==1&&
+        neptun_mod::encode_settings(bytes,settings_generation_,s)&&std::memcmp(bytes,check,sizeof(bytes))==0)return true;
+    const unsigned slot=settings_slot_^1u;uint32_t gen=settings_generation_+1u;if(!gen)gen=1;
+    if(!neptun_mod::encode_settings(bytes,gen,s))return false;
+    const auto dir=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN"));if(dir!=FR_OK&&dir!=FR_EXIST)return false;
+    FIL file{};if(f_open(&file,reinterpret_cast<const TCHAR*>(settings_path(slot)),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
+    UINT written=0;const bool ok=f_write(&file,bytes,sizeof(bytes),&written)==FR_OK&&written==sizeof(bytes);
+    const auto synced=f_sync(&file),closed=f_close(&file);
+    if(!ok||synced!=FR_OK||closed!=FR_OK||read_settings_record(slot,check)!=1||std::memcmp(bytes,check,sizeof(bytes))!=0)return false;
+    settings_generation_=gen;settings_slot_=slot;return true;
 }
 void M4LabView::render_quality(){
     char line[]="V 000000 X 000000 G 000000";
@@ -558,13 +626,14 @@ void M4LabView::render_quality(){
 }
 void M4LabView::render_plot_title(uint32_t now){
     if(!mod_valid_)return;
-    char title[]="IQ/PH TOP22 @0000 A00s OK";
+    char title[]="IQ/PH TOP22 @0000 A00s OK X1";
     unsigned mhz=2402u+plot_context_*2u;
     for(int k=16;k>=13;--k){title[k]=char('0'+mhz%10u);mhz/=10u;}
     unsigned age=(now-plot_sample_at_)/MS2ST(1000);if(age>99u)age=99u;
     title[18]=plot_hold_?'H':'A';title[19]=char('0'+age/10u);title[20]=char('0'+age%10u);
     if(plot_mixed_){title[23]='V';title[24]='*';}
     else if(!plot_live_||plot_hold_||plot_context_!=index_||now-plot_sample_at_>=MS2ST(500)){title[23]='O';title[24]='L';}
+    title[27]=char('0'+(1u<<plot_zoom_));
     mod_title.set(std::string_view{title,sizeof(title)-1});
 }
 void M4LabView::setup_refresh(){
@@ -621,7 +690,7 @@ void M4LabView::start(){
     rx.set_sampling_rate(live_fs());rx.set_baseband_bandwidth(12000000u);
     rx.set_rf_amp(false);rx.set_lna(lna_);rx.set_vga(vga_);rx.set_hidden_offset(0);
     rx.enable();rx_enabled_=true;live_running_=true;state_=LabState::Live;
-    has_hit_=false;peak_=99;observed_=0;captures_=0;valid_blocks_=invalid_blocks_=gap_blocks_=0;plot_hold_=false;render_counts();render_quality();graphics_refresh();
+    has_hit_=false;peak_=99;observed_=0;captures_=0;valid_blocks_=invalid_blocks_=gap_blocks_=0;rail_pairs_=rail_total_=0;plot_hold_=false;render_counts();render_quality();graphics_refresh();
     clear_rf();identification.present(Identification::Missing);
     status.set("RX / CHANNEL ENERGY");
     tune();sync_run_button();stop_button.focus();service_ui(true);
@@ -661,13 +730,15 @@ void M4LabView::sample(){
     uint16_t rf_peak=0;
     neptun_mod::View mod_latest; // assigned by each valid read before rf_seen is consumed
     uint32_t power_sum=0,act_peak=0,valid_samples=0;
+    unsigned rails=0,raw_total=0;
     static_assert(uint64_t(8u)*2034u*32768u<=UINT32_MAX,"batch power bounds");
     for(unsigned k=0;k<8u;++k){
         if(k&&chTimeNow()-batch_started>=MS2ST(12))break;
         if(live_request_==UINT32_MAX){live_fault();return;}
         ++live_request_;
         const neptun_config_wire::Request r{0,uint8_t(fpga_rate_?1u:0u),1,0};
-        if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
+        if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)||
+           !neptun_bt_wire::publish_display(shared_memory.bb_data.data,live_request_,scale_mode_)){live_fault();return;}
         live_quiet_=false;
         baseband::spectrum_streaming_start();
         const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
@@ -679,16 +750,18 @@ void M4LabView::sample(){
         if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)){live_fault();return;}
         if(captures_<999999u)++captures_;
         neptun_mod::View mv; // read_mod initializes all fields on success
-        if(!neptun_bt_wire::read_mod(shared_memory.bb_data.data,live_request_,mv)||(m.clipped&&mv.count)){live_fault();return;}
+        if(!neptun_bt_wire::read_mod(shared_memory.bb_data.data,live_request_,mv)||(m.clipped&&mv.count)||(!m.clipped&&mv.rails)){live_fault();return;}
+        rails+=mv.rails;raw_total+=2048u;
         if(m.clipped){neptun_mod::bump(invalid_blocks_);clip=true;continue;}
         neptun_mod::bump(valid_blocks_);
-        if(mod_plot.accumulate(mv,index_,chTimeNow(),phosphor_ticks(),plot_hold_)){mod_latest=mv;plot_seen=true;}
+        if(mod_plot.accumulate(mv,index_*4u+mv.zoom,chTimeNow(),phosphor_ticks(),plot_hold_,ph_index_==7u?neptun_mod::energy_weight(m.avg_q8):4u)){mod_latest=mv;plot_seen=true;}
         rf_seen=true;if(m.rf_peak>rf_peak)rf_peak=m.rf_peak;
         if(m.valid_samples!=(fpga_rate_?2034u:398u)){live_fault();return;}
         power_sum+=m.power_sum;valid_samples+=m.valid_samples;
         if(m.act_q8>act_peak)act_peak=m.act_q8;
         hits+=m.hits;sum+=m.sum;if(m.peak>batch_peak)batch_peak=m.peak;
     }
+    rail_pairs_=rails;rail_total_=raw_total;
     if(gap)clear_rf(false);
     else if(rf_seen&&valid_samples)render_rf(static_cast<uint32_t>((uint64_t(power_sum)*256u+valid_samples/2u)/valid_samples),act_peak,rf_peak);
     else clear_rf(false);
@@ -725,14 +798,14 @@ void M4LabView::service_ui(bool force){
         if(!plot_hold_&&phosphor_ticks()&&now-plot_sample_at_>=phosphor_ticks())clear_mod();
         else{mod_plot.present();render_plot_title(now);mod_title.flush(now,true);mod_stats.flush(now,true);}
     }
-    if(graphics_page_&&(force||now-quality_at_>=MS2ST(250))){quality_at_=now;render_quality();}
+    if(settings_page_&&(force||now-quality_at_>=MS2ST(250))){quality_at_=now;if(settings_page_==1u)render_quality();else render_rail();}
     if(rf_valid_){
         meter.present(true,bar_segments(power_loss_q8(avg_display_)),avg_peak_.value(now));
         act_meter.present(true,act_flash_.value(now),act_peak_.value(now));
     }
     frame_line.flush(now,force);frequency.flush(now,force);status.flush(now,force);
     level.flush(now,force);act_level.flush(now,force);rf_peak_text.flush(now,force);
-    quality_line.flush(now,force);identification.flush(now,message_ticks(),force);
+    quality_line.flush(now,force);rail_line.flush(now,force);identification.flush(now,message_ticks(),force);
 }
 void M4LabView::render_counts(){
     char line[]="RX 000000 / SYNC 000000";

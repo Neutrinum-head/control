@@ -76,7 +76,8 @@ public:
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
-                if(r.window||r.shift>1||r.blocks!=1||r.page){
+                unsigned scale_mode=0;
+                if(r.window||r.shift>1||r.blocks!=1||r.page||!neptun_bt_wire::read_display(shared_memory.bb_data.data,id,scale_mode)){
                     physical_lifecycle.fault(id);
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
@@ -94,9 +95,10 @@ public:
                         return neptun::bt::IQ8{v.real(),v.imag()};
                     };
                     mod_workspace.reset();
-                    const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample,&mod_workspace):neptun::bt::capture_level(bt_workspace,sample,&mod_workspace);
+                    const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample,&mod_workspace,scale_mode):neptun::bt::capture_level(bt_workspace,sample,&mod_workspace,scale_mode);
                     mod_result={};
                     if(!measurement.clipped)mod_workspace.finish(mod_result);
+                    mod_result.rails=measurement.rail_pairs;
                     if(!physical_lifecycle.ready(id)||
                        !neptun_bt_wire::publish_mod(shared_memory.bb_data.data,id,mod_result)||
                        !neptun_bt_wire::publish(shared_memory.bb_data.data,

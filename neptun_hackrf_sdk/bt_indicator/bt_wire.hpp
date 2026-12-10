@@ -72,9 +72,9 @@ inline uint16_t mod_get16(const volatile uint8_t* p){return uint16_t(uint16_t(p[
 inline bool publish_mod(volatile uint8_t* b,uint32_t seq,const neptun_mod::View& v){
     if(!seq||!neptun_mod::valid(v))return false;
     auto p=b+mod_offset;p[0]=1;neptun_spectrum::barrier();
-    p[1]=0x4d;p[2]=2;p[3]=0;neptun_spectrum::put32(p+4,seq);
+    p[1]=0x4d;p[2]=3;p[3]=v.zoom;neptun_spectrum::put32(p+4,seq);
     for(unsigned k=0;k<neptun_mod::slots;++k){mod_put16(p+8+2*k,v.iq[k]);mod_put16(p+52+2*k,v.phase[k]);}
-    mod_put16(p+96,v.cv2);mod_put16(p+98,v.kurt);mod_put16(p+100,v.r1sq);mod_put16(p+102,v.count);
+    mod_put16(p+96,v.cv2);mod_put16(p+98,v.kurt);mod_put16(p+100,v.r1sq);mod_put16(p+102,uint16_t(v.rails|(v.count?0x1000u:0u)));
     neptun_spectrum::put32(p+104,mod_checksum(p));neptun_spectrum::put32(p+108,~seq);
     neptun_spectrum::barrier();p[0]=neptun_spectrum::token(seq);neptun_spectrum::barrier();
     return true;
@@ -85,11 +85,35 @@ inline bool read_mod(const volatile uint8_t* b,uint32_t seq,neptun_mod::View& v)
     neptun_spectrum::barrier();
     neptun_mod::View tmp; // all members assigned from the validated wire
     for(unsigned k=0;k<neptun_mod::slots;++k){tmp.iq[k]=mod_get16(p+8+2*k);tmp.phase[k]=mod_get16(p+52+2*k);}
-    tmp.cv2=mod_get16(p+96);tmp.kurt=mod_get16(p+98);tmp.r1sq=mod_get16(p+100);tmp.count=mod_get16(p+102);
-    const bool ok=p[1]==0x4d&&p[2]==2&&!p[3]&&neptun_spectrum::get32(p+4)==seq&&
+    tmp.cv2=mod_get16(p+96);tmp.kurt=mod_get16(p+98);tmp.r1sq=mod_get16(p+100);
+    const unsigned packed=mod_get16(p+102);tmp.count=packed&0x1000u?2048u:0u;tmp.rails=uint16_t(packed&0xfffu);tmp.zoom=p[3];
+    const bool ok=p[1]==0x4d&&p[2]==3&&!(packed&0xe000u)&&neptun_spectrum::get32(p+4)==seq&&
         neptun_spectrum::get32(p+108)==~seq&&neptun_spectrum::get32(p+104)==mod_checksum(p)&&neptun_mod::valid(tmp);
     neptun_spectrum::barrier();
     if(!ok||p[0]!=first)return false;
     v=tmp;return true;
+}
+}
+
+namespace neptun_bt_wire {
+// Private display settings request after the unchanged native config record.
+constexpr unsigned display_offset=448,display_bytes=16;
+static_assert(display_offset+display_bytes<=neptun_spectrum::offset+neptun_spectrum::area,"display request bounds");
+inline uint32_t display_hash(const volatile uint8_t* p){
+    uint32_t h=2166136261u;for(unsigned k=1;k<12;++k)h=neptun_spectrum::step(h,p[k]);return h;
+}
+inline bool publish_display(volatile uint8_t* b,uint32_t seq,unsigned mode){
+    if(!seq||mode>4u)return false;
+    auto p=b+display_offset;p[0]=0;neptun_spectrum::barrier();
+    p[1]=0x44;p[2]=1;p[3]=uint8_t(mode);
+    neptun_spectrum::put32(p+4,seq);neptun_spectrum::put32(p+8,~seq);
+    neptun_spectrum::put32(p+12,display_hash(p));neptun_spectrum::barrier();p[0]=0xd6;neptun_spectrum::barrier();return true;
+}
+inline bool read_display(const volatile uint8_t* b,uint32_t seq,unsigned& mode){
+    const auto p=b+display_offset;if(!seq||p[0]!=0xd6)return false;
+    neptun_spectrum::barrier();const unsigned m=p[3];
+    const bool ok=p[1]==0x44&&p[2]==1&&m<=4u&&neptun_spectrum::get32(p+4)==seq&&
+        neptun_spectrum::get32(p+8)==~seq&&neptun_spectrum::get32(p+12)==display_hash(p);
+    neptun_spectrum::barrier();if(!ok||p[0]!=0xd6)return false;mode=m;return true;
 }
 }

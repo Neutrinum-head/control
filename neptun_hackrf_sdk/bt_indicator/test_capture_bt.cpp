@@ -146,5 +146,28 @@ int main(){
     assert(!neptun_mod::context_allowed(true,1,2,9999,0,false));
     assert(!neptun_mod::context_allowed(true,1,1,0,5000,true));
     assert(neptun_mod::held(5,UINT32_MAX-4,20)&&!neptun_mod::held(15,UINT32_MAX-4,20));
+    assert(neptun_mod::choose_zoom(1,10)==3&&neptun_mod::choose_zoom(1,45)==1&&neptun_mod::choose_zoom(1,91)==0);
+    assert(neptun_mod::choose_zoom(0,1)==0&&neptun_mod::choose_zoom(4,1)==3);
+    assert(neptun_mod::energy_weight(1)==1&&neptun_mod::energy_weight(419430)==4);
+    assert(neptun_mod::rail_percent100(0,2048)==0&&neptun_mod::rail_percent100(2048,2048)==10000&&neptun_mod::rail_percent100(1,2048)==5);
+    for(auto& x:data)x={10,0};
+    ma.reset();const auto fixed=capture_level(workspace,[&](unsigned k){return data[k];},&ma,0);ma.finish(mv);
+    ma.reset();const auto scaled=capture_level(workspace,[&](unsigned k){return data[k];},&ma,1);ma.finish(mr);
+    assert(!fixed.clipped&&!scaled.clipped&&fixed.avg_q8==scaled.avg_q8&&fixed.act_q8==scaled.act_q8&&fixed.hits==scaled.hits);
+    assert(mv.zoom==0&&mr.zoom==3&&mv.cv2==mr.cv2&&mv.kurt==mr.kurt&&mv.r1sq==mr.r1sq);
+    assert((mv.iq[0]&1023u)!=(mr.iq[0]&1023u));
+    data[0]={127,-128};data[2047]={0,127};ma.reset();
+    const auto clipped=capture_level_fpga(workspace,[&](unsigned k){return data[k];},&ma,1);
+    assert(clipped.clipped&&clipped.rail_pairs==2u&&!clipped.valid_samples);
+    mv={};mv.rails=2;assert(neptun_bt_wire::publish_mod(buf,8,mv)&&neptun_bt_wire::read_mod(buf,8,mr)&&mr.rails==2&&!mr.count);
+    mv.rails=2049;assert(!neptun_bt_wire::publish_mod(buf,8,mv));
+    unsigned mode=99;for(unsigned k=0;k<5;++k){assert(neptun_bt_wire::publish_display(buf,9,k)&&neptun_bt_wire::read_display(buf,9,mode)&&mode==k);}
+    assert(!neptun_bt_wire::read_display(buf,10,mode)&&!neptun_bt_wire::publish_display(buf,10,5));
+    buf[neptun_bt_wire::display_offset+3]^=1;assert(!neptun_bt_wire::read_display(buf,9,mode));
+    neptun_mod::Settings set{},decoded{};uint8_t rec[neptun_mod::settings_bytes];uint32_t gen=0;
+    assert(neptun_mod::encode_settings(rec,1,set)&&neptun_mod::decode_settings(rec,gen,decoded)&&gen==1&&decoded.scale==1);
+    for(unsigned k=0;k<sizeof(rec);++k){rec[k]^=1;assert(!neptun_mod::decode_settings(rec,gen,decoded));rec[k]^=1;}
+    set.scale=5;assert(!neptun_mod::encode_settings(rec,2,set));
+    assert(neptun_mod::newer_settings(1,UINT32_MAX)&&!neptun_mod::newer_settings(UINT32_MAX,1));
     std::puts("BT04A_CAPTURE_WIRE_HOST_PASS");
 }

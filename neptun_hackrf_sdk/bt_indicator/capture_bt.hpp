@@ -14,6 +14,7 @@ struct CaptureLevel {
     uint16_t rf_peak=0;
     uint32_t avg_q8=0,act_q8=0;
     uint32_t valid_samples=0,power_sum=0;
+    uint16_t rail_pairs=0;
 };
 // Rounded Q4 envelope from INDICATOR A08.3 block_moments.hpp
 // pin 389e91d4d4895c1d439ab9d81428ea469cc34116, blob 902fc4271c2945ee9d28caeab91a186ec9f093f3.
@@ -73,23 +74,39 @@ struct CaptureAccumulator {
 };
 static_assert(uint64_t(398u)*2896u*2896u<=UINT32_MAX,"moment bounds");
 static_assert(uint64_t(raw_samples)*32768u<=UINT32_MAX,"total power bounds");
-inline CaptureLevel clipped_capture() noexcept {
-    CaptureLevel out{};out.clipped=true;return out;
+inline CaptureLevel clipped_capture(unsigned rails=0) noexcept {
+    CaptureLevel out{};out.clipped=true;out.rail_pairs=uint16_t(rails);return out;
 }
+// Count pairs with either component at a digital rail; filtered clipping is distinct.
 template<class Sample>
-bool raw_clipped(Sample sample,neptun_mod::Accumulator* mod=nullptr) noexcept {
+unsigned raw_scan(Sample sample,neptun_mod::Accumulator* mod,unsigned mode) noexcept {
+    unsigned rails=0,peak=0;const bool automatic=mod&&mode==1u;
+    if(mod)mod->zoom=neptun_mod::choose_zoom(mode,0);
     for(unsigned n=0;n<raw_samples;++n){
         const IQ8 x=sample(n);
-        if(x.i==-128||x.i==127||x.q==-128||x.q==127)return true;
-        if(mod){const uint32_t power=uint32_t(int32_t(x.i)*x.i+int32_t(x.q)*x.q);mod->push(x.i,x.q,power,envelope_q4(power));}
+        if(x.i==-128||x.i==127||x.q==-128||x.q==127)++rails;
+        if(automatic){
+            const unsigned i=unsigned(x.i<0?-int(x.i):x.i),q=unsigned(x.q<0?-int(x.q):x.q);
+            if(i>peak)peak=i;
+            if(q>peak)peak=q;
+        }else if(mod&&!rails){
+            const uint32_t p=uint32_t(int32_t(x.i)*x.i+int32_t(x.q)*x.q);mod->push(x.i,x.q,p,envelope_q4(p));
+        }
     }
-    return false;
+    if(automatic&&!rails){
+        mod->zoom=neptun_mod::choose_zoom(mode,peak);
+        for(unsigned n=0;n<raw_samples;++n){
+            const IQ8 x=sample(n);const uint32_t p=uint32_t(int32_t(x.i)*x.i+int32_t(x.q)*x.q);
+            mod->push(x.i,x.q,p,envelope_q4(p));
+        }
+    }
+    return rails;
 }
 // Keep the qualified 20 MS/s filter and its exact window geometry.
 template<class Sample>
-CaptureLevel capture_level(BleSync& detector, Sample sample,neptun_mod::Accumulator* mod=nullptr) noexcept {
+CaptureLevel capture_level(BleSync& detector, Sample sample,neptun_mod::Accumulator* mod=nullptr,unsigned scale_mode=0) noexcept {
     CaptureAccumulator a{detector};
-    if(raw_clipped(sample,mod))return clipped_capture();
+    const unsigned rails=raw_scan(sample,mod,scale_mode);if(rails)return clipped_capture(rails);
     constexpr unsigned filtered_count=(raw_samples-taps)/5u+1u;
     static_assert(filtered_count==398u,"legacy geometry");
     for(unsigned n=taps-1;n<raw_samples;n+=5){
@@ -104,12 +121,12 @@ CaptureLevel capture_level(BleSync& detector, Sample sample,neptun_mod::Accumula
 }
 // Native 4 MS/s input, same F8 filter and six ACT windows.
 template<class Sample>
-CaptureLevel capture_level_fpga(BleSync& detector,Sample sample,neptun_mod::Accumulator* mod=nullptr) noexcept {
+CaptureLevel capture_level_fpga(BleSync& detector,Sample sample,neptun_mod::Accumulator* mod=nullptr,unsigned scale_mode=0) noexcept {
     constexpr int16_t half[8]={110,-154,-202,1138,-852,-3041,9172,20426};
     constexpr unsigned width=339,blocks=6;
     static_assert(width*blocks==raw_samples-14,"native geometry");
     CaptureAccumulator a{detector};
-    if(raw_clipped(sample,mod))return clipped_capture();
+    const unsigned rails=raw_scan(sample,mod,scale_mode);if(rails)return clipped_capture(rails);
     for(unsigned block=0;block<blocks;++block){
         for(unsigned j=0;j<width;++j){
             const unsigned n=14+block*width+j;
