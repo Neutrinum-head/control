@@ -89,6 +89,9 @@ private:
         if(s.audio)tone_endpoints_=compact_math::tone_endpoints(s.tone_scale);
         configured_=true;++epoch_;config_generation_=epoch_;
         background_.reset();reference_.reset();learning_=false;
+#if defined(NEPTUN_A09_FAST_INDICATION)
+        background_level_={};
+#endif
         clear_observation();return true;
     }
 public:
@@ -142,14 +145,16 @@ public:
     template<class Adjust>
     Publish accept_finite_combined(const FractionalMeasurement& m,Adjust adjust){
         if(m.contiguous)return Publish::Rejected;
-#if defined(NEPTUN_A09_ADAPTIVE)
+#if defined(NEPTUN_A09_FAST_INDICATION)
+        return accept_impl<false,false,true>(m,adjust);
+#elif defined(NEPTUN_A09_ADAPTIVE)
         return accept_impl<false,true>(m,adjust);
 #else
         return accept_impl<false>(m,adjust);
 #endif
     }
 private:
-    template<bool MayBeContinuous,bool Adaptive=false,class M,class Adjust=UnadjustedActivity>
+    template<bool MayBeContinuous,bool Adaptive=false,bool Fast=false,class M,class Adjust=UnadjustedActivity>
     Publish accept_impl(const M& m,Adjust adjust={}) {
         constexpr bool fractional=std::is_same<M,FractionalMeasurement>::value;
         const auto t=ticket();
@@ -181,7 +186,12 @@ private:
         }
         // FPU-seeded exact integer remainder path. The binary64 result
         // is unchanged; the general path retains the restoring oracle.
-        const double sd=(MayBeContinuous?compact_math::sqrt_uint_restoring(variance):
+        double sd;
+        if constexpr(Fast){
+            sd=settings_.act_scale.step>=0.1?
+                double(compact_math::indicator_root(variance)/float(q4n)):
+                compact_math::sqrt_uint(variance)/q4n;
+        }else sd=(MayBeContinuous?compact_math::sqrt_uint_restoring(variance):
             compact_math::sqrt_uint(variance))/q4n;
         const double change=continuous?std::abs(envelope-previous_envelope_):0;
 #if defined(NEPTUN_A09_COMPACT_SQRT)
@@ -205,7 +215,13 @@ private:
         }else{
             usable_observation=pol::usable(o)&&!o.rail_hit;
             peak_.update_finite_prechecked(o,settings_.peak,usable_observation);
-            if(settings_.mode==Mode::Auto)background_.update_configured(o,settings_.background,usable_observation);
+            if(settings_.mode==Mode::Auto){
+                const bool changed=background_.update_configured(o,settings_.background,usable_observation);
+#if defined(NEPTUN_A09_FAST_INDICATION)
+                if constexpr(Fast)if(changed)background_level_=compact_math::indicator_dbfs(background_.power(),settings_.avg_scale.step);
+#endif
+                (void)changed;
+            }
             if(settings_.mode==Mode::Guard&&learning_)reference_.learn_configured(o,usable_observation);
         }
         // Only hysteresis reads the preceding bars. Save those fields before
@@ -225,22 +241,43 @@ private:
             if(settings_.mode!=Mode::Auto&&!settings_.audio)
                 fast_avg=finite_avg_fp32(avg_,&settings_.avg_scale,next.avg,next.avg_bar);
         }
-        if(!fast_avg)next.avg=compact_math::dbfs(avg_);
+        if(!fast_avg){
+            if constexpr(Fast){
+                next.avg=compact_math::indicator_dbfs(avg_,settings_.avg_scale.step);
+                if(settings_.mode!=Mode::Auto&&!indicator_audio_safe(next.avg,0.009))
+                    next.avg=compact_math::dbfs(avg_);
+            }else next.avg=compact_math::dbfs(avg_);
+        }
         const double amplitude=peak_.value().value;
+        if constexpr(Fast)next.act=adjust(envelope,amplitude);
+        else {
 #if defined(NEPTUN_A09_PREPARED)
-        // The native combined consumer chooses its final amplitude before
-        // logarithmic projection when the separation is qualified.
-        next.act=adjust(envelope,amplitude);
+            // Original exact prepared path.
+            next.act=adjust(envelope,amplitude);
 #else
-        next.act=adjust(compact_math::dbfs(amplitude*amplitude),envelope,amplitude);
+            next.act=adjust(compact_math::dbfs(amplitude*amplitude),envelope,amplitude);
 #endif
+        }
         next.display_avg=next.avg;
         if(settings_.mode==Mode::Auto) {
             // Relative scale is not silently substituted before learning.
             next.display_avg={};
             if(next.background_ready){
                 if(avg_==0)next.display_avg=compact_math::dbfs(0);
-                else {const auto rel=pol::relative(avg_,background_.power());next.display_avg={rel.valid,rel.db};}
+                else {
+#if defined(NEPTUN_A09_FAST_INDICATION)
+                    if constexpr(Fast){
+                        if(settings_.avg_scale.step>=0.1&&next.avg.valid&&background_level_.valid&&
+                           settings_validation::finite(next.avg.db)&&settings_validation::finite(background_level_.db)){
+                            const Level relative{true,next.avg.db-background_level_.db};
+                            if(indicator_audio_safe(relative,0.018))next.display_avg=relative;
+                        }
+                    }
+#endif
+                    if(!next.display_avg.valid){
+                        const auto rel=pol::relative(avg_,background_.power());next.display_avg={rel.valid,rel.db};
+                    }
+                }
             }
         }
         if(settings_.mode==Mode::Guard){
@@ -285,6 +322,14 @@ public:
         return last_;
     }
 private:
+    bool indicator_audio_safe(Level level,double error)const{
+        if(!settings_.audio||!level.valid||!settings_validation::finite(level.db))return true;
+        const auto& t=settings_.tone_scale;
+        // Preserve squelch at the approximation boundary. A narrow or
+        // unusually steep tone map keeps the exact reference level.
+        return std::abs(level.db-t.squelch)>error&&t.high-t.low>=20.0&&
+            tone_endpoints_.high_log-tone_endpoints_.low_log<=8.0;
+    }
     bool can_advance() const{return epoch_!=UINT64_MAX;}
     Snapshot unavailable(Quality q) const {
         Snapshot s{};s.quality=q;s.sequence=sequence_;s.end_us=end_us_;
@@ -301,6 +346,9 @@ private:
     bool configured_{},enabled_{true},running_{},learning_{};
     double avg_{},act_{},previous_envelope_{};
     pol::AutoBackground background_{};
+#if defined(NEPTUN_A09_FAST_INDICATION)
+    Level background_level_{};
+#endif
     pol::FrozenReference reference_{};
     pol::DisplayPeak peak_{};
     Snapshot last_{};

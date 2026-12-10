@@ -184,15 +184,96 @@ int main(){
                 if(xs==neptun_ipc::Status::Complete){
                     uint8_t xb[68],yb[68];
                     assert(neptun_ipc::pack_result(xb,x)&&neptun_ipc::pack_result(yb,y));
+#if defined(NEPTUN_A09_FAST_INDICATION)
+                    // The exact old route above is independent. Only the
+                    // approved display quantities have a numeric tolerance.
+                    assert(x.profile==y.profile&&x.channel==y.channel&&x.sequence==y.sequence&&
+                           x.end_ticks==y.end_ticks&&x.ticks_per_second==y.ticks_per_second&&
+                           x.quality==y.quality&&x.unit==y.unit&&x.valid_mask==y.valid_mask);
+                    assert(x.comparison_db10==y.comparison_db10);
+                    assert(std::abs(int(x.primary_db10)-int(y.primary_db10))<=1);
+                    assert(std::abs(int(x.absolute_db10)-int(y.absolute_db10))<=1);
+                    assert(std::abs(int(x.secondary_db10)-int(y.secondary_db10))<=1);
+                    assert(std::abs(int(x.primary_count)-int(y.primary_count))<=3);
+                    assert(std::abs(int(x.secondary_count)-int(y.secondary_count))<=3);
+                    assert(std::abs(int(x.tone_hz)-int(y.tone_hz))<=1+int(x.tone_hz/100u));
+#else
                     assert(!std::memcmp(xb,yb,sizeof xb));
+#endif
                 }
+#if defined(NEPTUN_A09_FAST_INDICATION)
+                assert(old_peak.valid==new_peak.valid&&old_peak.last_us==new_peak.last_us);
+                assert(std::abs(old_peak.held-new_peak.held)<=1e-8+2e-4*std::abs(old_peak.held));
+#else
                 assert(compact_math::bits(old_peak.held)==compact_math::bits(new_peak.held)&&
                     old_peak.valid==new_peak.valid&&old_peak.peak_us==new_peak.peak_us&&old_peak.last_us==new_peak.last_us);
+#endif
                 ++checks;
             }
         }
+#if defined(NEPTUN_A09_FAST_INDICATION)
+        std::printf("A09_FAST_INDICATION_WIRE_HOST_PASS cases=%u\n",checks);
+#else
         std::printf("A09_COMBINED_ACT_WIRE_HOST_PASS cases=%u\n",checks);
+#endif
     }
+    // Independent scalar-domain oracles, in both the reference and fast
+    // build. No loss of the original exact-reference suite.
+    {
+        unsigned checks=0;double worst=0;
+        uint64_t random=123456789;
+        for(int e=-100;e<=15;++e)for(unsigned i=0;i<8192;++i){
+            random=random*6364136223846793005ULL+1;
+            const uint64_t u=(uint64_t(e+1023)<<52)|(random&0xfffffffffffffULL);
+            const double p=compact_math::number(u);
+            const double error=std::abs(double(compact_math::indicator_dbfs_normal(u))-10*std::log10(p/full_scale_power));
+            worst=std::max(worst,error);assert(error<0.009);++checks;
+        }
+        for(unsigned i=0;i<524288;++i){
+            random=random*6364136223846793005ULL+1;
+            const double r=std::sqrt(double(random));
+            if(r>0)assert(std::abs(double(compact_math::indicator_root(random))/r-1)<2e-7);
+            const uint32_t count=1+uint32_t(random%16384),power=uint32_t((random>>17)&0x7fffffffu);
+            const uint32_t sum=uint32_t((random>>31)%(uint64_t(count)*46341+1));
+            const long double reference=std::max(0.L,std::sqrt(static_cast<long double>(power))/256-sum/(256.L*count));
+            const double got=compact_math::indicator_pulse_excess(power,count,sum);
+            if(reference>0)assert(std::abs(double(got/reference-1))<3e-6);
+            else assert(got==0);
+            checks+=2;
+        }
+        for(unsigned count:{1u,2u,16384u})for(unsigned amp:{0u,1u,16u,256u,16384u,46340u}){
+            assert(compact_math::indicator_pulse_excess(amp*amp,count,amp*count)==0);++checks;
+        }
+        const auto zero=compact_math::indicator_dbfs(0,0.1);
+        assert(zero.valid&&std::isinf(zero.db)&&zero.db<0);
+        assert(!compact_math::indicator_dbfs(-1,0.1).valid);
+        assert(!compact_math::indicator_dbfs(std::numeric_limits<double>::quiet_NaN(),0.1).valid);
+        for(double p:{0x1p-40,0.5,1.,16384.,32768.})
+            assert(compact_math::bits(compact_math::indicator_dbfs(p,0.01).db)==
+                   compact_math::bits(compact_math::dbfs(p).db));
+        std::printf("A09_INDICATION_SCALAR_HOST_PASS cases=%u max_db=%.9g\n",checks,worst);
+    }
+#if defined(NEPTUN_A09_FAST_INDICATION)
+    {
+        // Independent irregular wall-clock observations, six independent
+        // histories, same physical hold and release parameters.
+        auto cfg_fast=cfg;cfg_fast.peak.hold=0.5;cfg_fast.peak.release=0.1;
+        cfg_fast.max_age_us=10000000;
+        bt::PulseMemory states[6]{};
+        for(unsigned ch=0;ch<6;++ch)
+            assert(states[ch].update_excess<true>(double(20+ch),1000,cfg_fast)==20+ch);
+        for(unsigned ch=0;ch<6;++ch){
+            assert(states[ch].update_excess<true>(0,501000,cfg_fast)==20+ch);
+            const auto v=states[ch].update_excess<true>(0,601000,cfg_fast);
+            assert(v>0&&v<20+ch&&std::abs(v/(double(20+ch)*std::exp(-1.0))-1)<3e-6);
+            const auto w=states[ch].update_excess<true>(0,823000,cfg_fast);
+            assert(w<v&&std::abs(w/(double(20+ch)*std::exp(-3.22))-1)<1e-5);
+            assert(states[ch].update_excess<true>(90,824000,cfg_fast)==90);
+            assert(states[ch].peak_us==824000&&states[ch].last_us==824000);
+            assert(states[ch].update_excess<true>(0,11000000,cfg_fast)==0);
+        }
+        std::puts("A09_FAST_INDICATION_ATTACK_HOLD_RELEASE_HOST_PASS channels=6");
+#endif
     double max_abs=0,max_rel=0,previous=1;
     for(unsigned k=0;k<=65536;++k){
         const double x=16.0*k/65536;

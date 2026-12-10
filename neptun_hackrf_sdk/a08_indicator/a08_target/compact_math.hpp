@@ -255,6 +255,51 @@ inline Level dbfs(double p){
     return {true,(bits(p)&0x7fffffffffffffffULL)==0?-std::numeric_limits<double>::infinity():10*compact_math::log10(p/full_scale_power)};
 #endif
 }
+// Indicator-only scalar candidates. Exact validation and the original
+// binary64 oracle stay independent. These kernels never read RF or IPC.
+inline float indicator_root(uint64_t n){
+    const float x=float(n);
+#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4)
+    float y;asm("vsqrt.f32 %0, %1" : "=t"(y) : "t"(x));return y;
+#else
+    return std::sqrt(x);
+#endif
+}
+inline float indicator_dbfs_normal(uint64_t u){
+    const int e=int((u>>52)&2047u)-1023-14;
+    const float m=float(uint32_t(u>>29)&0x7fffffu)*0x1p-23f;
+    return 3.01029995664f*(float(e)+m+m*(1.0f-m)*(0.42f-0.14f*m));
+}
+inline double indicator_pulse_excess(uint32_t peak,uint32_t count,uint32_t sum){
+    // Caller supplies validated fractional moments. Bounds keep both
+    // exact squares below 2^64. Difference of squares avoids cancellation.
+    const uint64_t p=uint64_t(peak)*count*count,s=uint64_t(sum)*sum;
+    if(p<=s)return 0;
+    const float n=float(count);
+    return double(float(p-s)/(256.0f*n*(indicator_root(peak)*n+float(sum))));
+}
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline Level indicator_dbfs(double p,double step){
+    const uint64_t u=bits(p);
+    // Keep all exceptional and high-resolution custom scale semantics.
+    if(step<0.1||u<bits(0x1p-100)||u>bits(32768.0))return dbfs(p);
+    return {true,double(indicator_dbfs_normal(u))};
+}
+inline double indicator_decay(double target,double held,double elapsed,double release){
+    if(!elapsed)return held;
+    const float r=float(release),dt=float(elapsed);
+    float factor;
+    if(!(r>0&&std::isfinite(r)&&std::isfinite(dt))||
+       !fp32::release_exp(-dt/r,factor))
+        return decay_toward(target,held,elapsed,release);
+    const double value=double(float(target)+(float(held)-float(target))*factor);
+    // Do not shift the original zero-tail cutoff by rounding.
+    if(target==0&&value>0x1.f8p-23&&value<0x1.04p-22)
+        return decay_toward(target,held,elapsed,release);
+    return value;
+}
 inline double follow(double previous,double value,double dt,Response r){
     const double tau=value>previous?r.attack:r.release;
     return previous+(value-previous)*(-compact_math::expm1(-dt/tau));

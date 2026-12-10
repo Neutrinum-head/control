@@ -38,7 +38,11 @@ struct Channel {
     bp::Config rf;
     bt::PulseMemory pulse;
     uint64_t cursor{};
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+    neptun_indicator::band_moments::PreparedCoefficients band{};
+#else
     neptun_indicator::band_moments::Workspace band{};
+#endif
     neptun_indicator::band_moments::NoiseBandwidthCache bandwidth{};
 };
 static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
@@ -227,6 +231,12 @@ private:
         const auto width=bp::filter_width(slice.stop-slice.start,rf);
         const auto shift=bp::shift(request.start_hz,request.stop_hz,rf);
         const bool decimate=neptun_indicator::band_moments::can_decimate(width,rate,shift);
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+        auto& band=shared_band_;
+        selected->band.restore(band,uint32_t(width),decimate?rate/2:rate);
+#else
+        auto& band=selected->band;
+#endif
         auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
             if(!bp::supported(width,rf))return bt::Capture::NoData;
             uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
@@ -240,9 +250,12 @@ private:
             if(status==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
             if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
             neptun_indicator::fractional_moments::Block one{};
-            const bool ok=neptun_indicator::band_moments::measure(selected->band,[](unsigned i){
+            const bool ok=neptun_indicator::band_moments::measure(band,[](unsigned i){
                 const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
             },width,one,shift,&rails,rate,&last_diag_,decimate);
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+            if(ok)selected->band.remember(band);
+#endif
             // Last complete IQ block remains owned by this serialized RX
             // transaction. No additional RF capture or copied IQ buffer.
             // The selected nominal region is merely a diagnostic search
@@ -258,7 +271,16 @@ private:
                             return neptun_dsp::Complex(float(x.real())*0x1p-7f,float(x.imag())*0x1p-7f);
                         },sr::compact_convert);
                         if(e.status==an::Status::Ready){
-                            const auto bw=selected->bandwidth.get(selected->band,rate,decimate);
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+                            // A coefficient/ENBW match is a digital geometry
+                            // match only, never a qualified analog background.
+                            if(!selected->bandwidth.matches(band,rate,decimate))
+                                for(uint32_t j=0;j<count_;++j)
+                                    if(states_[j].bandwidth.matches(band,rate,decimate)){
+                                        selected->bandwidth=states_[j].bandwidth;break;
+                                    }
+#endif
+                            const auto bw=selected->bandwidth.get(band,rate,decimate);
                             if(bw.effective_hz>0){
                                 last_diag_.noise_candidate=diag::candidate(e.density);
                                 last_diag_.noise_bw_hz=uint32_t(bw.effective_hz+0.5f);
@@ -287,6 +309,9 @@ private:
     ipc::SharedWindow wire_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
     ipc::IndicatorProducer producer_{wire_};
     std::unique_ptr<Channel[]> states_{};
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+    neptun_indicator::band_moments::Workspace shared_band_{};
+#endif
     diag::Stats last_diag_{};
     std::unique_ptr<NoiseScratch> noise_{};
     uint64_t epoch_{},profile_{},sequence_{};

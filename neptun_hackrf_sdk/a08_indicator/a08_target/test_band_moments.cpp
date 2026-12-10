@@ -458,5 +458,35 @@ int main(){
     std::printf("A09_FINITE_ENBW_CACHE_HOST_PASS checks=%u max_rel=%.9g\n",finite_checks,worst_finite);
     std::puts("A08_ADAPTIVE_DECIMATION_HOST_PASS");
     std::puts("A08_LOGICAL_BAND_SLICES_PASS");
+    // Interleave six logical channels, retaining coefficients only.
+    // Compare exact finite moments and ENBW against private workspaces.
+    {
+        d::Workspace per[6]{},shared{};
+        d::PreparedCoefficients prepared[6]{};
+        d::NoiseBandwidthCache old_cache[6]{},new_cache[6]{};
+        unsigned checks=0,hits=0;
+        for(unsigned k=0;k<72;++k){
+            const unsigned j=k%6;
+            const uint32_t rate=j<3?10000000u:20000000u;
+            const uint32_t width=rate/(k<36?16u:8u);
+            const bool decimate=(j%3)==2&&d::can_decimate(width,rate,0);
+            const auto reader=[&](unsigned i){return IQ8{int8_t(int((i*17u+k)%81)-40),int8_t(int((i*29u+k)%81)-40)};};
+            fractional_moments::Block a{},b{};
+            prepared[j].restore(shared,width,decimate?rate/2:rate);
+            assert(d::measure(per[j],reader,width,a,0,nullptr,rate,nullptr,decimate));
+            assert(d::measure(shared,reader,width,b,0,nullptr,rate,nullptr,decimate));
+            prepared[j].remember(shared);
+            assert(a.count==b.count&&a.sum_power==b.sum_power&&a.sum_envelope==b.sum_envelope&&
+                   a.sum_envelope_squared==b.sum_envelope_squared&&a.peak_power==b.peak_power&&a.rail_count==b.rail_count);
+            const auto x=old_cache[j].get(per[j],rate,decimate);
+            if(!new_cache[j].matches(shared,rate,decimate))
+                for(unsigned n=0;n<6;++n)if(new_cache[n].matches(shared,rate,decimate)){new_cache[j]=new_cache[n];++hits;break;}
+            const auto y=new_cache[j].get(shared,rate,decimate);
+            assert(x.effective_hz==y.effective_hz&&x.enbw_hz==y.enbw_hz);
+            ++checks;
+        }
+        assert(hits>0);
+        std::printf("A09_SHARED_WORKSPACE_HOST_PASS cases=%u shared_cache_hits=%u\n",checks,hits);
+    }
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
 }

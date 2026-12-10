@@ -71,6 +71,26 @@ struct Section {
 };
 struct Workspace {Section first,second;uint32_t width{},rate{};};
 static_assert(sizeof(Workspace)==64,"bounded cached direct filter workspace");
+// The delay states are reset for EVERY finite block. Only the six
+// coefficient words and their exact geometry key need survive a switch.
+struct PreparedCoefficients {
+    uint32_t width{},rate{};
+    float first_b{},first_a1{},first_a2{},second_b{},second_a1{},second_a2{};
+    void restore(Workspace& w,uint32_t wanted_width,uint32_t wanted_rate)const{
+        if(w.width==wanted_width&&w.rate==wanted_rate)return;
+        if(!width||width!=wanted_width||rate!=wanted_rate)return;
+        w.first.b=first_b;w.first.a1=first_a1;w.first.a2=first_a2;
+        w.second.b=second_b;w.second.a1=second_a1;w.second.a2=second_a2;
+        w.width=width;w.rate=rate;
+    }
+    void remember(const Workspace& w){
+        if(width==w.width&&rate==w.rate)return;
+        width=w.width;rate=w.rate;
+        first_b=w.first.b;first_a1=w.first.a1;first_a2=w.first.a2;
+        second_b=w.second.b;second_a1=w.second.a1;second_a2=w.second.a2;
+    }
+};
+static_assert(sizeof(PreparedCoefficients)==32,"per-channel coefficient cache");
 inline unsigned warmup(uint64_t width,uint32_t rate){
     return width?unsigned((uint64_t(6)*rate+width-1)/width):n;
 }
@@ -164,6 +184,9 @@ inline NoiseBandwidth finite_noise_bandwidth(const Workspace& ws,uint32_t input_
 struct NoiseBandwidthCache {
     uint32_t width{},rate_key{};
     NoiseBandwidth value{};
+    bool matches(const Workspace& ws,uint32_t rate,bool decimate)const{
+        return width&&width==ws.width&&rate_key==(rate|(decimate?0x80000000u:0u));
+    }
     NoiseBandwidth get(const Workspace& ws,uint32_t rate,bool decimate){
         const uint32_t key=rate|(decimate?0x80000000u:0u);
         if(width!=ws.width||rate_key!=key){

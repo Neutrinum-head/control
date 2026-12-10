@@ -36,14 +36,25 @@ struct PulseMemory {
         return update_peak(mean,compact_math::sqrt_uint(peak_power),now,cfg);
     }
     double update_peak(double mean,double peak,uint64_t now,const ch::Settings& cfg){
+#if defined(NEPTUN_A09_FAST_INDICATION)
+        return update_excess<false>(std::max<double>(0.0,peak-mean),now,cfg);
+    }
+    template<bool Fast>
+    double update_excess(double excess,uint64_t now,const ch::Settings& cfg){
+#else
         const double excess=std::max<double>(0.0,peak-mean);
+#endif
         if(!valid||now<last_us||now-last_us>cfg.max_age_us||excess>=held){
             held=excess;peak_us=now;
         }else{
             const double age=double(now-peak_us)*1e-6;
             const double dt=double(now-last_us)*1e-6;
             const double release=std::min(dt,std::max<double>(0.0,age-cfg.peak.hold));
-            held=compact_math::decay_toward(excess,held,release,cfg.peak.release);
+#if defined(NEPTUN_A09_FAST_INDICATION)
+            if constexpr(Fast)held=compact_math::indicator_decay(excess,held,release,cfg.peak.release);
+            else
+#endif
+                held=compact_math::decay_toward(excess,held,release,cfg.peak.release);
             // Strictly below one envelope mean quantum for either
             // legacy Q4 or fractional Q8 at its maximum count.
             static_assert(bm::max_count*16u<(1u<<22)&&
@@ -277,7 +288,20 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
     measurement.moments=block;
     const auto accepted=[&](){
         if constexpr(CombinedActivity){
-#if defined(NEPTUN_A09_PREPARED)
+#if defined(NEPTUN_A09_FAST_INDICATION)
+            return channel.accept_finite_combined(measurement,[&](double mean,double amplitude){
+                double peak=0;
+                if(context.pulse){
+                    if(cfg.act_scale.step>=0.1)
+                        peak=context.pulse->template update_excess<true>(
+                            compact_math::indicator_pulse_excess(block.peak_power,block.count,block.sum_envelope),
+                            stamp.end_us,cfg);
+                    else peak=context.pulse->update_peak(mean,compact_math::sqrt_uint(block.peak_power)*0x1p-8,stamp.end_us,cfg);
+                }
+                const double a=std::max(amplitude,peak);
+                return compact_math::indicator_dbfs(a*a,cfg.act_scale.step);
+            });
+#elif defined(NEPTUN_A09_PREPARED)
             return channel.accept_finite_combined(measurement,[&](double mean,double amplitude){
                 if(!context.pulse)return compact_math::dbfs(amplitude*amplitude);
                 const double peak=context.pulse->update_peak(mean,
