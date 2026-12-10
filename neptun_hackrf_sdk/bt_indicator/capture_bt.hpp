@@ -8,6 +8,16 @@ namespace neptun { namespace bt {
 constexpr unsigned raw_samples=2048;
 constexpr unsigned taps=63;
 constexpr int16_t fir[taps]={-10,-20,-30,-38,-42,-39,-26,0,39,87,136,176,193,174,111,0,-150,-322,-487,-610,-652,-579,-365,0,508,1131,1821,2517,3153,3663,3993,4104,3993,3663,3153,2517,1821,1131,508,0,-365,-579,-652,-610,-487,-322,-150,0,111,174,193,176,136,87,39,0,-26,-39,-42,-38,-30,-20,-10};
+constexpr bool legacy_fir_safe() noexcept {
+    if(!(taps&1u))return false;
+    int64_t abs_sum=0;
+    for(unsigned k=0;k<taps;++k){
+        if(fir[k]!=fir[taps-1u-k])return false;
+        abs_sum+=fir[k]<0?-int64_t(fir[k]):int64_t(fir[k]);
+    }
+    return abs_sum*128<=INT32_MAX;
+}
+static_assert(legacy_fir_safe(),"legacy FIR symmetry and signed accumulator bounds");
 struct CaptureLevel {
     uint32_t hits=0, sum=0, peak=0;
     bool clipped=false;
@@ -110,10 +120,13 @@ CaptureLevel capture_level(BleSync& detector, Sample sample,neptun_mod::Accumula
     constexpr unsigned filtered_count=(raw_samples-taps)/5u+1u;
     static_assert(filtered_count==398u,"legacy geometry");
     for(unsigned n=taps-1;n<raw_samples;n+=5){
-        int32_t i=0,q=0;
-        for(unsigned k=0;k<taps;++k){
-            const IQ8 x=sample(n-k);
-            i+=int32_t(x.i)*fir[k];q+=int32_t(x.q)*fir[k];
+        constexpr unsigned mid=taps/2u;
+        const IQ8 c=sample(n-mid);
+        int32_t i=int32_t(c.i)*fir[mid],q=int32_t(c.q)*fir[mid];
+        for(unsigned k=0;k<mid;++k){
+            const IQ8 x=sample(n-k),y=sample(n-(taps-1u)+k);
+            i+=(int32_t(x.i)+y.i)*fir[k];
+            q+=(int32_t(x.q)+y.q)*fir[k];
         }
         if(!a.push(round_q15(i),round_q15(q)))return clipped_capture();
     }
