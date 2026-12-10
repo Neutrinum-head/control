@@ -50,14 +50,14 @@ def run():
         off=val-v
         req(off>=84 and off+n<=len(raw) and off%4==0,"runtime object range "+suffix)
         return off,raw[off:off+n]
-    arena,zero=local_object("session_arena",8204)
-    budget,raw_budget=local_object("runtime_budget",8)
-    view_size,arena_size=struct.unpack("<II",raw_budget)
-    req(arena_size==8204 and 0<view_size<=14336 and zero==bytes(8204),"runtime memory budget")
-    req(arena+arena_size<=budget or budget+8<=arena,"runtime object overlap")
+    arena,zero=local_object("session_arena",4140)
+    budget,raw_budget=local_object("runtime_budget",12)
+    view_size,arena_size,page_bytes=struct.unpack("<III",raw_budget)
+    req(arena_size==4140 and page_bytes==4096 and 0<view_size<=14336 and zero==bytes(4140),"runtime memory budget")
+    req(arena+arena_size<=budget or budget+12<=arena,"runtime object overlap")
     req(blob[arena:arena+arena_size]==zero,"arena missing in PPMA")
     runtime={"view_heap_bytes":view_size,"session_arena_bytes":arena_size,
-             "session_arena_offset":arena,"minimum_post_alloc_reserve":2048,
+             "session_arena_offset":arena,"additional_page_heap_bytes":page_bytes,"minimum_post_alloc_reserve":2048,
              "scope":"allocation size and file-backed bounds, not actual free heap or stack"}
     c.APP=app
     negatives=c.negative(a,b,blob,image,tag)
