@@ -173,6 +173,13 @@ inline bool decode_stats(const uint8_t (&p)[64],w::Identity id,Stats& s){
     const uint32_t a=private_codec::get32(p+20),q=private_codec::get32(p+24);
     // Decode bounded two's-complement without implementation-defined casts.
     if(a+262144u>522240u||q+262144u>522240u)return false;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__==__ORDER_LITTLE_ENDIAN__ && !defined(__ARM_ARCH_7EM__)
+    // Exact int32_t representation and asserted contiguous byte layout.
+    // Signed sum bounds were checked above, before copying any payload.
+    static_assert(INT32_MIN==(-2147483647-1)&&offsetof(Stats,sum_i)==0&&offsetof(Stats,sum_q)==4,
+                  "two's complement signed diagnostic words");
+    std::memcpy(reinterpret_cast<unsigned char*>(&s),p+20,40);
+#else
     s.sum_i=a<=260096?int32_t(a):-int32_t(0u-a);
     s.sum_q=q<=260096?int32_t(q):-int32_t(0u-q);
     auto* payload=reinterpret_cast<unsigned char*>(&s);
@@ -183,6 +190,7 @@ inline bool decode_stats(const uint8_t (&p)[64],w::Identity id,Stats& s){
         const uint32_t word=private_codec::get32(p+20+offset);
         std::memcpy(payload+offset,&word,4);
     }
+#endif
 #endif
     return valid(s);
 }

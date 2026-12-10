@@ -27,42 +27,59 @@ inline const Received& empty_received(){static const Received value{};return val
 // A common-clock conversion is supplied by the eventual qualified controller.
 // Never derive measurement age by subtracting unrelated clock domains.
 struct Timing { bool qualified{}; uint64_t end_us{}; };
+namespace detail {
+// Internal consumer of a local result. CoreChecked=true is reserved for
+// Controller::collect after the pinned IndicatorClient has successfully
+// unpacked and checked the Complete payload. No transport check is skipped.
+// Keep independent app identity, freshness, sentinel, unit and UI checks.
+// Failed projection leaves out unchanged; both public consumers invalidate.
+template<bool CoreChecked>
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
+inline Outcome map_payload(wire::Status status,const wire::IndicatorResult& r,
+    uint64_t profile,uint64_t channel,uint64_t epoch,uint64_t previous_sequence,
+    const Timing& timing,cr::Record& out){
+    if(status!=wire::Status::Complete)return Outcome::Unavailable;
+    if constexpr(!CoreChecked)if(!wire::result_valid(r))return Outcome::Invalid;
+    const uint32_t mask=r.valid_mask;
+    if(!profile||!channel||!epoch||r.profile!=profile||
+       r.channel!=channel||r.sequence<=previous_sequence||!timing.qualified||
+       (r.unit!=1&&r.unit!=3)||((mask&16u)&&r.primary_count>60u)||
+       ((mask&32u)&&r.secondary_count>60u))return Outcome::Invalid;
+    if(r.quality!=1)return Outcome::Partial;
+    if(((mask&1u)&&!pv::finite(r.primary_db10))||
+       ((mask&2u)&&!pv::finite(r.secondary_db10))||
+       ((mask&4u)&&!pv::finite(r.absolute_db10))||
+       ((mask&8u)&&!pv::finite(r.comparison_db10))||
+       ((mask&16u)&&!(mask&1u))||((mask&32u)&&!(mask&2u))||
+       ((mask&64u)&&!r.tone_hz))return Outcome::Invalid;
+    // Complete named-field assignment: no temporary level array, reset
+    // record copy or repeated flag read-modify-write on successful projection.
+    static_assert(pv::PrimaryBar==1&&pv::SecondaryBar==2&&pv::Fresh==4&&
+                  screen::ComparisonValid==4&&screen::ToneValid==16,"wire projection flags");
+    out.end_us=timing.end_us;
+    out.quality_code=uint8_t(screen::c::Quality::Fresh);
+    out.primary_unit=r.unit==1?screen::Unit::Dbfs:screen::Unit::RelativeDb;
+    auto& row=out.row;
+    row.primary=mask&1u?r.primary_db10:pv::unavailable;
+    row.secondary=mask&2u?r.secondary_db10:pv::unavailable;
+    row.absolute=mask&4u?r.absolute_db10:pv::unavailable;
+    out.comparison=mask&8u?r.comparison_db10:pv::unavailable;
+    row.primary_count=mask&16u?r.primary_count:0;
+    row.secondary_count=mask&32u?r.secondary_count:0;
+    out.tone_hz=mask&64u?r.tone_hz:0;
+    row.flags=uint8_t(pv::Fresh|((mask>>4)&3u));
+    out.extra=uint8_t(((mask&8u)>>1)|((mask&64u)>>2));
+    return Outcome::Ready;
+}
+} // namespace detail
 inline Outcome map_compact(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,
     uint64_t profile,uint64_t channel,uint64_t epoch,uint64_t previous_sequence,
     Timing timing,cr::Record& out){
-    out=cr::empty();
-    if(!transaction_ok||status!=wire::Status::Complete)return Outcome::Unavailable;
-    if(!profile||!channel||!epoch||!wire::result_valid(r)||r.profile!=profile||
-       r.channel!=channel||r.sequence<=previous_sequence||!timing.qualified||
-       (r.unit!=1&&r.unit!=3)||((r.valid_mask&16u)&&r.primary_count>60u)||
-       ((r.valid_mask&32u)&&r.secondary_count>60u))return Outcome::Invalid;
-    if(r.quality!=1)return Outcome::Partial;
-    // CORE's current signed dB10 contract does not define special sentinel
-    // values. Do not interpret them as zero-power or overflow implicitly.
-    const int16_t levels[]={r.primary_db10,r.secondary_db10,r.absolute_db10,r.comparison_db10};
-    for(unsigned i=0;i<4;++i)if((r.valid_mask&(1u<<i))&&!pv::finite(levels[i]))return Outcome::Invalid;
-    if(((r.valid_mask&16u)&&!(r.valid_mask&1u))||
-       ((r.valid_mask&32u)&&!(r.valid_mask&2u))||
-       ((r.valid_mask&64u)&&!r.tone_hz))return Outcome::Invalid;
-    auto& v=out;
-    v.end_us=timing.end_us;
-    v.quality_code=uint8_t(screen::c::Quality::Fresh);
-    v.primary_unit=r.unit==1?screen::Unit::Dbfs:screen::Unit::RelativeDb;
-    auto& row=v.row;
-    row.flags=pv::Fresh;
-    if(r.valid_mask&1u)row.primary=r.primary_db10;
-    if(r.valid_mask&2u)row.secondary=r.secondary_db10;
-    if(r.valid_mask&4u)row.absolute=r.absolute_db10;
-    if(r.valid_mask&8u){v.comparison=r.comparison_db10;v.extra|=screen::ComparisonValid;}
-    if(r.valid_mask&16u){row.primary_count=r.primary_count;row.flags|=pv::PrimaryBar;}
-    if(r.valid_mask&32u){row.secondary_count=r.secondary_count;row.flags|=pv::SecondaryBar;}
-    if(r.valid_mask&64u){v.tone_hz=r.tone_hz;v.extra|=screen::ToneValid;}
-    // Wire has no guard-outside/frozen/background/continuity flags.
-    // Do not invent them; controller must not infer events from this record.
-    return Outcome::Ready;
+    const auto result=transaction_ok?detail::map_payload<false>(status,r,profile,channel,epoch,previous_sequence,timing,out):Outcome::Unavailable;
+    if(result!=Outcome::Ready)out=cr::empty();
+    return result;
 }
 // Compatibility adapter for standalone probes and clients needing full
 // provenance. The registered owner needs only the compact local record.

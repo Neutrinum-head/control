@@ -39,6 +39,51 @@ int main(){
     }
     r.unit=1;r.valid_mask=127;
     std::puts("A08_COMPACT_CONTROLLER_MAP_HOST_PASS masks=256");
+    // Use actual pinned CORE transport to establish the premise for the
+    // internal checked path; arbitrary corrupt records never enter it.
+    uint8_t checked_bytes[512]{};
+    wire::SharedWindow checked_window(checked_bytes,sizeof checked_bytes);
+    wire::IndicatorClient checked_client(checked_window);
+    wire::IndicatorProducer checked_producer(checked_window);
+    assert(checked_client.open(11)&&checked_producer.open(11));
+    unsigned checked_cases=0;
+    for(unsigned unit:{1u,2u,3u})for(unsigned mask=1;mask<128;++mask)
+        for(unsigned quality:{1u,2u})for(unsigned variant=0;variant<8;++variant){
+            auto input=r;input.unit=unit;input.valid_mask=mask;input.quality=quality;
+            input.sequence=3;
+            if(variant==1)input.primary_db10=pv::zero_power;
+            if(variant==2)input.secondary_db10=pv::above_range;
+            if(variant==3)input.absolute_db10=pv::below_range;
+            if(variant==4)input.comparison_db10=pv::unavailable;
+            if(variant==5)input.primary_count=61;
+            if(variant==6)input.secondary_count=61;
+            if(variant==7)input.tone_hz=0;
+            wire::IndicatorRequest accepted{};
+            assert(checked_client.submit({1,2,100,200})&&checked_producer.accept(accepted));
+            assert(checked_producer.complete(wire::Status::Complete,&input,true));
+            wire::IndicatorResult got{};auto status=wire::Status::Fault;
+            assert(checked_client.collect(true,got,status)&&status==wire::Status::Complete);
+            for(unsigned fault=0;fault<6;++fault){
+                const uint64_t profile=fault==1?9:1,channel=fault==2?9:2;
+                const uint64_t epoch=fault==3?0:11,previous=fault==4?3:2;
+                const Timing timing{fault!=5,99000};
+                channel_readout::Record a{},b{};
+                // Poison every named field by projecting a valid maximal mask.
+                assert(map_compact(true,wire::Status::Complete,r,1,2,11,2,{true,1},a)==Outcome::Ready);
+                b=a;
+                const auto expected=map_compact(true,status,got,profile,channel,epoch,previous,timing,a);
+                const auto actual=detail::map_payload<true>(status,got,profile,channel,epoch,previous,timing,b);
+                assert(actual==expected);
+                if(actual!=Outcome::Ready)b=channel_readout::empty();
+                assert(a.end_us==b.end_us&&a.quality_code==b.quality_code&&a.primary_unit==b.primary_unit&&a.extra==b.extra&&
+                       a.row.primary==b.row.primary&&a.row.secondary==b.row.secondary&&a.row.absolute==b.row.absolute&&
+                       a.row.primary_count==b.row.primary_count&&a.row.secondary_count==b.row.secondary_count&&
+                       a.row.flags==b.row.flags&&a.comparison==b.comparison&&a.tone_hz==b.tone_hz);
+                ++checked_cases;
+            }
+        }
+    assert(checked_client.close(true)&&checked_producer.close(true));
+    std::printf("A09_CORE_CHECKED_PROJECTION_HOST_PASS cases=%u\n",checked_cases);
     assert(get(false)==Outcome::Unavailable&&v.view.record.row.flags==0);
     assert(get(true,wire::Status::NoData)==Outcome::Unavailable);
     assert(get(true,wire::Status::DmaError)==Outcome::Unavailable);

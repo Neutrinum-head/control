@@ -101,6 +101,15 @@ jobs:
               done
             done
           done
+          # Exact binary64 shared classification/normalization candidate.
+          # All previous independent oracles remain, plus exponent/sign
+          # and boundary tests in test_bench_transaction.
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            for src in "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_spectral_reference.cpp" "$r/a08_target/test_profile_setup_wire.cpp"; do
+              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_unified_bits
+              /tmp/a08_unified_bits
+            done
+          done
   native:
     needs: source
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'

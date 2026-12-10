@@ -17,7 +17,7 @@ static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559,"binary6
 inline uint64_t bits(double x){uint64_t u;std::memcpy(&u,&x,8);return u;}
 inline double number(uint64_t u){double x;std::memcpy(&x,&u,8);return x;}
 inline double pow2(int k){return number(uint64_t(k+1023)<<52);}
-#if defined(NEPTUN_A09_EXPONENT_BITS)
+#if defined(NEPTUN_A09_EXPONENT_BITS) || defined(NEPTUN_A09_UNIFIED_BITS)
 // Exactly scale a normal binary64 value by a power of two when the
 // result remains normal. Keep original rounding path for subnormal,
 // overflow and special values; k belongs to the normal pow2 domain.
@@ -51,11 +51,21 @@ NEPTUN_MATH_SHARED inline double exp_tail(double r){
 NEPTUN_MATH_SHARED inline double exp(double x){
     // Both signed zeros previously reduce to exactly 1. Avoid Horner,
     // range reduction and software FP64 operations during peak hold.
+#if defined(NEPTUN_A09_UNIFIED_BITS)
+    const uint64_t u=bits(x),m=u&0x7fffffffffffffffULL;
+    if(!m)return 1;
+    if(m>0x7ff0000000000000ULL)return x;
+    const bool negative=(u>>63)!=0;
+    if(negative){if(m>bits(745.1332191019411))return 0;}
+    else if(m>bits(709.782712893384))return std::numeric_limits<double>::infinity();
+    const int k=int(x*1.4426950408889634074+(negative?-0.5:0.5));
+#else
     if((bits(x)<<1)==0)return 1;
     if(std::isnan(x))return x;
     if(x>709.782712893384)return std::numeric_limits<double>::infinity();
     if(x< -745.1332191019411)return 0;
     const int k=int(x*1.4426950408889634074+(x>=0?0.5:-0.5));
+#endif
     const double r=(x-k*0.69314718036912381649)-k*1.90821492927058770002e-10;
     const double y=1+exp_tail(r);
     if(k>1023)return (y*2)*pow2(1023);
@@ -67,16 +77,30 @@ NEPTUN_MATH_SHARED inline double exp(double x){
 #endif
 }
 NEPTUN_MATH_SHARED inline double expm1(double x){
+#if defined(NEPTUN_A09_UNIFIED_BITS)
+    if((bits(x)&0x7fffffffffffffffULL)<=bits(0.34657359027997265))return exp_tail(x);
+#else
     if(x>=-0.34657359027997265&&x<=0.34657359027997265)return exp_tail(x);
+#endif
     return compact_math::exp(x)-1;
 }
 NEPTUN_MATH_SHARED inline double log(double x){
+#if defined(NEPTUN_A09_UNIFIED_BITS)
+    uint64_t u=bits(x);
+    const uint64_t magnitude=u&0x7fffffffffffffffULL;
+    if(!magnitude)return -std::numeric_limits<double>::infinity();
+    if(magnitude>0x7ff0000000000000ULL)return x;
+    if(u>>63)return std::numeric_limits<double>::quiet_NaN();
+    if(magnitude==0x7ff0000000000000ULL)return x;
+    int e=int((u>>52)&2047)-1023;
+#else
     if(x==0)return -std::numeric_limits<double>::infinity();
     if(x<0)return std::numeric_limits<double>::quiet_NaN();
     if(!std::isfinite(x))return x;
     uint64_t u=bits(x);int e=int((u>>52)&2047)-1023;
+#endif
     if(e==-1023){u=bits(x*0x1p54);e=int((u>>52)&2047)-1023-54;}
-#if defined(NEPTUN_A09_EXPONENT_BITS)
+#if defined(NEPTUN_A09_EXPONENT_BITS) || defined(NEPTUN_A09_UNIFIED_BITS)
     const double m=normalized_mantissa(u,e);
 #else
     double m=number((u&0x000fffffffffffffULL)|0x3ff0000000000000ULL);
@@ -217,8 +241,19 @@ inline bool release_exp(float x,float& out){
 }
 }
 inline Level dbfs(double p){
+#if defined(NEPTUN_A09_UNIFIED_BITS)
+    static_assert(full_scale_power==16384.0,"exact power-of-two normalization");
+    const uint64_t u=bits(p),m=u&0x7fffffffffffffffULL;
+    if(!m)return {true,-std::numeric_limits<double>::infinity()};
+    if(u>=0x7ff0000000000000ULL)return {};
+    // For a normal result this is exact division by 2^14. Subnormal
+    // or underflow results retain original IEEE rounding by division.
+    const double scaled=(u>>52)>14?number(u-(uint64_t(14)<<52)):p/full_scale_power;
+    return {true,10*compact_math::log10(scaled)};
+#else
     if(!settings_validation::nonnegative(p))return {};
     return {true,(bits(p)&0x7fffffffffffffffULL)==0?-std::numeric_limits<double>::infinity():10*compact_math::log10(p/full_scale_power)};
+#endif
 }
 inline double follow(double previous,double value,double dt,Response r){
     const double tau=value>previous?r.attack:r.release;

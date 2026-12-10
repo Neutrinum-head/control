@@ -372,6 +372,44 @@ int main(){
         return (e*0.69314718036912381649+y)+e*1.90821492927058770002e-10;
     };
     unsigned exact_checks=0;
+#if defined(NEPTUN_A09_UNIFIED_BITS)
+    // Independent prior compact expressions. Check every exponent/sign
+    // class and adjacent threshold values, with NaN classification (not
+    // host-dependent signaling-NaN payload propagation) as the oracle.
+    auto exp_reference=[&](double x){
+        if((cm::bits(x)<<1)==0)return 1.0;
+        if(std::isnan(x))return x;
+        if(x>709.782712893384)return std::numeric_limits<double>::infinity();
+        if(x< -745.1332191019411)return 0.0;
+        const int k=int(x*1.4426950408889634074+(x>=0?0.5:-0.5));
+        const double r=(x-k*0.69314718036912381649)-k*1.90821492927058770002e-10;
+        const double y=1+exp_tail_reference(r);
+        if(k>1023)return (y*2)*cm::pow2(1023);
+        if(k< -1022)return (y*cm::pow2(k+54))*0x1p-54;
+        return y*cm::pow2(k);
+    };
+    auto same=[](double a,double b){return std::isnan(a)?std::isnan(b):cm::bits(a)==cm::bits(b);};
+    unsigned unified_checks=0;
+    auto unified_case=[&](double x){
+        assert(same(log_reference(x),cm::log(x)));
+        assert(same(exp_reference(x),cm::exp(x)));
+        const double e=x>=-0.34657359027997265&&x<=0.34657359027997265?exp_tail_reference(x):exp_reference(x)-1;
+        assert(same(e,cm::expm1(x)));
+        unified_checks+=3;
+    };
+    uint64_t unified_rng=0x91a2b3c4d5e6f708ULL;
+    for(unsigned exp=0;exp<2048;++exp)for(unsigned sign=0;sign<2;++sign)
+        for(unsigned sample=0;sample<32;++sample){
+            unified_rng=unified_rng*6364136223846793005ULL+1;
+            const uint64_t mantissa=sample==0?0:sample==1?1:sample==2?0xfffffffffffffULL:unified_rng&0xfffffffffffffULL;
+            unified_case(cm::number((uint64_t(sign)<<63)|(uint64_t(exp)<<52)|mantissa));
+        }
+    for(double x:{-745.1332191019411,709.782712893384,-0.34657359027997265,0.34657359027997265,-0.0,0.0}){
+        unified_case(x);unified_case(std::nextafter(x,-std::numeric_limits<double>::infinity()));
+        unified_case(std::nextafter(x,std::numeric_limits<double>::infinity()));
+    }
+    std::printf("A09_UNIFIED_EXACT_NUMERIC_HOST_PASS checks=%u\n",unified_checks);
+#endif
     for(unsigned k=0;k<=65536;++k){
         const double x=-0.34657359027997265+0.6931471805599453*k/65536;
         assert(cm::bits(cm::exp_tail(x))==cm::bits(exp_tail_reference(x)));

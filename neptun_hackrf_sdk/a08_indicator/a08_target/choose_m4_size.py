@@ -115,7 +115,7 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-DNEPTUN_A09_STRUCTURAL=1","-DNEPTUN_A09_OUTLINE=1","-DNEPTUN_A09_SHARED=1",
                     "-DNEPTUN_A09_EXPONENT_BITS=1","-DNEPTUN_A09_DIAG_ONCE=1",
                     "-DNEPTUN_A09_COMPACT_SQRT=1","-DNEPTUN_A09_SPLIT_PIPELINE=1",
-                    "-DNEPTUN_A09_PREPARED=1"}
+                    "-DNEPTUN_A09_PREPARED=1","-DNEPTUN_A09_UNIFIED_BITS=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -307,6 +307,10 @@ for suffix,extra in (
     ("prepared_adaptive",("-DNEPTUN_A09_PREPARED=1","-DNEPTUN_A09_ADAPTIVE=1"))):
     variants.append(("private_shared_lto_size_diag_"+suffix,size_flags,size_link,
                      audit+("-flto","-DNEPTUN_A09_DIAG_ONCE=1","-DNEPTUN_A09_COMPACT_SQRT=1","-DNEPTUN_A09_OUTLINE=1")+extra))
+# One exact scalar implementation for every native consumer; no new
+# FP32 fallback pair. Retain the measured #623 winner as a comparison.
+variants.append(("private_shared_lto_size_diag_unified_bits",size_flags,size_link,
+                 audit+("-flto","-DNEPTUN_A09_DIAG_ONCE=1","-DNEPTUN_A09_COMPACT_SQRT=1","-DNEPTUN_A09_OUTLINE=1","-DNEPTUN_A09_UNIFIED_BITS=1")))
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
 rows=[];best=None;baseline=None

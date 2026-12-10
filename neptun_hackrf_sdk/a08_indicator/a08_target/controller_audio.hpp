@@ -77,7 +77,10 @@ public:
             invalidate();return false;
         }
         last_now_=now_us;
-        const auto outcome=ipc_display::map_compact(ok,status,r,expected_profile_,expected_channel_,
+        // Pinned client.collect has already unpacked and validated the
+        // local result for Complete. The private adapter retains all
+        // independent application checks; invalidate on every other outcome.
+        const auto outcome=ipc_display::detail::map_payload<true>(status,r,expected_profile_,expected_channel_,
             epoch(),sequence_,timing,received_);
         if(outcome!=ipc_display::Outcome::Ready){invalidate();return false;}
         sequence_=r.sequence;

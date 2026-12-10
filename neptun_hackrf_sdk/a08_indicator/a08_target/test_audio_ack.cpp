@@ -138,6 +138,18 @@ int main(){
     assert(got_diag.coverage==raw.coverage&&!native_rails);
     f1packet[2]='D';neptun_indicator::private_codec::put32(f1packet+60,neptun_indicator::private_codec::checksum(f1packet+1,59));
     assert(!d::decode_stats(f1packet,id,got_diag));
+    // Recompute checksum, so signed payload limits are tested independently
+    // of transport corruption. Preserve F1 coverage and all other words.
+    unsigned signed_checks=0;
+    for(unsigned offset:{20u,24u})for(int32_t value:{INT32_MIN,-262145,-262144,-1,0,1,260096,260097,INT32_MAX}){
+        uint8_t test[64];std::memcpy(test,oracle,sizeof test);
+        put32(test+offset,uint32_t(value));put32(test+60,checksum(test+1,59));
+        const bool ok=d::decode_stats(test,id,got_diag);
+        assert(ok==(value>=-262144&&value<=260096));
+        if(ok)assert((offset==20?got_diag.sum_i:got_diag.sum_q)==value&&got_diag.coverage==raw.coverage);
+        ++signed_checks;
+    }
+    std::printf("A09_SIGNED_DIAGNOSTIC_COPY_HOST_PASS cases=%u\n",signed_checks);
     assert(client.collect(true,r,status)&&status==Status::Complete);
     assert(client.submit(request)&&producer.accept(got));id=client.identity();
     assert(producer.complete(Status::NoData,nullptr,true));
