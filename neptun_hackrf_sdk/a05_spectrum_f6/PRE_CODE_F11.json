@@ -104,6 +104,10 @@
     {
       "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_f6.cpp",
       "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_f6.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_dsp_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_dsp_f6.cpp"
     }
   ],
   "reviews": {

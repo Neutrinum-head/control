@@ -46,6 +46,12 @@ static constexpr float roots[][2]={
     {0x1.fffd88p-1f, -0x1.921f10p-8f},
     {0x1.ffff62p-1f, -0x1.921f8cp-9f},
 };
+// Exact HOST recurrence comparison requires identical FP rounding in both
+// loop orders. Do not change the target production fft_qualified() or FPU
+// flags: this is the legacy radix-2 diagnostic helper only.
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__arm__) && !defined(__thumb__)
+__attribute__((noipa,optimize("fp-contract=off")))
+#endif
 inline bool fft_target(Complex* x,unsigned n){
     if(!x||!valid_size(n))return false;
     for(unsigned i=1,j=0;i<n;++i){

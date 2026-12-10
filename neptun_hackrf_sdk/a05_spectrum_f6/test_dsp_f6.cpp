@@ -21,7 +21,12 @@ static void transform(neptun_dsp::Block& x){
 }
 // Isolate the previous FFT from the giant test function so that
 // different whole-function optimization contexts do not obscure diagnosis.
-static __attribute__((noinline)) void fft_previous_reference(neptun_measure_core::Complex* x,unsigned n){
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__arm__) && !defined(__thumb__)
+__attribute__((noipa,optimize("fp-contract=off")))
+#else
+__attribute__((noinline))
+#endif
+static void fft_previous_reference(neptun_measure_core::Complex* x,unsigned n){
     using neptun_measure_core::Complex;
      for(unsigned i=1,j=0;i<n;++i){
          unsigned bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;
@@ -329,6 +334,19 @@ int main(){
  }
  check_quant(-1.f);check_quant(0.f);check_quant(1e-8f);check_quant(1.f);
  check_quant(std::numeric_limits<float>::infinity());check_quant(std::numeric_limits<float>::quiet_NaN());
+ // Fixed arithmetic contract regression: reproduce CI59's input without
+ // coupling it to previous tests' random-number consumption. Independent
+ // loop orders must still match exactly under separately rounded FP32.
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__arm__) && !defined(__thumb__)
+ {
+     std::mt19937 fixture(42);fixture.discard(1728400u);
+     for(unsigned i=0;i<256;++i)reference[i]=optimized[i]=Complex((int(fixture()%256)-128)/128.f,(int(fixture()%256)-128)/128.f);
+     fft_previous_reference(reference,256);
+     assert(neptun_target::fft_target(optimized,256));
+     for(unsigned i=0;i<256;++i)assert(reference[i]==optimized[i]);
+     std::printf("F11 CI59 FFT256 fixed-seed exact recurrence PASS: bin1=(%a,%a)\n",double(reference[1].real()),double(reference[1].imag()));
+ }
+#endif
  // Exact shared recurrence against the previous target FFT on C8 signals.
  for(unsigned n=256;n<=2048;n*=2)for(unsigned trial=0;trial<16;++trial){
      for(unsigned i=0;i<n;++i)reference[i]=optimized[i]=Complex((int(rng()%256)-128)/128.f,(int(rng()%256)-128)/128.f);
