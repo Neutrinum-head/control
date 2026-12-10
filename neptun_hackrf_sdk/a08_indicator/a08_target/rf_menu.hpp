@@ -241,7 +241,11 @@ private:
         else number(b,v);
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
-    void show_info(unsigned n,LocalButton& b){
+    void show_info(unsigned n,LocalButton& b,bool diag_valid){
+        if(n>=18&&n<=26){
+            if(diag_valid)show_diag(n,b,runtime_[index_].diag);else b.set_text("---");
+            return;
+        }
         const auto& e=item();const auto& s=e.settings;
         switch(n){
         case 6:b.set_text("2048");break;case 7:b.set_text("IIR LP4");break;
@@ -329,79 +333,53 @@ private:
         const auto* d=editor_.draft();
         b.set_text(i<d->count?d->entries[i].name.text():std::string_view("---"));
     }
-    __attribute__((noipa)) void db_value(LocalButton& b,double v,bool rounded){
-        int16_t q;
-        if(cal::display_db10(v,rounded,q))decimal(b,q);else b.set_text("---");
-    }
-    // One field dispatcher for refresh and action. Read-only descriptors
-    // cannot reach mutation. Prompt/navigation do not mark the draft dirty.
-    // Preview ownership must be retired before the caller requests a write.
-    __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
-    bool field_io(mr::Field d,unsigned row,bool available,bool write,int delta,bool diag_valid=false){
-        auto& b=value_widget(row);
-        const unsigned n=mr::field(d.code);
-        if(write&&(!mr::editable(d.code)||!available))return false;
-        if(d.kind==mr::Kind::Overview){
-            if(!write)manage_row(row);
-            else if(editor_.draft()->count==ns::channel_slots){index_=row;page_index_=6;refresh();}
-            return false;
-        }
-        if(d.kind==mr::Kind::Cal){if(!write)b.set_text("NOT READY");return false;}
-        if(d.kind==mr::Kind::Identity&&n==36){if(!write)number(b,unsigned(index_+1));return false;}
-        if(!available){if(!write)b.set_text("---");return false;}
-        if(d.kind==mr::Kind::RF){
-            const unsigned v=rf_value(n,write?delta:0);
-            if(write)return true;
-            if(n==2)b.set_text(v?"ON":"OFF");
-            else if(n==4)b.set_text(v==0?"AUTO":v==1?"OFF":"OFFSET");
-            else number(b,n==3?20u>>v:n==10?1u<<v:v);
-            return false;
-        }
-        if(d.kind==mr::Kind::General){
-            if(n==42){auto& v=general_.external_att_tenths;if(write)v=uint16_t(mr::bounded(v,delta,0,1000));else decimal(b,int16_t(v));}
-            else if(n==43){auto& v=general_.reference;if(write)v^=1;else b.set_text(v?"ATT INPUT":"RX INPUT");}
-            else if(n==44){auto& v=general_.volume;if(write)v=uint8_t(mr::bounded(v,delta,0,99));else number(b,v);}
-            else {if(!write)b.set_text(n==45?"dBFS / RAW":"A09 DEV");return false;}
-            return write;
-        }
-        if(d.kind==mr::Kind::Timing){
-            if(!write){if(runtime_[index_].timing_valid)number(b,runtime_[index_].timing[row]);else b.set_text("---");}
-            return false;
-        }
-        if(d.kind==mr::Kind::Diagnostic){
-            if(!write){if(diag_valid)show_diag(n,b,runtime_[index_].diag);else b.set_text("---");}
-            return false;
-        }
-        auto& e=item();auto& s=e.settings;
-        if(d.kind==mr::Kind::Scale){
-            auto& scale=n<14?s.avg_scale:s.act_scale;
-            if(write){cal::edit_endpoint(scale,(n&1)!=0,delta);return true;}
-            db_value(b,(n&1)?cal::high(scale):scale.low,true);return false;
-        }
-        if(d.kind==mr::Kind::Tone){
-            if(write){cal::edit_squelch(s.tone_scale.squelch,delta);return true;}
-            db_value(b,s.tone_scale.squelch,false);return false;
-        }
-        if(d.kind==mr::Kind::Sound){
-            if(write)s.audio=!s.audio;else b.set_text(s.audio?"ON":"OFF");
-            return write;
-        }
-        if(d.kind==mr::Kind::Identity){
-            if(write&&editor_.draft()->count!=ns::channel_slots)return false;
-            if(n==37||n==38||n==39){
-                if(write)prompt(row);
-                else if(n==37)b.set_text(e.name.text());
-                else b.set_text(pe::format_hz(n==38?s.range.start:s.range.stop).data);
-                return false;
+    // The existing single route byte is the descriptor. No dynamic kind
+    // classifier or repeated row/availability flags in the field ABI.
+    // A nonnull destination means read; nullptr means authorized edit.
+    // Only the serialized menu owner may invoke the edit path.
+    __attribute__((noipa)) bool field_io(unsigned n,LocalButton* b,int delta){
+        if(n<=5||n==10){
+            const unsigned v=rf_value(n,b?0:delta);
+            if(b){
+                if(n==2)b->set_text(v?"ON":"OFF");
+                else if(n==4)b->set_text(v==0?"AUTO":v==1?"OFF":"OFFSET");
+                else number(*b,n==3?20u>>v:n==10?1u<<v:v);
             }
-            if(n==40){if(write)s.mode=static_cast<pe::c::Mode>(mr::wrap(int(s.mode),delta,3));
-                else b.set_text(s.mode==pe::c::Mode::Manual?"MANUAL":s.mode==pe::c::Mode::Auto?"AUTO":"GUARD");}
-            else if(n==41){if(write)e.enabled=!e.enabled;else b.set_text(e.enabled?"ON":"OFF");}
-            else return false;
-            return write;
+            return true;
         }
-        if(!write&&d.kind==mr::Kind::Info)show_info(n,b);
-        return false;
+        if(n>=42&&n<=46){
+            if(n==42){auto& v=general_.external_att_tenths;if(b)decimal(*b,int16_t(v));else v=uint16_t(mr::bounded(v,delta,0,1000));}
+            else if(n==43){auto& v=general_.reference;if(b)b->set_text(v?"ATT INPUT":"RX INPUT");else v^=1;}
+            else if(n==44){auto& v=general_.volume;if(b)number(*b,v);else v=uint8_t(mr::bounded(v,delta,0,99));}
+            else {if(!b)return false;b->set_text(n==45?"dBFS / RAW":"A09 DEV");}
+            return true;
+        }
+        if(!((n>=12&&n<=17)||(n>=37&&n<=41)))return false;
+        auto& e=item();auto& s=e.settings;
+        if(n<=16){
+            if(b){
+                const auto& scale=n<14?s.avg_scale:s.act_scale;
+                const double value=n==16?s.tone_scale.squelch:(n&1)?cal::high(scale):scale.low;
+                int16_t q;
+                if(cal::display_db10(value,n!=16,q))decimal(*b,q);else b->set_text("---");
+            }else if(n==16)cal::edit_squelch(s.tone_scale.squelch,delta);
+            else cal::edit_endpoint(n<14?s.avg_scale:s.act_scale,(n&1)!=0,delta);
+            return true;
+        }
+        if(n>=37&&n<=39){
+            if(!b){prompt(n-36);return false;}
+            if(n==37)b->set_text(e.name.text());
+            else b->set_text(pe::format_hz(n==38?s.range.start:s.range.stop).data);
+            return true;
+        }
+        if(n==40){
+            if(b)b->set_text(s.mode==pe::c::Mode::Manual?"MANUAL":s.mode==pe::c::Mode::Auto?"AUTO":"GUARD");
+            else s.mode=static_cast<pe::c::Mode>(mr::wrap(int(s.mode),delta,3));
+            return true;
+        }
+        auto& on=n==17?s.audio:e.enabled;
+        if(b)b->set_text(on?"ON":"OFF");else on=!on;
+        return true;
     }
     void change_profile(int delta){
         if(!pause_preview(false))return;
@@ -442,14 +420,22 @@ private:
         for(unsigned i=0;i<6;++i){
             if(!(mask&(1u<<i)))continue;
             auto& b=value_widget(i);
-            const auto d=mr::describe(settings_,page_index_,i);
-            const bool available=mr::available(general,d,i,index_,draft->count);
+            const auto code=mr::route(settings_,page_index_,i);
+            const unsigned n=mr::field(code);
+            const bool overview=page_index_==7;
+            const bool available=general||(overview?i<draft->count:has);
             if(full){
-                b.set_focusable(mr::editable(d.code)&&available);
-                if(d.kind!=mr::Kind::Overview)label_widget(i).set_text(d.kind==mr::Kind::Blank?"":label(mr::field(d.code)));
+                b.set_focusable(mr::editable(code)&&available);
+                if(!overview)label_widget(i).set_text(n==mr::blank?"":label(n));
             }
-            if(d.kind==mr::Kind::Blank){b.set_text("");continue;}
-            field_io(d,i,available,false,0,diag_valid);
+            if(n==mr::blank){b.set_text("");continue;}
+            if(overview){manage_row(i);continue;}
+            if(n==36){number(b,unsigned(index_+1));continue;}
+            if(settings_&&page_index_==5){b.set_text("NOT READY");continue;}
+            if(!available){b.set_text("---");continue;}
+            if(page_index_==9){
+                if(runtime_[index_].timing_valid)number(b,runtime_[index_].timing[i]);else b.set_text("---");
+            }else if(!field_io(n,&b,0))show_info(n,b,diag_valid);
         }
         resume_preview(show_preview);
     }
@@ -493,10 +479,17 @@ private:
         }
         if(id<0||id>=6)return;
         const unsigned row=unsigned(id);
-        const auto d=mr::describe(settings_,page_index_,row);
+        const auto code=mr::route(settings_,page_index_,row);
+        if(!mr::editable(code))return;
+        const unsigned n=mr::field(code);
         const bool general=settings_&&page_index_<2;
-        if(field_io(d,row,mr::available(general,d,row,index_,draft->count),true,delta))
-            edited(general,had_input?63:mr::dirty_rows(d,row));
+        if(page_index_==7){
+            if(draft->count==ns::channel_slots&&row<draft->count){index_=row;page_index_=6;refresh();}
+            return;
+        }
+        if(!general&&!has_channel())return;
+        if(page_index_==6&&draft->count!=ns::channel_slots)return;
+        if(field_io(n,nullptr,delta))edited(general,had_input?63:mr::dirty_rows(code,row));
     }
 };
 }

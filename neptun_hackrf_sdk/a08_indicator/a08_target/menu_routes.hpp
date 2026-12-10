@@ -78,9 +78,11 @@ inline Field describe(bool settings,unsigned page,unsigned row){
 constexpr bool available(bool general,Field d,unsigned row,unsigned index,unsigned count){
     return general||(d.kind==Kind::Overview?row<count:index<count);
 }
-constexpr uint8_t dirty_rows(Field d,unsigned row){
-    return row>=6?0:d.kind==Kind::Scale?uint8_t(3u<<(row&~1u)):uint8_t(1u<<row);
+constexpr uint8_t dirty_rows(uint8_t code,unsigned row){
+    const unsigned n=field(code);
+    return row>=6?0:n>=12&&n<=15?uint8_t(3u<<(row&~1u)):uint8_t(1u<<row);
 }
+constexpr uint8_t dirty_rows(Field d,unsigned row){return dirty_rows(d.code,row);}
 // Exact bounded integer adjustment, including extreme encoder deltas.
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))

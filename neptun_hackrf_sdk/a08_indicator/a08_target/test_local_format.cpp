@@ -99,7 +99,7 @@ int main(){
                 for(unsigned count=0;count<=8;++count)for(unsigned index=0;index<=8;++index)
                     if(mr::available(general,d,row,index,count)!=(general||(page==7?row<count:index<count)))return EXIT_FAILURE;
                 const unsigned expected=page==2&&n>=12&&n<=15?3u<<(row&~1u):1u<<row;
-                if(mr::dirty_rows(d,row)!=expected)return EXIT_FAILURE;
+                if(mr::dirty_rows(d,row)!=expected||mr::dirty_rows(d.code,row)!=expected)return EXIT_FAILURE;
             }
             ++descriptor_checks;
         }
@@ -134,6 +134,26 @@ int main(){
     int16_t code;
     if(cal::edit_squelch(invalid,1)||cal::display_db10(invalid,true,code)||
        mr::bounded(INT_MAX,1,-120,2)!=2||mr::bounded(INT_MIN,-1,-120,2)!=-120)return EXIT_FAILURE;
+    // Independent floating-point oracle, including every binary64 exponent
+    // and sign plus adjacent representable values at both int32 boundaries.
+    unsigned conversion_checks=0;uint64_t bits_seed=0x13579bdf12345678ULL;
+    auto conversion_check=[&](double q){
+        int out=0;
+        const bool expected=std::isfinite(q)&&q>double(INT32_MIN)-1.0&&q<double(INT32_MAX)+1.0;
+        const bool actual=cal::checked_trunc(q,out);
+        ++conversion_checks;return actual==expected&&(!actual||out==int(q));
+    };
+    for(unsigned exponent=0;exponent<2048;++exponent)for(unsigned sign=0;sign<2;++sign)
+        for(unsigned i=0;i<32;++i){
+            bits_seed=bits_seed*6364136223846793005ULL+1;
+            const uint64_t bits=(uint64_t(sign)<<63)|(uint64_t(exponent)<<52)|(bits_seed&0xfffffffffffffULL);
+            double q;std::memcpy(&q,&bits,sizeof q);
+            if(!conversion_check(q))return EXIT_FAILURE;
+        }
+    for(double q:{-2147483649.0,-2147483648.0,-0.0,0.0,2147483647.0,2147483648.0})
+        if(!conversion_check(q)||!conversion_check(std::nextafter(q,-INFINITY))||
+           !conversion_check(std::nextafter(q,INFINITY)))return EXIT_FAILURE;
+    std::printf("A09_COMPACT_CONVERSION_HOST_PASS cases=%u\n",conversion_checks);
     std::printf("A09_DESCRIPTOR_AND_INTEGER_EDIT_HOST_PASS descriptors=%u scale=%u\n",descriptor_checks,scale_checks);
     // Independent old arithmetic oracle, including extreme encoder deltas.
     unsigned nav_checks=0;
