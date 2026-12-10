@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "local_format.hpp"
 #include "menu_routes.hpp"
+#include "scale_calibration.hpp"
+#include <climits>
 #include "band_plan.hpp"
 #include "widget_layout.hpp"
 #include "rf_lifecycle.hpp"
@@ -83,6 +85,56 @@ int main(){
     if(mr::label_at(pool,checkpoint,64)!=pool+offset[35]||
        mr::label_at(pool,checkpoint,UINT32_MAX)!=pool+offset[35])return EXIT_FAILURE;
     std::puts("A09_RF_LABEL_CHECKPOINT_HOST_PASS cases=66");
+    // Exhaustive descriptor permission and dependency oracle over both
+    // domains, all native page/row routes and invalid indices.
+    unsigned descriptor_checks=0;
+    for(unsigned mode=0;mode<2;++mode)for(unsigned page=0;page<12;++page)
+        for(unsigned row=0;row<8;++row){
+            const auto d=mr::describe(mode!=0,page,row);
+            const unsigned n=mr::field(d.code);
+            if(d.code!=mr::route(mode!=0,page,row))return EXIT_FAILURE;
+            if((d.kind==mr::Kind::Blank)!=(n==mr::blank))return EXIT_FAILURE;
+            if(row<6&&n!=mr::blank){
+                const bool general=mode&&page<2;
+                for(unsigned count=0;count<=8;++count)for(unsigned index=0;index<=8;++index)
+                    if(mr::available(general,d,row,index,count)!=(general||(page==7?row<count:index<count)))return EXIT_FAILURE;
+                const unsigned expected=page==2&&n>=12&&n<=15?3u<<(row&~1u):1u<<row;
+                if(mr::dirty_rows(d,row)!=expected)return EXIT_FAILURE;
+            }
+            ++descriptor_checks;
+        }
+    namespace cal=neptun_indicator::scale_calibration;
+    auto old_bound=[](int v,int d,int lo,int hi){
+        if(d>hi-lo)d=hi-lo;
+        if(d<lo-hi)d=lo-hi;
+        const int x=v+d;return x<lo?lo:x>hi?hi:x;
+    };
+    unsigned scale_checks=0;
+    for(int a=-1200;a<=20;a+=7)for(int span=10;span<=1230;span+=31)
+        for(int delta:{INT_MIN,-100,-1,0,1,100,INT_MAX})for(unsigned upper=0;upper<2;++upper){
+            neptun_indicator::Scale x{},y{};
+            x.low=double(a)/10;x.step=double(span)/600;x.segments=60;y=x;
+            const double high=cal::high(x),low=x.low;
+            const bool expected=upper?cal::bounds(x,low,old_bound(int(std::round(high)),delta,-119,3)):
+                                      cal::bounds(x,old_bound(int(std::round(low)),delta,-120,2),high);
+            if(cal::edit_endpoint(y,upper!=0,delta)!=expected||x.low!=y.low||x.step!=y.step)return EXIT_FAILURE;
+            int16_t v;
+            if(!cal::display_db10(low,true,v)||v!=int16_t(std::round(10*low)))return EXIT_FAILURE;
+            ++scale_checks;
+        }
+    for(int a=-1300;a<=50;++a)for(int delta:{INT_MIN,-100,-1,0,1,100,INT_MAX}){
+        double v=double(a)/10;
+        const double expected=5*old_bound(int(v/5),delta,-24,0);
+        int16_t code;
+        if(!cal::display_db10(v,false,code)||code!=int16_t(v*10)||
+           !cal::edit_squelch(v,delta)||v!=expected)return EXIT_FAILURE;
+        ++scale_checks;
+    }
+    double invalid=1e300;
+    int16_t code;
+    if(cal::edit_squelch(invalid,1)||cal::display_db10(invalid,true,code)||
+       mr::bounded(INT_MAX,1,-120,2)!=2||mr::bounded(INT_MIN,-1,-120,2)!=-120)return EXIT_FAILURE;
+    std::printf("A09_DESCRIPTOR_AND_INTEGER_EDIT_HOST_PASS descriptors=%u scale=%u\n",descriptor_checks,scale_checks);
     // Independent old arithmetic oracle, including extreme encoder deltas.
     unsigned nav_checks=0;
     for(int count=1;count<=32;++count)for(int v=0;v<count;++v){

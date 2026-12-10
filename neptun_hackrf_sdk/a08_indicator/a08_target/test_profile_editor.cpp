@@ -2,6 +2,8 @@
 #include "profile_editor.hpp"
 #include <cstdlib>
 #include <iostream>
+#include <new>
+#include <cstring>
 namespace p=neptun_indicator::profiles;
 constexpr int64_t lo=0,hi=7000000000LL;
 static unsigned checks=0;
@@ -12,6 +14,37 @@ static p::Entry entry(uint64_t id){
 }
 int main(){
     p::EntryBanks<8> banks{};
+    p::EntryBanks<8> default_banks;
+    p::Editor default_editor;
+    check(!default_editor.draft(),"default editor closed");
+    // No assumption that heap storage begins zeroed.
+    alignas(p::EntryBanks<8>) unsigned char bank_memory[sizeof(p::EntryBanks<8>)];
+    alignas(p::Editor) unsigned char editor_memory[sizeof(p::Editor)];
+    std::memset(bank_memory,0xa5,sizeof bank_memory);
+    std::memset(editor_memory,0xa5,sizeof editor_memory);
+    auto* dirty_banks=new (bank_memory) p::EntryBanks<8>{};
+    auto* dirty_editor=new (editor_memory) p::Editor{};
+    check(!dirty_editor->draft(),"poisoned editor closed");
+    for(size_t i=0;i<8;++i){
+        for(const auto* e:{dirty_banks->active()+i,dirty_banks->draft()+i}){
+            check(!e->name.length&&!e->enabled&&!e->amp&&e->lna==16&&e->vga==16&&e->settle_ms==20&&
+                  !e->settings.profile_generation&&!e->settings.id&&!e->settings.max_age_us&&
+                  e->settings.avg_scale.low==-60&&e->settings.avg_scale.step==1&&
+                  e->settings.act_scale.low==-60&&e->settings.act_scale.segments==60&&
+                  !e->rf.rate&&!e->rf.dc&&!e->rf.average,"poisoned entry defaults");
+            for(char c:e->name.bytes)check(c==0,"poisoned name zero");
+        }
+    }
+    dirty_editor->~Editor();dirty_banks->~EntryBanks();
+    // Compare named fields, not padding bytes. Both value/default
+    // construction paths must retain exact nonzero RF/measurement defaults.
+    for(size_t i=0;i<8;++i){
+        const auto& x=default_banks.active()[i];const auto& y=banks.active()[i];
+        check(x.name.length==y.name.length&&x.lna==y.lna&&x.vga==y.vga&&x.amp==y.amp&&
+              x.settle_ms==y.settle_ms&&x.enabled==y.enabled&&x.rf.rate==y.rf.rate&&
+              x.settings.max_age_us==y.settings.max_age_us&&x.settings.avg_scale.low==y.settings.avg_scale.low&&
+              x.settings.act_scale.step==y.settings.act_scale.step,"default bank construction");
+    }
     check(banks.draft()==banks.active()+8&&p::separate(banks.active(),8,banks.draft(),8),"flat banks separate");
     const auto& read_only=banks;
     check(read_only.active()==banks.active()&&read_only.draft()==banks.draft(),"const bank view");

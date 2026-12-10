@@ -87,23 +87,30 @@ private:
     static constexpr size_t capacity=8;
     static constexpr int64_t lo=0,hi=7000000000LL;
     NavigationView& nav_;
-    pe::EntryBanks<capacity> banks_{};
+    pe::EntryBanks<capacity> banks_;
     pe::Profile active_{};
-    pe::Editor editor_{};
+    pe::Editor editor_;
     neptun_indicator::native_storage::Store storage_{};
     neptun_indicator::native_storage::General general_{};
     bool dirty_{},general_dirty_{};
     // Internal state only; preserve initialization order and exact types.
+    // The serialized RX owner holds one immutable tuned context until
+    // completion/retirement. Do not copy its slice into each consumer.
+    struct CaptureContext {
+        bp::Slice slice{};
+        uint64_t center{};
+        uint32_t rate{};
+        size_t index{};
+        systime_t settle_tick{};
+    };
     struct SessionState {
-        size_t page{},next{},tuned_index{};
+        size_t page{},next{};
         bool owned{},running{},rx_enabled{},tuned{},audio_ready{};
         rfctl::Snapshot<ReceiverModel::Mode> saved_rf{};
-        bp::Slice tuned_slice{};
-        uint64_t tuned_center{};
-        uint32_t tuned_rate{};
-        systime_t settle_tick{},last_tick{chTimeNow()};
+        CaptureContext capture{};
+        systime_t last_tick{chTimeNow()};
         uint64_t local_us{};
-    } session_{};
+    } session_;
     ChannelRuntime runtime_[capacity];
     // The normal six-channel profile never uses the eighth runtime slot.
     // A preview borrows exactly one validated draft entry and reuses that
@@ -133,7 +140,7 @@ private:
         uint64_t capture_begin{};
         uint32_t issue_end_tick{},last_finish_tick{},issue_start_tick{},issue_delay{};
         bool next_queued{},have_finish{};
-    } timing_{};
+    } timing_;
     // Keep the three exact SDK registrations and their lifetime/order,
     // but use one callable type and one std::function construction path.
     enum class EventRoute:uint8_t {Frame,Capture,Kick};
@@ -352,16 +359,16 @@ private:
             if(fast)radio::set_fast_retune(false);
         }
         if(!rfctl::frequency_matches(rx,center,rate)){fail_live();return;}
-        session_.tuned_slice=slice;session_.tuned_center=center;session_.tuned_rate=rate;
-        session_.tuned_index=j;session_.tuned=true;session_.settle_tick=chTimeNow();
+        session_.capture.slice=slice;session_.capture.center=center;session_.capture.rate=rate;
+        session_.capture.index=j;session_.tuned=true;session_.capture.settle_tick=chTimeNow();
     }
     // Re-read applied model state at both ends of the finite transaction.
     // The pre-dispatch and post-retirement checks are intentionally separate.
     __attribute__((noipa)) bool tuned_context_matches()const{
-        const auto& e=rx_entry(session_.tuned_index);
+        const auto& e=rx_entry(session_.capture.index);
         auto& rx=portapack::receiver_model;
-        const auto g=applied_gain(session_.tuned_index);
-        return rfctl::matches(rx,session_.tuned_center,session_.tuned_rate,{g.lna,g.vga,e.amp});
+        const auto g=applied_gain(session_.capture.index);
+        return rfctl::matches(rx,session_.capture.center,session_.capture.rate,{g.lna,g.vga,e.amp});
     }
     bool ready_capture()const{return mb::done_hint(shared_memory.bb_data.data);}
     __attribute__((noipa)) void queue_next(){
@@ -371,14 +378,14 @@ private:
         if(!session_.running||controller_.pending())return;
         const uint32_t started=chTimeNow();
         if(!image_idle()){fail_live();return;}
-        if(session_.tuned&&!rx_enabled(session_.tuned_index))session_.tuned=false;
+        if(session_.tuned&&!rx_enabled(session_.capture.index))session_.tuned=false;
         if(!session_.tuned){prime_next();if(!session_.running)return;}
         if(!session_.tuned){stop_live();return;}
-        const auto& e=rx_entry(session_.tuned_index);
+        const auto& e=rx_entry(session_.capture.index);
         const auto& s=e.settings;
         if(!tuned_context_matches()||!clock_now(timing_.capture_begin)){fail_live();return;}
-        const auto delay=rc::settle_remaining(chTimeNow(),session_.settle_tick,MS2ST(e.settle_ms));
-        if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.tuned_slice.start,session_.tuned_slice.stop},
+        const auto delay=rc::settle_remaining(chTimeNow(),session_.capture.settle_tick,MS2ST(e.settle_ms));
+        if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
                                     session_.owned,uint16_t(delay))){fail_live();return;}
         timing_.issue_end_tick=chTimeNow();
         if(!controller_.pending()){fail_live();return;}
@@ -392,8 +399,9 @@ private:
         if(!image_idle())return false;
         uint64_t now;
         if(!clock_now(now)){fail_live();return false;}
-        const size_t j=session_.tuned_index;const auto& e=rx_entry(j);auto& state=rx_state(j);
-        const auto& s=e.settings;const auto slice=session_.tuned_slice;const auto rate=session_.tuned_rate;
+        const auto& capture=session_.capture;
+        const size_t j=capture.index;const auto& e=rx_entry(j);auto& state=rx_state(j);
+        const auto& s=e.settings;const auto& slice=capture.slice;const auto rate=capture.rate;
         // Snapshot the retired request before collect may emit a tone ACK.
         uint16_t measured_rails=0;
         rd::Stats discarded{};
@@ -619,7 +627,7 @@ private:
             if(on==runtime_[j].range.automatic)return;
             if(!drain_capture(true)){fail_live();return;}
             runtime_[j].range.mode(on);clear_channel(j);
-            if(session_.owned){reset_pending_|=uint8_t(1u<<j);if(session_.tuned_index==j)session_.tuned=false;}
+            if(session_.owned){reset_pending_|=uint8_t(1u<<j);if(session_.capture.index==j)session_.tuned=false;}
             refresh();queue_next();return;
         }
         if(active_.revision==UINT64_MAX)return;

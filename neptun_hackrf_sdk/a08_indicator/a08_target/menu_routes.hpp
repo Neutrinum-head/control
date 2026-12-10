@@ -52,6 +52,48 @@ inline unsigned channel_step(unsigned v,unsigned count,bool previous){
 }
 constexpr unsigned field(uint8_t code){return code&127u;}
 constexpr bool editable(uint8_t code){return (code&edit_bit)!=0;}
+// Compact, pointer-free dispatch shared by drawing and action admission.
+// Existing route bytes remain the sole authority for edit permission.
+enum class Kind:uint8_t {Blank,RF,General,Identity,Overview,Scale,Tone,Sound,Diagnostic,Cal,Timing,Info};
+struct Field {uint8_t code;Kind kind;};
+static_assert(sizeof(Field)==2,"compact field descriptor");
+constexpr Field describe_code(bool settings,unsigned page,uint8_t code){
+    const unsigned n=field(code);
+    return {code,n==blank?Kind::Blank:
+        page==7?Kind::Overview:page==6?Kind::Identity:
+        settings&&page==5?Kind::Cal:
+        page==9?Kind::Timing:
+        n<=5||n==10?Kind::RF:
+        settings&&page<2?Kind::General:
+        n>=12&&n<=15?Kind::Scale:n==16?Kind::Tone:n==17?Kind::Sound:
+        n>=18&&n<=26?Kind::Diagnostic:Kind::Info};
+}
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline Field describe(bool settings,unsigned page,unsigned row){
+    if(page>9||row>5)return {blank,Kind::Blank};
+    return describe_code(settings,page,rows[page==0&&!settings?10:page][row]);
+}
+constexpr bool available(bool general,Field d,unsigned row,unsigned index,unsigned count){
+    return general||(d.kind==Kind::Overview?row<count:index<count);
+}
+constexpr uint8_t dirty_rows(Field d,unsigned row){
+    return row>=6?0:d.kind==Kind::Scale?uint8_t(3u<<(row&~1u)):uint8_t(1u<<row);
+}
+// Exact bounded integer adjustment, including extreme encoder deltas.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline int bounded(int v,int delta,int lo,int hi){
+    if(delta>hi-lo)delta=hi-lo;
+    if(delta<lo-hi)delta=lo-hi;
+    // v is either a validated scalar or an explicitly checked conversion.
+    // Saturate addition at INT limits without evaluating signed overflow.
+    if(delta>0&&v>INT32_MAX-delta)return hi;
+    if(delta<0&&v<INT32_MIN-delta)return lo;
+    const int n=v+delta;return n<lo?lo:n>hi?hi:n;
+}
 // Page sequence unchanged, including recovery to first page.
 constexpr unsigned next(bool settings,unsigned page){
     return settings?(page==0?1:page==1?8:page==8?3:page==3?4:page==4?9:page==9?5:0):

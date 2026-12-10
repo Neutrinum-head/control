@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "settings_validation.hpp"
+#include "menu_routes.hpp"
 #include "../a08_4c_f1/compact_numeric.hpp"
 namespace neptun_indicator::scale_calibration {
 namespace pv=neptun_indicator::presentation;
@@ -23,6 +24,36 @@ __attribute__((noipa))
 #endif
 inline bool apply_base(Scale& s,int16_t code){
     return bounds(s,std::max<double>(-120,0.1*code+1),std::min<double>(0,high(s)));
+}
+// UI boundary only: preserve the legacy binary64 value and exact
+// half-away rounding, but do all encoder stepping and limiting in int.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool edit_endpoint(Scale& s,bool upper,int delta){
+    const double lo=s.low,hi=high(s);
+    const double rounded=std::round(upper?hi:lo);
+    if(!std::isfinite(rounded)||rounded<double(INT32_MIN)||rounded>double(INT32_MAX))return false;
+    const int next=menu_routes::bounded(int(rounded),delta,upper?-119:-120,upper?3:2);
+    return upper?bounds(s,lo,next):bounds(s,next,hi);
+}
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool edit_squelch(double& value,int delta){
+    // The stored value may be fractional in an old profile. Truncation of
+    // value/5 is intentional and must not be replaced by rounding.
+    const double q=value/5;
+    if(!std::isfinite(q)||q<=double(INT32_MIN)-1.0||q>=double(INT32_MAX)+1.0)return false;
+    value=5*menu_routes::bounded(int(q),delta,-24,0);return true;
+}
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool display_db10(double value,bool rounded,int16_t& out){
+    const double q=rounded?std::round(10*value):10*value;
+    if(!std::isfinite(q)||q<=double(INT16_MIN)-1.0||q>=double(INT16_MAX)+1.0)return false;
+    out=int16_t(q);return true;
 }
 // Explicitly accepted only after user-confirmed terminated run. Max of
 // consecutive observed blocks, not a claimed universal receiver noise floor.

@@ -55,12 +55,15 @@ inline __attribute__((noipa)) Entry::Entry():Entry(entry_defaults()) {}
 template<size_t N> class EntryBanks {
     static_assert(N>0&&N<=std::numeric_limits<size_t>::max()/2/sizeof(Entry),"entry banks extent");
 public:
+    // User-provided constructor prevents a redundant outer zero pass.
+    // Each Entry still executes its complete default initialization.
+    EntryBanks(){}
     Entry* active(){return values_;}
     Entry* draft(){return values_+N;}
     const Entry* active()const{return values_;}
     const Entry* draft()const{return values_+N;}
 private:
-    Entry values_[2*N]{};
+    Entry values_[2*N];
 };
 // One forward assignment loop; the caller retains all validation.
 NEPTUN_EDIT_SHARED inline void copy_entries(Entry* dst,const Entry* src,size_t count){
@@ -98,7 +101,9 @@ NEPTUN_EDIT_SHARED inline bool valid(const Profile& p,neptun_core::Hz lo,neptun_
 enum class Result:uint8_t { Ok, Invalid, Busy, Conflict, Capacity, NoDraft, Running, Exhausted };
 class Editor {
 public:
-    Editor()=default;
+    // All members below have explicit default initializers; do not
+    // value-zero the entire object a second time before constructing them.
+    Editor(){}
     Editor(const Editor&)=delete;
     Editor& operator=(const Editor&)=delete;
     NEPTUN_EDIT_SHARED Result begin(const Profile& active,Entry* storage,size_t capacity,neptun_core::Hz lo,neptun_core::Hz hi){
