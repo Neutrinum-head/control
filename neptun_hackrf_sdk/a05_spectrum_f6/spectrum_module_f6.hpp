@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <limits>
+#include "micro_kernels.hpp"
 
 namespace neptun_module {
 // Exact coordinates for the existing power-of-two FFT sizes.
@@ -67,6 +68,7 @@ public:
     Frequency bin(const Tile& t,unsigned k) const{
         const int64_t d=int64_t(k)-int64_t(fft_/2);
         if(step_>=0)return t.center_hz*units+d*step_;
+        if(k<fft_)return t.center_hz*units+neptun_mk::hybrid_offset32(int32_t(d),uint32_t(-step_));
         const int64_t v=d*(-step_);
         return t.center_hz*units+(v<0?-((-v+8)>>4):(v+8)>>4);
     }

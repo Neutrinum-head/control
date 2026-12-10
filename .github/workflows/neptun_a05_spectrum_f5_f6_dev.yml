@@ -974,7 +974,21 @@ jobs:
           assert "r.narrow_shift=uint8_t(live_shift());" in m
           n=Path("neptun_hackrf_sdk/a05_spectrum_f6/narrow_rx_target.hpp").read_text()
           a=Path("neptun_hackrf_sdk/a05_spectrum_f6/narrow_capture.hpp").read_text()
-          assert all(x in n for x in ["channel.set_handlers(on_tc,on_error)", "continuity.claim(s,ticket)", "continuity.commit_copy(snapshot(),ticket)", "cfg|=1u<<18", "cfg&(1u<<17)", "if((cfg&enable_active_mask)==1u)channel.disable()", "const bool safe=dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&disable_asserted()", "spec_an::dsp::bit_reverse,neptun_target::fft_qualified"])
+          assert all(x in n for x in ["channel.set_handlers(on_tc,on_error)", "continuity.claim(s,ticket)", "continuity.commit_copy(snapshot(),ticket)", "halt_and_drain_locked()", "const bool safe=dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&disable_asserted()", "spec_an::dsp::bit_reverse,neptun_target::fft_qualified"])
+          # Same physical retirement assertions now check the shared owner routine.
+          def shared_drain_ok(src):
+              tokens=["sgpio.streaming_disable();","LPC_SGPIO->CTRL_ENABLE = 0;","cfg|=1u<<18","cfg&(1u<<17)","MS2ST(20)","if((cfg&enable_active_mask)==1u)channel.disable()"]
+              start=src.find("static void halt_and_drain_locked(){")
+              end=src.find("static CaptureStatus capture_end()",start)
+              if start<0 or end<0:return False
+              part=src[start:end]
+              idx=[part.find(t) for t in tokens]
+              return min(idx)>=0 and idx==sorted(idx) and "chSysUnlock();" in part and "chSysLock();" in part
+          assert shared_drain_ok(rx)
+          assert "chSysLock();\n    halt_and_drain_locked();" in rx
+          assert "stopping=true;\n    halt_and_drain_locked();" in n
+          for token in ("cfg|=1u<<18","cfg&(1u<<17)","MS2ST(20)","if((cfg&enable_active_mask)==1u)channel.disable()"):
+              assert not shared_drain_ok(rx.replace(token,""))
           assert a.index("const auto retired=rx.retire();")<a.index("if(retired==RxStatus::OwnershipFault||!rx.quiet())")<a.index("bridge.finish_frame(")
           print("F6 PHYSICAL RX AND CSV ONLY / LAB PRODUCER ABSENT; FINITE WIDE + GUARDED NARROW RING GATE PASS (12 negative fixtures)")
           PY

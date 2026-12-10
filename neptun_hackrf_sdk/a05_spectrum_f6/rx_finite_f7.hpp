@@ -118,6 +118,23 @@ static CaptureStatus capture_begin() {
     return CaptureStatus::Complete; // armed, not yet valid data
 }
 
+// Shared hardware retirement. Entry and exit both hold the system lock.
+// The only unlocked interval is the unchanged bounded ACTIVE/FIFO drain.
+// The ring sets its stopping flag before calling; finite capture does not
+// need that flag. The caller still validates its own status and quiet proof.
+__attribute__((noinline)) static void halt_and_drain_locked(){
+    sgpio.streaming_disable();
+    LPC_SGPIO->CTRL_ENABLE = 0;
+    auto& cfg=LPC_GPDMA->CH[portapack::sgpio_gpdma_channel_number].CONFIG;
+    if(cfg&1u)cfg|=1u<<18;
+    asm volatile("dsb" ::: "memory");
+    chSysUnlock();
+    const auto start=chTimeNow();
+    while((cfg&(1u<<17))&&chTimeNow()-start<MS2ST(20))chThdSleepMilliseconds(1);
+    chSysLock();
+    if((cfg&enable_active_mask)==1u)channel.disable();
+    asm volatile("dsb" ::: "memory");
+}
 static CaptureStatus capture_end() {
     if (!capture_pending_flag) {
         ownership_fault = true;fault_reason=1;
@@ -129,22 +146,7 @@ static CaptureStatus capture_end() {
         chThdSleepMilliseconds(1);
 
     chSysLock();
-    sgpio.streaming_disable();
-    // Stop requests first. DDI0196G: HALT, wait for ACTIVE/FIFO empty,
-    // only then clear E. Disabling an active channel is not a drain.
-    LPC_SGPIO->CTRL_ENABLE = 0;
-    auto& dma_config = LPC_GPDMA->CH[portapack::sgpio_gpdma_channel_number].CONFIG;
-    if (dma_config & 1u) dma_config |= 1u << 18;
-    asm volatile("dsb" ::: "memory");
-    chSysUnlock();
-
-    const auto stop = chTimeNow();
-    while ((dma_config & (1u << 17)) && chTimeNow() - stop < MS2ST(20))
-        chThdSleepMilliseconds(1);
-
-    chSysLock();
-    if ((dma_config & enable_active_mask) == 1u) channel.disable();
-    asm volatile("dsb" ::: "memory");
+    halt_and_drain_locked();
     const bool failed = error_irq || (LPC_GPDMA->INTERRSTAT & channel_mask);
     const bool done = complete_irq;
     const bool quiet = dma_inactive() && LPC_SGPIO->CTRL_ENABLE == 0 && disable_asserted();

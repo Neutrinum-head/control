@@ -173,10 +173,20 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
     const int64_t center_hz=neptun_config::center(c);
     const uint32_t span_hz=(c.stop_khz-c.start_khz)*1000u;
     for(unsigned i=start;i<end;++i){
-        const int32_t offset=neptun_config::bin_offset(c,i);
-        const int32_t relative=int32_t(span_hz/2u)+offset;
-        Line l;l.field32(i);l.field(ds?neptun_config::measured_bin_hz(c,i,ds):center_hz+offset);
-        l.power(bins[i]);l.ch(',');l.field32(ds?unsigned(neptun_config::measured_bin_included(c,i,ds)):unsigned(relative>=0&&uint32_t(relative)<span_hz));
+        int64_t hz;bool included;
+        if(ds){
+            const int32_t u=neptun_mk::hybrid_offset32(int32_t(i)-int32_t(n/2),neptun_config::step_units16(c.fft_shift,ds));
+            const int64_t f=center_hz*2048+u;
+            hz=f<0?-((-f+1024)>>11):(f+1024)>>11;
+            const int32_t mid=int32_t(span_hz*1024u),rel=mid+u;
+            included=rel>=0&&rel<mid*2;
+        }else{
+            const int32_t offset=neptun_config::bin_offset(c,i);
+            const int32_t relative=int32_t(span_hz/2u)+offset;
+            hz=center_hz+offset;included=relative>=0&&uint32_t(relative)<span_hz;
+        }
+        Line l;l.field32(i);l.field(hz);
+        l.power(bins[i]);l.ch(',');l.field32(unsigned(included));
         if(!write_bin_line(sink,l,bins[i]))return false;
     }
     return end!=n||kv(sink,"END",n);

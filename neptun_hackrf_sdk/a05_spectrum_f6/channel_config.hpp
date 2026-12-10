@@ -82,7 +82,11 @@ inline uint32_t step_units16(unsigned fft_shift,unsigned s){
     return (hybrid_rx_rate<<7u)>>(fft_shift+s);
 }
 inline int64_t hybrid_offset_units(const Channel& c,unsigned k,unsigned s){
-    const int64_t v=(int64_t(k)-int64_t(fft_size(c)/2u))*step_units16(c.fft_shift,s);
+    const unsigned n=fft_size(c);
+    const uint32_t q=step_units16(c.fft_shift,s);
+    if(k<n&&c.fft_shift<=3&&s>=1&&s<=9)
+        return neptun_mk::hybrid_offset32(int32_t(k)-int32_t(n/2),q);
+    const int64_t v=(int64_t(k)-int64_t(n/2))*q;
     return v<0?-((-v+8)>>4):(v+8)>>4;
 }
 inline uint32_t deadline_ms(const Channel& c,unsigned s){
@@ -134,8 +138,16 @@ __attribute__((noipa)) inline bool bin_included(const Channel& c,unsigned k){
 }
 inline bool measured_bin_included(const Channel& c,unsigned k,unsigned s){
     if(!s)return bin_included(c,k);
-    const int64_t rel=int64_t(c.stop_khz-c.start_khz)*1024000+hybrid_offset_units(c,k,s);
-    return k<fft_size(c)&&rel>=0&&rel<int64_t(c.stop_khz-c.start_khz)*2048000;
+    if(k>=fft_size(c))return false;
+    const uint32_t span=c.stop_khz-c.start_khz;
+    const auto offset=hybrid_offset_units(c,k,s);
+    if(span<=625u&&s>=1&&s<=9&&c.fft_shift<=3){
+        const int32_t mid=int32_t(span*1024000u);
+        const int32_t rel=mid+int32_t(offset);
+        return rel>=0&&rel<mid*2;
+    }
+    const int64_t rel=int64_t(span)*1024000+offset;
+    return rel>=0&&rel<int64_t(span)*2048000;
 }
 inline int64_t measured_bin_hz(const Channel& c,unsigned k,unsigned s){
     if(!s)return bin_hz(c,k);

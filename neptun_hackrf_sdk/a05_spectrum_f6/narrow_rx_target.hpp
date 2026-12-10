@@ -76,17 +76,7 @@ static RxStatus retire(){
     if(!armed){ownership_fault=true;fault_reason=1;clock_stop();return RxStatus::OwnershipFault;}
     chSysLock();
     stopping=true;
-    sgpio.streaming_disable();
-    LPC_SGPIO->CTRL_ENABLE=0;
-    auto& cfg=LPC_GPDMA->CH[portapack::sgpio_gpdma_channel_number].CONFIG;
-    if(cfg&1u)cfg|=1u<<18;
-    asm volatile("dsb" ::: "memory");
-    chSysUnlock();
-    const auto start=chTimeNow();
-    while((cfg&(1u<<17))&&chTimeNow()-start<MS2ST(20))chThdSleepMilliseconds(1);
-    chSysLock();
-    if((cfg&enable_active_mask)==1u)channel.disable();
-    asm volatile("dsb" ::: "memory");
+    halt_and_drain_locked();
     const bool err=dma_failed||(LPC_GPDMA->INTERRSTAT&channel_mask);
     bool repaired=false;
     if(!ownership_fault&&dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&!disable_asserted())

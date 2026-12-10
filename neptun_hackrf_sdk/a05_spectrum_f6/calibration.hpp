@@ -42,14 +42,16 @@ inline bool near_reference(const neptun_config::Channel& c,const Diagnostic& d){
 inline unsigned select_peak(const neptun_config::Channel& c,const Reference& ref,const uint8_t* bins,unsigned n,unsigned s=0){
     unsigned best=n;uint8_t level=0;
     const bool tied=ref.enabled&&valid(ref,c);
-    const int32_t target=tied?int32_t((ref.khz-c.start_khz)*1000u):0;
+    const int64_t target=tied?neptun_mk::khz_hz(ref.khz):0;
+    int32_t distance=INT32_MAX;
     for(unsigned i=0;i<n;++i){
         const auto v=bins[i];
         if(!v||v<level||(v==level&&!tied)||!neptun_config::measured_bin_included(c,i,s))continue;
-        if(v==level){
-            const int32_t a=int32_t(neptun_config::measured_bin_hz(c,i,s)-neptun_mk::khz_hz(c.start_khz))-target;
-            const int32_t b=int32_t(neptun_config::measured_bin_hz(c,best,s)-neptun_mk::khz_hz(c.start_khz))-target;
-            if((a<0?-a:a)>=(b<0?-b:b))continue;
+        if(tied){
+            const int32_t a=int32_t(neptun_config::measured_bin_hz(c,i,s)-target);
+            const int32_t mag=a<0?-a:a;
+            if(v==level&&mag>=distance)continue;
+            distance=mag;
         }
         best=i;level=v;
     }
