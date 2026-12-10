@@ -20,6 +20,12 @@ def region_limit(image_bytes):
             "M4 image extent")
     return (65536-image_bytes-4-RESERVE)&~3
 
+def extended_link_applicable(image_bytes):
+    # The Pro diagnostic route is distinct from the stock 32 KiB route.
+    # Admission depends only on the measured physical budget, never the
+    # size of a previous M0 build. This does NOT certify the current M0.
+    return region_limit(image_bytes)>32768
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -170,8 +176,18 @@ def selftest():
         exact=region_limit(size)
         require(exact%4==0 and exact+size+4+RESERVE==65536,"exact region")
         require(exact+4+size+4+RESERVE>65536,"one-word overflow")
+        require(extended_link_applicable(size)==(exact>32768),"extended route applicability")
         geometry+=1
     require(region_limit(28560)==34924 and region_limit(28564)==34920,"F18 boundary")
+    require(extended_link_applicable(28560) and extended_link_applicable(28564),
+            "F18 is historical telemetry, not an admission gate")
+    require(region_limit(28588)==34896 and extended_link_applicable(28588),
+            "historical #613 physical link admission")
+    require(region_limit(30712)==32772 and extended_link_applicable(30712),
+            "one word above stock")
+    require(region_limit(30716)==32768 and not extended_link_applicable(30716) and
+            region_limit(30720)==32764 and not extended_link_applicable(30720),
+            "stock or smaller budget must not enter extended route")
     # An exactly filled physical budget may pass; a one-word larger image must fail.
     edge_limit=region_limit(len(image))
     edge=bytearray(edge_limit+len(image)+4)

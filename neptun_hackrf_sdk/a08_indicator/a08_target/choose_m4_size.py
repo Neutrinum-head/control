@@ -288,6 +288,16 @@ for suffix,extra in (
     ("compact_sqrt_split",("-DNEPTUN_A09_COMPACT_SQRT=1","-DNEPTUN_A09_SPLIT_PIPELINE=1"))):
     variants.append(("private_shared_lto_size_diag_"+suffix,size_flags,size_link,
                  audit+("-flto","-DNEPTUN_A09_DIAG_ONCE=1")+extra))
+# Retain the actual #615 winner and compare only compatible, existing
+# exact numerical kernels and source-local outlining. The combined
+# numerical branch is replayed against the unchanged HOST/UBSan oracle.
+# OUTLINE changes function boundaries, not the RF/DSP algorithm.
+for suffix,extra in (
+    ("compact_sqrt_exponent",("-DNEPTUN_A09_EXPONENT_BITS=1",)),
+    ("compact_sqrt_outline",("-DNEPTUN_A09_OUTLINE=1",)),
+    ("compact_sqrt_exponent_outline",("-DNEPTUN_A09_EXPONENT_BITS=1","-DNEPTUN_A09_OUTLINE=1"))):
+    variants.append(("private_shared_lto_size_diag_"+suffix,size_flags,size_link,
+                     audit+("-flto","-DNEPTUN_A09_DIAG_ONCE=1","-DNEPTUN_A09_COMPACT_SQRT=1")+extra))
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
 rows=[];best=None;baseline=None

@@ -65,6 +65,12 @@ jobs:
             g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_SQRT=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_bench_transaction.cpp" -o /tmp/a08_compact_sqrt
             /tmp/a08_compact_sqrt
           done
+          # Test the new combined exact numeric candidate before any
+          # ARM selection; retain all preceding independent oracles.
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_EXPONENT_BITS=1 -DNEPTUN_A09_COMPACT_SQRT=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_bench_transaction.cpp" -o /tmp/a08_exact_combined
+            /tmp/a08_exact_combined
+          done
           # Structural source variants retain the original exact tests.
           for src in "$r/a08_target/test_profile_setup_wire.cpp" "$r/a08_target/test_audio_ack.cpp" "$r/a08_target/test_bench_transaction.cpp"; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
@@ -172,7 +178,7 @@ jobs:
           set -euo pipefail
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_root.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_m4.py
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
+          docker run --rm --network none -e VERSION_STRING=n_261104 -e NEPTUN_M0_SIZE_SWEEP=1 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
       - name: PRO P0 independent NIN1 link and physical budget evidence
         run: |
@@ -232,17 +238,23 @@ jobs:
           assert len(image)==budget["m4_image_bytes"]
           assert hashlib.sha256(image).hexdigest()==budget["m4_sha256"]
           sys.path.insert(0,"neptun_hackrf_sdk/a08_indicator/a08_target")
-          from pro_p2_package import region_limit
+          from pro_p2_package import region_limit, extended_link_applicable
           limit=region_limit(len(image))
+          assert limit==budget["max_m0_with_reserve_bytes"], "P0/P1 physical budget mismatch"
           report={"status":"PRO_P1_NOT_RUN","m4_bytes":len(image),"m0_link_region_bytes":limit,
+                  "historical_f18_linked_m0_bytes":budget["historical_f18_linked_m0_bytes"],
+                  "historical_f18_fits":budget["historical_f18_linked_m0_bytes"]<=limit,
                   "scope":"PRALINE diagnostic ELF only; stock release gates unchanged",
                   "release_allowed":False}
           rp=ev/"pro_p1_extended_link.json"
           def save():
               rp.write_text(json.dumps(report,indent=2)+"\n")
               print(json.dumps(report,indent=2))
-          if limit<34924:
-              report["status"]="PRO_P1_INSUFFICIENT_BUDGET_FOR_F18"
+          # Historical F18 is retained in the report only. The actual
+          # linker must test today's candidate against the exact physical
+          # limit; all subsequent relocation/reserve/ABI gates are unchanged.
+          if not extended_link_applicable(len(image)):
+              report["status"]="PRO_P1_EXTENDED_NOT_APPLICABLE"
               save()
               sys.exit(0)
           assert 32768<limit<65536 and limit%4==0

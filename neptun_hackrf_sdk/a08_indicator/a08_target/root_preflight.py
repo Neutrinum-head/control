@@ -19,7 +19,12 @@ def choose_m0(root,rows,row,args):
         return inside,outside,imports,raw,bound
     variants=[(),("-fno-inline-functions",),("-fno-inline-small-functions",),
         ("-fno-inline-functions","-fno-inline-small-functions"),
-        ("-fno-inline-functions","-fno-inline-small-functions","-fno-inline-functions-called-once")]
+        ("-fno-inline-functions","-fno-inline-small-functions","-fno-inline-functions-called-once"),
+        # SPECTRUM F10b..g measured no-dom and scoped alignment candidates.
+        # They are independent trials here, not inherited winning flags.
+        ("-fno-tree-dominator-opts",),("-fno-tree-sra",),
+        ("-fno-tree-pre",),("-fno-reorder-blocks",),("-fno-tree-tail-merge",),
+        ("-falign-functions=2",),("-fno-tree-dominator-opts","-falign-functions=2")]
     reports=[];best=None;baseline=None
     for i,flags in enumerate(variants):
         obj=ev/("m0_size_trial_%d.o"%i)
@@ -35,7 +40,8 @@ def choose_m0(root,rows,row,args):
         inv=inventory(obj)
         if i==0: baseline=inv
         assert baseline is not None
-        rec.update(raw=inv[3],alignment_upper_bound=inv[4],
+        rec.update(object_sha256=hashlib.sha256(obj.read_bytes()).hexdigest(),
+                   raw=inv[3],alignment_upper_bound=inv[4],
                    outside_changed=sorted(k for k in set(inv[1])|set(baseline[1]) if inv[1].get(k)!=baseline[1].get(k)),
                    added_imports=sorted(inv[2]-baseline[2]))
         rec["eligible"]=not rec["outside_changed"] and not rec["added_imports"]
@@ -63,7 +69,12 @@ def choose_m0(root,rows,row,args):
         stripped=[x for x in new_args if x not in flags]
         assert stripped==args and all(new_args.count(f)==1 for f in flags),"unexpected M0 command change"
         row,args=new,new_args
-    (ev/"m0_size_trials.json").write_text(json.dumps({"trials":reports,"selected_flags":flags,"raw":selected[3],"alignment_upper_bound":selected[4]},indent=2)+"\n")
+    chosen=next(r for r in reports if tuple(r["flags"])==flags)
+    assert chosen["eligible"]
+    (ev/"m0_size_trials.json").write_text(json.dumps({"trials":reports,"selected_flags":flags,
+        "selected_trial_sha256":chosen["object_sha256"],"raw":selected[3],
+        "alignment_upper_bound":selected[4],
+        "scope":"object footprint heuristic; registered and linked object gates remain mandatory"},indent=2)+"\n")
     print("A08_M0_SIZE_SELECTED",json.dumps({"flags":flags,"raw":selected[3],"alignment_upper_bound":selected[4]}))
     return row,args,selected,inventory
 
