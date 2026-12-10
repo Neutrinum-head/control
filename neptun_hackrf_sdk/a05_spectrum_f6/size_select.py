@@ -66,23 +66,6 @@ VARIANTS=(
         )),
 )
 
-# Candidates only; existing placement/import eligibility and final gates decide.
-# Local M0 compiler flags, no global toolchain or optimization changes.
-F11_BASE=("-fno-tree-dominator-opts","-DNEPTUN_F10E_COPY_CODEC",
-    "-DNEPTUN_F10E_IPA_UI","-DNEPTUN_F10E_IPA_STORAGE",
-    "-DNEPTUN_F10E_IPA_MATH","-DNEPTUN_F10F_DIRTY_OUTLINE")
-VARIANTS+=tuple(("f11_"+name,F11_BASE+flags) for name,flags in (
-    ("outline_once",("-fno-inline-functions-called-once",)),
-    ("outline_small",("-fno-inline-small-functions",)),
-    ("outline_both",("-fno-inline-functions-called-once","-fno-inline-small-functions")),
-    ("no_sra",("-fno-tree-sra",)),
-    ("no_pre",("-fno-tree-pre",)),
-    ("no_guess",("-fno-guess-branch-probability",)),
-    ("no_reorder",("-fno-reorder-blocks",)),
-    ("no_tail",("-fno-tree-tail-merge",)),
-    ("no_switch",("-fno-tree-switch-conversion",)),
-    ("outline_pre",("-fno-inline-functions-called-once","-fno-tree-pre")),
-))
 def probes():
     row,args,cwd,src,_=command(pathlib.Path("/havoc"))
     if "-Os" not in args: raise RuntimeError("expected pinned -Os")

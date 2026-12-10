@@ -6,6 +6,7 @@
 #pragma once
 #include "narrow_plan.hpp"
 #include "simd_halfband19.hpp"
+#include "power_finish.hpp"
 namespace neptun_f11 {
 template<class Backend,class Workspace> class NarrowFftBridge {
     Collector<Backend> collector_;
@@ -46,13 +47,8 @@ public:
     // same epoch and no rejected raw blocks; this is not a stop operation.
     template<class FFT,class Quantize> bool finish_frame(uint32_t epoch,bool retired,FFT fft,Quantize quantize,uint8_t* out,unsigned count){
         if(!frame_ready()||epoch!=epoch_||!retired||!out||count<plan_.fft){invalidate();return false;}
-        fft(ws_);const unsigned n=plan_.fft,mask=n-1;const float inv=1.0f/float(avg_);
-        for(unsigned k=0;k<n;++k){
-            const auto v=ws_.work[(k+n/2)&mask];
-            const float re=v.re*ws_.scale,im=v.im*ws_.scale,p=re*re+im*im;
-            const float sum=done_?ws_.power[k]+p:p;
-            if(done_+1==avg_)out[k]=quantize(sum*inv);else ws_.power[k]=sum;
-        }
+        fft(ws_);neptun_power::NoProgress progress;
+        neptun_power::accumulate(ws_,plan_.fft,done_,avg_,quantize,out,progress);
         frame_=false;++done_;
         if(done_==avg_){active_=false;ready_=true;}
         return true;

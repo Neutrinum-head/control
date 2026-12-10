@@ -280,6 +280,27 @@ public:
         last_top_=top;last_x_=x;last_h_=h;last_depth_=depth;render_valid_=true;
     }
 #endif
+    __attribute__((noipa)) void draw_marker_details(const HeaderPaint& hp,int oy,const neptun_module::Peak& first,const neptun_module::Peak& second,bool have_first,bool have_second){
+        unsigned detail_y=oy+64;
+        if((markers_.mode&6)==6){
+            neptun_core::Delta delta{};
+            if(have_first&&have_second&&neptun_core::delta_marker(first,second,delta)){
+                neptun_export::Line l;
+                const bool neg=delta.frequency<0;
+                const uint64_t mag=uint64_t(neg?-delta.frequency:delta.frequency);
+                l.str("D ");neptun_a05::grouped_delta(l,neg?-int64_t((mag+1024u)>>11u):int64_t((mag+1024u)>>11u));l.ch(' ');
+                l.s64(delta.level_db);l.str("dB");
+                if(!delta.same_generation)l.ch('*');
+                if(!first.sample.level||first.sample.level==80||!second.sample.level||second.sample.level==80)l.ch('~');
+                cached_line(hp,6,detail_y,std::string_view{l.data,l.len});
+            }else cached_line(hp,6,detail_y,"DELTA NO DATA");
+            detail_y+=16;
+        }
+        if((markers_.mode&24)==24){
+            neptun_export::Line l;l.str("H1 ");l.s64(markers_.level);l.str(" H2 ");l.s64(markers_.level2);l.str(" D ");l.s64(int(markers_.level2)-markers_.level);l.str("dB");
+            cached_line(hp,7,detail_y,std::string_view{l.data,l.len});
+        }
+    }
     void paint_live(Painter& p,const Rect& r){
         const int ox=r.left(),oy=r.top();
         const bool rx_fault=neptun_a05::rx_fault_message(render_.messages[0]);
@@ -337,25 +358,7 @@ public:
         const unsigned horizontal2=(markers_.mode&16)?neptun_a05::plot_y(unsigned(80+markers_.level2),depth,unsigned(h)):neptun_a05::no_row;
         const char* status=render_.messages[1][0]?render_.messages[1]:render_.messages[0][0]&&!rx_fault?render_.messages[0]:nullptr;
         cached_line(hp,4,oy+48,local_view(status?status:render_.messages[2][0]?render_.messages[2]:"SWT -- RATE --"),!rx_fault&&!status);
-        unsigned detail_y=oy+64;
-        if((markers_.mode&6)==6){
-            neptun_core::Delta delta{};
-            if(have_first&&have_second&&neptun_core::delta_marker(first,second,delta)){
-                neptun_export::Line l;
-                const bool neg=delta.frequency<0;
-                const uint64_t mag=uint64_t(neg?-delta.frequency:delta.frequency);
-                l.str("D ");neptun_a05::grouped_delta(l,neg?-int64_t((mag+1024u)>>11u):int64_t((mag+1024u)>>11u));l.ch(' ');
-                l.s64(delta.level_db);l.str("dB");
-                if(!delta.same_generation)l.ch('*');
-                if(!first.sample.level||first.sample.level==80||!second.sample.level||second.sample.level==80)l.ch('~');
-                cached_line(hp,6,detail_y,std::string_view{l.data,l.len});
-            }else cached_line(hp,6,detail_y,"DELTA NO DATA");
-            detail_y+=16;
-        }
-        if((markers_.mode&24)==24){
-            neptun_export::Line l;l.str("H1 ");l.s64(markers_.level);l.str(" H2 ");l.s64(markers_.level2);l.str(" D ");l.s64(int(markers_.level2)-markers_.level);l.str("dB");
-            cached_line(hp,7,detail_y,std::string_view{l.data,l.len});
-        }
+        draw_marker_details(hp,oy,first,second,have_first,have_second);
         const bool dense=ds?uint64_t(channel_.stop_khz-channel_.start_khz)*2048000u>=uint64_t(step)*live_width:neptun_mk::dense_span(channel_.stop_khz-channel_.start_khz,rate,channel_.fft_shift);
         neptun_a05::raster_columns(render_.columns,render_.next_runs,depth,unsigned(h),step,dense);
         if(full&&ref_trace_)neptun_a05::saved_runs(*ref_trace_,render_.ref_runs,depth,unsigned(h));
@@ -465,6 +468,7 @@ private:
     uint8_t saved_lna_{0},saved_vga_{0};
     bool saved_amp_{false};
     void capture_live();
+    bool finish_narrow_ui(uint32_t received);
     void finish_live();
     void continue_capture();
     void captured_early();
@@ -924,6 +928,30 @@ void M4LabView::captured_early(){
     pretuned_at_=chTimeNow();pretuned_=true;
     // Do not write the grant/profile overlay during the active request.
 }
+__attribute__((noipa)) bool M4LabView::finish_narrow_ui(uint32_t received){
+            if(cal_auto_){
+                disable_live_radio();state_=LabState::Stopped;
+                setup_=true;setup_grid.reset();setup_cursor_.select(11);
+                setup_return();add_cal_point();return false;
+            }
+            set_status("");
+            // Publish a fresh display result at 4 Hz; strict export remains independent.
+            if(reference_.enabled&&received-cal_note_tick_>=MS2ST(250)){
+                cal_note_tick_=received;int dbm10=0;
+                const auto quality=calibration_.estimate10(channel_,captured_diag_,dbm10,true);
+                if(quality){
+                    char line[]="CAL -000.0 dBm~";
+                    if(quality==1)line[14]=0;
+                    neptun_cal::format_dbm10(dbm10,line);set_note(line);
+                }else{
+                    const auto* why=cal_error(neptun_cal::reference_error(channel_,captured_diag_));
+                    set_note(why?why:calibration_.count==2&&calibration_.compatible(channel_,captured_diag_)?
+                        "CAL OUTSIDE RANGE":"REF MATCH / UNCAL");
+                }
+            }else if(!reference_.enabled)set_note("");
+            show_speed();
+    return true;
+}
 void M4LabView::finish_live(){
     if(!live_running_||!pending_)return;
     const auto received=chTimeNow();
@@ -984,27 +1012,7 @@ void M4LabView::finish_live(){
         if(wide){
             if(!record_open_){profile_.finish(plot.take_paint_ticks());show_speed();}
         }else{
-            if(cal_auto_){
-                disable_live_radio();state_=LabState::Stopped;
-                setup_=true;setup_grid.reset();setup_cursor_.select(11);
-                setup_return();add_cal_point();return;
-            }
-            set_status("");
-            // Publish a fresh display result at 4 Hz; strict export remains independent.
-            if(reference_.enabled&&received-cal_note_tick_>=MS2ST(250)){
-                cal_note_tick_=received;int dbm10=0;
-                const auto quality=calibration_.estimate10(channel_,captured_diag_,dbm10,true);
-                if(quality){
-                    char line[]="CAL -000.0 dBm~";
-                    if(quality==1)line[14]=0;
-                    neptun_cal::format_dbm10(dbm10,line);set_note(line);
-                }else{
-                    const auto* why=cal_error(neptun_cal::reference_error(channel_,captured_diag_));
-                    set_note(why?why:calibration_.count==2&&calibration_.compatible(channel_,captured_diag_)?
-                        "CAL OUTSIDE RANGE":"REF MATCH / UNCAL");
-                }
-            }else if(!reference_.enabled)set_note("");
-            show_speed();
+            if(!finish_narrow_ui(received))return;
         }
     }
     continue_capture();

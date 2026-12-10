@@ -10,14 +10,9 @@
 #endif
 #endif
 namespace neptun_mk {
-// Valid hybrid FFT: abs(d)<=N/2, N=256..2048, s=1..9,
-// q=320000000/(2^(fft_shift+s)). If q is divisible by 16,
-// abs(d)*(q/16)<=1,280,000,000. Otherwise q<=625000,
-// abs(d)*q<=640,000,000, including the rounding offset.
-// Same signed nearest rounding as the previous int64 expression.
-F10E_MATH_ATTR inline int32_t hybrid_offset32(int32_t d,uint32_t q){
-    if(!(q&15u))return d*int32_t(q>>4);
-    const int32_t v=d*int32_t(q);
+// Exact shared hybrid grid offset; the CI62 32-bit branch was not smaller.
+F10E_MATH_ATTR inline int64_t hybrid_coordinate(int64_t d,uint32_t q){
+    const int64_t v=d*q;
     return v<0?-((-v+8)>>4):(v+8)>>4;
 }
 // Exact kHz conversion: 125*k fits uint32 up to 34,359,738 kHz.

@@ -82,12 +82,7 @@ inline uint32_t step_units16(unsigned fft_shift,unsigned s){
     return (hybrid_rx_rate<<7u)>>(fft_shift+s);
 }
 inline int64_t hybrid_offset_units(const Channel& c,unsigned k,unsigned s){
-    const unsigned n=fft_size(c);
-    const uint32_t q=step_units16(c.fft_shift,s);
-    if(k<n&&c.fft_shift<=3&&s>=1&&s<=9)
-        return neptun_mk::hybrid_offset32(int32_t(k)-int32_t(n/2),q);
-    const int64_t v=(int64_t(k)-int64_t(n/2))*q;
-    return v<0?-((-v+8)>>4):(v+8)>>4;
+    return neptun_mk::hybrid_coordinate(int64_t(k)-int64_t(fft_size(c)/2u),step_units16(c.fft_shift,s));
 }
 inline uint32_t deadline_ms(const Channel& c,unsigned s){
     if(!s)return 3000u;
@@ -136,23 +131,27 @@ __attribute__((noipa)) inline bool bin_included(const Channel& c,unsigned k){
     const int32_t d=bin_relative(c,k);
     return k<fft_size(c)&&d>=0&&uint32_t(d)<(c.stop_khz-c.start_khz)*1000u;
 }
-inline bool measured_bin_included(const Channel& c,unsigned k,unsigned s){
-    if(!s)return bin_included(c,k);
-    if(k>=fft_size(c))return false;
-    const uint32_t span=c.stop_khz-c.start_khz;
-    const auto offset=hybrid_offset_units(c,k,s);
-    if(span<=625u&&s>=1&&s<=9&&c.fft_shift<=3){
-        const int32_t mid=int32_t(span*1024000u);
-        const int32_t rel=mid+int32_t(offset);
-        return rel>=0&&rel<mid*2;
+// One geometry result for CSV and CAL. Legacy rounding and half-open
+// inclusion are unchanged; hybrid uses exact sub-Hz coordinates.
+__attribute__((noipa)) inline int64_t measured_bin(const Channel& c,unsigned k,unsigned s,bool& inside){
+    if(!s){
+        const int32_t offset=bin_offset(c,k);
+        const int32_t rel=int32_t((c.stop_khz-c.start_khz)*500u)+offset;
+        inside=k<fft_size(c)&&rel>=0&&uint32_t(rel)<(c.stop_khz-c.start_khz)*1000u;
+        return center(c)+offset;
     }
-    const int64_t rel=int64_t(span)*1024000+offset;
-    return rel>=0&&rel<int64_t(span)*2048000;
+    const int64_t offset=hybrid_offset_units(c,k,s);
+    const int64_t half=int64_t(c.stop_khz-c.start_khz)*1024000;
+    const int64_t rel=half+offset;
+    inside=k<fft_size(c)&&rel>=0&&rel<2*half;
+    const int64_t f=center(c)*2048+offset;
+    return f<0?-((-f+1024)>>11):(f+1024)>>11;
+}
+inline bool measured_bin_included(const Channel& c,unsigned k,unsigned s){
+    bool inside;measured_bin(c,k,s,inside);return inside;
 }
 inline int64_t measured_bin_hz(const Channel& c,unsigned k,unsigned s){
-    if(!s)return bin_hz(c,k);
-    const int64_t f=center(c)*2048+hybrid_offset_units(c,k,s);
-    return f<0?-((-f+1024)>>11):(f+1024)>>11;
+    bool inside;return measured_bin(c,k,s,inside);
 }
 inline uint32_t bin_khz(const Channel& c,unsigned k){
     return c.start_khz+uint32_t((bin_relative(c,k)+500)/1000);

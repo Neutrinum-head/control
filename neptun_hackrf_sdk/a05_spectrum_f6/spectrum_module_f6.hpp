@@ -3,9 +3,6 @@
 #include <cstdint>
 #include <cstddef>
 #include <limits>
-// The same header is installed both at the application root and under
-// spectrum_module/ on M0/M4. Resolve the existing canonical helper, not
-// a duplicate copy, without expanding the compiler's global include paths.
 #if __has_include("micro_kernels.hpp")
 #include "micro_kernels.hpp"
 #else
@@ -75,9 +72,7 @@ public:
     Frequency bin(const Tile& t,unsigned k) const{
         const int64_t d=int64_t(k)-int64_t(fft_/2);
         if(step_>=0)return t.center_hz*units+d*step_;
-        if(k<fft_)return t.center_hz*units+neptun_mk::hybrid_offset32(int32_t(d),uint32_t(-step_));
-        const int64_t v=d*(-step_);
-        return t.center_hz*units+(v<0?-((-v+8)>>4):(v+8)>>4);
+        return t.center_hz*units+neptun_mk::hybrid_coordinate(d,uint32_t(-step_));
     }
     __attribute__((noipa)) bool tile(uint64_t i,Tile& t) const{
         if(i>=count_)return false;

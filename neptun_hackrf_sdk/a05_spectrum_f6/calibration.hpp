@@ -43,17 +43,18 @@ inline unsigned select_peak(const neptun_config::Channel& c,const Reference& ref
     unsigned best=n;uint8_t level=0;
     const bool tied=ref.enabled&&valid(ref,c);
     const int64_t target=tied?neptun_mk::khz_hz(ref.khz):0;
-    int32_t distance=INT32_MAX;
+    int64_t best_hz=0;
     for(unsigned i=0;i<n;++i){
         const auto v=bins[i];
-        if(!v||v<level||(v==level&&!tied)||!neptun_config::measured_bin_included(c,i,s))continue;
-        if(tied){
-            const int32_t a=int32_t(neptun_config::measured_bin_hz(c,i,s)-target);
-            const int32_t mag=a<0?-a:a;
-            if(v==level&&mag>=distance)continue;
-            distance=mag;
+        if(!v||v<level||(v==level&&!tied))continue;
+        bool inside;
+        const auto hz=neptun_config::measured_bin(c,i,s,inside);
+        if(!inside)continue;
+        if(v==level){
+            const int32_t a=int32_t(hz-target),b=int32_t(best_hz-target);
+            if((a<0?-a:a)>=(b<0?-b:b))continue;
         }
-        best=i;level=v;
+        best=i;level=v;best_hz=hz;
     }
     return best;
 }

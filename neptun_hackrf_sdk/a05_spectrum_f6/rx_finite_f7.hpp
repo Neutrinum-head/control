@@ -69,33 +69,44 @@ static inline bool dma_inactive() {
             enable_active_mask) == 0;
 }
 
+// Shared source and descriptor setup; mode-specific ownership and
+// terminal-count/continuity checks stay with each caller.
+__attribute__((noinline)) static bool init_disabled_source(){
+    if(!initialized){sgpio.init();initialized=true;}
+    return prepare_disabled_gate();
+}
+__attribute__((noinline)) static bool configure_disabled_source(){
+    sgpio.configure(baseband::Direction::Receive);
+    sgpio.streaming_disable();
+    asm volatile("dsb" ::: "memory");
+    return disable_asserted();
+}
+constexpr dma_hw::channel::Control rx_control{1024,0,0,2,2,0,1,0,1,0,0,0,1};
+__attribute__((noinline)) static void configure_dma_locked(
+        const dma_hw::channel::LLI& descriptor,dma_hw::TCHandler tc,dma_hw::ErrHandler err){
+    constexpr dma_hw::channel::Config config{0,0,0,dma_hw::FlowControl::PeripheralToMemory_DMAControl,1,1,0,0,0};
+    channel.configure(descriptor,config);
+    channel.set_handlers(tc,err);
+#if defined(PORTAPACK_BASEBAND_DMA_NO_SYNC)
+    LPC_GPDMA->SYNC |= 1u;
+#endif
+    asm volatile("dmb" ::: "memory");
+}
+__attribute__((noinline)) static void clear_dma_locked(){
+    channel.set_handlers(nullptr,nullptr);
+    channel.clear_interrupts();
+    asm volatile("dsb" ::: "memory");
+}
 static CaptureStatus capture_begin() {
     if (capture_pending_flag || ownership_fault || !dma_inactive()) {
         ownership_fault = true;fault_reason=1;
         return CaptureStatus::OwnershipFault;
     }
-    if (!initialized) {
-        sgpio.init();
-        initialized = true;
-    }
-    // Route and assert DISABLE before configure() enables any slice counters.
-    if (!prepare_disabled_gate()) return gate_fault();
-    // No artificial settling sleep. DISABLE readback/DSB remain mandatory.
-    // The two bounded DMA polling sleeps below serve a different purpose.
-    sgpio.configure(baseband::Direction::Receive);
-    sgpio.streaming_disable();
-    asm volatile("dsb" ::: "memory");
-    if (!disable_asserted()) return gate_fault();
+    if(!init_disabled_source()||!configure_disabled_source())return gate_fault();
 
     // The source/destination bus masters, widths and increment settings mirror
     // the stock RX descriptor. Unlike the stock ring, LLI=0 ends the transfer.
-    constexpr dma_hw::channel::Control control{
-        1024, 0, 0, 2, 2, 0, 1, 0, 1, 0, 0, 0, 1
-    };
-    constexpr dma_hw::channel::Config config{
-        0, 0, 0, dma_hw::FlowControl::PeripheralToMemory_DMAControl,
-        1, 1, 0, 0, 0
-    };
+    constexpr auto control=rx_control;
     const dma_hw::channel::LLI descriptor{
         reinterpret_cast<uint32_t>(&LPC_SGPIO->REG_SS[0]),
         reinterpret_cast<uint32_t>(samples), 0, control
@@ -104,12 +115,7 @@ static CaptureStatus capture_begin() {
     chSysLock();
     complete_irq = false;
     error_irq = false;
-    channel.configure(descriptor, config);
-    channel.set_handlers(tc_handler, err_handler);
-#if defined(PORTAPACK_BASEBAND_DMA_NO_SYNC)
-    LPC_GPDMA->SYNC |= 1u;
-#endif
-    asm volatile("dmb" ::: "memory");
+    configure_dma_locked(descriptor,tc_handler,err_handler);
     capture_pending_flag = true;
     capture_start_tick = chTimeNow();
     channel.enable();
@@ -150,9 +156,7 @@ static CaptureStatus capture_end() {
     const bool failed = error_irq || (LPC_GPDMA->INTERRSTAT & channel_mask);
     const bool done = complete_irq;
     const bool quiet = dma_inactive() && LPC_SGPIO->CTRL_ENABLE == 0 && disable_asserted();
-    channel.set_handlers(nullptr, nullptr);
-    channel.clear_interrupts();
-    asm volatile("dsb" ::: "memory");
+    clear_dma_locked();
     chSysUnlock();
 
     capture_pending_flag = false;

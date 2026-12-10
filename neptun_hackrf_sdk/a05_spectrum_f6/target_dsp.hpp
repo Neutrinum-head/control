@@ -3,6 +3,7 @@
 #include "measurement_core.hpp"
 #include "windowed_spectrum_f6.hpp"
 #include "spec_an_dsp.hpp" // pinned Mayhem, no new library
+#include "power_finish.hpp"
 // Pinned GCC 9.2.1/newlib hard-float ABI; this is the exact kernel
 // called by log10f in CI58. Do not change the shared public math library.
 #if defined(BASEBAND_neptun_memory) && defined(__NEWLIB__) && defined(__ARM_ARCH_7EM__) && defined(__ARM_PCS_VFP) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 9 && __GNUC_MINOR__ == 2
@@ -204,7 +205,8 @@ __attribute__((noinline)) inline void fft_qualified(Workspace& ws){
     }
 }
 struct NoPrefetch {bool operator()(unsigned)const{return true;}};
-struct NoProgress {void operator()()const{}};
+using NoProgress=neptun_power::NoProgress;
+struct TargetQuantizer {uint8_t operator()(float p)const{return quantize_target(p);}};
 struct NoAfterLoad {bool operator()(bool)const{return true;}};
 struct NoFinalLoad {bool operator()()const{return true;}};
 template<class Sample,class Native,class Recapture,class Before=NoPrefetch,class Progress=NoProgress,class AfterLoad=NoAfterLoad,class FinalLoad=NoFinalLoad>
@@ -225,9 +227,6 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
     }
     ws.prepare(n,r.window);
     // First block overwrites every accumulator; no separate zero-fill pass.
-    const float scale=ws.scale;
-    const float inv_blocks=1.0f/float(r.blocks); // valid AVG is a power of two
-    const unsigned mask=n-1;
     for(unsigned j=0;j<r.blocks;++j){
         if(separate&&j&&!recapture())return false;
         if(!before(j))return false;
@@ -236,17 +235,7 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
         if(!after_load(separate&&j+1<r.blocks))return false;
         if(j+1==r.blocks&&!final_load())return false;
         progress();fft_qualified(ws);progress();
-        // Fuse last power accumulation with quantization; preserve arithmetic
-        // order (scale each component before squaring) and exact FFT shift.
-        for(unsigned k=0;k<n;++k){
-            if(!(k&63u))progress();
-            const auto& v=ws.work[(k+n/2)&mask];
-            const float re=v.re*scale,im=v.im*scale;
-            const float p=re*re+im*im;
-            const float sum=j?ws.power[k]+p:p;
-            if(j+1==r.blocks)out[k]=quantize_target(sum*inv_blocks);
-            else ws.power[k]=sum;
-        }
+        neptun_power::accumulate(ws,n,j,r.blocks,TargetQuantizer{},out,progress);
     }
     return true;
 }

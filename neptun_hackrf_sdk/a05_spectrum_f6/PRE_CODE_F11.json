@@ -120,6 +120,14 @@
     {
       "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py",
       "reference": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/power_finish.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_power_finish.cpp",
+      "reference": null
     }
   ],
   "reviews": {

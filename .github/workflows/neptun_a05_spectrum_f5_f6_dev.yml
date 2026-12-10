@@ -677,6 +677,8 @@ jobs:
             /tmp/f6_csv_rpc | tee -a evidence/F6_csv_rpc.log
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_narrow_capture.cpp -o /tmp/f11_narrow
             /tmp/f11_narrow | tee -a evidence/F11_narrow_capture.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -ffp-contract=off neptun_hackrf_sdk/a05_spectrum_f6/test_power_finish.cpp -o /tmp/f11_power
+            /tmp/f11_power | tee -a evidence/F11_shared_power.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a05_spectrum_f6/test_f11_geometry.cpp -o /tmp/f11_geometry
             /tmp/f11_geometry | tee -a evidence/F11_geometry.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_native_number.cpp -o /tmp/f6_native_number
@@ -905,6 +907,14 @@ jobs:
         run: |
           set -euo pipefail
           readelf -sW mayhem/build/firmware/baseband/baseband_neptun_memory.elf > evidence/F6_M4_symbols.txt
+          nm -S -C --defined-only mayhem/build/firmware/baseband/baseband_neptun_memory.elf > evidence/F11_M4_symbols_demangled.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          lines=Path("evidence/F11_M4_symbols_demangled.txt").read_text().splitlines()
+          shared=[line for line in lines if "neptun_power::accumulate<" in line]
+          assert len(shared)==1 and "TargetQuantizer" in shared[0] and "NoProgress" in shared[0], shared
+          print("F11 SINGLE LINKED SHARED POWER ENGINE:",shared[0])
+          PY
           python3 - <<'PY'
           from pathlib import Path
           m=Path("neptun_hackrf_sdk/a05_spectrum_f6/main.cpp").read_text()
@@ -974,7 +984,7 @@ jobs:
           assert "r.narrow_shift=uint8_t(live_shift());" in m
           n=Path("neptun_hackrf_sdk/a05_spectrum_f6/narrow_rx_target.hpp").read_text()
           a=Path("neptun_hackrf_sdk/a05_spectrum_f6/narrow_capture.hpp").read_text()
-          assert all(x in n for x in ["channel.set_handlers(on_tc,on_error)", "continuity.claim(s,ticket)", "continuity.commit_copy(snapshot(),ticket)", "halt_and_drain_locked()", "const bool safe=dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&disable_asserted()", "spec_an::dsp::bit_reverse,neptun_target::fft_qualified"])
+          assert all(x in n for x in ["configure_dma_locked(lli[0],on_tc,on_error)", "continuity.claim(s,ticket)", "continuity.commit_copy(snapshot(),ticket)", "halt_and_drain_locked()", "const bool safe=dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&disable_asserted()", "spec_an::dsp::bit_reverse,neptun_target::fft_qualified"])
           # Same physical retirement assertions now check the shared owner routine.
           def shared_drain_ok(src):
               tokens=["sgpio.streaming_disable();","LPC_SGPIO->CTRL_ENABLE = 0;","cfg|=1u<<18","cfg&(1u<<17)","MS2ST(20)","if((cfg&enable_active_mask)==1u)channel.disable()"]
@@ -984,6 +994,14 @@ jobs:
               part=src[start:end]
               idx=[part.find(t) for t in tokens]
               return min(idx)>=0 and idx==sorted(idx) and "chSysUnlock();" in part and "chSysLock();" in part
+          # Verify the shared setup, both caller bindings and independent retire proofs.
+          assert all(x in rx for x in ("channel.configure(descriptor,config)", "channel.set_handlers(tc,err)", "channel.set_handlers(nullptr,nullptr)", "channel.clear_interrupts()", "configure_dma_locked(descriptor,tc_handler,err_handler)", "init_disabled_source()||!configure_disabled_source()", "clear_dma_locked();"))
+          assert all(x in n for x in ("init_disabled_source()", "configure_disabled_source()", "clear_dma_locked();"))
+          assert "neptun_target::TargetQuantizer{}" in n
+          d=Path("neptun_hackrf_sdk/a05_spectrum_f6/target_dsp.hpp").read_text()
+          bridge=Path("neptun_hackrf_sdk/a05_spectrum_f6/narrow_fft_bridge.hpp").read_text()
+          assert "neptun_power::accumulate(ws,n,j,r.blocks,TargetQuantizer{},out,progress);" in d
+          assert "neptun_power::accumulate(ws_,plan_.fft,done_,avg_,quantize,out,progress);" in bridge
           assert shared_drain_ok(rx)
           assert "chSysLock();\n    halt_and_drain_locked();" in rx
           assert "stopping=true;\n    halt_and_drain_locked();" in n
@@ -1090,7 +1108,7 @@ jobs:
           for n in measurement.hpp range_export.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
-          for n in rx_ring_f5_f4.hpp scan_session_f5_f3.hpp rx_stream_f5.hpp rx_finite_f7.hpp proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp channel_config.hpp plot_columns.hpp csv_view.hpp csv_wire.hpp csv_service.hpp narrow_plan.hpp compact_halfband.hpp simd_halfband19.hpp dma_continuity.hpp narrow_fft_bridge.hpp narrow_capture.hpp narrow_rx_target.hpp; do
+          for n in rx_ring_f5_f4.hpp scan_session_f5_f3.hpp rx_stream_f5.hpp rx_finite_f7.hpp proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp channel_config.hpp plot_columns.hpp csv_view.hpp csv_wire.hpp csv_service.hpp narrow_plan.hpp compact_halfband.hpp simd_halfband19.hpp dma_continuity.hpp narrow_fft_bridge.hpp narrow_capture.hpp narrow_rx_target.hpp power_finish.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/baseband/$n
           done
           cmp neptun_hackrf_sdk/a05_spectrum_f6/windowed_spectrum_f6.hpp mayhem/firmware/baseband/windowed_spectrum.hpp

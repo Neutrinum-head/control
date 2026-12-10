@@ -82,8 +82,7 @@ static RxStatus retire(){
     if(!ownership_fault&&dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&!disable_asserted())
         repaired=prepare_disabled_gate();
     const bool safe=dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&disable_asserted();
-    channel.set_handlers(nullptr,nullptr);channel.clear_interrupts();
-    asm volatile("dsb" ::: "memory");
+    clear_dma_locked();
     armed=false;stopping=false;capture_pending_flag=false;
     chSysUnlock();
     clock_stop();
@@ -98,29 +97,21 @@ struct Ring {
         if(armed||capture_pending_flag||ownership_fault||!dma_inactive()){
             ownership_fault=true;fault_reason=1;return RxStatus::OwnershipFault;
         }
-        if(!initialized){sgpio.init();initialized=true;}
-        if(!prepare_disabled_gate()){gate_fault();return RxStatus::OwnershipFault;}
+        if(!init_disabled_source()){gate_fault();return RxStatus::OwnershipFault;}
         // Even a failed timing preflight must leave a proven quiet source.
         LPC_SGPIO->CTRL_ENABLE=0;
         asm volatile("dsb" ::: "memory");
         if(!quiet()){gate_fault();return RxStatus::OwnershipFault;}
         if(!clock_start())return RxStatus::NoData;
-        sgpio.configure(baseband::Direction::Receive);sgpio.streaming_disable();
-        asm volatile("dsb" ::: "memory");
-        if(!disable_asserted()){clock_stop();gate_fault();return RxStatus::OwnershipFault;}
+        if(!configure_disabled_source()){clock_stop();gate_fault();return RxStatus::OwnershipFault;}
         slice_mask=LPC_SGPIO->CTRL_ENABLE;
-        constexpr dma_hw::channel::Control control{1024,0,0,2,2,0,1,0,1,0,0,0,1};
-        constexpr dma_hw::channel::Config config{0,0,0,dma_hw::FlowControl::PeripheralToMemory_DMAControl,1,1,0,0,0};
+        constexpr auto control=rx_control;
         for(unsigned i=0;i<4;++i)lli[i]={reinterpret_cast<uint32_t>(&LPC_SGPIO->REG_SS[0]),
            reinterpret_cast<uint32_t>(raw[i]),reinterpret_cast<uint32_t>(&lli[(i+1u)&3u]),control};
         chSysLock();
         rejected=dma_failed=false;stopping=false;continuity=DmaContinuity{};
         epoch_id=epoch;
-        channel.configure(lli[0],config);channel.set_handlers(on_tc,on_error);
-#if defined(PORTAPACK_BASEBAND_DMA_NO_SYNC)
-        LPC_GPDMA->SYNC|=1u;
-#endif
-        asm volatile("dmb" ::: "memory");
+        configure_dma_locked(lli[0],on_tc,on_error);
         started=chTimeNow();armed=true;capture_pending_flag=true;
         channel.enable();sgpio.streaming_enable();
         const bool ok=continuity.begin(epoch,snapshot(),gap_cycles);
@@ -164,6 +155,6 @@ static RxStatus target_narrow(neptun_target::Workspace& ws,Plan p,
     ring_hw::Ring rx;
     return acquire_narrow(rx,fir,ws,p,window,avg,
         spec_an::dsp::bit_reverse,neptun_target::fft_qualified,
-        neptun_target::quantize_target,out,extent);
+        neptun_target::TargetQuantizer{},out,extent);
 }
 }
