@@ -37,6 +37,9 @@ struct ColumnRun {
     bool same(const ColumnRun& r)const{return lo==r.lo&&hi==r.hi;}
 };
 // Return the smallest contiguous dirty span covering all changed layers.
+#if defined(NEPTUN_F10F_DIRTY_OUTLINE)
+__attribute__((noipa))
+#endif
 inline ColumnRun dirty_rows(const ColumnRun& old,const ColumnRun& next,unsigned h,bool full,
                             unsigned old_v,unsigned new_v,unsigned old_h,unsigned new_h,unsigned old_tick,unsigned new_tick){
     ColumnRun d;d.reset();

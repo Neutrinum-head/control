@@ -25,6 +25,7 @@ int main(){
     const unsigned len=decimal_to_mhz(dec.data(),unsigned(dec.size()),out);
     KeypadEntry e;assert(e.prefill(int64_t(v)));
     assert(len==e.length&&!std::memcmp(out,e.chars,len));
+    char compact[11];assert(format_native_number(int64_t(v),compact)==len&&!std::memcmp(compact,out,len));
     assert(parse_native_number(out,len)==int64_t(v));
  }
  // Independent prior lexical implementation, including malformed input.
@@ -49,6 +50,13 @@ int main(){
     for(unsigned j=0;j<n;++j){seed=seed*1664525u+1013904223u;input[j]="0123456789. X"[seed%13u];}
     assert(parse_native_number(input,n)==reference(input,n));
  }
+ for(int64_t v=0;v<1000000;++v){
+    const auto dec=std::to_string(v);char a[11],b[11];
+    const unsigned n=decimal_to_mhz(dec.data(),unsigned(dec.size()),a);
+    assert(format_native_number(v,b)==n&&!std::memcmp(a,b,n));
+ }
+ char invalid[11];assert(!format_native_number(-1,invalid)&&!format_native_number(10000000000LL,invalid));
+ std::cout<<"F10F DIRECT FORMATTER EXACT PASS\n";
  std::cout<<"F10E KEYPAD LEXICAL DIFFERENTIAL PASS\n";
  std::cout<<"F6 NATIVE NUMBER EXACT AND FORMAT EQUIVALENCE HOST PASS\n";
 }

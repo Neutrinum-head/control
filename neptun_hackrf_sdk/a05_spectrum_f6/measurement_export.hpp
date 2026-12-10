@@ -13,10 +13,17 @@ static constexpr char keys_stream_5[] __attribute__((section(".rodata.ui.externa
 #else
 static constexpr char keys_stream_5[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv.keys_stream_5")))="start_hz\0stop_hz\0sample_rate_hz\0tiles";
 #endif
+#if defined(NEPTUN_F10F_LINE_INLINE)
+#define F10F_LINE_ATTR inline
+#elif defined(NEPTUN_F10F_LINE_IPA)
+#define F10F_LINE_ATTR __attribute__((noinline,noclone))
+#else
+#define F10F_LINE_ATTR __attribute__((noipa))
+#endif
 struct Line {
     char data[96];unsigned len{0};bool ok{true};
-    __attribute__((noipa)) void ch(char c){if(len<sizeof data)data[len++]=c;else ok=false;}
-    __attribute__((noipa)) void str(const char* s){while(*s)ch(*s++);}
+    F10F_LINE_ATTR void ch(char c){if(len<sizeof data)data[len++]=c;else ok=false;}
+    F10F_LINE_ATTR void str(const char* s){while(*s)ch(*s++);}
     __attribute__((noipa)) void u32(uint32_t v){
         char digits[10];unsigned n=0;
         do{const uint32_t q=v/10u;digits[n++]=char('0'+v-q*10u);v=q;}while(v);
@@ -32,11 +39,12 @@ struct Line {
         char digits[9];neptun_mk::fixed_decimal(digits,9,uint32_t(mag));
         for(char d:digits)ch(d);
     }
-    __attribute__((noipa)) void power(uint8_t v){if(v<80)ch('-');u32(80u-v);}
-    __attribute__((noipa)) void end(){ch('\r');ch('\n');}
-    __attribute__((noipa)) void field(int64_t v){s64(v);ch(',');}
-    __attribute__((noipa)) void field32(uint32_t v){u32(v);ch(',');}
+    F10F_LINE_ATTR void power(uint8_t v){if(v<80)ch('-');u32(80u-v);}
+    F10F_LINE_ATTR void end(){ch('\r');ch('\n');}
+    F10F_LINE_ATTR void field(int64_t v){s64(v);ch(',');}
+    F10F_LINE_ATTR void field32(uint32_t v){u32(v);ch(',');}
 };
+#undef F10F_LINE_ATTR
 template<class Sink>
 __attribute__((noipa)) bool kv(Sink& sink,const char* key,int64_t v){Line l;l.str(key);l.ch(',');l.s64(v);l.end();return l.ok&&sink(l.data,l.len);}
 template<class Sink>

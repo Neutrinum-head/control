@@ -45,6 +45,24 @@ VARIANTS=(
         ("packed_copy",("PACKED_METADATA","COPY_CODEC")),
         ("packed_all",("PACKED_METADATA","COPY_CODEC","IPA_UI","IPA_STORAGE","IPA_MATH")),
         )),
+ *tuple(("f10f_"+name,("-fno-tree-dominator-opts","-DNEPTUN_F10E_COPY_CODEC",
+        "-DNEPTUN_F10E_IPA_UI","-DNEPTUN_F10E_IPA_STORAGE","-DNEPTUN_F10E_IPA_MATH")+
+        tuple("-DNEPTUN_F10F_"+x for x in groups)+extra)
+        for name,groups,extra in (
+        ("format",("DIRECT_FORMAT",),()),
+        ("graph",("GRAPH_CONTEXT",),()),
+        ("dirty",("DIRTY_OUTLINE",),()),
+        ("line_ipa",("LINE_IPA",),()),
+        ("line_inline",("LINE_INLINE",),()),
+        ("format_graph",("DIRECT_FORMAT","GRAPH_CONTEXT"),()),
+        ("format_dirty",("DIRECT_FORMAT","DIRTY_OUTLINE"),()),
+        ("format_line",("DIRECT_FORMAT","LINE_IPA"),()),
+        ("graph_line",("GRAPH_CONTEXT","LINE_IPA"),()),
+        ("all_outline",("DIRECT_FORMAT","GRAPH_CONTEXT","DIRTY_OUTLINE","LINE_IPA"),()),
+        ("all_inline",("DIRECT_FORMAT","GRAPH_CONTEXT","DIRTY_OUTLINE","LINE_INLINE"),()),
+        ("align2",(),("-falign-functions=2",)),
+        ("all_align2",("DIRECT_FORMAT","GRAPH_CONTEXT","DIRTY_OUTLINE","LINE_IPA"),("-falign-functions=2",)),
+        )),
 )
 
 def probes():
