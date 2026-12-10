@@ -3,7 +3,14 @@
 #include <cstdint>
 #include <cstddef>
 #include <limits>
+// The same header is installed both at the application root and under
+// spectrum_module/ on M0/M4. Resolve the existing canonical helper, not
+// a duplicate copy, without expanding the compiler's global include paths.
+#if __has_include("micro_kernels.hpp")
 #include "micro_kernels.hpp"
+#else
+#include "../micro_kernels.hpp"
+#endif
 
 namespace neptun_module {
 // Exact coordinates for the existing power-of-two FFT sizes.
