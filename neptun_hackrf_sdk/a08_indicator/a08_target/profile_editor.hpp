@@ -51,6 +51,21 @@ static constexpr Entry entry_template{Entry::DefaultTag{}};
 static __attribute__((noipa)) const Entry& entry_defaults(){return entry_template;}
 inline __attribute__((noipa)) Entry::Entry():Entry(entry_defaults()) {}
 #endif
+// Preserve full object lifetimes and two nonoverlapping slices.
+template<size_t N> class EntryBanks {
+    static_assert(N>0&&N<=std::numeric_limits<size_t>::max()/2/sizeof(Entry),"entry banks extent");
+public:
+    Entry* active(){return values_;}
+    Entry* draft(){return values_+N;}
+    const Entry* active()const{return values_;}
+    const Entry* draft()const{return values_+N;}
+private:
+    Entry values_[2*N]{};
+};
+// One forward assignment loop; the caller retains all validation.
+NEPTUN_EDIT_SHARED inline void copy_entries(Entry* dst,const Entry* src,size_t count){
+    for(size_t i=0;i<count;++i)dst[i]=src[i];
+}
 NEPTUN_EDIT_SHARED inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&e.settle_ms>=5&&e.settle_ms<=200&&band_plan::valid(e.rf);}
 struct Profile {
     Name name{};
@@ -90,7 +105,7 @@ public:
         if(open_)return Result::Busy;
         if(!valid(active,lo,hi)||!separate(active.entries,active.capacity,storage,capacity))return Result::Invalid;
         if(active.count>capacity)return Result::Capacity;
-        for(size_t i=0;i<active.count;++i)storage[i]=active.entries[i];
+        copy_entries(storage,active.entries,active.count);
         draft_={active.name,active.generation,active.revision,storage,active.count,capacity};
         original_=active.entries;original_capacity_=active.capacity;lo_=lo;hi_=hi;open_=true;
         return Result::Ok;
@@ -143,7 +158,7 @@ public:
         if(draft_.count>active.capacity)return Result::Capacity;
         if(!valid(active,lo_,hi_)||!valid(draft_,lo_,hi_)||
            !separate(active.entries,active.capacity,draft_.entries,draft_.capacity))return Result::Invalid;
-        for(size_t i=0;i<draft_.count;++i)active.entries[i]=draft_.entries[i];
+        copy_entries(active.entries,draft_.entries,draft_.count);
         for(size_t i=draft_.count;i<active.count;++i)active.entries[i]={};
         active.name=draft_.name;active.count=draft_.count;++active.revision;
         cancel();return Result::Ok;

@@ -11,6 +11,24 @@ static p::Entry entry(uint64_t id){
     e.settings.range={6000000001LL,6000001002LL};e.settings.max_age_us=10000;e.enabled=true;return e;
 }
 int main(){
+    p::EntryBanks<8> banks{};
+    check(banks.draft()==banks.active()+8&&p::separate(banks.active(),8,banks.draft(),8),"flat banks separate");
+    const auto& read_only=banks;
+    check(read_only.active()==banks.active()&&read_only.draft()==banks.draft(),"const bank view");
+    for(size_t i=0;i<8;++i){
+        const auto& a=banks.active()[i];const auto& b=banks.draft()[i];
+        check(a.lna==16&&b.lna==16&&a.vga==16&&b.vga==16&&a.settle_ms==20&&b.settle_ms==20&&
+              !a.enabled&&!b.enabled&&!a.name.length&&!b.name.length,"flat banks default entries");
+    }
+    p::Profile compact{};compact.name.assign("BANK");compact.generation=5;compact.revision=1;
+    compact.entries=banks.active();compact.count=8;compact.capacity=8;
+    for(size_t i=0;i<8;++i)compact.entries[i]=entry(i+1);
+    p::Editor compact_edit;
+    check(compact_edit.begin(compact,banks.draft(),8,lo,hi)==p::Result::Ok,"flat begin");
+    banks.draft()[7].lna=40;
+    check(compact.entries[7].lna==16,"flat draft isolated");
+    check(compact_edit.commit(compact,true)==p::Result::Ok&&compact.entries[7].lna==40&&
+          compact.entries[0].settings.id==1&&compact.revision==2,"flat commit");
     p::Entry a[10]{},b[10]{};
     p::Profile active{};active.name.assign("PROFILE");active.generation=5;active.revision=9;
     active.entries=a;active.count=7;active.capacity=10;

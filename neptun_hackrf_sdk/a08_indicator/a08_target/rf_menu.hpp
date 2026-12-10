@@ -135,8 +135,8 @@ public:
         set_style(&normal_);
         bind(edge_[0],{4,4,232,16},11,true);edge_[0].set_focusable(!settings_);
         for(unsigned i=0;i<6;++i){
-            auto& l=labels_[i];l.as_label();place(l,{4,Coord(26+34*i),116,30},normal_);
-            bind(values_[i],{122,Coord(26+34*i),114,30},int16_t(i),true);
+            auto& l=rows_[i];l.as_label();place(l,{4,Coord(26+34*i),116,30},normal_);
+            bind(rows_[6+i],{122,Coord(26+34*i),114,30},int16_t(i),true);
         }
         for(unsigned i=0;i<5;++i){
             auto& b=i<4?edge_[i+1]:cancel_;
@@ -158,7 +158,8 @@ private:
     bool settings_{},changed_{},general_changed_{};ns::General general_;const ConfigActions& config_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
-    LocalButton edge_[5],labels_[6],values_[6],cancel_;
+    // Same construction order: six labels, then six values.
+    LocalButton edge_[5],rows_[12],cancel_;
     __attribute__((noipa)) void bind(LocalButton& b,Rect r,int16_t id,bool value){
         place_button(b,r,id,value?value_style_:normal_,this,select,value?rotate:nullptr);
     }
@@ -227,11 +228,11 @@ private:
         else number(b,v);
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
-    void show_value(unsigned n,LocalButton& b){
+    void show_value(unsigned n,LocalButton& b,bool diag_valid){
         auto& e=item();auto& s=e.settings;const auto& d=runtime_[index_].diag;
         if(n<=5||n==10){show_rf(n,b);return;}
         if(n>=18&&n<=26){
-            if(!rd::valid(d)){b.set_text("---");return;}
+            if(!diag_valid){b.set_text("---");return;}
             show_diag(n,b,d);return;
         }
         if(n>=12&&n<=15){const auto& scale=n<14?s.avg_scale:s.act_scale;decimal(b,int16_t(std::round(10*((n&1)?cal::high(scale):scale.low))));return;}
@@ -285,9 +286,8 @@ private:
         text_prompt(nav_,input_,field<2?31u:19u,field<2?ENTER_KEYBOARD_MODE_ALPHA:ENTER_KEYBOARD_MODE_DIGITS);
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
-    void identity_row(unsigned i){
-        auto& b=values_[i];const bool has=has_channel();
-        labels_[i].set_text(label(36+i));
+    void identity_row(unsigned i,bool has){
+        auto& b=rows_[6+i];
         if(i==0){number(b,unsigned(index_+1));return;}
         if(!has){b.set_text("---");return;}
         const auto& e=item();
@@ -299,7 +299,7 @@ private:
         }
     }
     void manage_row(unsigned i){
-        auto& b=values_[i];char name[]="CH 1";name[3]=char('1'+i);labels_[i].set_text(name);
+        auto& b=rows_[6+i];char name[]="CH 1";name[3]=char('1'+i);rows_[i].set_text(name);
         const auto* d=editor_.draft();
         b.set_text(i<d->count?d->entries[i].name.text():std::string_view("---"));
     }
@@ -342,24 +342,27 @@ private:
         edge_[3].set_text(label(page_index_==9?63:page_index_==0&&!settings_?56:47+page_index_));
         edge_[1].set_focusable(channel_nav);edge_[2].set_focusable(channel_nav);
         edge_[1].hidden(!channel_nav);edge_[2].hidden(!channel_nav);
+        const bool general=settings_&&page_index_<2;
+        const bool overview=page_index_==7;
+        const bool has=has_channel();
+        // Same stopped diagnostic snapshot for the entire refresh.
+        const bool diag_valid=(page_index_==3||page_index_==4)&&has&&rd::valid(runtime_[index_].diag);
         for(unsigned i=0;i<6;++i){
-            auto& b=values_[i];
+            auto& b=rows_[6+i];
             const auto code=mr::route(settings_,page_index_,i);
             const unsigned n=mr::field(code);
-            const bool general=settings_&&page_index_<2;
-            const bool overview=page_index_==7;
-            const bool available=general||(overview?i<draft->count:has_channel());
+            const bool available=general||(overview?i<draft->count:has);
             b.set_focusable(mr::editable(code)&&available);
-            if(n==mr::blank){labels_[i].set_text("");b.set_text("");continue;}
+            if(n==mr::blank){rows_[i].set_text("");b.set_text("");continue;}
             if(overview){manage_row(i);continue;}
-            if(page_index_==6){identity_row(i);continue;}
-            labels_[i].set_text(label(n));
+            rows_[i].set_text(label(n));
+            if(page_index_==6){identity_row(i,has);continue;}
             if(settings_&&page_index_==5)b.set_text("NOT READY");
             else if(general)general_value(n,b);
             else if(!available)b.set_text("---");
             else if(page_index_==9){
                 if(runtime_[index_].timing_valid)number(b,runtime_[index_].timing[i]);else b.set_text("---");
-            }else show_value(n,b);
+            }else show_value(n,b,diag_valid);
         }
     }
     void profile_action(unsigned id,int delta){

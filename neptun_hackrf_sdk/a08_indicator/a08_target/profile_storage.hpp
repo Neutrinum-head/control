@@ -94,7 +94,7 @@ inline bool decode(pe::Profile& p,uint64_t size,void* ctx,Read read,uint32_t& di
 __attribute__((noipa))
 #endif
 inline void adopt(pe::Profile& active,const pe::Profile& scratch){
-    for(size_t j=0;j<scratch.count;++j)active.entries[j]=scratch.entries[j];
+    pe::copy_entries(active.entries,scratch.entries,scratch.count);
     active.name=scratch.name;active.generation=scratch.generation;
     active.revision=scratch.revision;active.count=scratch.count;
 }

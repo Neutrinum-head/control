@@ -332,7 +332,7 @@ private:
     unsigned cal_slot_{1};uint32_t cal_revision_{};
     bool cal_writable_{};
     const TCHAR* calibration_path(unsigned slot){
-        copy_path(u"/NEPTUN/INDICATOR/RF_CAL_A.BIN");
+        copy_path(u"RF_CAL_A.BIN",false);
         filename_[25]=TCHAR('A'+slot);
         return filename_;
     }
@@ -347,16 +347,20 @@ private:
     }
     // FatFs consumes the name synchronously in f_open. Reuse the existing
     // filename buffer and one copy routine; only the A/B character differs.
-    __attribute__((noipa)) void copy_path(const char16_t* src){
-        unsigned i=0;
-        do {filename_[i]=TCHAR(src[i]);} while(src[i++]!=0);
+    __attribute__((noipa)) void copy_path(const char16_t* suffix,bool legacy){
+        static_assert(sizeof(u"/NEPTUN/INDICATOR/")==19*sizeof(char16_t)&&
+                      sizeof(u"/NEPTUN_INDICATOR_")==19*sizeof(char16_t),"path prefix extent");
+        const char16_t* prefix=legacy?u"/NEPTUN_INDICATOR_":u"/NEPTUN/INDICATOR/";
+        for(unsigned i=0;i<18;++i)filename_[i]=TCHAR(prefix[i]);
+        unsigned i=18;
+        do {filename_[i++]=TCHAR(*suffix);} while(*suffix++!=0);
     }
     __attribute__((noipa)) const TCHAR* general_path(unsigned slot,bool legacy=false){
         if(legacy){
-            copy_path(u"/NEPTUN_INDICATOR_CFG_A.BIN");
+            copy_path(u"CFG_A.BIN",true);
             filename_[22]=TCHAR('A'+slot);
         }else{
-            copy_path(u"/NEPTUN/INDICATOR/GENERAL_A.BIN");
+            copy_path(u"GENERAL_A.BIN",false);
             filename_[26]=TCHAR('A'+slot);
         }
         return filename_;
@@ -383,18 +387,18 @@ private:
     }
     __attribute__((noipa)) const TCHAR* path(unsigned slot,bool legacy=false){
         if(!legacy){
-            copy_path(u"/NEPTUN/INDICATOR/PROFILES/P01_A.NIP");
+            copy_path(u"PROFILES/P01_A.NIP",false);
             filename_[28]=TCHAR(bank_==9?'1':'0');
             filename_[29]=TCHAR(bank_==9?'0':'1'+bank_);
             filename_[31]=TCHAR('A'+slot);
             return filename_;
         }
         if(!bank_){
-            copy_path(u"/NEPTUN_INDICATOR_A.NIP");
+            copy_path(u"A.NIP",true);
             filename_[18]=TCHAR('A'+slot);
             return filename_;
         }
-        copy_path(u"/NEPTUN_INDICATOR_2A.NIP");
+        copy_path(u"2A.NIP",true);
         filename_[18]=TCHAR(bank_==9?'A':'1'+bank_);filename_[19]=TCHAR('A'+slot);
         return filename_;
     }
