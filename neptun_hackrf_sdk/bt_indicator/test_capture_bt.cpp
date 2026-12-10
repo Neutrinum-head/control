@@ -166,8 +166,52 @@ int main(){
     buf[neptun_bt_wire::display_offset+3]^=1;assert(!neptun_bt_wire::read_display(buf,9,mode));
     neptun_mod::Settings set{},decoded{};uint8_t rec[neptun_mod::settings_bytes];uint32_t gen=0;
     assert(neptun_mod::encode_settings(rec,1,set)&&neptun_mod::decode_settings(rec,gen,decoded)&&gen==1&&decoded.scale==1);
-    for(unsigned k=0;k<sizeof(rec);++k){rec[k]^=1;assert(!neptun_mod::decode_settings(rec,gen,decoded));rec[k]^=1;}
+    const auto same_settings=[](const neptun_mod::Settings& a,const neptun_mod::Settings& b){
+        return a.mode==b.mode&&a.lna==b.lna&&a.vga==b.vga&&a.rate==b.rate&&
+               a.ph==b.ph&&a.msg==b.msg&&a.scale==b.scale;
+    };
+    assert(same_settings(set,decoded));
+    // Distinct valid sentinels expose partial writes on any rejected record.
+    set={4,40,62,1,7,5,4};
+    const neptun_mod::Settings sentinel{0,0,0,0,0,0,0};
+    constexpr uint32_t sentinel_gen=0xA5A5A5A5u;
+    const auto reject_unchanged=[&](){
+        gen=sentinel_gen;decoded=sentinel;
+        assert(!neptun_mod::decode_settings(rec,gen,decoded));
+        assert(gen==sentinel_gen&&same_settings(decoded,sentinel));
+    };
+    static_assert(neptun_mod::settings_bytes==24,"settings record size");
+    assert(neptun_mod::encode_settings(rec,1,set));
+    unsigned corruptions=0;
+    for(unsigned k=0;k<sizeof(rec);++k){
+        for(unsigned bit=0;bit<8;++bit){
+            const uint8_t mask=uint8_t(1u<<bit);
+            rec[k]^=mask;reject_unchanged();rec[k]^=mask;
+            ++corruptions;
+        }
+    }
+    assert(corruptions==192u);
+    assert(neptun_mod::decode_settings(rec,gen,decoded)&&gen==1u&&same_settings(set,decoded));
+    // Valid generation extremes and the serial-number half-range boundary.
+    const uint32_t generations[]={1u,2u,0x7FFFFFFFu,0x80000000u,0x80000001u,UINT32_MAX-1u,UINT32_MAX};
+    for(const auto generation:generations){
+        assert(neptun_mod::encode_settings(rec,generation,set));
+        gen=sentinel_gen;decoded=sentinel;
+        assert(neptun_mod::decode_settings(rec,gen,decoded)&&gen==generation&&same_settings(set,decoded));
+    }
+    assert(!neptun_mod::encode_settings(rec,0u,set));
+    // Recompute checksum so generation zero is rejected independently of hash failure.
+    neptun_mod::put_setting32(rec+4,0u);
+    neptun_mod::put_setting32(rec+20,neptun_mod::setting_hash(rec));
+    reject_unchanged();
     set.scale=5;assert(!neptun_mod::encode_settings(rec,2,set));
+    assert(!neptun_mod::newer_settings(1u,1u)&&!neptun_mod::newer_settings(UINT32_MAX,UINT32_MAX));
+    assert(neptun_mod::newer_settings(UINT32_MAX,UINT32_MAX-1u)&&!neptun_mod::newer_settings(UINT32_MAX-1u,UINT32_MAX));
     assert(neptun_mod::newer_settings(1,UINT32_MAX)&&!neptun_mod::newer_settings(UINT32_MAX,1));
+    assert(neptun_mod::newer_settings(0x80000000u,1u)&&!neptun_mod::newer_settings(1u,0x80000000u));
+    assert(!neptun_mod::newer_settings(0x80000001u,1u)&&!neptun_mod::newer_settings(1u,0x80000001u));
+    assert(!neptun_mod::newer_settings(0x80000002u,1u)&&neptun_mod::newer_settings(1u,0x80000002u));
+    std::printf("BT04A_SETTINGS_HOST_PASS single_bit_corruptions=%u rejected_outputs_unchanged=%u generation_roundtrips=%u\n",
+                corruptions,corruptions+1u,unsigned(sizeof(generations)/sizeof(generations[0])));
     std::puts("BT04A_CAPTURE_WIRE_HOST_PASS");
 }
