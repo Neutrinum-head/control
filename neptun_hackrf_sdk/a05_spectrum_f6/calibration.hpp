@@ -22,33 +22,33 @@ struct Diagnostic {
     uint32_t seq{0},rate{0};
     int64_t peak_hz{0};
     int16_t dbfs{0};
-    bool model_ok{false},peak_valid{false};
+    bool model_ok{false},peak_valid{false};uint8_t dsp_shift{0};
 };
 inline int64_t residual(const Diagnostic& d){return d.peak_hz-int64_t(d.ref.khz)*1000;}
 enum class RefError:uint8_t {None,Config,Frame,Rate,Low,High,Frequency};
 __attribute__((noipa)) inline RefError reference_error(const neptun_config::Channel& c,const Diagnostic& d){
     if(!neptun_config::valid(c)||!d.ref.enabled||!valid(d.ref,c))return RefError::Config;
     if(!d.model_ok||!d.peak_valid||!d.seq)return RefError::Frame;
-    if(d.rate!=neptun_config::sample_rate(c))return RefError::Rate;
+    if((d.dsp_shift&&!neptun_config::valid_hybrid(c,d.dsp_shift))||d.rate!=neptun_config::physical_rate(c,d.dsp_shift))return RefError::Rate;
     if(d.dbfs<=-80)return RefError::Low;
     if(d.dbfs>=0)return RefError::High;
     const int64_t err=residual(d);
-    const int32_t half=int32_t(neptun_config::sample_rate(c)>>(9u+c.fft_shift));
+    const int32_t half=int32_t(d.rate>>(9u+c.fft_shift+d.dsp_shift));
     // FLAT TOP's broad quantized maximum can occupy an adjacent bin.
     const int32_t tolerance=(c.hann==2?3*half:half)+501;
     return err>=-tolerance&&err<=tolerance?RefError::None:RefError::Frequency;
 }
 inline bool near_reference(const neptun_config::Channel& c,const Diagnostic& d){return reference_error(c,d)==RefError::None;}
-inline unsigned select_peak(const neptun_config::Channel& c,const Reference& ref,const uint8_t* bins,unsigned n){
+inline unsigned select_peak(const neptun_config::Channel& c,const Reference& ref,const uint8_t* bins,unsigned n,unsigned s=0){
     unsigned best=n;uint8_t level=0;
     const bool tied=ref.enabled&&valid(ref,c);
     const int32_t target=tied?int32_t((ref.khz-c.start_khz)*1000u):0;
     for(unsigned i=0;i<n;++i){
         const auto v=bins[i];
-        if(!v||v<level||(v==level&&!tied)||!neptun_config::bin_included(c,i))continue;
+        if(!v||v<level||(v==level&&!tied)||!neptun_config::measured_bin_included(c,i,s))continue;
         if(v==level){
-            const int32_t a=neptun_config::bin_relative(c,i)-target;
-            const int32_t b=neptun_config::bin_relative(c,best)-target;
+            const int32_t a=int32_t(neptun_config::measured_bin_hz(c,i,s)-neptun_mk::khz_hz(c.start_khz))-target;
+            const int32_t b=int32_t(neptun_config::measured_bin_hz(c,best,s)-neptun_mk::khz_hz(c.start_khz))-target;
             if((a<0?-a:a)>=(b<0?-b:b))continue;
         }
         best=i;level=v;
@@ -64,18 +64,18 @@ struct Point {
 struct Calibration {
     neptun_config::Channel settings{};
     Point a{},b{};
-    uint8_t count{0};
-    void clear(){count=0;}
+    uint8_t count{0},dsp_shift{0};
+    void clear(){count=0;dsp_shift=0;}
     __attribute__((noipa)) bool compatible(const neptun_config::Channel& c,const Diagnostic& d)const{
         return count&&neptun_config::same_settings(settings,c)&&
-               a.ref_khz==d.ref.khz&&near_reference(c,d);
+               a.ref_khz==d.ref.khz&&dsp_shift==d.dsp_shift&&near_reference(c,d);
     }
     __attribute__((noipa)) bool add(const neptun_config::Channel& c,const Diagnostic& d){
         if(count>=2||!near_reference(c,d))return false;
         Point p{};
         p.seq=d.seq;p.ref_khz=d.ref.khz;p.bin_hz=d.peak_hz;
         p.raw_dbfs=d.dbfs;p.input_dbm=d.ref.input_dbm;
-        if(!count){settings=c;a=p;count=1;return true;}
+        if(!count){settings=c;a=p;dsp_shift=d.dsp_shift;count=1;return true;}
         if(!compatible(c,d)||p.seq<=a.seq)return false;
         const int delta=int(p.input_dbm)-int(a.input_dbm);
         const int error=p.correction10()-a.correction10();

@@ -96,19 +96,21 @@ __attribute__((noipa)) bool build_csv(Sink& sink){
 #endif
 // Shared acquisition metadata; identical key/value encoding for both paths.
 template<class Sink>
-__attribute__((noipa)) bool acquisition(Sink& sink,const neptun_config::Channel& c){
+__attribute__((noipa)) bool acquisition(Sink& sink,const neptun_config::Channel& c,unsigned ds=0){
 #if defined(NEPTUN_F10E_PACKED_METADATA)
-    const uint32_t values[]={neptun_config::fft_size(c),neptun_config::bin_millihz(c),
+    const uint32_t values[]={neptun_config::fft_size(c),neptun_config::bin_millihz(c,ds),
 #else
-    const int64_t values[]={neptun_config::fft_size(c),neptun_config::bin_millihz(c),
+    const int64_t values[]={neptun_config::fft_size(c),neptun_config::bin_millihz(c,ds),
 #endif
-        neptun_config::enbw_millihz(c),c.hann,c.average,c.lna,c.vga,c.amp};
+        neptun_config::enbw_millihz(c,ds),c.hann,c.average,c.lna,c.vga,c.amp};
     return metadata(sink,keys_measurement_0,values,8);
 }
 template<class Sink>
 __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr,unsigned start=0,unsigned limit=UINT32_MAX){
     if(!neptun_config::valid(c)||!f.seq)return false;
     if(!bins)return false;
+    const unsigned ds=diag?diag->dsp_shift:0;
+    if(ds&&(!neptun_config::valid_hybrid(c,ds)||diag->rate!=neptun_config::hybrid_rx_rate))return false;
     const unsigned n=neptun_config::fft_size(c);
     if(start>=n||!limit)return false;
     const unsigned end=start+(limit<n-start?limit:n-start);
@@ -116,18 +118,18 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
     if(!start){
 #if defined(NEPTUN_F10E_PACKED_METADATA)
     const uint32_t head[]={f.seq,f.tick,c.start_khz,c.stop_khz,
-        c.start_khz+c.stop_khz,neptun_config::sample_rate(c)};
+        c.start_khz+c.stop_khz,neptun_config::physical_rate(c,ds)};
     constexpr unsigned kinds=(2u<<4)|(2u<<6)|(3u<<8);
-    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\n")||!build_csv(sink)||!common_csv(sink)||
+    if(!literal(sink,ds?"NEPTUN_SPECTRUM_CSV,8\r\n":"NEPTUN_SPECTRUM_CSV,5\r\n")||!build_csv(sink)||!common_csv(sink)||
        !literal(sink,"reduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
        !metadata(sink,keys_measurement_1,head,6,kinds)||
 #else
     const int64_t head[]={f.seq,f.tick,neptun_mk::khz_hz(c.start_khz),neptun_mk::khz_hz(c.stop_khz),
-        neptun_config::center(c),neptun_config::sample_rate(c)};
-    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,NEPTUN-A05-F5-F6-DEV\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
+        neptun_config::center(c),neptun_config::physical_rate(c,ds)};
+    if(!literal(sink,ds?"NEPTUN_SPECTRUM_CSV,8\r\n":"NEPTUN_SPECTRUM_CSV,5\r\n")||!literal(sink,"build,NEPTUN-A05-F5-F6-DEV\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
        !metadata(sink,keys_measurement_1,head,6)||
 #endif
-       !acquisition(sink,c)||!kv(sink,"scale_depth_db",c.depth)||!literal(sink,"preconfigure_delay_ms,0\r\n"))return false;
+       (ds&&!kv(sink,"dsp_decimation_shift",ds))||!acquisition(sink,c,ds)||!kv(sink,"scale_depth_db",c.depth)||!literal(sink,"preconfigure_delay_ms,0\r\n"))return false;
     if(diag){
 #if defined(NEPTUN_F10E_PACKED_METADATA)
         const uint32_t model[]={diag->model_ok,diag->rate};
@@ -173,8 +175,8 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
     for(unsigned i=start;i<end;++i){
         const int32_t offset=neptun_config::bin_offset(c,i);
         const int32_t relative=int32_t(span_hz/2u)+offset;
-        Line l;l.field32(i);l.field(center_hz+offset);
-        l.power(bins[i]);l.ch(',');l.field32(relative>=0&&uint32_t(relative)<span_hz?1u:0u);
+        Line l;l.field32(i);l.field(ds?neptun_config::measured_bin_hz(c,i,ds):center_hz+offset);
+        l.power(bins[i]);l.ch(',');l.field32(ds?unsigned(neptun_config::measured_bin_included(c,i,ds)):unsigned(relative>=0&&uint32_t(relative)<span_hz));
         if(!write_bin_line(sink,l,bins[i]))return false;
     }
     return end!=n||kv(sink,"END",n);

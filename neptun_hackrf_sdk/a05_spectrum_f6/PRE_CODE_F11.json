@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "component": "F4-F11 hybrid narrow integration, calibration and CSV, with wide regression and mandatory reserve",
+  "baseline": "411b241d277174b2829a761bf3e7e2afc171fde9",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 GCC 9.2.1 existing qualified cache; no downloads or changes to SDK pin.",
+  "api_evidence": "CI58 M4 ELF/MAP and existing SGPIO/GPDMA LLI convention; new guarded ring adapts stock four slots, DWT timing remains unqualified until target testing. Legacy physical ownership guards retained.",
+  "memory_lifecycle": "Four DMA slots and existing scratch, no frame-sized raw storage; FIR stages fixed BSS; one owner retires DMA with HALT ACTIVE ENABLE and SGPIO readback. No publish or release on ownership fault.",
+  "placement_review": "Exact line review only for pinned guarded newlib internal kernel symbol; no blanket review. All previous imports, placement, ABI, combined budget, checksum and protected source gates remain mandatory. Actual linked footprint and timing not proven.",
+  "test_plan": "Existing HOST/UBSan, FFT, CSV, calibration, legacy wire, layout, ARM and release gates plus F11 geometry, DMA retirement and narrow bridge tests. Actual signal continuity, RF calibration, throughput and Guru on device remain hardware tests.",
+  "rollback": "Immutable F10h 411b241, no force, no firmware, FPGA, CORE or loader changes. Candidate is not qualified until full CI success and separate hardware acceptance.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/calibration.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/calibration.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/calibration_record.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/calibration_record.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/compact_halfband.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/config_wire.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/config_wire.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/dma_continuity.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/narrow_capture.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/narrow_fft_bridge.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/narrow_plan.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/narrow_rx_target.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/prepare.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/prepare.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/proc_neptun_memory.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/proc_neptun_memory.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/simd_halfband19.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/target_dsp.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/target_dsp.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f11_geometry.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_narrow_capture.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_f6.cpp"
+    }
+  ],
+  "reviews": {
+    "b09a172d3e3c1f9e94f27d7775c5ec3a1c04572987e70cb4a4790c4dff478734": "One C-linkage declaration of the exact archived newlib kernel; constrained to NME2 ARMv7E-M hard float GCC 9.2 newlib. Guarded positive finite domain, original rounding; linked symbol and full numeric/ABI gates required."
+  }
+}

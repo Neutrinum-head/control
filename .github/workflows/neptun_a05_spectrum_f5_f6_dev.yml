@@ -653,6 +653,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F10F.json --report evidence/F10F_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F10G.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F10G.json --report evidence/F10G_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F11.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F11.json --report evidence/F11_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -667,6 +669,10 @@ jobs:
             /tmp/f6_csv | tee -a evidence/F6_csv.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp -o /tmp/f6_csv_rpc
             /tmp/f6_csv_rpc | tee -a evidence/F6_csv_rpc.log
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_narrow_capture.cpp -o /tmp/f11_narrow
+            /tmp/f11_narrow | tee -a evidence/F11_narrow_capture.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a05_spectrum_f6/test_f11_geometry.cpp -o /tmp/f11_geometry
+            /tmp/f11_geometry | tee -a evidence/F11_geometry.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_native_number.cpp -o /tmp/f6_native_number
             /tmp/f6_native_number | tee -a evidence/F6_native_number.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp -o /tmp/f6_setup_cursor
@@ -914,7 +920,10 @@ jobs:
               armed=source.find("pending_request=r;pending_id=id;")
               event=source.find(launch)
               handler=source.find(guard)
-              capture=source.find("auto result=neptun_rx::capture();")
+              narrow=source.find("neptun_f11::target_narrow(")
+              capture=source.find("result=neptun_rx::capture();")
+              if not handler<narrow<capture or "if(r.narrow_shift){" not in source[handler:narrow] or "if(!neptun_rx::quiet_after_capture())result=R::OwnershipFault;" not in source[narrow:capture]:
+                  return False
               fft=source.find("neptun_target::acquire(")
               quiet=source.find("!physical_lifecycle.release_allowed()")
               publish=source.find("neptun_config_wire::publish_bulk(")
@@ -948,13 +957,20 @@ jobs:
           # Negative fixtures retain the previous protection and reject an
           # unguarded, repeated or non-physical deferred producer.
           bad=[p+"\nsynthetic_spectrum();",p+"\nEventDispatcher::events_flag(EVT_MASK_SPECTRUM);",
-               p.replace("||!pending_id",""),p.replace("auto result=neptun_rx::capture();","auto result=synthetic;"),
+               p.replace("||!pending_id",""),p.replace("result=neptun_rx::capture();","result=synthetic;"),
                p.replace("!physical_lifecycle.release_allowed()","false"),
                p.replace("||r.stream||r.reuse",""),p+"\n".replace("\n"," ")+"neptun_rx::ring::start();",
                p.replace("pending_request=r;pending_id=id;",""),p.replace("pending_id=0;","")]
           assert all(not physical_event_only(b,symbols) for b in bad)
           assert not physical_event_only(p,symbols+"\nsynthetic_spectrum")
-          print("F6 PHYSICAL RX AND CSV ONLY / LAB PRODUCER ABSENT; FINITE RECOVERY / NO ACTIVE RING GATE PASS (10 negative fixtures)")
+          assert not physical_event_only(p.replace("neptun_f11::target_narrow(","synthetic("),symbols)
+          assert not physical_event_only(p.replace("if(!neptun_rx::quiet_after_capture())result=R::OwnershipFault;",""),symbols)
+          assert "r.narrow_shift=uint8_t(live_shift());" in m
+          n=Path("neptun_hackrf_sdk/a05_spectrum_f6/narrow_rx_target.hpp").read_text()
+          a=Path("neptun_hackrf_sdk/a05_spectrum_f6/narrow_capture.hpp").read_text()
+          assert all(x in n for x in ["channel.set_handlers(on_tc,on_error)", "continuity.claim(s,ticket)", "continuity.commit_copy(snapshot(),ticket)", "cfg|=1u<<18", "cfg&(1u<<17)", "if((cfg&enable_active_mask)==1u)channel.disable()", "const bool safe=dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&disable_asserted()", "spec_an::dsp::bit_reverse,neptun_target::fft_qualified"])
+          assert a.index("const auto retired=rx.retire();")<a.index("if(retired==RxStatus::OwnershipFault||!rx.quiet())")<a.index("bridge.finish_frame(")
+          print("F6 PHYSICAL RX AND CSV ONLY / LAB PRODUCER ABSENT; FINITE WIDE + GUARDED NARROW RING GATE PASS (12 negative fixtures)")
           PY
       - name: Build F7 internal target with qualified image and no container network
         id: arm_build
@@ -1054,7 +1070,7 @@ jobs:
           for n in measurement.hpp range_export.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
-          for n in rx_ring_f5_f4.hpp scan_session_f5_f3.hpp rx_stream_f5.hpp rx_finite_f7.hpp proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp channel_config.hpp plot_columns.hpp csv_view.hpp csv_wire.hpp csv_service.hpp; do
+          for n in rx_ring_f5_f4.hpp scan_session_f5_f3.hpp rx_stream_f5.hpp rx_finite_f7.hpp proc_neptun_memory.cpp config_wire.hpp target_dsp.hpp channel_config.hpp plot_columns.hpp csv_view.hpp csv_wire.hpp csv_service.hpp narrow_plan.hpp compact_halfband.hpp simd_halfband19.hpp dma_continuity.hpp narrow_fft_bridge.hpp narrow_capture.hpp narrow_rx_target.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/baseband/$n
           done
           cmp neptun_hackrf_sdk/a05_spectrum_f6/windowed_spectrum_f6.hpp mayhem/firmware/baseband/windowed_spectrum.hpp
@@ -1115,7 +1131,7 @@ jobs:
           name="neptun_a05_spectrum_f5_f6.ppma"
           (release/name).write_bytes(b)
           (release/"SHA256SUMS.txt").write_text(hashlib.sha256(b).hexdigest()+"  "+name+"\n")
-          (release/"STATUS.txt").write_text("STATIC PASS / HARDWARE NOT TESTED\nF10h NEPTUN-AMB-01: "+str(budget["combined_reserve"])+" B combined reserve.\nFor controlled hardware audit only. Keep previous hardware-qualified app for rollback.\n")
+          (release/"STATUS.txt").write_text("STATIC PASS / HARDWARE NOT TESTED\nF4-F11 NEPTUN-AMB-01: "+str(budget["combined_reserve"])+" B combined reserve.\nFor controlled hardware audit only. Keep previous hardware-qualified app for rollback.\n")
           (release/"MEMORY_BUDGET.json").write_text(json.dumps(budget,indent=2)+"\n")
           PY
       - name: Upload F6 PPMA for hardware audit

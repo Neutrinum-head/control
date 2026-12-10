@@ -50,13 +50,25 @@ public:
         width_=usable;fft_=fft;step_=(rate<<3u)/(fft>>8u);
         edge_=low_-int64_t(excess*500u);count_=tiles;return true;
     }
+    // Negative stored step represents exact 1/32768 Hz hybrid spacing.
+    __attribute__((noipa)) bool configure_narrow(uint32_t lo,uint32_t hi,unsigned fft,unsigned s){
+        count_=0;
+        if(hi<=lo||hi>7100000u||!s||s>9||fft<256||fft>2048||(fft&(fft-1u))||hi-lo>(1250u>>s))return false;
+        low_=int64_t(lo)*1000;high_=int64_t(hi)*1000;edge_=low_;
+        width_=(hi-lo)*1000u;fft_=fft;
+        step_=-int64_t((2500000u<<7u)/((fft>>8u)<<s));
+        count_=1;return true;
+    }
     uint64_t count() const{return count_;}
     unsigned fft() const{return fft_;}
     Frequency low() const{return low_*units;}
     Frequency high() const{return high_*units;}
-    Frequency step() const{return step_;}
+    Frequency step() const{return step_<0?(-step_+8)>>4:step_;}
     Frequency bin(const Tile& t,unsigned k) const{
-        return t.center_hz*units+(int64_t(k)-int64_t(fft_/2))*step_;
+        const int64_t d=int64_t(k)-int64_t(fft_/2);
+        if(step_>=0)return t.center_hz*units+d*step_;
+        const int64_t v=d*(-step_);
+        return t.center_hz*units+(v<0?-((-v+8)>>4):(v+8)>>4);
     }
     __attribute__((noipa)) bool tile(uint64_t i,Tile& t) const{
         if(i>=count_)return false;

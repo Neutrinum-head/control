@@ -6,18 +6,18 @@ namespace neptun_a05 {
 struct SavedTrace {
     neptun_config::Channel config{};
     neptun_module::Grid grid{};
-    uint32_t rate{0};
+    uint32_t rate{0};uint8_t dsp_shift{0};
     uint32_t key[plot_width]{};
     uint8_t level[plot_width]{};
     bool valid{false};
-    __attribute__((noipa)) void reset(){valid=false;rate=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
+    __attribute__((noipa)) void reset(){valid=false;rate=0;dsp_shift=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
     __attribute__((noipa)) neptun_module::Frequency frequency(unsigned x)const{
         neptun_module::Tile t{};
         return grid.tile(key[x]>>11,t)?grid.bin(t,key[x]&2047u):0;
     }
-    __attribute__((noipa)) bool compatible(const neptun_config::Channel& c,uint32_t fs)const{
+    __attribute__((noipa)) bool compatible(const neptun_config::Channel& c,uint32_t fs,unsigned ds=0)const{
         const auto& a=config;
-        return valid&&rate==fs&&a.start_khz==c.start_khz&&a.stop_khz==c.stop_khz&&a.lna==c.lna&&a.vga==c.vga&&
+        return valid&&rate==fs&&dsp_shift==ds&&a.start_khz==c.start_khz&&a.stop_khz==c.stop_khz&&a.lna==c.lna&&a.vga==c.vga&&
             a.amp==c.amp&&a.hann==c.hann&&a.fft_shift==c.fft_shift&&a.average==c.average;
     }
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
@@ -80,6 +80,7 @@ private:
         else if(csv_equal(name,"units"))id=10;
         else if(csv_equal(name,"tiles"))id=11;
         else if(csv_equal(name,"scale_depth_db"))id=12;
+        else if(csv_equal(name,"dsp_decimation_shift"))id=13;
         else return true; // Other documented diagnostics are not acquisition geometry.
         const unsigned mask=1u<<id;if(fields_&mask)return false;fields_|=mask;
         if(id==1||id==2)return csv_khz(value,id==1?c.start_khz:c.stop_khz);
@@ -94,14 +95,18 @@ private:
         else if(id==9){if(v>1)return false;c.amp=uint8_t(v);}
         else if(id==11){if(v<1||v>710)return false;tiles_=unsigned(v);}
         else if(id==12){if(v!=40&&v!=60&&v!=80)return false;c.depth=uint8_t(v);}
+        else if(id==13){if(version_!=8||v<1||v>9)return false;trace_.dsp_shift=uint8_t(v);}
         return true;
     }
     bool start_rows(){
         auto& c=trace_.config;
         if((fields_&2046u)!=2046u||!neptun_config::valid_request(c)||!trace_.rate)return false;
-        const bool wide=version_>=6;
+        const bool wide=(version_==6||version_==7);
         if(wide!=neptun_config::wide(c)||(!wide&&uint32_t(c.stop_khz-c.start_khz)*1000u>trace_.rate))return false;
-        if(!neptun_config::configure_grid(trace_.grid,c.start_khz,c.stop_khz,trace_.rate,
+        if(version_==8){
+            if(!(fields_&(1u<<13))||trace_.rate!=neptun_config::hybrid_rx_rate||!neptun_config::valid_hybrid(c,trace_.dsp_shift)||
+                !trace_.grid.configure_narrow(c.start_khz,c.stop_khz,neptun_config::fft_size(c),trace_.dsp_shift))return false;
+        }else if(!neptun_config::configure_grid(trace_.grid,c.start_khz,c.stop_khz,trace_.rate,
             neptun_config::fft_size(c),wide?10000000u:trace_.rate,0))return false;
         if(wide&&(!(fields_&(1u<<11))||tiles_!=trace_.grid.count()))return false;
         if(!trace_.grid.tile(0,tile_))return false;
@@ -109,7 +114,7 @@ private:
         tile_id_=0;bin_=wide?tile_.first:0;data_=true;return true;
     }
     __attribute__((noipa)) bool row(char** part,unsigned n){
-        const bool wide=version_>=6;
+        const bool wide=(version_==6||version_==7);
         if(n!=(wide?9u:5u)||tile_id_>=trace_.grid.count())return false;
         int64_t v[8];for(unsigned i=0;i<n-1;++i)if(!csv_int(part[i],v[i]))return false;
         const unsigned index=wide?1:0, freq=wide?3:1, power=wide?4:2;
@@ -156,17 +161,17 @@ private:
             if(line_[i]==','){if(n==9)return false;line_[i]=0;part[n++]=line_+i+1;}
         }
         if(!version_){
-            if(n!=2||!csv_equal(part[0],"NEPTUN_SPECTRUM_CSV")||(!csv_equal(part[1],"5")&&!csv_equal(part[1],"6")&&!csv_equal(part[1],"7")))return false;
+            if(n!=2||!csv_equal(part[0],"NEPTUN_SPECTRUM_CSV")||(!csv_equal(part[1],"5")&&!csv_equal(part[1],"6")&&!csv_equal(part[1],"7")&&!csv_equal(part[1],"8")))return false;
             version_=unsigned(part[1][0]-'0');return true;
         }
         if(!data_){
-            if(csv_equal(part[0],version_==5?"bin":"tile")){
-                const char* expected=version_==5?"nominal_hz":"bin";
-                return n==(version_==5?5u:9u)&&csv_equal(part[1],expected)&&start_rows();
+            if(csv_equal(part[0],(version_==5||version_==8)?"bin":"tile")){
+                const char* expected=(version_==5||version_==8)?"nominal_hz":"bin";
+                return n==((version_==5||version_==8)?5u:9u)&&csv_equal(part[1],expected)&&start_rows();
             }
             return ++headers_<=64&&n==2&&meta(part[0],part[1]);
         }
-        if(version_>=6&&tile_id_==trace_.grid.count()&&footer_<2){
+        if((version_==6||version_==7)&&tile_id_==trace_.grid.count()&&footer_<2){
             int64_t x=0;
             if(n!=2||!csv_int(part[1],x))return false;
             if(footer_==0){if(!csv_equal(part[0],"model_readback_ok")||x!=1)return false;}

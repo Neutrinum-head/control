@@ -7,20 +7,24 @@ inline bool valid_rate(uint32_t f){
 }
 // Same compact trace metadata for producer and consumer, no native struct ABI.
 inline void encode_meta(const neptun_a05::SavedTrace& t,Packet& p){
-    const auto& c=t.config;p.n=20;p.data[0]=1;
+    const auto& c=t.config;p.n=t.dsp_shift?21:20;p.data[0]=1;
+    if(t.dsp_shift)p.data[20]=t.dsp_shift;
     neptun_spectrum::put32(p.data+1,c.start_khz);
     neptun_spectrum::put32(p.data+5,c.stop_khz);
     neptun_spectrum::put32(p.data+9,t.rate);
     neptun_config::write_controls(p.data+13,c);
 }
 __attribute__((noipa)) inline bool decode_meta(neptun_a05::SavedTrace& t,const Packet& p){
-    if(p.n!=20||p.data[0]!=1)return false;
+    if(!((p.n==20&&p.data[0]==1)||(p.n==21&&p.data[0]==1&&p.data[20]>=1&&p.data[20]<=9)))return false;
+    t.dsp_shift=p.n==21?p.data[20]:0;
     auto& c=t.config;c.start_khz=neptun_spectrum::get32(p.data+1);
     c.stop_khz=neptun_spectrum::get32(p.data+5);t.rate=neptun_spectrum::get32(p.data+9);
     neptun_config::read_controls(c,p.data+13);
     return valid_rate(t.rate)&&neptun_config::valid_request(c)&&
+        (t.dsp_shift?(t.rate==neptun_config::hybrid_rx_rate&&neptun_config::valid_hybrid(c,t.dsp_shift)&&
+            t.grid.configure_narrow(c.start_khz,c.stop_khz,neptun_config::fft_size(c),t.dsp_shift)):
         neptun_config::configure_grid(t.grid,c.start_khz,c.stop_khz,t.rate,neptun_config::fft_size(c),
-            neptun_config::wide(c)?10000000u:t.rate,0);
+            neptun_config::wide(c)?10000000u:t.rate,0));
 }
 inline unsigned page_size(unsigned page){
     const unsigned start=page*page_columns;

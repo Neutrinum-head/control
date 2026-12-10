@@ -126,11 +126,11 @@ static F10E_UI_ATTR unsigned format_number(int64_t value,char* out){
 class SpectrumPlot final:public Widget {
 public:
     __attribute__((noipa)) SpectrumPlot(){set_parent_rect({4,0,232,276});set_focusable(true);}
-    __attribute__((noipa)) void set_channel(const neptun_config::Channel& c){channel_=c;view_rate_=0;if(ref_trace_&&!ref_trace_->compatible(c,neptun_config::sample_rate(c))){ref_trace_=nullptr;render_valid_=false;}clear();}
+    __attribute__((noipa)) void set_channel(const neptun_config::Channel& c){channel_=c;view_rate_=0;view_shift_=0;const auto s=neptun_config::narrow_shift(c);if(ref_trace_&&!ref_trace_->compatible(c,neptun_config::physical_rate(c,s),s)){ref_trace_=nullptr;render_valid_=false;}clear();}
     void reference_trace(const neptun_a05::SavedTrace* p){ref_trace_=p;invalidate();}
     bool restore_trace(const neptun_a05::SavedTrace& saved){
         if(!saved.valid||!trace_.configure(saved.grid,render_.columns,live_width))return false;
-        ref_trace_=nullptr;channel_=saved.config;view_rate_=saved.rate;
+        ref_trace_=nullptr;channel_=saved.config;view_rate_=saved.rate;view_shift_=saved.dsp_shift;
         for(unsigned i=0;i<live_width;++i){if(saved.level[i]!=255){render_.columns[i].frequency=saved.frequency(i);render_.columns[i].generation=1;render_.columns[i].level=saved.level[i];render_.columns[i].valid=true;}}
         invalidate();return true;
     }
@@ -296,8 +296,9 @@ public:
         neptun_module::Peak peaks[3]{};
         const auto& first=peaks[1];const auto& second=peaks[2];
         const int64_t lo=neptun_mk::khz_hz(channel_.start_khz),hi=neptun_mk::khz_hz(channel_.stop_khz);
-        const uint32_t rate=view_rate_?view_rate_:neptun_config::sample_rate(channel_);
-        const uint32_t step=rate<<(3-channel_.fft_shift);
+        const unsigned ds=view_rate_?view_shift_:neptun_config::narrow_shift(channel_);
+        const uint32_t rate=view_rate_?view_rate_:neptun_config::physical_rate(channel_,ds);
+        const uint32_t step=ds?(neptun_config::step_units16(channel_.fft_shift,ds)+8u)>>4:rate<<(3-channel_.fft_shift);
         const unsigned mode=markers_.mode;
         const bool have_ap=(mode&1)&&trace_.peak(peaks[0]);
         unsigned marker_cols[2],have=0;
@@ -355,7 +356,7 @@ public:
             neptun_export::Line l;l.str("H1 ");l.s64(markers_.level);l.str(" H2 ");l.s64(markers_.level2);l.str(" D ");l.s64(int(markers_.level2)-markers_.level);l.str("dB");
             cached_line(hp,7,detail_y,std::string_view{l.data,l.len});
         }
-        const bool dense=neptun_mk::dense_span(channel_.stop_khz-channel_.start_khz,rate,channel_.fft_shift);
+        const bool dense=ds?uint64_t(channel_.stop_khz-channel_.start_khz)*2048000u>=uint64_t(step)*live_width:neptun_mk::dense_span(channel_.stop_khz-channel_.start_khz,rate,channel_.fft_shift);
         neptun_a05::raster_columns(render_.columns,render_.next_runs,depth,unsigned(h),step,dense);
         if(full&&ref_trace_)neptun_a05::saved_runs(*ref_trace_,render_.ref_runs,depth,unsigned(h));
         const unsigned peak_col=found?unsigned(peak.column):neptun_a05::no_row;
@@ -395,7 +396,7 @@ private:
     int64_t keypad_value_{-1};unsigned keypad_action_{0};
     unsigned quick_index_{0},quick_touch_{12};
     int quick_delta_{0};bool keypad_{false},quick_edit_{false},quick_armed_{false};
-    uint32_t view_rate_{0};
+    uint32_t view_rate_{0};uint8_t view_shift_{0};
     const neptun_a05::SavedTrace* ref_trace_{nullptr};
     // Group value-initialized rendering buffers. No changed array extent,
     // lifetime, initial value or visibility; one aggregate owner.
@@ -479,7 +480,8 @@ private:
     neptun_rx_result::Status read_live_result() const;
     bool valid_live_request() const;
     void clear_live_grant();
-    uint32_t live_fs()const{return neptun_config::sample_rate(channel_);}
+    unsigned live_shift()const{return neptun_config::narrow_shift(channel_);}
+    uint32_t live_fs()const{return neptun_config::physical_rate(channel_,live_shift());}
     neptun_config::Channel channel_{},captured_config_{};
     neptun_spectrum::Frame captured_{};
     neptun_module::Grid grid_{};
@@ -736,8 +738,10 @@ bool M4LabView::close_record(){
     return sync_close(buffers_.record_file);
 }
 bool M4LabView::prepare_grid(){
-    if(!neptun_config::configure_grid(grid_,channel_.start_khz,channel_.stop_khz,
-        live_fs(),neptun_config::fft_size(channel_),neptun_config::sweep_width(channel_,record_open_),0))return false;
+    const auto ds=live_shift();
+    if(!(ds?grid_.configure_narrow(channel_.start_khz,channel_.stop_khz,neptun_config::fft_size(channel_),ds):
+        neptun_config::configure_grid(grid_,channel_.start_khz,channel_.stop_khz,
+        live_fs(),neptun_config::fft_size(channel_),neptun_config::sweep_width(channel_,record_open_),0)))return false;
     tile_index_=0;tile_ready_=false;settling_=false;
     profile_.reset();tune_ticks_=0;plot.take_paint_ticks();
     return plot.configure_trace(grid_);
@@ -768,15 +772,12 @@ bool M4LabView::prepare_tile(){
 }
 const char* M4LabView::cal_error(neptun_cal::RefError e){
     using E=neptun_cal::RefError;
-    switch(e){
-    case E::Config:return "CAL REF / CONFIG";
-    case E::Frame:return "CAL NO FRAME";
-    case E::Rate:return "CAL RATE ERROR";
-    case E::Low:return "CAL SIGNAL LOW";
-    case E::High:return "CAL SIGNAL HIGH";
-    case E::Frequency:return "CAL FREQ ERROR";
-    default:return nullptr;
-    }
+    if(e==E::Config)return "CAL REF / CONFIG";
+    if(e==E::Frame)return "CAL NO FRAME";
+    if(e==E::Rate)return "CAL RATE ERROR";
+    if(e==E::Low)return "CAL SIGNAL LOW";
+    if(e==E::High)return "CAL SIGNAL HIGH";
+    return e==E::Frequency?"CAL FREQ ERROR":nullptr;
 }
 bool M4LabView::tune_checked(int64_t center){
     // ReceiverModel is the sole RF tuning owner. This is model readback only.
@@ -874,6 +875,7 @@ void M4LabView::capture_live(){
     const uint8_t settle=settling_?(neptun_config::fast_wide(channel_,record_open_)?1:2):0;
     neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true}; // Recovery: finite RX for every span
     r.early=neptun_config::fast_wide(channel_,record_open_);
+    r.narrow_shift=uint8_t(live_shift());
     clear_live_grant();
     ++live_request_;
     if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
@@ -898,7 +900,7 @@ bool M4LabView::retire_capture(bool wait){
                 live_quiet_=true;pending_=false;return true;
             }
         }
-        if(shared_memory.m4_panic_msg[0]||chTimeNow()-requested_at_>=MS2ST(3000)){live_fault();return false;}
+        if(shared_memory.m4_panic_msg[0]||chTimeNow()-requested_at_>=MS2ST(neptun_config::deadline_ms(channel_,live_shift()))){live_fault();return false;}
         if(wait)chThdSleep(1);
     }while(wait);
     return false;
@@ -971,11 +973,11 @@ void M4LabView::finish_live(){
     if(!wide||plot.trace().complete()){
         captured_config_=channel_;captured_valid_=true;
         if(!wide){
-            const unsigned peak=neptun_cal::select_peak(channel_,reference_,buffers_.captured_bins,n);
+            const unsigned peak=neptun_cal::select_peak(channel_,reference_,buffers_.captured_bins,n,live_shift());
             const uint8_t level=peak<n?buffers_.captured_bins[peak]:0;
             captured_diag_.ref=reference_;captured_diag_.seq=captured_.seq;
-            captured_diag_.rate=applied_rate_;captured_diag_.model_ok=true;
-            captured_diag_.peak_hz=level?neptun_config::bin_hz(channel_,peak):0;
+            captured_diag_.rate=applied_rate_;captured_diag_.dsp_shift=uint8_t(live_shift());captured_diag_.model_ok=true;
+            captured_diag_.peak_hz=level?neptun_config::measured_bin_hz(channel_,peak,captured_diag_.dsp_shift):0;
             captured_diag_.dbfs=int16_t(int(level)-80);captured_diag_.peak_valid=level!=0;
         }
         show_frame(captured_.fft_ticks);
@@ -1091,7 +1093,7 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
     const Style active{font,Color::yellow(),Color::black()};
     p.fill_rectangle(r,Color::black());
     neptun_export::Line l;
-    l.str("SET RF OFF RBW ");l.u32((neptun_config::enbw_millihz(c)+500u)/1000u);l.str(" Hz");
+    l.str("SET RF OFF RBW ");l.u32((neptun_config::enbw_millihz(c,neptun_config::narrow_shift(c))+500u)/1000u);l.str(" Hz");
     p.draw_string(Point{x,y},label,std::string_view{l.data,l.len});
     for(unsigned i=0;i<C::count;++i){
         const unsigned id=C::field_at(i);
@@ -1356,7 +1358,7 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
         if(ok){
             saved_trace_.valid=true;
             if(job==StorageJob::ReadCompare){
-                ok=saved_trace_.compatible(channel_,live_fs());
+                ok=saved_trace_.compatible(channel_,live_fs(),live_shift());
                 if(ok)plot.reference_trace(&saved_trace_);
             }else{
                 ok=plot.restore_trace(saved_trace_);
@@ -1475,7 +1477,7 @@ void M4LabView::flush_settings(){
 F10E_UI_ATTR void M4LabView::quick_apply(const neptun_config::Channel& c,const neptun_a05::Markers& m,bool resume){
     if(state_==LabState::Error||record_open_)return;
     if(view_active_){
-        if(!saved_trace_.compatible(c,saved_trace_.rate)){set_note("START LIVE TO EDIT RF");plot.focus();return;}
+        if(!saved_trace_.compatible(c,saved_trace_.rate,saved_trace_.dsp_shift)){set_note("START LIVE TO EDIT RF");plot.focus();return;}
         channel_=c;markers_=m;plot.set_quick_channel(c);plot.set_markers(m);plot.focus();return;
     }
     auto ref=reference_;
