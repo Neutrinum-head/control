@@ -164,7 +164,7 @@ private:
         double raw,envelope;
         const double q4n=double(m.moments.count*(fractional?256u:16u));
         if constexpr(fractional){
-#if defined(NEPTUN_A09_STRUCTURAL)
+ #if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_COMPACT_SQRT)
             static_assert(fm::max_count<=UINT32_MAX/65536u,"Q16 normalization bound");
             raw=double(m.moments.sum_power)/double(m.moments.count*65536u);
 #else
@@ -180,7 +180,13 @@ private:
         const double sd=(MayBeContinuous?compact_math::sqrt_uint_restoring(variance):
             compact_math::sqrt_uint(variance))/q4n;
         const double change=continuous?std::abs(envelope-previous_envelope_):0;
+#if defined(NEPTUN_A09_COMPACT_SQRT)
+        // Validated variance is nonnegative, q4n positive and finite;
+        // in the finite-only specialization change is exactly +0.
+        const double activity=MayBeContinuous?std::max(sd,change):sd;
+#else
         const double activity=std::max(sd,change);
+#endif
         avg_=continuous?compact_math::follow(avg_,raw,m.observed_seconds,settings_.response.avg):raw;
         act_=continuous?compact_math::follow(act_,activity,m.observed_seconds,settings_.response.act):activity;
         previous_envelope_=envelope;

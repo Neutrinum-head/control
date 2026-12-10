@@ -111,7 +111,12 @@ NEPTUN_MATH_SHARED inline double sqrt_uint(uint64_t n){
     // removes the truncation and sqrt rounding errors.
     static_assert(sizeof(float)==4&&std::numeric_limits<float>::is_iec559,"binary32 required");
     const bool upper=prefix>=(uint64_t(1)<<47);
+#if defined(NEPTUN_A09_COMPACT_SQRT)
+    // Two constant shifts avoid general 64-bit variable-shift lowering.
+    const uint32_t significand=upper?uint32_t(prefix>>24):uint32_t(prefix>>23);
+#else
     const uint32_t significand=uint32_t(prefix>>(upper?24:23));
+#endif
     const uint32_t f_bits=(uint32_t(127+46+unsigned(upper))<<23)|(significand&0x7fffffu);
     float f;
     std::memcpy(&f,&f_bits,sizeof f);
@@ -126,10 +131,24 @@ NEPTUN_MATH_SHARED inline double sqrt_uint(uint64_t n){
     // first differences fit uint32_t. Widen only for the square itself
     // and the final exact 53-bit significand recurrence.
     uint32_t initial=uint32_t(seed);
+#if defined(NEPTUN_A09_COMPACT_SQRT)
+    // prefix is in [2^46,2^48), truncated FP32 error < 2^24.
+    // sqrt changes by <1, FP32 rounding contributes <=1, and the
+    // integer seed is within 3 of the exact real root. Hence the
+    // signed difference prefix-seed^2 is strictly within +/-2^27.
+    // Compute the exact difference before narrowing; its bound also
+    // covers the monotonic corrections until floor(sqrt(prefix)).
+    const int64_t delta=int64_t(prefix)-int64_t(uint64_t(initial)*initial);
+    int32_t residual=int32_t(delta);
+    while(residual<0){residual+=int32_t(2u*initial-1);--initial;}
+    while(uint32_t(residual)>2u*initial){residual-=int32_t(2u*initial+1);++initial;}
+    uint64_t root=initial,rem=uint32_t(residual);
+#else
     uint64_t square=uint64_t(initial)*initial;
     while(square>prefix){square-=2u*initial-1;--initial;}
     while(prefix-square>2u*initial){square+=2u*initial+1;++initial;}
     uint64_t root=initial,rem=prefix-square;
+#endif
     uint32_t tail=uint32_t(m&63u)<<26;
     // Exact square: the remaining radicand pairs are all zero.
     if(!rem&&!tail)root<<=29;

@@ -598,6 +598,17 @@ int main(){
         assert(cm::bits(cm::sqrt_uint_restoring(x))==cm::bits(std::sqrt(double(x))));
         ++sqrt_checks;
     };
+#if defined(NEPTUN_A09_COMPACT_SQRT)
+    // Full-width random values and all truncated integer bit widths.
+    // Independent correctly rounded binary64 sqrt oracle, unchanged.
+    uint64_t compact_rng=0x603593;
+    for(unsigned i=0;i<1048576;++i){
+        compact_rng=compact_rng*6364136223846793005ULL+1;
+        sqrt_case(compact_rng);
+        sqrt_case(compact_rng>>(i%64));
+    }
+    std::puts("A09_COMPACT_SQRT_RANDOM_HOST_PASS cases=2097152");
+#endif
     // Exhaustive ADC domain and small integer moments.
     for(uint64_t x=0;x<=131071;++x)sqrt_case(x);
     for(unsigned e=0;e<64;++e){

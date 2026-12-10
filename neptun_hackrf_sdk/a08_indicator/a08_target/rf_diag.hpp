@@ -163,7 +163,7 @@ inline PublishResult publish_once(volatile uint8_t* b,size_t extent,w::Identity 
 inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,const Stats& s){
     return publish_once(b,extent,id,s)==PublishResult::Published;
 }
-#if defined(__ARM_ARCH_6M__)
+#if defined(__ARM_ARCH_6M__) || (defined(__ARM_ARCH_7EM__) && defined(NEPTUN_A09_SPLIT_PIPELINE))
 __attribute__((noipa))
 #endif
 inline bool decode_stats(const uint8_t (&p)[64],w::Identity id,Stats& s){

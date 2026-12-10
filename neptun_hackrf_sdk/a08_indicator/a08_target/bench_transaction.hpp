@@ -130,6 +130,9 @@ inline pv::Db10 decimal_db_native(bool valid,double db){
 // Native wire projection: identical to adapt()+project(), without the
 // intermediate UI-only ViewRecord. Preserve every independent validity bit.
 template<bool KnownState=false>
+#if defined(NEPTUN_A09_SPLIT_PIPELINE) && defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
 inline bool project_snapshot_levels(const ch::Snapshot& s,Level act,Bar act_bar,
                                     pv::Identity id,ch::Mode mode,
                                     const Stamp& stamp,wire::IndicatorResult& r){
