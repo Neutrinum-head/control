@@ -647,6 +647,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F10C.json --report evidence/F10C_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F10D.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F10D.json --report evidence/F10D_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F10E.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F10E.json --report evidence/F10E_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -673,6 +675,19 @@ jobs:
             /tmp/f6_equiv | tee -a evidence/F6_equiv.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp -o /tmp/f6_export_equiv
             /tmp/f6_export_equiv | tee -a evidence/F6_export_equiv.log
+            # Both exact serializers and both SD codecs pass normal + UBSan.
+            # Optional local math IPA attributes are also compiled here.
+            variants="-DNEPTUN_F10E_PACKED_METADATA -DNEPTUN_F10E_COPY_CODEC -DNEPTUN_F10E_IPA_MATH"
+            g++ -std=c++17 -Wall -Wextra -Werror $flags $variants neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp -o /tmp/f10e_controls
+            /tmp/f10e_controls | tee -a evidence/F10E_source_variants.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags $variants -Ineptun_hackrf_sdk/a05_spectrum -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a05_spectrum_f6/test_csv_f6.cpp -o /tmp/f10e_csv
+            /tmp/f10e_csv | tee -a evidence/F10E_source_variants.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags $variants -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp -o /tmp/f10e_export
+            /tmp/f10e_export | tee -a evidence/F10E_source_variants.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags $variants neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp -o /tmp/f10e_geometry
+            /tmp/f10e_geometry | tee -a evidence/F10E_source_variants.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags $variants neptun_hackrf_sdk/a05_spectrum_f6/test_shared_raster.cpp -o /tmp/f10e_raster
+            /tmp/f10e_raster | tee -a evidence/F10E_source_variants.log
           done
           python3 neptun_hackrf_sdk/a05_spectrum_f6/prepare.py
           python3 neptun_hackrf_sdk/a05_spectrum_f6/virtual_layout.py prepare
@@ -740,6 +755,16 @@ jobs:
           PY
           mkdir -p evidence/import_audit
           docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/a05_spectrum_f6":/sdk:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2_f1":/audit:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/old:ro -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /audit/prebuild_import_audit.py compile' 2>&1 | tee evidence/import_audit/compile.log
+      - name: F10E exact selected M0 object identity
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          r=json.load(open("evidence/f6_size/selection.json"))
+          p=pathlib.Path("evidence/import_audit/candidate.o")
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert r["status"]=="SELECTED" and digest==r["selected"]["sha256"], "selected and rebuilt object differ"
+          print("F10E SELECTED OBJECT SHA256 MATCH",digest)
+          PY
       - name: PRE-BUILD IMPORT AUDIT against verified P01 ELF
         run: |
           set -euo pipefail

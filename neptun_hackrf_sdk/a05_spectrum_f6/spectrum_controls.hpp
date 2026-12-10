@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#ifndef F10E_MATH_ATTR
+
+#if defined(NEPTUN_F10E_IPA_MATH)
+#define F10E_MATH_ATTR __attribute__((noinline,noclone))
+#else
+#define F10E_MATH_ATTR __attribute__((noipa))
+#endif
+#endif
 namespace neptun_a05 {
 // Field identities are shared with existing A05 editor; display order is independent.
 constexpr unsigned field_count=25,quick_count=12,setup_count=10;
@@ -34,10 +42,10 @@ struct Markers {
 };
 // Requested cursors are constrained to the half-open visible interval.
 // Preserve an in-band request; re-home out-of-band cursors independently.
-__attribute__((noipa)) inline bool marker_in_range(const neptun_config::Channel& c,int64_t hz){
+F10E_MATH_ATTR inline bool marker_in_range(const neptun_config::Channel& c,int64_t hz){
     return hz>=neptun_mk::khz_hz(c.start_khz)&&hz<neptun_mk::khz_hz(c.stop_khz);
 }
-__attribute__((noipa)) inline void keep_markers_visible(const neptun_config::Channel& c,Markers& m){
+F10E_MATH_ATTR inline void keep_markers_visible(const neptun_config::Channel& c,Markers& m){
     if(c.stop_khz<=c.start_khz)return;
     const int64_t lo=neptun_mk::khz_hz(c.start_khz);
     const uint32_t width=c.stop_khz-c.start_khz,q=width/3u,r=width-q*3u;
@@ -107,7 +115,7 @@ inline NumberResult apply_profile_range(neptun_config::Channel& c,uint64_t start
 }
 // The keypad's decimal representation is MHz for frequencies and a plain
 // integer dB for gain/scale. In both cases KeypadEntry returns units * 1e6.
-__attribute__((noipa)) inline int64_t quick_value(const neptun_config::Channel& c,const Markers& m,unsigned id){
+F10E_MATH_ATTR inline int64_t quick_value(const neptun_config::Channel& c,const Markers& m,unsigned id){
     if(id==0)return neptun_mk::khz_hz(c.start_khz);
     if(id==1)return neptun_mk::khz_hz(c.stop_khz);
     if(id==8)return neptun_config::center(c);
@@ -144,7 +152,7 @@ __attribute__((noipa)) inline NumberResult apply_quick_number(neptun_config::Cha
 }
 // Span changes by one step. Odd-kHz widths use the nearest representable
 // symmetric interval (center displacement at most 0.5 kHz per operation).
-__attribute__((noipa)) inline bool span_step(neptun_config::Channel& c,int sign){
+F10E_MATH_ATTR inline bool span_step(neptun_config::Channel& c,int sign){
     // Valid channel endpoints and +/-1 step fit signed 32-bit kHz.
     if(!neptun_config::valid_request(c)||(sign!=1&&sign!=-1))return false;
     const int32_t span=int32_t(c.stop_khz)-int32_t(c.start_khz);
@@ -158,7 +166,7 @@ __attribute__((noipa)) inline bool span_step(neptun_config::Channel& c,int sign)
     if(!neptun_config::valid_request(next))return false;
     c=next;return true;
 }
-__attribute__((noipa)) inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int delta){
+F10E_MATH_ATTR inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int delta){
     if(id>=field_count||!quick_field(id)||!neptun_config::valid_request(c)||!delta)return false;
     if(delta>32)delta=32;else if(delta< -32)delta=-32;
     const int sign=delta>0?1:-1;

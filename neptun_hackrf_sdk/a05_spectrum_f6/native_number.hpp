@@ -24,16 +24,18 @@ inline unsigned decimal_to_mhz(const char* digits,unsigned count,char* out){
 // digits; gains and integer fields are checked separately by the caller.
 inline int64_t parse_native_number(const char* s,unsigned n){
     if(!n||n>11)return -1;
-    uint64_t v=0;unsigned whole=0,frac=0;bool dot=false;
+    uint32_t integer=0,fraction=0;unsigned whole=0,frac=0;bool dot=false;
     for(unsigned i=0;i<n;++i){
         const char c=s[i];
         if(c=='.'){if(dot)return -1;dot=true;continue;}
         if(c<'0'||c>'9')return -1;
-        if(dot){if(++frac>6)return -1;}else if(++whole>4)return -1;
-        v=v*10u+unsigned(c-'0');
+        const unsigned digit=unsigned(c-'0');
+        if(dot){if(++frac>6)return -1;fraction=fraction*10u+digit;}
+        else {if(++whole>4)return -1;integer=integer*10u+digit;}
     }
     if(!whole&&!frac)return -1;
-    while(frac++<6)v*=10u;
-    return int64_t(v);
+    while(frac++<6)fraction*=10u;
+    // integer<=9999: 9999*125000 fits uint32_t. Exact result < 1e10.
+    return int64_t(uint64_t(integer*125000u)<<3)+fraction;
 }
 }

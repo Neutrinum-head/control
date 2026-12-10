@@ -109,5 +109,19 @@ int main(){
      else assert(int64_t(p.start_khz)*1000==lo&&int64_t(p.stop_khz)*1000==hi);
  }
  std::cout<<"F10A DECIMAL RANGE MARKER EQUIVALENCE PASS\n";
+ // Same explicit SD byte representation on every alignment.
+ uint64_t wire_seed=0x123456789abcdef0ULL;
+ for(unsigned i=0;i<65536;++i){
+    wire_seed=wire_seed*6364136223846793005ULL+1;
+    uint8_t bytes[16];for(auto& x:bytes)x=0xa5;
+    const unsigned off=i&3u;
+    neptun_a05::put64(bytes+off,wire_seed);
+    assert(neptun_a05::get64(bytes+off)==wire_seed);
+    for(unsigned j=0;j<8;++j)assert(bytes[off+j]==uint8_t(wire_seed>>(8*j)));
+    for(unsigned j=0;j<16;++j)if(j<off||j>=off+8)assert(bytes[j]==0xa5);
+    neptun_a05::put32(bytes+off,uint32_t(wire_seed));
+    assert(neptun_a05::get32(bytes+off)==uint32_t(wire_seed));
+ }
+ std::cout<<"F10E SD CODEC EXACT UNALIGNED PASS\n";
  std::cout<<"F6_CONTROLS_RATE_CAL_HOST_PASS\\n";
 }

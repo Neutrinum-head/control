@@ -29,6 +29,22 @@ VARIANTS=(
  ("no_ipa_cp",("-fno-ipa-cp",)),
  ("no_ipa_sra_once",("-fno-ipa-sra","-fno-inline-functions-called-once")),
  ("no_tail_merge",("-fno-tree-tail-merge",)),
+ # Source-group competitors, using identical object inspection and gates.
+ # Each define selects only a reviewed exact local implementation.
+ *tuple((name,("-fno-tree-dominator-opts",)+tuple("-DNEPTUN_F10E_"+x for x in groups))
+        for name,groups in (
+        ("packed",("PACKED_METADATA",)),
+        ("copy_codec",("COPY_CODEC",)),
+        ("ipa_ui",("IPA_UI",)),
+        ("ipa_storage",("IPA_STORAGE",)),
+        ("ipa_math",("IPA_MATH",)),
+        ("ipa_ui_storage",("IPA_UI","IPA_STORAGE")),
+        ("ipa_all",("IPA_UI","IPA_STORAGE","IPA_MATH")),
+        ("copy_ui",("COPY_CODEC","IPA_UI")),
+        ("copy_all",("COPY_CODEC","IPA_UI","IPA_STORAGE","IPA_MATH")),
+        ("packed_copy",("PACKED_METADATA","COPY_CODEC")),
+        ("packed_all",("PACKED_METADATA","COPY_CODEC","IPA_UI","IPA_STORAGE","IPA_MATH")),
+        )),
 )
 
 def probes():

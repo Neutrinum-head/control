@@ -5,10 +5,18 @@ struct SettingsRecord {
     static constexpr unsigned size=56;
     uint8_t bytes[size];
 };
+#if defined(NEPTUN_F10E_COPY_CODEC) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+static_assert(sizeof(uint32_t)==4&&sizeof(uint64_t)==8,"SD wire widths");
+__attribute__((noipa)) inline void put32(uint8_t* p,uint32_t v){__builtin_memcpy(p,&v,4);}
+__attribute__((noipa)) inline uint32_t get32(const uint8_t* p){uint32_t v;__builtin_memcpy(&v,p,4);return v;}
+__attribute__((noipa)) inline void put64(uint8_t* p,uint64_t v){__builtin_memcpy(p,&v,8);}
+__attribute__((noipa)) inline uint64_t get64(const uint8_t* p){uint64_t v;__builtin_memcpy(&v,p,8);return v;}
+#else
 __attribute__((noipa)) inline void put32(uint8_t* p,uint32_t v){for(unsigned i=0;i<4;++i){p[i]=uint8_t(v);v>>=8;}}
 __attribute__((noipa)) inline uint32_t get32(const uint8_t* p){uint32_t v=0;for(unsigned i=0;i<4;++i)v|=uint32_t(p[i])<<(8u*i);return v;}
 __attribute__((noipa)) inline void put64(uint8_t* p,uint64_t v){put32(p,uint32_t(v));put32(p+4,uint32_t(v>>32));}
 __attribute__((noipa)) inline uint64_t get64(const uint8_t* p){return uint64_t(get32(p))|(uint64_t(get32(p+4))<<32);}
+#endif
 __attribute__((noipa)) inline uint32_t record_checksum(const uint8_t* bytes,unsigned size){
     uint32_t h=2166136261u;
     for(unsigned i=0;i<size;++i){h^=bytes[i];h*=16777619u;}

@@ -32,7 +32,7 @@ public:
         const int64_t excess=int64_t(count*usable_width-span);
         low_=lo;high_=hi;width_=usable_width;fft_=fft;step_=step;
         edge_=lo-(excess+1)/2; // keep integer center inside even a 1 Hz interval
-        count_=count;cache_bounds();return true;
+        count_=count;return true;
     }
     // Exact local kHz grid; general configure remains available unchanged.
     // Device inputs are integer kHz endpoints/rates/widths and FFT256..2048.
@@ -48,7 +48,7 @@ public:
         const uint32_t excess=w-1u-(span-1u)%w;
         low_=int64_t(lo)*1000;high_=int64_t(hi)*1000;
         width_=usable;fft_=fft;step_=(rate<<3u)/(fft>>8u);
-        edge_=low_-int64_t(excess*500u);count_=tiles;cache_bounds();return true;
+        edge_=low_-int64_t(excess*500u);count_=tiles;return true;
     }
     uint64_t count() const{return count_;}
     unsigned fft() const{return fft_;}
@@ -64,23 +64,10 @@ public:
         t.low_hz=edge<low_?low_:edge;
         t.high_hz=edge+width_>high_?high_:edge+width_;
         t.center_hz=edge+width_/2;
-        // All interior tiles have the same relative bin geometry. Only
-        // the first/last tile may be clipped by the requested interval.
-        t.first=i?full_first_:edge_first_;
-        t.end=i==count_-1?edge_end_:full_end_;
+        t.first=lower(t,t.low_hz*units);t.end=lower(t,t.high_hz*units);
         return t.low_hz<t.high_hz&&t.first<=t.end;
     }
 private:
-    __attribute__((noipa)) void cache_bounds(){
-        // Evaluate the same lower-bound search once in tile-local Hz.
-        // Translation leaves exact 1/2048-Hz coordinates unchanged.
-        Tile local{};local.center_hz=width_/2;
-        full_first_=lower(local,0);
-        full_end_=lower(local,Frequency(width_)*units);
-        edge_first_=lower(local,(low_-edge_)*units);
-        const int64_t tail=high_-(edge_+int64_t((count_-1)*width_));
-        edge_end_=lower(local,tail*units);
-    }
     __attribute__((noipa)) unsigned lower(const Tile& t,Frequency hz) const{
         unsigned lo=0,hi=fft_;
         while(lo<hi){
@@ -94,7 +81,6 @@ private:
     uint32_t width_{};
     unsigned fft_{};
     Frequency step_{};
-    unsigned full_first_{},full_end_{},edge_first_{},edge_end_{};
 };
 struct Column {
     Frequency frequency{};
@@ -138,13 +124,8 @@ public:
         // A whole monotonic run of bins maps to one column. Compute its
         // boundary once, then find the first maximum using only byte loads.
         // Preserve the exact half-open mapping, ties and pending column.
+        const auto scaled=[&](unsigned k){return uint64_t(grid_.bin(t,k)-low)*width_;};
         if(t.first<t.end){
-            // Affine mapping: one base and stride for this accepted tile.
-            // For all included bins, both the original and this expression
-            // are bounded by span*width (checked at configure).
-            const uint64_t origin=uint64_t(grid_.bin(t,t.first)-low)*width_;
-            const uint64_t stride=uint64_t(grid_.step())*width_;
-            const auto scaled=[&](unsigned k){return origin+uint64_t(k-t.first)*stride;};
             const uint64_t last=scaled(t.end-1);
             for(unsigned k=t.first;k<t.end;){
                 const uint64_t first=scaled(k);

@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#ifndef F10E_MATH_ATTR
+
+#if defined(NEPTUN_F10E_IPA_MATH)
+#define F10E_MATH_ATTR __attribute__((noinline,noclone))
+#else
+#define F10E_MATH_ATTR __attribute__((noipa))
+#endif
+#endif
 namespace neptun_a05 {
 constexpr unsigned plot_width=205,plot_max_height=208;
 constexpr uint8_t no_row=255;
@@ -10,7 +18,7 @@ inline bool rx_fault_message(const char* status){return status[0]=='R'&&status[1
 inline unsigned plot_message_rows(const char*,const char*){return 0u;}
 // Exact text cache update: compare only initialized cache bytes on a
 // full redraw, and use the cache itself as the padded output buffer.
-__attribute__((noipa)) inline bool cache_line(char* cache,unsigned n,const char* data,unsigned len,bool changed){
+F10E_MATH_ATTR inline bool cache_line(char* cache,unsigned n,const char* data,unsigned len,bool changed){
     for(unsigned i=0;i<n;++i){
         const char c=i<len?data[i]:' ';
         if(!changed&&cache[i]!=c)changed=true;
@@ -48,7 +56,7 @@ inline ColumnRun dirty_rows(const ColumnRun& old,const ColumnRun& next,unsigned 
     return d;
 }
 // Map a visible request to a cursor column without 64-bit division.
-__attribute__((noipa)) inline unsigned marker_column(int64_t lo,int64_t hi,int64_t hz){
+F10E_MATH_ATTR inline unsigned marker_column(int64_t lo,int64_t hi,int64_t hz){
     if(hz<lo||hz>=hi||hi<=lo)return no_row;
     const uint64_t scaled=uint64_t(hz-lo)*plot_width,span=uint64_t(hi-lo);
     unsigned a=0,b=plot_width;
@@ -57,7 +65,7 @@ __attribute__((noipa)) inline unsigned marker_column(int64_t lo,int64_t hi,int64
 }
 // Read a measured column, or a nearby genuine sparse bin within half a bin.
 // Never invent a level at an uncovered cursor.
-__attribute__((noipa)) inline bool marker_sample(const neptun_module::Column* cols,unsigned cursor,
+F10E_MATH_ATTR inline bool marker_sample(const neptun_module::Column* cols,unsigned cursor,
                           neptun_module::Frequency requested,neptun_module::Frequency step,
                           neptun_module::Peak& out){
     if(cursor>=plot_width)return false;
@@ -82,7 +90,7 @@ inline unsigned plot_y(unsigned level,unsigned depth,unsigned h){
 // function pointers so the loop and line rasterizer are emitted only once.
 // Exact bounded DDA for the 205 x <=208 pixel viewport. Divide once,
 // then accumulate remainder, preserving inclusive raster spans.
-__attribute__((noipa)) inline void raster_segment(ColumnRun* runs,unsigned x0,unsigned y0,unsigned x1,unsigned y1){
+F10E_MATH_ATTR inline void raster_segment(ColumnRun* runs,unsigned x0,unsigned y0,unsigned x1,unsigned y1){
     if(x1<x0)return;
     if(x1==x0){runs[x0].add(y0<y1?y0:y1,y0<y1?y1:y0);return;}
     const unsigned dx=x1-x0,dy=y1>=y0?y1-y0:y0-y1;
@@ -99,7 +107,7 @@ __attribute__((noipa)) inline void raster_segment(ColumnRun* runs,unsigned x0,un
     }
 }
 using ReadColumn=bool(*)(const void*,unsigned,neptun_module::Column&);
-__attribute__((noipa)) inline void raster_read(const void* source,ReadColumn read,ColumnRun* runs,unsigned depth,unsigned h,
+F10E_MATH_ATTR inline void raster_read(const void* source,ReadColumn read,ColumnRun* runs,unsigned depth,unsigned h,
                             neptun_module::Frequency step,bool dense){
     for(unsigned i=0;i<plot_width;++i)runs[i].reset();
     neptun_module::Column prev{},cur{};
@@ -113,7 +121,7 @@ __attribute__((noipa)) inline void raster_read(const void* source,ReadColumn rea
         prev=cur;prev_x=x;have=true;
     }
 }
-__attribute__((noipa)) inline bool read_live_column(const void* source,unsigned x,neptun_module::Column& out){
+F10E_MATH_ATTR inline bool read_live_column(const void* source,unsigned x,neptun_module::Column& out){
     out=static_cast<const neptun_module::Column*>(source)[x];return out.valid;
 }
 inline void raster_columns(const neptun_module::Column* columns,ColumnRun* runs,unsigned depth,unsigned h,

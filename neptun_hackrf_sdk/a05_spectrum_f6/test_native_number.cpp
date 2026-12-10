@@ -27,5 +27,28 @@ int main(){
     assert(len==e.length&&!std::memcmp(out,e.chars,len));
     assert(parse_native_number(out,len)==int64_t(v));
  }
+ // Independent prior lexical implementation, including malformed input.
+ auto reference=[](const char* s,unsigned n)->int64_t{
+    if(!n||n>11)return -1;
+    uint64_t v=0;unsigned whole=0,frac=0;bool dot=false;
+    for(unsigned i=0;i<n;++i){
+        const char c=s[i];
+        if(c=='.'){if(dot)return -1;dot=true;continue;}
+        if(c<'0'||c>'9')return -1;
+        if(dot){if(++frac>6)return -1;}else if(++whole>4)return -1;
+        v=v*10u+unsigned(c-'0');
+    }
+    if(!whole&&!frac)return -1;
+    while(frac++<6)v*=10u;
+    return int64_t(v);
+ };
+ uint32_t seed=0x83b92c17u;
+ for(unsigned i=0;i<100000;++i){
+    char input[13];seed=seed*1664525u+1013904223u;
+    const unsigned n=seed%13u;
+    for(unsigned j=0;j<n;++j){seed=seed*1664525u+1013904223u;input[j]="0123456789. X"[seed%13u];}
+    assert(parse_native_number(input,n)==reference(input,n));
+ }
+ std::cout<<"F10E KEYPAD LEXICAL DIFFERENTIAL PASS\n";
  std::cout<<"F6 NATIVE NUMBER EXACT AND FORMAT EQUIVALENCE HOST PASS\n";
 }

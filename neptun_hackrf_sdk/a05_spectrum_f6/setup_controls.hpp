@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#ifndef F10E_MATH_ATTR
+
+#if defined(NEPTUN_F10E_IPA_MATH)
+#define F10E_MATH_ATTR __attribute__((noinline,noclone))
+#else
+#define F10E_MATH_ATTR __attribute__((noipa))
+#endif
+#endif
 namespace neptun_a05 {
 // Compact exact grouped frequency difference, e.g. -1G234M567k890Hz.
 // Line::s64 already implements bounded decimal conversion without div64.
@@ -24,7 +32,7 @@ inline int64_t setup_value(const neptun_config::Channel& c,const neptun_cal::Ref
 }
 // Negative-only levels use an explicitly labelled positive magnitude keypad.
 // Validate a candidate atomically; the caller invalidates old RF captures.
-__attribute__((noipa)) inline bool edit_setup_value(neptun_config::Channel& c,neptun_cal::Reference& r,Markers& m,unsigned id,int d,bool select,int64_t n){
+F10E_MATH_ATTR inline bool edit_setup_value(neptun_config::Channel& c,neptun_cal::Reference& r,Markers& m,unsigned id,int d,bool select,int64_t n){
     if(id>=field_count||quick_field(id)||id==14)return false;
     auto nc=c;auto nr=r;auto nm=m;
     if(n>=0){

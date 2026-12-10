@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "component": "F4-F10e measured source-group recovery retaining F10 features",
+  "baseline": "7281c912ce92536f0928e87153799bb584eb018a",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, existing GCC9.2.1 cache unchanged. 20 original probes plus 11 source groups; #54 41972/40960, #53 41844/40960.",
+  "api_evidence": "Actual #53/#54 archives and objects verified. Constructor union -120, SET paint -36; new Grid cache and larger tile/accept caused code growth. Restore exact C geometry; C/D metadata alternatives reconstructed exactly. SD ordinary byte storage little endian guarded memcpy widths; no volatile IPC. Keypad whole<=9999, fraction<=999999, 9999*125000 fits uint32, exact shift3; isolated 1060000 cases per normal and UBSan PASS. Optional attributes local noinline/noclone only, default noipa retained. No stock API or ABI changes.",
+  "memory_lifecycle": "No extra persistent buffers or heap; C Grid extent recovered. Same CSV/SD bytes, exact chunk END validation, cancel, calibration, trace geometry and RX quiet/retire guards. Only source-local compiler alternatives selected.",
+  "placement_review": "R01-R08 manual review, added-line heuristic no findings; official scan required before build. Same stock controls, import/placement/ABI, M0 40960 and combined 65536, firmware QA; selected-object SHA256 identity added. No SDK/loader/limit edits.",
+  "test_plan": "All prior HOST/UBSan and target gates preserved. New 65536 unaligned SD codec tests, 100000 lexical parser differential; existing full suite plus alternate metadata/copy/math source checks normal and UBSan. 31 exact GCC candidates and selected object identity, actual link and combined gate. Hardware 625/626, CSV, CAL, matched speed and lifecycle pending.",
+  "rollback": "Immutable #53 F10c 56c01cb91dd9ca052c673dd25823b82dd6690ddc and #54 F10d7281c912; F9c static speed reference HW fail, F7 scoped rollback. Exact branch fast-forward only. No firmware/FPGA/SDK/CORE changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/settings_codec.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/settings_codec.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_number.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_number.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_native_number.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_native_number.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/micro_kernels.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/micro_kernels.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/setup_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/setup_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp"
+    }
+  ],
+  "reviews": {}
+}
