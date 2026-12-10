@@ -117,6 +117,10 @@ jobs:
               g++ -std=c++17 -Wall -Wextra -Werror -D$define=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_editor.cpp" -o /tmp/a08_entry
               /tmp/a08_entry
             done
+            for define in NEPTUN_A09_DIRECT_ENTRY NEPTUN_A09_SPARSE_ENTRY NEPTUN_A09_ZERO_DECODE; do
+              g++ -std=c++17 -Wall -Wextra -Werror -D$define=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a08_zero_decode
+              /tmp/a08_zero_decode
+            done
             for src in "$r/a08_target/test_ipc_display.cpp" "$r/a08_target/test_controller_audio.cpp" "$r/a08_target/test_audio_ack.cpp"; do
               g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_CHECKED_IPC=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_checked_ipc
               /tmp/a08_checked_ipc
@@ -126,7 +130,7 @@ jobs:
     needs: source
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
         with:

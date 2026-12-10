@@ -62,7 +62,11 @@ def choose_m0(root,rows,row,args):
         ("-DNEPTUN_A09_CHECKED_IPC=1","-fno-tree-dominator-opts"),
         ("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts"),
         ("-DNEPTUN_A09_DIRECT_ENTRY=1","-fno-tree-dominator-opts"),
-        ("-DNEPTUN_A09_SPARSE_ENTRY=1","-DNEPTUN_A09_CHECKED_IPC=1","-fno-tree-dominator-opts")]
+        ("-DNEPTUN_A09_SPARSE_ENTRY=1","-DNEPTUN_A09_CHECKED_IPC=1","-fno-tree-dominator-opts"),
+        ("-DNEPTUN_A09_ZERO_DECODE=1","-fno-tree-dominator-opts"),
+        ("-DNEPTUN_A09_SELECTIVE_IPA=1","-fno-tree-dominator-opts"),
+        ("-DNEPTUN_A09_SPARSE_ENTRY=1","-DNEPTUN_A09_SELECTIVE_IPA=1","-fno-tree-dominator-opts"),
+        ("-DNEPTUN_A09_DIRECT_ENTRY=1","-DNEPTUN_A09_SELECTIVE_IPA=1","-fno-tree-dominator-opts")]
     reports=[];best=None;baseline=None
     for i,flags in enumerate(variants):
         obj=ev/("m0_size_trial_%d.o"%i)

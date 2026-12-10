@@ -54,7 +54,28 @@ int main(){
     std::puts("A09_NATIVE_TONE_OVERRIDE_BYTE_EXACT_PASS");
     std::puts("A08_WIRE_FIELD_ORDER_PASS");
     channel::Settings decoded{};
+    // The staging value itself is intentionally invalid. Every wire
+    // field, including all 21 doubles, is independently checked below.
+    const auto staging=settings_validation::zero_settings();
+    assert(!settings_validation::valid(staging,0,7000000000LL));
+    assert(staging.profile_generation==0&&staging.id==0&&staging.range.start==0&&
+           staging.range.stop==0&&staging.max_age_us==0&&staging.mode==channel::Mode::Manual&&
+           !staging.audio&&!staging.avg_scale.segments&&!staging.act_scale.segments);
+    for(auto offset:settings_validation::field_offsets){
+        uint64_t bits;std::memcpy(&bits,reinterpret_cast<const uint8_t*>(&staging)+offset,8);
+        assert(bits==0);
+    }
     assert(cfg::decode(packet,id,decoded,0,7000000000LL));
+    assert(decoded.profile_generation==s.profile_generation&&decoded.id==s.id&&
+           decoded.range.start==s.range.start&&decoded.range.stop==s.range.stop&&
+           decoded.max_age_us==s.max_age_us&&decoded.mode==s.mode&&decoded.audio==s.audio&&
+           decoded.avg_scale.segments==s.avg_scale.segments&&decoded.act_scale.segments==s.act_scale.segments);
+    for(size_t i=0;i<sizeof settings_validation::field_offsets;++i){
+        const auto offset=settings_validation::field_offsets[i];
+        assert(std::memcmp(reinterpret_cast<const uint8_t*>(&decoded)+offset,&original_order[i],8)==0);
+    }
+    assert(cfg::encode(copy,id,decoded,0,7000000000LL)&&std::memcmp(copy,packet,sizeof copy)==0);
+    std::puts("A09_ZERO_DECODE_FIELDS_HOST_PASS fields=30");
     settings_validation::CheckedSettings checked;
     assert(!checked.get(0,7000000000LL));
     assert(cfg::decode_checked(packet,id,checked,0,7000000000LL));

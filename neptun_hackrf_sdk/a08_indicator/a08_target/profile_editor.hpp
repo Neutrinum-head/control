@@ -83,7 +83,7 @@ constexpr bool sparse_indices_valid(){
     return true;
 }
 static_assert(sizeof entry_words+sizeof entry_pairs==132&&sparse_indices_valid(),"sparse table extent");
-NEPTUN_EDIT_SHARED inline Entry::Entry(){
+NEPTUN_EDIT_SHARED inline Entry::Entry():settings(settings_validation::zero_settings()){
     // Members are alive before byte writes. All member representations
     // equal the original default object on the checked target.
     auto* bytes=reinterpret_cast<unsigned char*>(this);
@@ -92,8 +92,36 @@ NEPTUN_EDIT_SHARED inline Entry::Entry(){
         std::memcpy(bytes+4u*entry_pairs[i],entry_words+entry_pairs[i+1],4);
 }
 #elif defined(NEPTUN_A09_DIRECT_ENTRY)
-// Independent compiler-generated typed initialization, no template.
-NEPTUN_EDIT_SHARED inline Entry::Entry(){}
+// Typed reference remains the single source of defaults. Volatile
+// scalar stores prevent GCC from synthesizing a second aggregate pool.
+// Optional initialization-time variant; no change to runtime DSP/UI.
+NEPTUN_EDIT_SHARED inline Entry::Entry():settings(settings_validation::zero_settings()){
+    constexpr c::Settings d{};
+    volatile c::Settings& v=settings;
+    v.response.avg.attack=d.response.avg.attack;
+    v.response.avg.release=d.response.avg.release;
+    v.response.act.attack=d.response.act.attack;
+    v.response.act.release=d.response.act.release;
+    v.background.rise=d.background.rise;
+    v.background.fall=d.background.fall;
+    v.comparison.threshold_db=d.comparison.threshold_db;
+    v.comparison.hysteresis_db=d.comparison.hysteresis_db;
+    v.peak.hold=d.peak.hold;
+    v.peak.release=d.peak.release;
+    v.avg_scale.low=d.avg_scale.low;
+    v.avg_scale.step=d.avg_scale.step;
+    v.avg_scale.hysteresis=d.avg_scale.hysteresis;
+    v.avg_scale.segments=d.avg_scale.segments;
+    v.act_scale.low=d.act_scale.low;
+    v.act_scale.step=d.act_scale.step;
+    v.act_scale.hysteresis=d.act_scale.hysteresis;
+    v.act_scale.segments=d.act_scale.segments;
+    v.tone_scale.low=d.tone_scale.low;
+    v.tone_scale.high=d.tone_scale.high;
+    v.tone_scale.min_hz=d.tone_scale.min_hz;
+    v.tone_scale.max_hz=d.tone_scale.max_hz;
+    v.tone_scale.squelch=d.tone_scale.squelch;
+}
 #elif defined(__ARM_ARCH_6M__)
 // Constant initialization only. Keep the single source template within PPMA.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.default_entry"),used))

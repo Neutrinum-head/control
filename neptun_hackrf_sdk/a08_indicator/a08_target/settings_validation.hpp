@@ -7,13 +7,26 @@
 namespace neptun_indicator::settings_validation {
 // Factor repeated double operations on M0. Same conditions as channel::valid;
 // host differential regression checks every field on both target cores.
-#if defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__)
+#if defined(__ARM_ARCH_6M__) && defined(NEPTUN_A09_SELECTIVE_IPA)
+// Only pure local validation helpers: permit IPA analysis and ICF,
+// retain function boundaries and prohibit cloning. M4 and IPC fences
+// remain unchanged; every candidate must pass the same ELF gates.
+#define NEPTUN_VALIDATE_SHARED __attribute__((noinline,noclone))
+#elif defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__)
 #define NEPTUN_VALIDATE_SHARED __attribute__((noipa))
 #else
 #define NEPTUN_VALIDATE_SHARED
 #endif
 static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559,"binary64 classification");
 static_assert(std::is_standard_layout<channel::Settings>::value,"Settings byte offsets");
+// Fully initialized staging value, explicitly bypassing nonzero DMIs.
+// This is not a valid channel configuration and cannot be published
+// until all wire fields have been transferred and validated.
+constexpr channel::Settings zero_settings(){
+    return {0,0,{0,0},0,channel::Mode::Manual,
+        {{0,0},{0,0}},{0,0},{0,0},{0,0},
+        {0,0,0,0},{0,0,0,0},false,{0,0,0,0,0}};
+}
 template<size_t N,typename T> constexpr uint8_t field_offset(){
     static_assert(N<=UINT8_MAX&&std::is_same<T,double>::value,"binary64 offset");return uint8_t(N);
 }
