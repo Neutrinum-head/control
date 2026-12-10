@@ -38,13 +38,63 @@ struct Name {
     std::string_view text() const{return valid()?std::string_view(bytes,length):std::string_view{};}
 };
 struct Entry {Name name{};c::Settings settings{};bool enabled{};uint8_t lna{16},vga{16};bool amp{};uint16_t settle_ms{20};band_plan::Config rf{};
-#if defined(__ARM_ARCH_6M__)
+#if defined(__ARM_ARCH_6M__) || defined(NEPTUN_A09_SPARSE_ENTRY) || defined(NEPTUN_A09_DIRECT_ENTRY)
     struct DefaultTag {};
     constexpr explicit Entry(DefaultTag) {}
-    __attribute__((noipa)) Entry();
+    NEPTUN_EDIT_SHARED Entry();
 #endif
 };
+#if defined(NEPTUN_A09_SPARSE_ENTRY)
+// Exact dictionary of the pinned ARM default-entry object representation.
+// The native preflight reconstructs all 296 bytes from these actual ELF
+// sections and compares them with the independently compiled baseline.
+// If defaults/layout change, the candidate is rejected, not guessed.
+static_assert(std::is_trivially_copyable<Entry>::value&&std::is_standard_layout<Entry>::value&&
+    sizeof(Entry)==296&&sizeof(double)==8&&std::numeric_limits<double>::is_iec559&&
+    sizeof(bool)==1&&uint32_t(c::Mode::Manual)==0,"pinned sparse entry representation");
+static_assert(offsetof(Entry,name)==0&&offsetof(Entry,settings)==40&&
+    offsetof(Entry,enabled)==280&&offsetof(Entry,lna)==281&&offsetof(Entry,vga)==282&&
+    offsetof(Entry,amp)==283&&offsetof(Entry,settle_ms)==284&&offsetof(Entry,rf)==286,
+    "sparse entry member offsets");
+static_assert(__BYTE_ORDER__==__ORDER_LITTLE_ENDIAN__,"sparse little-endian target");
 #if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.sparse_entry_words"),used))
+#endif
+static constexpr uint32_t entry_words[]={
+    0x33333333u,0x3fc33333u,0x9999999au,0x3fd99999u,0x47ae147bu,0x3f847ae1u,
+    0x3fb99999u,0x40000000u,0x3fe00000u,0x40180000u,0x3ff00000u,0x3fa99999u,
+    0xc04e0000u,0x0000003cu,0x4072c000u,0x40a38800u,0x00101000u,0x00000014u
+};
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.sparse_entry_pairs"),used))
+#endif
+static constexpr uint8_t entry_pairs[]={
+    22,0,23,1,24,2,25,3,26,4,27,5,28,2,29,6,31,7,33,8,35,9,37,10,
+    38,2,39,11,40,2,41,6,43,12,45,10,47,8,48,13,51,12,53,10,55,8,
+    56,13,61,12,65,14,67,15,69,12,70,16,71,17
+};
+constexpr bool sparse_indices_valid(){
+    unsigned prior=0;
+    for(unsigned i=0;i<sizeof entry_pairs;i+=2){
+        if(entry_pairs[i]<=prior||entry_pairs[i]>=sizeof(Entry)/4||
+           entry_pairs[i+1]>=sizeof entry_words/sizeof *entry_words)return false;
+        prior=entry_pairs[i];
+    }
+    return true;
+}
+static_assert(sizeof entry_words+sizeof entry_pairs==132&&sparse_indices_valid(),"sparse table extent");
+NEPTUN_EDIT_SHARED inline Entry::Entry(){
+    // Members are alive before byte writes. All member representations
+    // equal the original default object on the checked target.
+    auto* bytes=reinterpret_cast<unsigned char*>(this);
+    std::memset(bytes,0,sizeof *this);
+    for(unsigned i=0;i<sizeof entry_pairs;i+=2)
+        std::memcpy(bytes+4u*entry_pairs[i],entry_words+entry_pairs[i+1],4);
+}
+#elif defined(NEPTUN_A09_DIRECT_ENTRY)
+// Independent compiler-generated typed initialization, no template.
+NEPTUN_EDIT_SHARED inline Entry::Entry(){}
+#elif defined(__ARM_ARCH_6M__)
 // Constant initialization only. Keep the single source template within PPMA.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.default_entry"),used))
 static constexpr Entry entry_template{Entry::DefaultTag{}};

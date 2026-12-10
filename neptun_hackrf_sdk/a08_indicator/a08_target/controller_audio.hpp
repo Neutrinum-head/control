@@ -80,8 +80,13 @@ public:
         // Pinned client.collect has already unpacked and validated the
         // local result for Complete. The private adapter retains all
         // independent application checks; invalidate on every other outcome.
+#if defined(NEPTUN_A09_CHECKED_IPC)
         const auto outcome=ipc_display::detail::map_payload<true>(status,r,expected_profile_,expected_channel_,
             epoch(),sequence_,timing,received_);
+#else
+        const auto outcome=ipc_display::map_compact(ok,status,r,expected_profile_,expected_channel_,
+            epoch(),sequence_,timing,received_);
+#endif
         if(outcome!=ipc_display::Outcome::Ready){invalidate();return false;}
         sequence_=r.sequence;
         return update_sound();

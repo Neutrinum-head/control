@@ -74,6 +74,7 @@ inline Outcome map_payload(wire::Status status,const wire::IndicatorResult& r,
     return Outcome::Ready;
 }
 } // namespace detail
+#if defined(NEPTUN_A09_CHECKED_IPC)
 inline Outcome map_compact(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,
     uint64_t profile,uint64_t channel,uint64_t epoch,uint64_t previous_sequence,
     Timing timing,cr::Record& out){
@@ -81,6 +82,45 @@ inline Outcome map_compact(bool transaction_ok,wire::Status status,const wire::I
     if(result!=Outcome::Ready)out=cr::empty();
     return result;
 }
+#else
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline Outcome map_compact(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,
+    uint64_t profile,uint64_t channel,uint64_t epoch,uint64_t previous_sequence,
+    Timing timing,cr::Record& out){
+    out=cr::empty();
+    if(!transaction_ok||status!=wire::Status::Complete)return Outcome::Unavailable;
+    if(!profile||!channel||!epoch||!wire::result_valid(r)||r.profile!=profile||
+       r.channel!=channel||r.sequence<=previous_sequence||!timing.qualified||
+       (r.unit!=1&&r.unit!=3)||((r.valid_mask&16u)&&r.primary_count>60u)||
+       ((r.valid_mask&32u)&&r.secondary_count>60u))return Outcome::Invalid;
+    if(r.quality!=1)return Outcome::Partial;
+    // CORE's current signed dB10 contract does not define special sentinel
+    // values. Do not interpret them as zero-power or overflow implicitly.
+    const int16_t levels[]={r.primary_db10,r.secondary_db10,r.absolute_db10,r.comparison_db10};
+    for(unsigned i=0;i<4;++i)if((r.valid_mask&(1u<<i))&&!pv::finite(levels[i]))return Outcome::Invalid;
+    if(((r.valid_mask&16u)&&!(r.valid_mask&1u))||
+       ((r.valid_mask&32u)&&!(r.valid_mask&2u))||
+       ((r.valid_mask&64u)&&!r.tone_hz))return Outcome::Invalid;
+    auto& v=out;
+    v.end_us=timing.end_us;
+    v.quality_code=uint8_t(screen::c::Quality::Fresh);
+    v.primary_unit=r.unit==1?screen::Unit::Dbfs:screen::Unit::RelativeDb;
+    auto& row=v.row;
+    row.flags=pv::Fresh;
+    if(r.valid_mask&1u)row.primary=r.primary_db10;
+    if(r.valid_mask&2u)row.secondary=r.secondary_db10;
+    if(r.valid_mask&4u)row.absolute=r.absolute_db10;
+    if(r.valid_mask&8u){v.comparison=r.comparison_db10;v.extra|=screen::ComparisonValid;}
+    if(r.valid_mask&16u){row.primary_count=r.primary_count;row.flags|=pv::PrimaryBar;}
+    if(r.valid_mask&32u){row.secondary_count=r.secondary_count;row.flags|=pv::SecondaryBar;}
+    if(r.valid_mask&64u){v.tone_hz=r.tone_hz;v.extra|=screen::ToneValid;}
+    // Wire has no guard-outside/frozen/background/continuity flags.
+    // Do not invent them; controller must not infer events from this record.
+    return Outcome::Ready;
+}
+#endif
 // Compatibility adapter for standalone probes and clients needing full
 // provenance. The registered owner needs only the compact local record.
 inline Outcome map(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,

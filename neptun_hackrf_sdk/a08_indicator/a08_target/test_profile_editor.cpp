@@ -13,6 +13,28 @@ static p::Entry entry(uint64_t id){
     e.settings.range={6000000001LL,6000001002LL};e.settings.max_age_us=10000;e.enabled=true;return e;
 }
 int main(){
+#if defined(NEPTUN_A09_SPARSE_ENTRY) || defined(NEPTUN_A09_DIRECT_ENTRY)
+    // Compare every named field with the independent typed default.
+    constexpr p::Entry reference{p::Entry::DefaultTag{}};
+    alignas(p::Entry) unsigned char poisoned[sizeof(p::Entry)];
+    std::memset(poisoned,0xa5,sizeof poisoned);
+    auto* e=new (poisoned) p::Entry;
+    const auto& a=e->settings;const auto& b=reference.settings;
+    check(e->name.length==reference.name.length&&
+          std::memcmp(e->name.bytes,reference.name.bytes,sizeof e->name.bytes)==0&&
+          e->enabled==reference.enabled&&e->lna==reference.lna&&e->vga==reference.vga&&
+          e->amp==reference.amp&&e->settle_ms==reference.settle_ms&&
+          e->rf.rate==reference.rf.rate&&e->rf.dc==reference.rf.dc&&e->rf.average==reference.rf.average,
+          "all entry defaults");
+    check(a.profile_generation==b.profile_generation&&a.id==b.id&&a.range.start==b.range.start&&
+          a.range.stop==b.range.stop&&a.max_age_us==b.max_age_us&&a.mode==b.mode&&a.audio==b.audio&&
+          a.avg_scale.segments==b.avg_scale.segments&&a.act_scale.segments==b.act_scale.segments,
+          "all scalar settings defaults");
+    for(uint8_t offset:neptun_indicator::settings_validation::field_offsets)
+        check(std::memcmp(reinterpret_cast<const unsigned char*>(&a)+offset,
+                          reinterpret_cast<const unsigned char*>(&b)+offset,8)==0,"exact double default");
+    e->~Entry();
+#endif
     p::EntryBanks<8> banks{};
     p::EntryBanks<8> default_banks;
     p::Editor default_editor;

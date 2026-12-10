@@ -1,7 +1,37 @@
 #!/usr/bin/env python3
 """Compile exact registered TU; independently reject imports and escaped sections."""
-import hashlib,json,os,pathlib,re,shlex,subprocess,sys
+import hashlib,json,os,pathlib,re,shlex,struct,subprocess,sys
 from pathlib import Path
+
+def section_bytes(path,name):
+    # Exact little-endian ELF32 section bytes, not the symbol-size heuristic.
+    data=path.read_bytes()
+    assert data[:6]==b"\x7fELF\x01\x01"
+    off=struct.unpack_from("<I",data,32)[0]
+    entsize,count,strings=struct.unpack_from("<HHH",data,46)
+    assert entsize==40 and 0<strings<count
+    headers=[struct.unpack_from("<10I",data,off+i*entsize) for i in range(count)]
+    sh=headers[strings]
+    names=data[sh[4]:sh[4]+sh[5]]
+    hits=[h for h in headers if names[h[0]:].split(b"\0",1)[0].decode()==name]
+    assert len(hits)==1,name
+    h=hits[0]
+    return data[h[4]:h[4]+h[5]]
+
+def verify_sparse_entry(baseline,candidate):
+    prefix=".rodata.ui.external_app.neptun_indicator."
+    original=section_bytes(baseline,prefix+"default_entry")
+    words=section_bytes(candidate,prefix+"sparse_entry_words")
+    pairs=section_bytes(candidate,prefix+"sparse_entry_pairs")
+    assert len(original)==296 and len(words)==72 and len(pairs)==60
+    decoded=bytearray(len(original))
+    previous=-1
+    for i,w in zip(pairs[::2],pairs[1::2]):
+        assert previous<i<len(original)//4 and w<len(words)//4
+        decoded[4*i:4*i+4]=words[4*w:4*w+4]
+        previous=i
+    assert decoded==original,"sparse defaults differ from independently compiled target"
+    print("A09_SPARSE_ENTRY_ARM_BYTES_PASS",hashlib.sha256(original).hexdigest())
 
 def choose_m0(root,rows,row,args):
     """Compare the identical TU under bounded, source-local size options."""
@@ -28,7 +58,11 @@ def choose_m0(root,rows,row,args):
         # Exact wide text division is a source-local candidate. Baseline
         # retains the old implementation; accept only an eligible size win.
         ("-DNEPTUN_A09_COMPACT_TEXT=1",),
-        ("-DNEPTUN_A09_COMPACT_TEXT=1","-fno-tree-dominator-opts")]
+        ("-DNEPTUN_A09_COMPACT_TEXT=1","-fno-tree-dominator-opts"),
+        ("-DNEPTUN_A09_CHECKED_IPC=1","-fno-tree-dominator-opts"),
+        ("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts"),
+        ("-DNEPTUN_A09_DIRECT_ENTRY=1","-fno-tree-dominator-opts"),
+        ("-DNEPTUN_A09_SPARSE_ENTRY=1","-DNEPTUN_A09_CHECKED_IPC=1","-fno-tree-dominator-opts")]
     reports=[];best=None;baseline=None
     for i,flags in enumerate(variants):
         obj=ev/("m0_size_trial_%d.o"%i)
@@ -48,7 +82,10 @@ def choose_m0(root,rows,row,args):
                    raw=inv[3],alignment_upper_bound=inv[4],
                    outside_changed=sorted(k for k in set(inv[1])|set(baseline[1]) if inv[1].get(k)!=baseline[1].get(k)),
                    added_imports=sorted(inv[2]-baseline[2]))
-        rec["eligible"]=not rec["outside_changed"] and not rec["added_imports"]
+        if "-DNEPTUN_A09_SPARSE_ENTRY=1" in flags:
+            verify_sparse_entry(ev/"m0_size_trial_0.o",obj)
+        rec["scope_eligible"]=not rec["outside_changed"] and not rec["added_imports"]
+        rec["eligible"]=rec["scope_eligible"]
         if i and (inv[3]>=baseline[3] or inv[4]>=baseline[4]):rec["eligible"]=False
         if rec["eligible"] and (best is None or (inv[4],inv[3])<(best[0][4],best[0][3])):
             best=(inv,flags)
@@ -81,6 +118,174 @@ def choose_m0(root,rows,row,args):
         "scope":"object footprint heuristic; registered and linked object gates remain mandatory"},indent=2)+"\n")
     print("A08_M0_SIZE_SELECTED",json.dumps({"flags":flags,"raw":selected[3],"alignment_upper_bound":selected[4]}))
     return row,args,selected,inventory
+
+def select_linked():
+    """Bounded diagnostic relinks under the exact physical limit.
+    Preserve stock linker source and all other compile commands. The
+    winner still must pass the independent root, P1/P2/P3 and stock tests.
+    """
+    root=Path("/havoc")
+    ev=Path("/evidence")
+    path=ev/"m0_size_trials.json"
+    trial=json.loads(path.read_text())
+    budget=json.loads((ev/"pro_p0_budget.json").read_text())
+    image=(root/"build/firmware/baseband/NIN1.bin").read_bytes()
+    assert budget["status"]=="PRO_P0_BUDGET_MEASURED"
+    assert len(image)==budget["m4_image_bytes"] and hashlib.sha256(image).hexdigest()==budget["m4_sha256"]
+    limit=65536-len(image)-4-2048
+    assert limit==budget["max_m0_with_reserve_bytes"]
+    if limit<=32768:
+        print("A09_LINK_SELECTION_NOT_APPLICABLE")
+        return
+    assert 32768<limit<65536 and limit%4==0
+    cm=root/"firmware/application/external/external.cmake"
+    db=root/"build/compile_commands.json"
+    ld=root/"build/firmware/application/external/external.ld"
+    appdir=root/"build/firmware/application"
+    elf=appdir/"application.elf"
+    mapfile=appdir/"application.map"
+    assert not elf.exists()
+    stock_ld=ld.read_text()
+    original=cm.read_text()
+    first=tuple(trial["selected_flags"])
+    fixed="-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-I/core_pin"
+    def property_line(flags):
+        return 'set_source_files_properties(external/neptun_indicator/main.cpp PROPERTIES COMPILE_OPTIONS "'+fixed+(";"+";".join(flags) if flags else "")+'")'
+    anchor=property_line(first)
+    assert original.count(anchor)==1
+    baseline=json.loads(db.read_text())
+    def target(row):
+        return row["file"].endswith("/external/neptun_indicator/main.cpp")
+    def args(row):
+        return row.get("arguments") or shlex.split(row["command"])
+    def others(rows):
+        return sorted(json.dumps(r,sort_keys=True) for r in rows if not target(r))
+    def target_args(rows):
+        hits=[r for r in rows if target(r)]
+        assert len(hits)==1
+        return args(hits[0])
+    initial_args=target_args(baseline)
+    assert all(initial_args.count(x)==1 for x in first)
+    unselected=[x for x in initial_args if x not in first]
+    def configure(flags):
+        wanted=original.replace(anchor,property_line(flags))
+        if cm.read_text()!=wanted:
+            cm.write_text(wanted)
+            subprocess.run(["cmake","-S",".","-B","build","-DBOARD=PRALINE","-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"],cwd=root,check=True,stdout=subprocess.DEVNULL)
+        actual=json.loads(db.read_text())
+        assert others(actual)==others(baseline),"non-target compile command changed"
+        a=target_args(actual)
+        assert [x for x in a if x not in flags]==unselected and all(a.count(x)==1 for x in flags)
+        assert ld.read_text()==stock_ld,"stock linker changed on configure"
+    pattern=re.compile(r"^(\s*ram_external_app_\w+\s+\(rwx\)\s*:\s*org\s*=\s*)(0x[0-9A-Fa-f]+)(,\s*len\s*=\s*)(\d+)k\s*$",re.M)
+    regions=list(pattern.finditer(stock_ld))
+    hits=[m for m in regions if re.search(r"\bram_external_app_neptun_indicator\b",m[1])]
+    assert len(hits)==1 and int(hits[0][4])==32
+    m=hits[0]
+    vma=int(m[2],16)
+    assert all(vma+limit<int(x[2],16) or int(x[2],16)+int(x[4])*1024<=vma for x in regions if x is not m)
+    bounded=stock_ld[:m.start(4)]+str(limit)+stock_ld[m.end(4)+1:]
+    # One representative per structural family, including the previous
+    # #623 IPC route, #625 checked route, and both default initializers.
+    # Keep scope gates; do not exclude a candidate merely on raw bytes.
+    groups={}
+    for rec in trial["trials"]:
+        if not rec.get("scope_eligible"):
+            continue
+        flags=tuple(rec["flags"])
+        family=tuple(x for x in flags if x.startswith("-DNEPTUN_A09_") and "COMPACT_TEXT" not in x)
+        if family not in groups or (rec["alignment_upper_bound"],rec["raw"])<(groups[family]["alignment_upper_bound"],groups[family]["raw"]):
+            groups[family]=rec
+    assert () in groups
+    candidates=[groups[()]]
+    for family,rec in sorted(groups.items(),key=lambda x:(x[1]["alignment_upper_bound"],x[1]["raw"])):
+        if family and len(candidates)<4:
+            candidates.append(rec)
+    # Also include the measured raw winner if it was not already included.
+    selected=next(r for r in trial["trials"] if tuple(r["flags"])==first)
+    if selected not in candidates:
+        candidates.append(selected)
+    results=[]
+    result_path=ev/"m0_linked_trials.json"
+    winner=None
+    def save():
+        result_path.write_text(json.dumps({"limit":limit,"m4_bytes":len(image),"trials":results,"selected":winner,
+            "scope":"actual bounded diagnostic links; independent final qualification mandatory"},indent=2)+"\n")
+    try:
+        for i,rec in enumerate(candidates):
+            flags=tuple(rec["flags"])
+            configure(flags)
+            assert not elf.exists()
+            if mapfile.exists():mapfile.unlink()
+            try:
+                ld.write_text(bounded)
+                assert ld.read_text()==bounded
+                log=ev/("m0_linked_trial_%d.log"%i)
+                with log.open("w") as f:
+                    ret=subprocess.run(["cmake","--build","build","--target","application.elf","--","-j2"],cwd=root,stdout=f,stderr=subprocess.STDOUT)
+                assert ld.read_text()==bounded,"diagnostic linker regenerated"
+                assert mapfile.exists(),"missing fresh diagnostic map"
+                raw=mapfile.read_text(errors="replace")
+                (ev/("m0_linked_trial_%d.map"%i)).write_text(raw)
+                sections=re.findall(r"^\.external_app_neptun_indicator\s*\n\s*(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s*$",raw,re.M)
+                assert len(sections)==1 and int(sections[0][0],16)==vma
+                n=int(sections[0][1],16)
+                assert n>=84 and n%4==0
+                if ret.returncode:
+                    failure=log.read_text(errors="replace")
+                    errors=re.findall(r"region .ram_external_app_neptun_indicator. overflowed by (\d+) bytes",failure)
+                    assert not re.search(r"undefined reference|multiple definition|cannot find|internal compiler error|fatal error:|relocation truncated",failure,re.I),"unrelated link failure"
+                    assert len(re.findall(r"overflowed by \d+ bytes",failure))==1
+                    assert not elf.exists() and len(errors)==1 and n==limit+int(errors[0]) and n>limit,"non-budget link failure"
+                else:
+                    assert elf.exists() and n<=limit
+                    assert len(section_bytes(elf,".external_app_neptun_indicator"))==n
+                # Record linker-generated bytes, not just the input sections.
+                chunk=raw
+                # Map may also describe zero-sized or unrelated stock stubs;
+                # count only addresses belonging to this app.
+                stub_bytes=sum(int(size,16) for address,size in re.findall(r"^\s*(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s+linker stubs\s*$",chunk,re.M)
+                               if vma<=int(address,16)<vma+n)
+                row={"flags":list(flags),"linked_bytes":n,"raw":rec["raw"],"link_pass":not ret.returncode,
+                     "overflow":max(0,n-limit),"veneer_stub_bytes":stub_bytes}
+                results.append(row)
+                if winner is None or n<winner["linked_bytes"]:winner=row
+                print("A09_M0_LINKED_TRIAL",json.dumps(row),flush=True)
+                save()
+            finally:
+                ld.write_text(stock_ld)
+                assert ld.read_text()==stock_ld
+                if elf.exists():elf.unlink()
+        assert winner is not None
+        configure(tuple(winner["flags"]))
+        # Regenerate exact selected root and stack evidence; do not silently
+        # reuse a preflight report from a different structural variant.
+        os.environ["NEPTUN_M0_SIZE_SWEEP"]="0"
+        compile_root()
+        sys.path.insert(0,"/sdk/p06e4c2_f3")
+        import section_audit as sa
+        selected_obj=ev/"registered_root.o"
+        selected_rec=next(r for r in trial["trials"] if r["flags"]==winner["flags"])
+        obj_index=trial["trials"].index(selected_rec)
+        source_obj=ev/("m0_size_trial_%d.o"%obj_index)
+        actual,expected=sa.inspect(selected_obj),sa.inspect(source_obj)
+        assert actual["inside"]==expected["inside"] and actual["outside"]==expected["outside"],"selected preflight differs from trial"
+        assert set(subprocess.check_output(["arm-none-eabi-nm","-u",str(selected_obj)],text=True).splitlines())==set(subprocess.check_output(["arm-none-eabi-nm","-u",str(source_obj)],text=True).splitlines())
+        trial["raw_selected_flags"]=trial["selected_flags"]
+        trial["selected_flags"]=winner["flags"]
+        trial["selected_trial_sha256"]=selected_rec["object_sha256"]
+        trial["raw"]=selected_rec["raw"]
+        trial["alignment_upper_bound"]=selected_rec["alignment_upper_bound"]
+        trial["linked_selected_bytes"]=winner["linked_bytes"]
+        path.write_text(json.dumps(trial,indent=2)+"\n")
+        save()
+        print("A09_M0_LINKED_SELECTED",json.dumps(winner),flush=True)
+    except BaseException:
+        # Restore the original selected compile configuration on failure.
+        ld.write_text(stock_ld)
+        if elf.exists():elf.unlink()
+        configure(first)
+        raise
 
 def compile_root():
     root=Path("/havoc")
@@ -218,5 +423,5 @@ def audit():
     print(json.dumps(report,indent=2))
     assert report["status"]=="PRELINK_PASS","root prelink rejected; no waiver"
 if __name__=="__main__":
-    assert len(sys.argv)==2 and sys.argv[1] in ("compile","audit")
-    (compile_root if sys.argv[1]=="compile" else audit)()
+    assert len(sys.argv)==2 and sys.argv[1] in ("compile","audit","select_linked")
+    {"compile":compile_root,"audit":audit,"select_linked":select_linked}[sys.argv[1]]()
