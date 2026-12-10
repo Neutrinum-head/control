@@ -62,6 +62,7 @@ VARIANTS=(
         ("all_inline",("DIRECT_FORMAT","GRAPH_CONTEXT","DIRTY_OUTLINE","LINE_INLINE"),()),
         ("align2",(),("-falign-functions=2",)),
         ("all_align2",("DIRECT_FORMAT","GRAPH_CONTEXT","DIRTY_OUTLINE","LINE_IPA"),("-falign-functions=2",)),
+        ("dirty_line",("DIRTY_OUTLINE","LINE_IPA"),()),
         )),
 )
 

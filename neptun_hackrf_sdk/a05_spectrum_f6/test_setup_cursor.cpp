@@ -11,6 +11,13 @@ int main(){
  constexpr const char* labels[]={"RF AMP","WINDOW","AVERAGE","FFT SIZE","AUTO PEAK","M1","M2","H1","H2","CAL MODE","REF MHz","INPUT dBm","ADD CAL","CLEAR","CSV FILE","VIEW SAVED","COMPARE","CLEAR COMPARE"};
  static_assert(sizeof(ids)/sizeof(ids[0])==SetupCursor::count);
  static_assert(sizeof(labels)/sizeof(labels[0])==SetupCursor::count);
+ for(unsigned i=0;i<64;++i){
+    const unsigned oldrow=i<5?i:i<9?5+(i-5)/2:i<13?i-2:i==13?10:i-3;
+    assert(SetupCursor::row(i)==oldrow);
+    assert(SetupCursor::pair(i)==((i>=5&&i<=8)||i==12||i==13));
+    assert(SetupCursor::right(i)==(i==6||i==8||i==13));
+    assert(SetupCursor::field_at(i)==(i<18?ids[i]:30u));
+ }
  SetupCursor c;
  unsigned hits[SetupCursor::count]={};
  for(unsigned i=0;i<SetupCursor::count;++i){

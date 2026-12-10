@@ -19,20 +19,23 @@ constexpr unsigned setup_field(unsigned ordinal){
         if(id<20&&!quick_field(id)){if(!ordinal)return id;--ordinal;}
     return field_count;
 }
+// One 12-byte field map; no address/pointer relocations.
+static constexpr uint8_t quick_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_fields"),used))={0,1,8,15,9,2,3,7,17,18,19,24};
+static_assert(sizeof quick_fields==quick_count);
 constexpr unsigned quick_field_at(unsigned ordinal){
-    // START, STOP, CENTER, SPAN, STEP, LNA, VGA, SCALE, M1, M2.
-    return ordinal==0?0:ordinal==1?1:ordinal==2?8:ordinal==3?15:
-           ordinal==4?9:ordinal==5?2:ordinal==6?3:ordinal==7?7:
-           ordinal==8?17:ordinal==9?18:ordinal==10?19:ordinal==11?24:field_count;
+    return ordinal<quick_count?quick_fields[ordinal]:field_count;
 }
 // Main controls use two columns: two rows above and three below the graph.
 constexpr unsigned quick_hit(int x,int y){
     return x<0||x>=232||y<0?12u:y<32?unsigned(y/16*2+x/116):
            y>=212&&y<276?unsigned(4+(y-212)/16*2+x/116):12u;
 }
+static constexpr char quick_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_labels"),used))=
+    "Start:\0" "End:\0" "Move:\0" "Span:\0" "Step:\0" "LNA:\0" "VGA:\0" "Scale:\0" "M1:\0" "M2:\0" "H1:-\0" "H2:-\0";
+static constexpr uint8_t quick_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_offsets"),used))={0,7,12,18,24,30,35,40,47,51,55,60};
+static_assert(sizeof quick_offsets==quick_count&&sizeof quick_labels<=256);
 inline const char* quick_label(unsigned ordinal){
-    return ordinal==0?"Start:":ordinal==1?"End:":ordinal==2?"Move:":ordinal==3?"Span:":
-           ordinal==4?"Step:":ordinal==5?"LNA:":ordinal==6?"VGA:":ordinal==7?"Scale:":ordinal==8?"M1:":ordinal==9?"M2:":ordinal==10?"H1:-":"H2:-";
+    return quick_labels+quick_offsets[ordinal<quick_count?ordinal:quick_count-1];
 }
 struct Markers {
     int64_t a_hz,b_hz;
@@ -48,10 +51,11 @@ F10E_MATH_ATTR inline bool marker_in_range(const neptun_config::Channel& c,int64
 F10E_MATH_ATTR inline void keep_markers_visible(const neptun_config::Channel& c,Markers& m){
     if(c.stop_khz<=c.start_khz)return;
     const int64_t lo=neptun_mk::khz_hz(c.start_khz);
+    const int64_t hi=neptun_mk::khz_hz(c.stop_khz);
     const uint32_t width=c.stop_khz-c.start_khz,q=width/3u,r=width-q*3u;
-    const int64_t third=int64_t(q)*1000+(r*1000u)/3u;
-    if(!marker_in_range(c,m.a_hz))m.a_hz=lo+third;
-    if(!marker_in_range(c,m.b_hz))m.b_hz=lo+third+third+unsigned(r==2u);
+    const int64_t third=neptun_mk::khz_hz(q)+(r*1000u)/3u;
+    if(m.a_hz<lo||m.a_hz>=hi)m.a_hz=lo+third;
+    if(m.b_hz<lo||m.b_hz>=hi)m.b_hz=lo+third+third+unsigned(r==2u);
     if(m.level< -int(c.depth))m.level=-int(c.depth);
     if(m.level2< -int(c.depth))m.level2=-int(c.depth);
 }
@@ -123,8 +127,10 @@ F10E_MATH_ATTR inline int64_t quick_value(const neptun_config::Channel& c,const 
     if(id==9)return neptun_mk::khz_hz(c.step_khz);
     if(id==17)return m.a_hz;
     if(id==18)return m.b_hz;
-    if(id==19||id==24)return int64_t(-int(id==19?m.level:m.level2))*1000000;
-    return int64_t(id==2?c.lna:id==3?c.vga:c.depth)*1000000;
+    // All gain/level operands are bytes: signed product fits int32_t.
+    const int magnitude=id==19||id==24?-int(id==19?m.level:m.level2):
+        int(id==2?c.lna:id==3?c.vga:c.depth);
+    return int32_t(magnitude)*1000000;
 }
 inline bool quick_db(unsigned id){return id==2||id==3||id==7;}
 __attribute__((noipa)) inline NumberResult apply_quick_number(neptun_config::Channel& c,Markers& m,unsigned id,int64_t value){
@@ -180,8 +186,9 @@ F10E_MATH_ATTR inline bool adjust_quick(neptun_config::Channel& c,Markers& m,uns
         }else if(id==17||id==18){
             // A coarse step crossing a plot edge lands on the last legal Hz.
             // Range changes still re-home out-of-band markers independently.
-            auto value=quick_value(next,mark,id)+int64_t(sign)*next.step_khz*1000;
-            const int64_t lo=int64_t(next.start_khz)*1000,hi=int64_t(next.stop_khz)*1000-1;
+            const int64_t step=neptun_mk::khz_hz(next.step_khz);
+            auto value=(id==17?mark.a_hz:mark.b_hz)+(sign>0?step:-step);
+            const int64_t lo=neptun_mk::khz_hz(next.start_khz),hi=neptun_mk::khz_hz(next.stop_khz)-1;
             (id==17?mark.a_hz:mark.b_hz)=value<lo?lo:value>hi?hi:value;
         }else{
             auto candidate=next;neptun_config::edit_draft(candidate,id,sign);

@@ -639,11 +639,17 @@ static F10E_STORAGE_ATTR unsigned read_record(FIL& file,const char16_t* path,voi
     if(f_size(&file)!=size){f_close(&file);return 2;}
     return read_exact_close(file,data,size)?1:2;
 }
-static const char16_t* record_path(unsigned slot,bool cal){return cal?(slot?u"/NEPTUN/NSCAL1.CFG":u"/NEPTUN/NSCAL0.CFG"):(slot?u"/NEPTUN/NSP6_1.CFG":u"/NEPTUN/NSP6_0.CFG");}
-static unsigned read_settings_slot(FIL& file,unsigned slot,neptun_a05::SettingsRecord& data){return read_record(file,record_path(slot,false),data.bytes,data.size);}
-static F10E_STORAGE_ATTR bool write_record(const char16_t* path,const void* data,UINT size,void* check){
-    const auto dir=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN"));
-    if(dir!=FR_OK&&dir!=FR_EXIST)return false;
+static F10E_STORAGE_ATTR unsigned read_slot(FIL& file,unsigned slot,unsigned kind,void* data,UINT size){
+    char16_t path[21];neptun_a05::make_record_path(path,slot,kind);
+    return read_record(file,path,data,size);
+}
+static __attribute__((noipa)) bool ensure_dir(const char16_t* path){
+    const auto rc=f_mkdir(reinterpret_cast<const TCHAR*>(path));
+    return rc==FR_OK||rc==FR_EXIST;
+}
+static F10E_STORAGE_ATTR bool write_record(unsigned slot,unsigned kind,const void* data,UINT size,void* check){
+    char16_t path[21];neptun_a05::make_record_path(path,slot,kind);
+    if(!ensure_dir(u"/NEPTUN"))return false;
     FIL file{};if(f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_ALWAYS)!=FR_OK)return false;
     const bool complete=write_exact(&file,data,size);
     const bool closed=sync_close(file);
@@ -652,7 +658,7 @@ static F10E_STORAGE_ATTR bool write_record(const char16_t* path,const void* data
 F10E_STORAGE_ATTR void M4LabView::load_calibration(){
     FIL file{};neptun_a05::CalibrationRecord r;bool found=false,bad=false;
     for(unsigned slot=0;slot<2;++slot){
-        const unsigned code=read_record(file,record_path(slot,true),r.bytes,r.size);
+        const unsigned code=read_slot(file,slot,1,r.bytes,r.size);
         if(!code)continue;
         neptun_cal::Calibration candidate;
         if(code!=1||!neptun_a05::decode_calibration(r,candidate)){bad=true;continue;}
@@ -667,7 +673,7 @@ F10E_STORAGE_ATTR bool M4LabView::storage_idle()const{
 F10E_STORAGE_ATTR bool M4LabView::save_calibration(){
     if(!storage_idle())return false;
     neptun_a05::CalibrationRecord r,check;const unsigned slot=cal_slot_^1u;
-    if(!neptun_a05::encode_calibration(r,cal_generation_+1u,calibration_)||!write_record(record_path(slot,true),r.bytes,r.size,check.bytes))return false;
+    if(!neptun_a05::encode_calibration(r,cal_generation_+1u,calibration_)||!write_record(slot,1,r.bytes,r.size,check.bytes))return false;
     cal_slot_=slot;++cal_generation_;return true;
 }
 F10E_STORAGE_ATTR void M4LabView::load_settings(){
@@ -676,8 +682,8 @@ F10E_STORAGE_ATTR void M4LabView::load_settings(){
     neptun_a05::SettingsRecord candidate;
     FIL file{};
     for(unsigned slot=0;slot<2;++slot){
-        unsigned r=read_settings_slot(file,slot,candidate);
-        if(!r)r=read_record(file,slot?u"/NEPTUN/NSPECTR1.CFG":u"/NEPTUN/NSPECTR0.CFG",candidate.bytes,candidate.size);
+        unsigned r=read_slot(file,slot,0,candidate.bytes,candidate.size);
+        if(!r)r=read_slot(file,slot,2,candidate.bytes,candidate.size);
         if(!r)continue;
         if(r!=1){bad=true;continue;}
         neptun_config::Channel c;neptun_cal::Reference ref;neptun_a05::Markers m;
@@ -694,7 +700,7 @@ F10E_STORAGE_ATTR bool M4LabView::save_settings(){
     if(!neptun_a05::encode_settings(next,neptun_a05::get32(saved_settings_.bytes+4)+1u,channel_,reference_,markers_))return false;
     if(neptun_a05::same_payload(next,saved_settings_))return true;
     const unsigned slot=settings_slot_^1u;neptun_a05::SettingsRecord check;
-    if(!write_record(record_path(slot,false),next.bytes,next.size,check.bytes))return false;
+    if(!write_record(slot,0,next.bytes,next.size,check.bytes))return false;
     saved_settings_=next;settings_slot_=slot;return true;
 }
 const char* M4LabView::live_block_reason() const {
@@ -1177,7 +1183,7 @@ static F10E_STORAGE_ATTR void csv_filename(char16_t* path,unsigned n,bool raw=fa
 }
 F10E_STORAGE_ATTR void M4LabView::edit_csv(unsigned id,int d,bool select,int64_t number){
     if(id==25){
-        if(select){open_keypad(int64_t(csv_file_no_)*1000000);return;}
+        if(select){open_keypad(int64_t(uint64_t(csv_file_no_*125000u)<<3));return;}
         if(number>=0){
             if(!neptun_mk::exact_million(number,csv_file_no_)){text_literal(setup_result,"FILE NUMBER 0..9999");return;}
         }else if(d)csv_file_no_=neptun_config::adjust(csv_file_no_,d,1,0,9999);
@@ -1352,10 +1358,7 @@ F10E_STORAGE_ATTR void M4LabView::save_measurement(){
         csv_status("NO CURRENT FRAME");return;
     }
     // Explicit operator SAVE only. FA_CREATE_NEW never truncates an existing path.
-    const auto parent=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN"));
-    if(parent!=FR_OK&&parent!=FR_EXIST){csv_status("SD DIR ERROR");return;}
-    const auto dir=f_mkdir(reinterpret_cast<const TCHAR*>(u"/NEPTUN/MEASUREMENTS"));
-    if(dir!=FR_OK&&dir!=FR_EXIST){csv_status("SD DIR ERROR");return;}
+    if(!ensure_dir(u"/NEPTUN")||!ensure_dir(u"/NEPTUN/MEASUREMENTS")){csv_status("SD DIR ERROR");return;}
     char16_t filename[sizeof(csv_path_template)/sizeof(char16_t)];
     FRESULT rc=FR_EXIST;
     // Bounded collision search; every open is exclusive.

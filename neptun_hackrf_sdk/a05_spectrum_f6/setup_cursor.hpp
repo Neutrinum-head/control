@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace neptun_a05 {
+static constexpr uint8_t setup_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_fields"),used))={4,5,6,10,16,20,21,22,23,11,12,13,14,29,25,26,27,28};
+static constexpr uint8_t setup_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_geometry"),used))={0,1,2,3,4,21,53,22,54,7,8,9,26,58,11,12,13,14};
 // 18 directly selectable fields, 15 text rows, no scrolling or page state.
 // Two marker pairs and the calibration action pair share rows.
 struct SetupCursor {
     static constexpr unsigned count=18, rows=15, width=232, height=rows*16;
     unsigned index{0};
     static constexpr unsigned field_at(unsigned i){
-        return i<3?4+i:i==3?10:i==4?16:i<9?15+i:i<13?2+i:i==13?29:i<18?11+i:30;
+        return i<count?setup_fields[i]:30u;
     }
     unsigned field()const{return field_at(index);}
     static constexpr unsigned row(unsigned i){
-        return i<5?i:i<9?5+(i-5)/2:i<13?i-2:i==13?10:i-3;
+        return i<count?setup_geometry[i]&15u:i-3;
     }
-    static constexpr bool pair(unsigned i){return (i>=5&&i<=8)||i==12||i==13;}
-    static constexpr bool right(unsigned i){return i==6||i==8||i==13;}
+    static constexpr bool pair(unsigned i){return i<count&&(setup_geometry[i]&16u);}
+    static constexpr bool right(unsigned i){return i<count&&(setup_geometry[i]&32u);}
     static constexpr unsigned hit(int x,int y){
         if(x<0||x>=int(width)||y<0||y>=int(height))return count;
         const unsigned r=unsigned(y)/16,side=x>=int(width/2);

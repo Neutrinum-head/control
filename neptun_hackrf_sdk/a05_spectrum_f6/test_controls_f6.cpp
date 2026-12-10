@@ -123,5 +123,20 @@ int main(){
     assert(neptun_a05::get32(bytes+off)==uint32_t(wire_seed));
  }
  std::cout<<"F10E SD CODEC EXACT UNALIGNED PASS\n";
+ const unsigned expected_ids[]={0,1,8,15,9,2,3,7,17,18,19,24};
+ const char expected_labels[][7]={"Start:","End:","Move:","Span:","Step:","LNA:","VGA:","Scale:","M1:","M2:","H1:-","H2:-"};
+ for(unsigned i=0;i<64;++i){
+    assert(quick_field_at(i)==(i<12?expected_ids[i]:field_count));
+    const char* a=quick_label(i);const char* b=expected_labels[i<12?i:11];
+    while(*a&&*a==*b){++a;++b;}assert(*a==*b);
+ }
+ for(unsigned kind=0;kind<3;++kind)for(unsigned slot=0;slot<2;++slot){
+    char16_t actual[22];for(auto& c:actual)c=0x1234;
+    make_record_path(actual,slot,kind);
+    const char16_t* expected=kind==1?(slot?u"/NEPTUN/NSCAL1.CFG":u"/NEPTUN/NSCAL0.CFG"):kind==2?(slot?u"/NEPTUN/NSPECTR1.CFG":u"/NEPTUN/NSPECTR0.CFG"):(slot?u"/NEPTUN/NSP6_1.CFG":u"/NEPTUN/NSP6_0.CFG");
+    unsigned i=0;for(;expected[i];++i)assert(actual[i]==expected[i]);
+    assert(actual[i]==0&&actual[i+1]==0x1234);
+ }
+ std::cout<<"F10G PACKED UI AND SIX SD PATHS EXACT PASS\n";
  std::cout<<"F6_CONTROLS_RATE_CAL_HOST_PASS\\n";
 }

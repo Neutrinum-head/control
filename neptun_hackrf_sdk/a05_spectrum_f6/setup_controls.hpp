@@ -27,7 +27,7 @@ inline void grouped_delta(Line& out,int64_t hz){
 }
 inline bool setup_numeric(unsigned id){return id==6||id==10||id==12||id==13||id==19;}
 inline int64_t setup_value(const neptun_config::Channel& c,const neptun_cal::Reference& r,const Markers& m,unsigned id){
-    if(id==12)return int64_t(r.khz)*1000;
+    if(id==12)return neptun_mk::khz_hz(r.khz);
     return int64_t(id==6?c.average:id==10?int(neptun_config::fft_size(c)):id==13?-int(r.input_dbm):-int(m.level))*1000000;
 }
 // Negative-only levels use an explicitly labelled positive magnitude keypad.

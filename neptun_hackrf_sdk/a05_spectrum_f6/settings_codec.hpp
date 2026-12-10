@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace neptun_a05 {
+// Exact SD filenames, constructed on caller stack. Only the slot digit
+// differs. Keep current/legacy read fallback and never alias path buffers.
+__attribute__((noipa)) inline void make_record_path(char16_t* out,unsigned slot,unsigned kind){
+    const char16_t* src=kind==1?u"/NEPTUN/NSCAL0.CFG":kind==2?u"/NEPTUN/NSPECTR0.CFG":u"/NEPTUN/NSP6_0.CFG";
+    const unsigned length=kind==2?21u:19u;
+    __builtin_memcpy(out,src,length*sizeof(char16_t));
+    out[length-6u]=slot?u'1':u'0';
+}
 struct SettingsRecord {
     static constexpr unsigned size=56;
     uint8_t bytes[size];
