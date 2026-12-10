@@ -120,14 +120,7 @@ def choose():
         scope="Prelink size heuristic only. Exact selected build still passes original import, placement, ABI and linked gates.")
     (ev/"selection.json").write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
-    if selected is None:
-        # Expose the first compiler failure, rather than only the aggregate
-        # selector result. Full logs for every variant remain in evidence.
-        failed=next((r for r in rows if r["returncode"]),None)
-        if failed is not None:
-            print("FIRST COMPILER FAILURE:",failed["name"])
-            print((ev/(failed["name"]+".log")).read_text(errors="replace")[:12000])
-        raise RuntimeError("No eligible candidate, no waiver")
+    if selected is None:raise RuntimeError("No eligible candidate, no waiver")
     # Preserve the three qualified IPA flags; append only to this source.
     cm=pathlib.Path("mayhem/firmware/application/external/external.cmake")
     old=cm.read_text()

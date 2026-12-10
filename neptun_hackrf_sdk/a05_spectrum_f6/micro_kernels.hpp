@@ -10,11 +10,6 @@
 #endif
 #endif
 namespace neptun_mk {
-// Exact shared hybrid grid offset; the CI62 32-bit branch was not smaller.
-F10E_MATH_ATTR inline int64_t hybrid_coordinate(int64_t d,uint32_t q){
-    const int64_t v=d*q;
-    return v<0?-((-v+8)>>4):(v+8)>>4;
-}
 // Exact kHz conversion: 125*k fits uint32 up to 34,359,738 kHz.
 // Retain the generic result for every uint32 argument, not just RF inputs.
 F10E_MATH_ATTR inline int64_t khz_hz(uint32_t k){

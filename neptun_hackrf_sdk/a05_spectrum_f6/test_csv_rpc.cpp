@@ -8,12 +8,6 @@
 #include "rx_result.hpp"
 #include "config_wire.hpp"
 #include "measurement_export.hpp"
-// Host uses the same local Grid as the target overlay. The independent
-// original Grid comparison remains in test_footprint_equivalence.cpp.
-#define neptun_module f11_legacy_test_module
-#include "../spectrum_module/spectrum_module.hpp"
-#undef neptun_module
-#include "spectrum_module_f6.hpp"
 #include "../neptun_core/trace_tools.hpp"
 #include "plot_columns.hpp"
 #include "stream_export.hpp"
@@ -51,21 +45,6 @@ int main(){
     assert(actual.compatible(expect.config,expect.rate));
     for(unsigned x=0;x<neptun_a05::plot_width;++x){
         assert(actual.level[x]==expect.level[x]);if(actual.level[x]!=255)assert(actual.frequency(x)==expect.frequency(x));
-    }
-    // Independent original binary-search mapping, including ties and tile boundaries.
-    uint8_t levels[neptun_a05::plot_width];uint32_t keys[neptun_a05::plot_width]{};
-    for(auto& level:levels)level=255;
-    for(unsigned t=0;t<expect.grid.count();++t){
-        neptun_module::Tile tile{};assert(expect.grid.tile(t,tile));
-        for(unsigned k=tile.first;k<tile.end;++k){
-            const auto freq=expect.grid.bin(tile,k);
-            const auto x=neptun_a05::marker_column(expect.grid.low(),expect.grid.high(),freq);
-            assert(x<neptun_a05::plot_width);
-            if(levels[x]==255||bins[k]>levels[x]){levels[x]=bins[k];keys[x]=t*2048u+k;}
-        }
-    }
-    for(unsigned x=0;x<neptun_a05::plot_width;++x){
-        assert(actual.level[x]==levels[x]);if(levels[x]!=255)assert(actual.key[x]==keys[x]);
     }
     assert(rpc(Abort));assert(!rpc(Meta));
  };

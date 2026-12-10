@@ -6,12 +6,6 @@
 #include "channel_config.hpp"
 #include "spectrum_wire.hpp"
 #include "measurement_export.hpp"
-// Host uses the same local Grid as the target overlay. The independent
-// original Grid comparison remains in test_footprint_equivalence.cpp.
-#define neptun_module f11_legacy_test_module
-#include "../spectrum_module/spectrum_module.hpp"
-#undef neptun_module
-#include "spectrum_module_f6.hpp"
 #include "../neptun_core/trace_tools.hpp"
 #include "plot_columns.hpp"
 #include "stream_export.hpp"

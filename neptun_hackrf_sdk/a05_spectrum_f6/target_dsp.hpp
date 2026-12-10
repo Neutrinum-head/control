@@ -3,13 +3,6 @@
 #include "measurement_core.hpp"
 #include "windowed_spectrum_f6.hpp"
 #include "spec_an_dsp.hpp" // pinned Mayhem, no new library
-#include "power_finish.hpp"
-// Pinned GCC 9.2.1/newlib hard-float ABI; this is the exact kernel
-// called by log10f in CI58. Do not change the shared public math library.
-#if defined(BASEBAND_neptun_memory) && defined(__NEWLIB__) && defined(__ARM_ARCH_7EM__) && defined(__ARM_PCS_VFP) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 9 && __GNUC_MINOR__ == 2
-extern "C" float __ieee754_log10f(float);
-#define NEPTUN_F11_PINNED_LOG_KERNEL 1
-#endif
 namespace neptun_target {
 using namespace neptun_measure_core;
 // Fixed phase grid covers every supported FFT size (256..2048).
@@ -47,12 +40,6 @@ static constexpr float roots[][2]={
     {0x1.fffd88p-1f, -0x1.921f10p-8f},
     {0x1.ffff62p-1f, -0x1.921f8cp-9f},
 };
-// Exact HOST recurrence comparison requires identical FP rounding in both
-// loop orders. Do not change the target production fft_qualified() or FPU
-// flags: this is the legacy radix-2 diagnostic helper only.
-#if defined(__GNUC__) && !defined(__clang__) && !defined(__arm__) && !defined(__thumb__)
-__attribute__((noipa,optimize("fp-contract=off")))
-#endif
 inline bool fft_target(Complex* x,unsigned n){
     if(!x||!valid_size(n))return false;
     for(unsigned i=1,j=0;i<n;++i){
@@ -118,17 +105,7 @@ inline uint8_t quantize_target(float p){
     // roundoff; use original rounding for all values within it.
     if((lo&&p<=level_threshold[lo-1]*1.001f)||
        (lo<80&&p>=level_threshold[lo]*0.999f))
-    {
-#if defined(NEPTUN_F11_PINNED_LOG_KERNEL)
-        // Entry guards above prove 1e-8 < p < 1. The archived wrapper
-        // returns this exact kernel result unchanged throughout that domain.
-        // Preserve q expression and the original rounding, not an approximate LUT.
-        const float q=80.0f+10.0f*::__ieee754_log10f(p);
-        return q>0.0f?static_cast<uint8_t>(q+0.5f):0u;
-#else
         return neptun_dsp::quantize(p);
-#endif
-    }
     return uint8_t(lo);
 }
 // Reuse Mayhem's actual FFT (radix-4 first pass, quarter-wave table,
@@ -205,8 +182,7 @@ __attribute__((noinline)) inline void fft_qualified(Workspace& ws){
     }
 }
 struct NoPrefetch {bool operator()(unsigned)const{return true;}};
-using NoProgress=neptun_power::NoProgress;
-struct TargetQuantizer {uint8_t operator()(float p)const{return quantize_target(p);}};
+struct NoProgress {void operator()()const{}};
 struct NoAfterLoad {bool operator()(bool)const{return true;}};
 struct NoFinalLoad {bool operator()()const{return true;}};
 template<class Sample,class Native,class Recapture,class Before=NoPrefetch,class Progress=NoProgress,class AfterLoad=NoAfterLoad,class FinalLoad=NoFinalLoad>
@@ -227,6 +203,9 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
     }
     ws.prepare(n,r.window);
     // First block overwrites every accumulator; no separate zero-fill pass.
+    const float scale=ws.scale;
+    const float inv_blocks=1.0f/float(r.blocks); // valid AVG is a power of two
+    const unsigned mask=n-1;
     for(unsigned j=0;j<r.blocks;++j){
         if(separate&&j&&!recapture())return false;
         if(!before(j))return false;
@@ -235,7 +214,17 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
         if(!after_load(separate&&j+1<r.blocks))return false;
         if(j+1==r.blocks&&!final_load())return false;
         progress();fft_qualified(ws);progress();
-        neptun_power::accumulate(ws,n,j,r.blocks,TargetQuantizer{},out,progress);
+        // Fuse last power accumulation with quantization; preserve arithmetic
+        // order (scale each component before squaring) and exact FFT shift.
+        for(unsigned k=0;k<n;++k){
+            if(!(k&63u))progress();
+            const auto& v=ws.work[(k+n/2)&mask];
+            const float re=v.re*scale,im=v.im*scale;
+            const float p=re*re+im*im;
+            const float sum=j?ws.power[k]+p:p;
+            if(j+1==r.blocks)out[k]=quantize_target(sum*inv_blocks);
+            else ws.power[k]=sum;
+        }
     }
     return true;
 }
