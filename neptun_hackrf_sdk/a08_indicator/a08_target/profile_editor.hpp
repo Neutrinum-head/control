@@ -174,5 +174,17 @@ private:
     neptun_core::Hz lo_{},hi_{};
     bool open_{};
 };
+// Borrow the selected entry only from the current isolated draft.
+// Caller must retire the RX lease before changing/cancelling the draft or
+// reusing its storage. This function does not grant a hardware lease.
+NEPTUN_EDIT_SHARED inline const Entry* preview_entry(const Profile& active,const Editor& editor,
+            size_t index,neptun_core::Hz lo,neptun_core::Hz hi){
+    const auto* draft=editor.draft();
+    if(!draft||index>=draft->count||draft->count!=active.count||
+       draft->generation!=active.generation||draft->revision!=active.revision||
+       !separate(active.entries,active.capacity,draft->entries,draft->capacity)||
+       !valid(*draft,lo,hi))return nullptr;
+    return draft->entries+index;
+}
 #undef NEPTUN_EDIT_SHARED
 } // namespace neptun_indicator::profiles

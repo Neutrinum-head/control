@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "native_profile.hpp"
+#include "native_view.hpp"
+#include "ch.h"
 #include "ui_receiver.hpp"
 #include "ui_textentry.hpp"
 // One reusable native menu, editing only the existing stopped-profile draft.
@@ -38,10 +40,18 @@ static constexpr RfScalar rf_scalars[]={
     {offsetof(pe::Entry,rf.dc),offsetof(ns::General,dc),1,3},
     {offsetof(pe::Entry,rf.average),offsetof(ns::General,average),1,4}
 };
+// UI-owned target, borrowed by the serialized controller only while an
+// explicitly requested draft preview is running.
+struct PreviewPort {
+    Meter* meter{};
+    LocalButton* control{};
+    bool requested{},active{};
+};
 struct ConfigActions {
     bool (*bank)(void*,int){};
     bool (*save)(void*,const ns::General&){};
     unsigned (*current)(void*){};
+    bool (*preview)(void*,size_t,PreviewPort*){};
 };
 void show_owned(NavigationView&,View*);
 // Explicit app-owned bytes, not a compiler-generated pointer table.
@@ -144,8 +154,13 @@ public:
             bind(b,{Coord(d.x),Coord(d.y),Dim(d.w),Dim(d.h)},d.id,false);
             b.set_text(i==0?"CH-":i==1?"CH+":i==2?"":i==3?"APPLY":"CANCEL");
         }
+        bind(preview_button_,{164,4,72,16},12,false);
+        preview_button_.hidden(true);preview_button_.set_focusable(false);
+        preview_meter_.set_parent_rect({0,24,240,30});add_child(&preview_meter_);
+        preview_meter_.hidden(true);
         refresh();
     }
+    ~ConfigMenu(){if(!pause_preview(false))chDbgPanic("NEPTUN PREVIEW OWNER");}
     std::string title() const override {
         return app_title();
     }
@@ -160,7 +175,10 @@ private:
     Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
     // Preserve all 18 objects and their original construction order:
     // five edge controls, six labels, six values, cancel.
-    LocalButton widgets_[18];
+    LocalButton widgets_[18],preview_button_;
+    Meter preview_meter_;
+    PreviewPort preview_{&preview_meter_,&preview_button_,false,false};
+    bool preview_layout_{};
     LocalButton& edge(unsigned i){return widgets_[i];}
     LocalButton& label_widget(unsigned i){return widgets_[5+i];}
     LocalButton& value_widget(unsigned i){return widgets_[11+i];}
@@ -255,8 +273,41 @@ private:
         }
     }
     bool has_channel()const{return index_<editor_.draft()->count;}
+    bool preview_allowed()const{return !settings_&&page_index_!=7&&has_channel()&&config_.preview;}
+    // Called before every edit, bank change, APPLY/CANCEL or destruction.
+    // The draft is never modified while the controller borrows its entry.
+    bool pause_preview(bool retain){
+        const bool wanted=preview_.requested;
+        if(preview_.active&&(!config_.preview||!config_.preview(actions_.context,index_,nullptr)))return false;
+        preview_.requested=retain&&wanted;
+        return true;
+    }
+    void preview_layout(bool show){
+        if(preview_layout_==show)return;
+        preview_layout_=show;
+        preview_button_.hidden(!show);preview_button_.set_focusable(show);
+        preview_meter_.hidden(!show);
+        edge(0).set_parent_rect({4,4,Dim(show?156:232),16});
+        for(unsigned i=0;i<6;++i){
+            const Coord y=Coord(show?56+28*i:26+34*i);
+            const Dim h=show?26:30;
+            label_widget(i).set_parent_rect({4,y,116,h});
+            value_widget(i).set_parent_rect({122,y,114,h});
+        }
+    }
+    void resume_preview(bool allowed){
+        if(!allowed){if(!pause_preview(false))chDbgPanic("NEPTUN PREVIEW OWNER");return;}
+        if(preview_.requested&&!preview_.active){
+            if(!config_.preview(actions_.context,index_,&preview_)){
+                preview_.requested=false;
+                preview_button_.set_text("PREVIEW FAIL");return;
+            }
+        }
+        preview_button_.set_text(preview_.active?"STOP PREVIEW":"PREVIEW");
+    }
     void finish_input(){
         if(pending_==255)return;
+        if(!pause_preview(true))chDbgPanic("NEPTUN PREVIEW OWNER");
         const unsigned field=pending_;pending_=255;
         bool ok=false;
         if(field==0)ok=editor_.rename(input_)==pe::Result::Ok;
@@ -323,6 +374,7 @@ private:
         edited(true);
     }
     void change_profile(int delta){
+        if(!pause_preview(false))return;
         finish_input();
         if(changed_){edge(0).set_text("APPLY / CANCEL FIRST");return;}
         if(!config_.bank||!config_.bank(actions_.context,delta)){edge(0).set_text("PROFILE READ FAILED");return;}
@@ -350,6 +402,8 @@ private:
         const bool general=settings_&&page_index_<2;
         const bool overview=page_index_==7;
         const bool has=has_channel();
+        const bool show_preview=preview_allowed();
+        preview_layout(show_preview);
         // Same stopped diagnostic snapshot for the entire refresh.
         const bool diag_valid=(page_index_==3||page_index_==4)&&has&&rd::valid(runtime_[index_].diag);
         for(unsigned i=0;i<6;++i){
@@ -369,6 +423,7 @@ private:
                 if(runtime_[index_].timing_valid)number(b,runtime_[index_].timing[i]);else b.set_text("---");
             }else show_value(n,b,diag_valid);
         }
+        resume_preview(show_preview);
     }
     void profile_action(unsigned id,int delta){
         if(editor_.draft()->count!=ns::channel_slots)return;
@@ -381,6 +436,13 @@ private:
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void action(int id,int delta){
+        if(id==12){
+            if(!preview_allowed())return;
+            if(preview_.requested||preview_.active){if(!pause_preview(false))return;}
+            else preview_.requested=true;
+            refresh();return;
+        }
+        if(!pause_preview(id!=9&&id!=10))return;
         finish_input();
         const auto* draft=editor_.draft();if(!draft)return;
         if(id==10){editor_.cancel();if(actions_.finished)actions_.finished(actions_.context,false);return;}

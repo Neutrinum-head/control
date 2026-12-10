@@ -76,6 +76,8 @@ public:
     ~ControllerView() {stop_live();stop_watchdog();}
     void focus() override {
         // Returning from editor by system Back cancels uncommitted draft.
+        // Retire a preview before freeing/reusing its borrowed draft.
+        if(preview_)stop_live();
         editor_.cancel();
         refresh();NativeView::focus();
     }
@@ -103,6 +105,23 @@ private:
         uint64_t local_us{};
     } session_{};
     ChannelRuntime runtime_[capacity];
+    // The normal six-channel profile never uses the eighth runtime slot.
+    // A preview borrows exactly one validated draft entry and reuses that
+    // spare slot. No second receiver, controller, IQ buffer or SD owner.
+    // Resolve entry/runtime base pointers once on admission/retirement;
+    // no per-access choice between normal and preview storage in RX.
+    const pe::Entry* rx_entries_{banks_.active()};
+    ChannelRuntime* rx_states_{runtime_};
+    PreviewPort* preview_{};
+    static_assert(capacity>neptun_indicator::native_storage::channel_slots,"preview runtime slot");
+    size_t rx_count()const{return preview_?1:active_.count;}
+    const pe::Entry& rx_entry(size_t j)const{return rx_entries_[j];}
+    bool rx_enabled(size_t j)const{return preview_||rx_entry(j).enabled;}
+    ChannelRuntime& rx_state(size_t j){return rx_states_[j];}
+    const ChannelRuntime& rx_state(size_t j)const{return rx_states_[j];}
+    __attribute__((noipa)) void restore_rx_source(){
+        preview_=nullptr;rx_entries_=banks_.active();rx_states_=runtime_;
+    }
     uint8_t reset_pending_{};
     neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
     neptun_audio::AudioClient audio_;
@@ -207,12 +226,14 @@ private:
            portapack::persistent_memory::config_freq_rx_correction()!=0){
             status("RX START BLOCKED",false);return;
         }
+        const size_t count=rx_count();
         bool any=false;
-        for(size_t j=0;j<active_.count;++j){
-            if(!banks_.active()[j].enabled)continue;
-            const auto& range=banks_.active()[j].settings.range;
+        for(size_t j=0;j<count;++j){
+            const auto& e=rx_entry(j);
+            if(!preview_&&!e.enabled)continue;
+            const auto& range=e.settings.range;
             const auto width=range.stop-range.start;
-            if(width<=0||!bp::valid(banks_.active()[j].rf)){status("INVALID PROFILE",false);return;}
+            if(width<=0||!bp::valid(e.rf)){status("INVALID PROFILE",false);return;}
             any=true;
         }
         if(!any){status("ENABLE CHANNEL",false);return;}
@@ -224,12 +245,13 @@ private:
         baseband::run_image(portapack::spi_flash::image_tag_t{'N','I','N','1'});
         session_.owned=true;
         if(!image_idle()||!prepare_audio()){fail_live();return;}
-        for(size_t j=0;j<active_.count;++j){
-            auto settings=banks_.active()[j].settings;
+        for(size_t j=0;j<count;++j){
+            const auto& e=rx_entry(j);
+            auto settings=e.settings;
             // Generate tone metrics independently from the user output switch.
             // Only M0 enables the physically acknowledged audio command.
             settings.audio=true;
-            if(!ni::setup_controlled(controller_,{controller_.epoch()+1,uint32_t(j),uint32_t(active_.count),true,banks_.active()[j].rf},settings,session_.owned)){
+            if(!ni::setup_controlled(controller_,{controller_.epoch()+1,uint32_t(j),uint32_t(count),true,e.rf},settings,session_.owned)){
                 fail_live();return;
             }
         }
@@ -240,7 +262,8 @@ private:
         rfctl::start(rx,session_.saved_rf);session_.rx_enabled=true;
         session_.running=true;session_.tuned=false;session_.next=0;reset_pending_=0;timing_.have_finish=false;
         reset_channels(Reset::Start);
-        refresh();kick();
+        if(!preview_)refresh();
+        kick();
     }
     void request_stop(){
         if(!session_.running)return;
@@ -273,12 +296,21 @@ private:
         }
         session_.owned=false;session_.audio_ready=false;
         stop_watchdog();
-        save_profile();
+        if(!preview_)save_profile();
         reset_channels(Reset::Stop);
+        if(preview_){
+            auto* port=preview_;
+            restore_rx_source();
+            port->active=port->requested=false;
+            port->meter->present(empty_record());
+            port->control->set_text("PREVIEW");
+            return;
+        }
         refresh();
     }
     __attribute__((noipa)) size_t enabled_from(size_t j)const{
-        for(size_t k=0;k<active_.count&&!banks_.active()[j].enabled;++k){if(++j==active_.count)j=0;}
+        const size_t count=rx_count();
+        for(size_t k=0;k<count&&!rx_enabled(j);++k){if(++j==count)j=0;}
         return j;
     }
     __attribute__((noipa)) bool reset_gain(size_t j){
@@ -294,15 +326,16 @@ private:
         reset_pending_&=uint8_t(~(1u<<j));return true;
     }
     __attribute__((noipa)) gs::Applied applied_gain(size_t j)const{
-        return gs::applied(banks_.active()[j].lna,banks_.active()[j].vga,runtime_[j].range.step);
+        const auto& e=rx_entry(j);
+        return gs::applied(e.lna,e.vga,rx_state(j).range.step);
     }
     __attribute__((noipa)) void prime_next(){
         const size_t j=enabled_from(session_.next);
-        const auto& e=banks_.active()[j];
-        if(!e.enabled)return;
+        const auto& e=rx_entry(j);
+        if(!rx_enabled(j))return;
         if(!reset_gain(j)){fail_live();return;}
         const auto& s=e.settings;
-        const auto slice=bp::slice(s.range.start,s.range.stop,runtime_[j].cursor,e.rf);
+        const auto slice=bp::slice(s.range.start,s.range.stop,rx_state(j).cursor,e.rf);
         const auto rf=bp::effective(slice.stop-slice.start,e.rf);
         const auto center=bp::tune(slice.start,slice.stop,rf);
         const auto rate=bp::sample_rate(rf);
@@ -325,7 +358,7 @@ private:
     // Re-read applied model state at both ends of the finite transaction.
     // The pre-dispatch and post-retirement checks are intentionally separate.
     __attribute__((noipa)) bool tuned_context_matches()const{
-        const auto& e=banks_.active()[session_.tuned_index];
+        const auto& e=rx_entry(session_.tuned_index);
         auto& rx=portapack::receiver_model;
         const auto g=applied_gain(session_.tuned_index);
         return rfctl::matches(rx,session_.tuned_center,session_.tuned_rate,{g.lna,g.vga,e.amp});
@@ -338,10 +371,10 @@ private:
         if(!session_.running||controller_.pending())return;
         const uint32_t started=chTimeNow();
         if(!image_idle()){fail_live();return;}
-        if(session_.tuned&&!banks_.active()[session_.tuned_index].enabled)session_.tuned=false;
+        if(session_.tuned&&!rx_enabled(session_.tuned_index))session_.tuned=false;
         if(!session_.tuned){prime_next();if(!session_.running)return;}
         if(!session_.tuned){stop_live();return;}
-        const auto& e=banks_.active()[session_.tuned_index];
+        const auto& e=rx_entry(session_.tuned_index);
         const auto& s=e.settings;
         if(!tuned_context_matches()||!clock_now(timing_.capture_begin)){fail_live();return;}
         const auto delay=rc::settle_remaining(chTimeNow(),session_.settle_tick,MS2ST(e.settle_ms));
@@ -359,7 +392,7 @@ private:
         if(!image_idle())return false;
         uint64_t now;
         if(!clock_now(now)){fail_live();return false;}
-        const size_t j=session_.tuned_index;const auto& e=banks_.active()[j];auto& state=runtime_[j];
+        const size_t j=session_.tuned_index;const auto& e=rx_entry(j);auto& state=rx_state(j);
         const auto& s=e.settings;const auto slice=session_.tuned_slice;const auto rate=session_.tuned_rate;
         // Snapshot the retired request before collect may emit a tone ACK.
         uint16_t measured_rails=0;
@@ -368,7 +401,7 @@ private:
                                measured_rails,publish?bp::blocks(e.rf):0))
             return false;
         if(publish&&!tuned_context_matches())return false;
-        if(!controller_.pending_sound(publish&&s.audio)){fail_live();return false;}
+        if(!controller_.pending_sound(publish&&!preview_&&s.audio)){fail_live();return false;}
         // Submission is an oldest bound on capture time, including any
         // deferred settling. No subtraction of unrelated M4/M0 clocks.
         const bool fresh=controller_.collect(true,{true,timing_.capture_begin},now,s.max_age_us);
@@ -392,7 +425,7 @@ private:
         const bool changed=state.range.observe(e.lna,e.vga,state.diag.rate==rate,fresh,state.rails,state.diag.peak_power);
         if(changed){clear_channel(j);reset_pending_|=uint8_t(1u<<j);}
         state.cursor=bp::advance(slice,s.range.stop);
-        session_.next=j+1;if(session_.next==active_.count)session_.next=0;
+        session_.next=j+1;if(session_.next==rx_count())session_.next=0;
         session_.tuned=!changed&&whole_band&&enabled_from(session_.next)==j;
         state.timing[0]=timing_.issue_end_tick-timing_.issue_start_tick;
         state.timing[3]=timing_.have_finish?timing_.issue_start_tick-timing_.last_finish_tick:0;
@@ -428,31 +461,34 @@ private:
         uint64_t now=0;
         if(!clock_now(now)){fail_live();return;}
         // Display event only ages and renders. Recovery uses periodic local wake.
-        for(size_t j=0;j<active_.count;++j){
-            const auto& state=runtime_[j];
-            if(cr::expired(state.record,state.rails,now,banks_.active()[j].settings.max_age_us))
+        for(size_t j=0;j<rx_count();++j){
+            const auto& state=rx_state(j);
+            if(cr::expired(state.record,state.rails,now,rx_entry(j).settings.max_age_us))
                 clear_reading(j);
         }
-        refresh_rows(false);
+        if(preview_){
+            const auto& state=rx_state(0);
+            preview_->meter->present(state.record,state.rails,state.peaks.packed(chTimeNow()));
+        }else refresh_rows(false);
     }
     static void request(void* p,Command c,unsigned slot){
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
     }
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->session_.owned;}
     __attribute__((noipa)) void clear_reading(size_t j,bool peak=false){
-        auto& state=runtime_[j];state.record=empty_record();state.rails=0;
+        auto& state=rx_state(j);state.record=empty_record();state.rails=0;
         if(peak)state.peaks.reset();
     }
     __attribute__((noipa)) void clear_channel(size_t j){
-        auto& state=runtime_[j];state.diag.rate=0;
+        auto& state=rx_state(j);state.diag.rate=0;
         clear_reading(j,true);state.band=neptun_indicator::presentation::unavailable;
     }
     // Keep last stopped diagnostics, clear all observations for a new
     // session, and reset gain policy only when the active profile changes.
     enum class Reset:uint8_t {Stop,Start,Profile};
     __attribute__((noipa)) void reset_channels(Reset mode){
-        for(size_t j=0;j<capacity;++j){
-            auto& state=runtime_[j];
+        for(size_t j=0;j<(preview_?1:capacity);++j){
+            auto& state=rx_state(j);
             if(mode==Reset::Stop){clear_reading(j,true);continue;}
             clear_channel(j);state.timing_valid=false;
             if(mode==Reset::Start){state.cursor=0;state.range.reset_run();}
@@ -471,6 +507,27 @@ private:
         self.general_=g;self.general_dirty_=false;self.apply_volume();return true;
     }
     static unsigned current_bank(void* p){return static_cast<ControllerView*>(p)->storage_.bank();}
+    static bool preview_request(void* p,size_t index,PreviewPort* port){
+        auto& self=*static_cast<ControllerView*>(p);
+        if(!port){
+            if(self.preview_)self.stop_live();
+            return !self.session_.owned&&!self.preview_;
+        }
+        if(self.session_.owned||self.preview_||!port->meter||!port->control||
+           self.active_.count!=neptun_indicator::native_storage::channel_slots)return false;
+        const auto* e=pe::preview_entry(self.active_,self.editor_,index,lo,hi);
+        if(!e)return false;
+        self.rx_entries_=e;self.rx_states_=self.runtime_+capacity-1;self.preview_=port;
+        self.rx_state(0).range.mode(false);
+        self.start_live();
+        if(!self.session_.owned||!self.session_.running){
+            // Admission failed before acquiring resources, or safe STOP
+            // already retired the temporary session.
+            if(!self.session_.owned)self.restore_rx_source();
+            return false;
+        }
+        port->active=true;return true;
+    }
     bool change_bank(int delta){
         if(session_.owned||!delta)return false;
         save_profile();if(dirty_)return false;
@@ -535,7 +592,7 @@ private:
         if(!begin_editor())return;
         const ProfileActions actions{this,stopped,finished};
         __attribute__((section(".rodata.ui.external_app.neptun_indicator.config_actions"),used))
-        static const ConfigActions config{editor_bank,save_general,current_bank};
+        static const ConfigActions config{editor_bank,save_general,current_bank,preview_request};
         show_owned(nav_,new ConfigMenu(nav_,editor_,active_,actions,index,runtime_,settings,overview,general_,config));
     }
     void dispatch_request(Command c,unsigned slot){

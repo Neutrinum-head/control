@@ -40,6 +40,16 @@ int main(){
     check(e.begin(active,b,6,lo,hi)==p::Result::Capacity,"capacity");
     check(e.begin(active,b,10,lo,hi)==p::Result::Ok,"begin");
     check(e.begin(active,b,10,lo,hi)==p::Result::Busy,"open");
+    check(p::preview_entry(active,e,0,lo,hi)==b&&p::preview_entry(active,e,6,lo,hi)==b+6,"preview borrows draft only");
+    check(!p::preview_entry(active,e,7,lo,hi),"preview bounds");
+    b[0].enabled=false;b[0].lna=32;
+    check(p::preview_entry(active,e,0,lo,hi)==b&&a[0].enabled&&a[0].lna==16,"preview disabled draft isolation");
+    b[0].lna=3;
+    check(!p::preview_entry(active,e,0,lo,hi),"preview invalid gain rejected");
+    b[0]=a[0];
+    ++active.revision;
+    check(!p::preview_entry(active,e,0,lo,hi),"preview stale revision rejected");
+    --active.revision;
     check(e.rename("NEW")==p::Result::Ok,"rename");
     check(e.rename("")==p::Result::Invalid,"empty name");
     check(e.rename("01234567890123456789012345678901")==p::Result::Invalid,"no name truncation");
@@ -59,6 +69,7 @@ int main(){
     ++active.revision;
     check(e.commit(active,true)==p::Result::Conflict&&active.name.text()=="PROFILE","stale revision");
     e.cancel();check(!e.draft()&&e.commit(active,true)==p::Result::NoDraft,"cancel");
+    check(!p::preview_entry(active,e,0,lo,hi),"closed editor cannot preview");
     check(e.begin(active,b,10,lo,hi)==p::Result::Ok,"restart");
     check(e.rename("NEW")==p::Result::Ok&&e.replace(0,x)==p::Result::Ok&&e.append(y)==p::Result::Ok,"edit again");
     check(e.remove(4)==p::Result::Ok,"remove again");
