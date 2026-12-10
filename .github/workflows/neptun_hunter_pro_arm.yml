@@ -29,8 +29,8 @@ jobs:
           mkdir -p evidence
           git merge-base --is-ancestor 01d0af6428b02717e9049f9c92a4ca5283a9f13c HEAD
           git diff --exit-code 01d0af6428b02717e9049f9c92a4ca5283a9f13c -- . ':!neptun_hackrf_sdk/hunter_pro/**' ':!.github/workflows/neptun_hunter_pro_arm.yml'
-          echo 'c47caf7e92be157e3f2e4660ffe19da3f1f4da25b3cb85c7825721076ff7f4e9  neptun_hackrf_sdk/hunter_pro/F8_7_SOURCE.zip' | sha256sum -c
-          unzip -q neptun_hackrf_sdk/hunter_pro/F8_7_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
+          echo '0dc38ae0b808a47c8029883bee5e135dfa461d05db49f9a96f4dee7b45a55359  neptun_hackrf_sdk/hunter_pro/F8_8_SOURCE.zip' | sha256sum -c
+          unzip -q neptun_hackrf_sdk/hunter_pro/F8_8_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
           cd neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8
           sha256sum -c SHA256SUMS.txt
           python3 test_all.py
