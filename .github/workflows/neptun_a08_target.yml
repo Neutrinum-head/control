@@ -86,6 +86,21 @@ jobs:
               /tmp/a08_adaptive
             done
           done
+          # The compact text route must preserve the complete int64 domain.
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_TEXT=1 $flags "$r/a08_target/test_profile_text.cpp" -o /tmp/a08_compact_text
+            /tmp/a08_compact_text
+          done
+          # Replay the exact prepared candidate and the guarded adaptive
+          # combination against the same independent numeric/transaction tests.
+          for defines in "-DNEPTUN_A09_PREPARED=1" "-DNEPTUN_A09_PREPARED=1 -DNEPTUN_A09_ADAPTIVE=1"; do
+            for src in "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_spectral_reference.cpp" "$r/a08_target/test_profile_setup_wire.cpp"; do
+              for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+                g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 $defines -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_prepared
+                /tmp/a08_prepared
+              done
+            done
+          done
   native:
     needs: source
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'

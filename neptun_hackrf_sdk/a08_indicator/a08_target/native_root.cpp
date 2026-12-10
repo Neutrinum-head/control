@@ -254,11 +254,9 @@ private:
         if(!image_idle()||!prepare_audio()){fail_live();return;}
         for(size_t j=0;j<count;++j){
             const auto& e=rx_entry(j);
-            auto settings=e.settings;
-            // Generate tone metrics independently from the user output switch.
+            // Native setup encodes tone metrics without copying Settings.
             // Only M0 enables the physically acknowledged audio command.
-            settings.audio=true;
-            if(!ni::setup_controlled(controller_,{controller_.epoch()+1,uint32_t(j),uint32_t(count),true,e.rf},settings,session_.owned)){
+            if(!ni::setup_controlled(controller_,{controller_.epoch()+1,uint32_t(j),uint32_t(count),true,e.rf},e.settings,session_.owned)){
                 fail_live();return;
             }
         }
@@ -578,7 +576,8 @@ private:
         const auto& e=banks_.active()[j];
         const auto a=pe::format_hz(e.settings.range.start);
         const auto b=pe::format_hz(e.settings.range.stop);
-        char range[42]{};size_t n=0;
+        // Only the initialized prefix is passed to the length-aware widget.
+        char range[42];size_t n=0;
         if(uint64_t(e.settings.range.stop-e.settings.range.start)>bp::max_width(e.rf))range[n++]='~';
         for(const char* x=a.data;*x&&n<19;++x)range[n++]=*x;
         range[n++]='-';

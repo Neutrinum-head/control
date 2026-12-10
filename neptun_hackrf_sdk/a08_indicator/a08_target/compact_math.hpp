@@ -226,12 +226,21 @@ inline double follow(double previous,double value,double dt,Response r){
 }
 // The endpoint logs depend only on validated, immutable configuration.
 // Store their original binary64 values; keep the interpolation order.
-struct ToneEndpoints {double low_log{},high_log{};};
+struct ToneEndpoints {
+    double low_log{},high_log{};
+#if defined(NEPTUN_A09_PREPARED)
+    double span{};
+#endif
+};
 #if defined(__GNUC__) && !defined(__clang__)
 __attribute__((noipa))
 #endif
 inline ToneEndpoints tone_endpoints(const ToneConfig& c){
-    return {compact_math::log(c.min_hz),compact_math::log(c.max_hz)};
+    return {compact_math::log(c.min_hz),compact_math::log(c.max_hz)
+#if defined(NEPTUN_A09_PREPARED)
+        ,c.high-c.low
+#endif
+    };
 }
 // Single numeric body for both checked and configured paths. Avoid
 // caller-specific constant propagation in bit-exact differential tests.
@@ -240,7 +249,12 @@ __attribute__((noipa))
 #endif
 inline Tone tone_configured(Level l,const ToneConfig& c,const ToneEndpoints& endpoints) {
     if(!l.valid||!settings_validation::finite(l.db)||l.db<c.squelch)return {};
+#if defined(NEPTUN_A09_PREPARED)
+    // Same rounded binary64 span, once per validated channel configuration.
+    const double x=std::clamp<double>((l.db-c.low)/endpoints.span,0.0,1.0);
+#else
     const double x=std::clamp<double>((l.db-c.low)/(c.high-c.low),0.0,1.0);
+#endif
     return {true,compact_math::exp((1-x)*endpoints.low_log+x*endpoints.high_log)};
 }
 inline Tone tone(Level l,ToneConfig c) {

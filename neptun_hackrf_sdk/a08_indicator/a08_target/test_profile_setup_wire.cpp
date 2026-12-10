@@ -41,6 +41,17 @@ int main(){
     neptun_ipc::put32(reference+252,neptun_ipc::checksum(reference+1,251));
     assert(std::memcmp(packet,reference,sizeof packet)==0);
     std::puts("A08_GROUPED_WIRE_REFERENCE_PASS");
+    // Native metrics selection must exactly equal the old copy-and-set path.
+    // Normal profile/SD encoding must still preserve false as well as true.
+    auto silent=s;silent.audio=false;
+    assert(cfg::encode(copy,id,silent,0,7000000000LL)&&copy[61]==0);
+    uint8_t metrics[cfg::bytes];
+    assert(cfg::encode_bytes(metrics,id,silent,0,7000000000LL,true));
+    assert(!silent.audio&&std::memcmp(metrics,reference,sizeof metrics)==0);
+    silent.response.avg.attack=0;
+    assert(!cfg::encode_bytes(metrics,id,silent,0,7000000000LL,true));
+    assert(!silent.audio);
+    std::puts("A09_NATIVE_TONE_OVERRIDE_BYTE_EXACT_PASS");
     std::puts("A08_WIRE_FIELD_ORDER_PASS");
     channel::Settings decoded{};
     assert(cfg::decode(packet,id,decoded,0,7000000000LL));
@@ -119,7 +130,17 @@ int main(){
         assert(settings_validation::finite(x)==finite);
         assert(settings_validation::positive(x)==(finite&&x>0));
         assert(settings_validation::nonnegative(x)==(finite&&x>=0));
+        assert(settings_validation::field_bits_valid(random_bits,false,false)==finite);
+        assert(settings_validation::field_bits_valid(random_bits,true,false)==(finite&&x>0));
+        assert(settings_validation::field_bits_valid(random_bits,false,true)==(finite&&x>=0));
     }
+    for(double x:probes){
+        uint64_t u;std::memcpy(&u,&x,sizeof u);
+        assert(settings_validation::field_bits_valid(u,false,false)==std::isfinite(x));
+        assert(settings_validation::field_bits_valid(u,true,false)==(std::isfinite(x)&&x>0));
+        assert(settings_validation::field_bits_valid(u,false,true)==(std::isfinite(x)&&x>=0));
+    }
+    std::puts("A09_FIELD_CLASSIFICATION_HOST_PASS cases=196653");
     for(auto* field:fields){
         const double saved=*field;
         for(double probe:probes){*field=probe;

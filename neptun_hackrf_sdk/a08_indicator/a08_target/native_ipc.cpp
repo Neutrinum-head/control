@@ -54,7 +54,9 @@ bool setup_controlled(controller_audio::Controller& controller,
        id.epoch!=controller.epoch()+1||!native_transport_idle())return false;
     profile_setup::Window window(shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data));
     uint8_t record[profile_setup::bytes];
-    if(!profile_setup::encode(record,id,settings,0,7000000000LL)||
+    // Same packet as encoding a full Settings copy with audio=true.
+    // Only the native setup consumer opts in; the persisted flag is untouched.
+    if(!profile_setup::encode_bytes(record,id,settings,0,7000000000LL,true)||
        !window.publish(record,0))return false;
     baseband::spectrum_streaming_stop();
     if(!native_transport_idle()||!window.snapshot(record,profile_setup::acknowledged)||

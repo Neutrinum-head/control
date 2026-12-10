@@ -66,7 +66,11 @@ inline bool finite_avg_fp32(double power,const Scale* scale,Level& result,Bar& b
 // conversion. The ordinary state API keeps the unadjusted measurement
 // and remains the independent reference path.
 struct UnadjustedActivity {
+#if defined(NEPTUN_A09_PREPARED)
+    Level operator()(double,double amplitude)const{return compact_math::dbfs(amplitude*amplitude);}
+#else
     Level operator()(Level level,double,double)const{return level;}
+#endif
 };
 class State {
 public:
@@ -223,7 +227,13 @@ private:
         }
         if(!fast_avg)next.avg=compact_math::dbfs(avg_);
         const double amplitude=peak_.value().value;
+#if defined(NEPTUN_A09_PREPARED)
+        // The native combined consumer chooses its final amplitude before
+        // logarithmic projection when the separation is qualified.
+        next.act=adjust(envelope,amplitude);
+#else
         next.act=adjust(compact_math::dbfs(amplitude*amplitude),envelope,amplitude);
+#endif
         next.display_avg=next.avg;
         if(settings_.mode==Mode::Auto) {
             // Relative scale is not silently substituted before learning.

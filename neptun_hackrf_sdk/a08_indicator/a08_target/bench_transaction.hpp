@@ -206,6 +206,28 @@ inline bool pulse_may_raise(Level current,double activity,double pulse){
     if(a<0x0020000000000000ULL||a==negative_zero)return true;
     return p>a-0x0010000000000000ULL;
 }
+// Exact same final level as the previous two-log selector. Only skip
+// the first log when both amplitudes are bounded and strictly separated
+// by > 2:1, so the >6 dB margin dwarfs the existing compact log error.
+// The conservative normal lower limit also excludes underflow. All
+// near-boundary and exceptional values take the original checked path.
+#if defined(NEPTUN_A09_PREPARED)
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline Level prepared_activity(double activity,double pulse){
+    const uint64_t a=compact_math::bits(activity),p=compact_math::bits(pulse);
+    constexpr uint64_t upper=0x4066c00000000000ULL,lower=0x3d70000000000000ULL;
+    if(a>=lower&&a<=upper&&p<=upper&&p>a+0x0010000000000000ULL)
+        return compact_math::dbfs(pulse*pulse);
+    const auto current=compact_math::dbfs(activity*activity);
+    if(pulse_may_raise(current,activity,pulse)){
+        const auto level=compact_math::dbfs(pulse*pulse);
+        if(level.valid&&(!current.valid||level.db>current.db))return level;
+    }
+    return current;
+}
+#endif
 // Only one already-configured laboratory channel. The caller owns the
 // serialized IPC endpoint, applied RX configuration and the clock callback.
 // The capture callback's non-Fault returns certify physical retirement;
@@ -255,6 +277,14 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
     measurement.moments=block;
     const auto accepted=[&](){
         if constexpr(CombinedActivity){
+#if defined(NEPTUN_A09_PREPARED)
+            return channel.accept_finite_combined(measurement,[&](double mean,double amplitude){
+                if(!context.pulse)return compact_math::dbfs(amplitude*amplitude);
+                const double peak=context.pulse->update_peak(mean,
+                    compact_math::sqrt_uint(block.peak_power)*0x1p-8,stamp.end_us,cfg);
+                return prepared_activity(amplitude,peak);
+            });
+#else
             return channel.accept_finite_combined(measurement,[&](Level act,double mean,double amplitude){
                 if(!context.pulse)return act;
                 const double peak=context.pulse->update_peak(mean,
@@ -268,6 +298,7 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
                 }
                 return act;
             });
+#endif
         }else if constexpr(NativeFinite)return channel.accept_finite(measurement);
         else return channel.accept(measurement);
     }();

@@ -47,13 +47,34 @@ NEPTUN_VALIDATE_SHARED inline bool scale(const Scale& s){
     return s.segments&&finite(s.low)&&positive(s.step)&&nonnegative(s.hysteresis)&&
         s.hysteresis<=1&&finite(s.low+s.step*double(s.segments));
 }
+// The M0 field walk classifies the binary64 bytes once. No FP conversion,
+// per-field dispatch to three helpers, or change to the relational checks.
+// sign=1 with zero magnitude is valid for nonnegative, not positive.
+constexpr bool field_bits_valid(uint64_t u,bool require_positive,bool require_nonnegative){
+    const uint32_t h=uint32_t(u>>32),l=uint32_t(u);
+    const uint32_t magnitude=h&0x7fffffffu;
+    if(magnitude>=0x7ff00000u)return false;
+    const bool zero=(magnitude|l)==0;
+    if(require_positive)return !(h>>31)&&!zero;
+    return !require_nonnegative||!(h>>31)||zero;
+}
 NEPTUN_VALIDATE_SHARED inline bool fields_valid(const channel::Settings& s){
     const auto* p=reinterpret_cast<const uint8_t*>(&s);
+#if defined(__ARM_ARCH_7EM__)
+    // Preserve the measured M4 branch; the new M0/host path is independent.
     for(unsigned i=0;i<sizeof field_offsets;++i){
         double v;std::memcpy(&v,p+field_offsets[i],sizeof v);
         const uint32_t bit=1u<<i;
         if(!(positive_fields&bit?positive(v):nonnegative_fields&bit?nonnegative(v):finite(v)))return false;
     }
+#else
+    uint32_t pos=positive_fields,nonneg=nonnegative_fields;
+    for(uint8_t offset:field_offsets){
+        uint64_t u;std::memcpy(&u,p+offset,sizeof u);
+        if(!field_bits_valid(u,pos&1u,nonneg&1u))return false;
+        pos>>=1;nonneg>>=1;
+    }
+#endif
     return true;
 }
 // Cross-field constraints remain exact binary64 and are evaluated only

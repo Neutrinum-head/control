@@ -114,7 +114,8 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-flto","-fno-inline-functions-called-once",
                     "-DNEPTUN_A09_STRUCTURAL=1","-DNEPTUN_A09_OUTLINE=1","-DNEPTUN_A09_SHARED=1",
                     "-DNEPTUN_A09_EXPONENT_BITS=1","-DNEPTUN_A09_DIAG_ONCE=1",
-                    "-DNEPTUN_A09_COMPACT_SQRT=1","-DNEPTUN_A09_SPLIT_PIPELINE=1"}
+                    "-DNEPTUN_A09_COMPACT_SQRT=1","-DNEPTUN_A09_SPLIT_PIPELINE=1",
+                    "-DNEPTUN_A09_PREPARED=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -298,6 +299,14 @@ for suffix,extra in (
     ("compact_sqrt_exponent_outline",("-DNEPTUN_A09_EXPONENT_BITS=1","-DNEPTUN_A09_OUTLINE=1"))):
     variants.append(("private_shared_lto_size_diag_"+suffix,size_flags,size_link,
                      audit+("-flto","-DNEPTUN_A09_DIAG_ONCE=1","-DNEPTUN_A09_COMPACT_SQRT=1")+extra))
+# Exact prepared-channel math and existing guarded FP32 spectral path.
+# Compare with the unchanged #621 winner. Keep baseline and all previous
+# candidates; only a strictly smaller eligible linked image may win.
+for suffix,extra in (
+    ("prepared",("-DNEPTUN_A09_PREPARED=1",)),
+    ("prepared_adaptive",("-DNEPTUN_A09_PREPARED=1","-DNEPTUN_A09_ADAPTIVE=1"))):
+    variants.append(("private_shared_lto_size_diag_"+suffix,size_flags,size_link,
+                     audit+("-flto","-DNEPTUN_A09_DIAG_ONCE=1","-DNEPTUN_A09_COMPACT_SQRT=1","-DNEPTUN_A09_OUTLINE=1")+extra))
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
 rows=[];best=None;baseline=None

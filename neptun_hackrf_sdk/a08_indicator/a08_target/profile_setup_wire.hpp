@@ -32,10 +32,23 @@ constexpr bool contiguous(unsigned start,unsigned count){
 static_assert(contiguous(0,10)&&contiguous(10,3)&&contiguous(13,3)&&contiguous(16,5),
               "exact contiguous double groups");
 // The source/target byte spans exclude all padding and non-wire fields.
+#if !defined(__ARM_ARCH_7EM__)
+struct TransferSpan {uint8_t setting,wire,length;};
+static_assert(sizeof(TransferSpan)==3,"compact wire span");
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.transfer_spans"),used))
+#endif
+static constexpr TransferSpan transfer_spans[]={
+    {0,20,40},{field_offsets[0],64,80},{field_offsets[10],144,24},
+    {field_offsets[13],168,24},{field_offsets[16],192,40}
+};
+static_assert(sizeof transfer_spans==15,"five exact byte spans");
+#endif
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
 inline void transfer_fields(uint8_t* dst,const uint8_t* src,bool decode){
+#if defined(__ARM_ARCH_7EM__)
     if(decode)std::memcpy(dst,src+20,40);else std::memcpy(dst+20,src,40);
     unsigned field=0,offset=64;
     for(unsigned run=0;run<4;++run){
@@ -45,6 +58,11 @@ inline void transfer_fields(uint8_t* dst,const uint8_t* src,bool decode){
         else std::memcpy(dst+offset,src+setting,n);
         field+=count;offset+=n;
     }
+#else
+    for(const auto& span:transfer_spans)
+        std::memcpy(dst+(decode?span.setting:span.wire),
+                    src+(decode?span.wire:span.setting),span.length);
+#endif
 }
 #endif
 #if defined(__ARM_ARCH_6M__)
@@ -65,7 +83,7 @@ inline double get_double(const uint8_t* p){
 __attribute__((noipa))
 #endif
 inline bool encode_bytes(uint8_t* p,const Identity& id,const c::Settings& s,
-                   neptun_core::Hz lo,neptun_core::Hz hi){
+                   neptun_core::Hz lo,neptun_core::Hz hi,bool force_tone_metrics=false){
     if(!valid(id)||!settings_validation::valid(s,lo,hi))return false;
     for(size_t i=0;i<bytes;++i)p[i]=0;
     p[1]='N';p[2]='C';p[3]=1;
@@ -81,7 +99,9 @@ inline bool encode_bytes(uint8_t* p,const Identity& id,const c::Settings& s,
         put_double(p+64+8*i,v);
     }
 #endif
-    p[60]=uint8_t(s.mode);p[61]=uint8_t(s.audio);
+    // Native setup may request the same tone metrics independently of
+    // physical output. SD serialization always keeps the user's flag.
+    p[60]=uint8_t(s.mode);p[61]=uint8_t(s.audio||force_tone_metrics);
     private_codec::put32(p+232,s.avg_scale.segments);private_codec::put32(p+236,s.act_scale.segments);
     p[240]=id.audio_clock?1:0;p[241]=id.rf.rate;p[242]=id.rf.dc;p[243]=id.rf.average;private_codec::put32(p+252,private_codec::checksum(p+1,251));p[0]=ready;return true;
 }

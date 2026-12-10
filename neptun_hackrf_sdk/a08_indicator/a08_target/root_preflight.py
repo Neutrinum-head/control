@@ -24,7 +24,11 @@ def choose_m0(root,rows,row,args):
         # They are independent trials here, not inherited winning flags.
         ("-fno-tree-dominator-opts",),("-fno-tree-sra",),
         ("-fno-tree-pre",),("-fno-reorder-blocks",),("-fno-tree-tail-merge",),
-        ("-falign-functions=2",),("-fno-tree-dominator-opts","-falign-functions=2")]
+        ("-falign-functions=2",),("-fno-tree-dominator-opts","-falign-functions=2"),
+        # Exact wide text division is a source-local candidate. Baseline
+        # retains the old implementation; accept only an eligible size win.
+        ("-DNEPTUN_A09_COMPACT_TEXT=1",),
+        ("-DNEPTUN_A09_COMPACT_TEXT=1","-fno-tree-dominator-opts")]
     reports=[];best=None;baseline=None
     for i,flags in enumerate(variants):
         obj=ev/("m0_size_trial_%d.o"%i)

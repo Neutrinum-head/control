@@ -486,6 +486,11 @@ int main(){
         const bool raises=candidate.valid&&(!current.valid||candidate.db>current.db);
         const bool check=bt::pulse_may_raise(current,a,p);
         if(!check){assert(!raises);++pulse_skips;}
+#if defined(NEPTUN_A09_PREPARED)
+        const auto expected=check&&raises?candidate:current;
+        const auto prepared=bt::prepared_activity(a,p);
+        assert(prepared.valid==expected.valid&&cm::bits(prepared.db)==cm::bits(expected.db));
+#endif
         // For the normal bounded domain the new bit gate must match
         // the previous floating gate, not just reject safely.
         if(a>=std::numeric_limits<double>::min()*2&&a<=182.0&&p>=0&&p<=182.0)
@@ -496,7 +501,8 @@ int main(){
         const double a=std::sqrt(double(k));
         for(double p:{0.0,a,a*0.125,a*0.5,std::nextafter(a*0.5,0.0),
                       std::nextafter(a*0.5,182.0),std::nextafter(a,0.0),
-                      std::nextafter(a,182.0),std::min(182.0,a*2)})pulse_case(a,p);
+                      std::nextafter(a,182.0),std::min(182.0,a*2),
+                      std::min(182.0,std::nextafter(a*2,182.0)),std::min(182.0,a*4)})pulse_case(a,p);
     }
     uint64_t pulse_rng=0x9e3779b97f4a7c15ULL;
     for(unsigned k=0;k<65536;++k){
@@ -748,6 +754,16 @@ int main(){
                 assert(a.valid==b.valid&&a.lit==b.lit);
                 const auto c=cm::tone(l,s.tone_scale);
                 const auto d=cm::tone_configured(l,s.tone_scale,endpoints);
+#if defined(NEPTUN_A09_PREPARED)
+                // Independent original compact interpolation expression.
+                Tone exact{};
+                const auto& tc=s.tone_scale;
+                if(l.valid&&settings_validation::finite(l.db)&&l.db>=tc.squelch){
+                    const double x=std::clamp<double>((l.db-tc.low)/(tc.high-tc.low),0.0,1.0);
+                    exact={true,cm::exp((1-x)*cm::log(tc.min_hz)+x*cm::log(tc.max_hz))};
+                }
+                assert(exact.audible==d.audible&&cm::bits(exact.hz)==cm::bits(d.hz));
+#endif
                 if(c.audible!=d.audible||cm::bits(c.hz)!=cm::bits(d.hz)){
                     std::fprintf(stderr,"configured tone mismatch k=%u valid=%d level=%a checked=%a cached=%a\n",k,int(valid),x,c.hz,d.hz);
                     return 1;
