@@ -273,6 +273,7 @@ int main(){
             assert(states[ch].update_excess<true>(0,11000000,cfg_fast)==0);
         }
         std::puts("A09_FAST_INDICATION_ATTACK_HOLD_RELEASE_HOST_PASS channels=6");
+    }
 #endif
     double max_abs=0,max_rel=0,previous=1;
     for(unsigned k=0;k<=65536;++k){
