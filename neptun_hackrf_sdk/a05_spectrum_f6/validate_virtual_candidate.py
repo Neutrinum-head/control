@@ -5,7 +5,7 @@ SDK=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SDK/"p06e4c1"))
 import validate_combined as c
 m0,m4,arm=c.m0,c.m4,c.arm
-F6_VIRTUAL=40*1024
+from adaptive_budget import VIRTUAL as F6_VIRTUAL,PHYSICAL,RESERVE,CHECKSUM,evaluate
 require=c.require
 sha=c.sha
 LIMIT=m4.LIMIT
@@ -13,7 +13,7 @@ CODE=m4.CODE
 span=m4.span
 sum32=m4.sum32
 unpack=m4.unpack
-require(LIMIT==65536,"wrong physical budget")
+require(LIMIT==PHYSICAL,"wrong physical budget")
 def reexport(a,b,app,image,tag):
     """P04 probe rules retained; combined-base relocation and tag/offset added."""
     section=".external_app_"+app
@@ -23,6 +23,7 @@ def reexport(a,b,app,image,tag):
     require(84<=len(raw)<=F6_VIRTUAL and len(raw)%4==0,"M0 section size/alignment")
     require(raw[76:80]==tag and raw[80:84]==bytes(4),"ELF M4 tag/offset")
     require(len(image)%4==0 and len(image)>=8 and len(raw)+len(image)+4<=m4.LIMIT,"combined size/alignment")
+    budget=evaluate(len(raw),len(image))
     base=m0.BASE+len(image)
     exported=bytearray(raw)
     refsyms={(name,val,size,info,a.names[si]) for name,val,size,info,si in a.syms
@@ -72,7 +73,8 @@ def reexport(a,b,app,image,tag):
     exported.extend(struct.pack("<I",(-m0.sum32(exported))&0xffffffff))
     return bytes(exported),{"local_relocations":local,"baseline_relocations":imports,
                           "veneers":len(veneers),"m0_bytes":len(raw),"m4_bytes":len(image),
-                          "m0_base":hex(base),"ppma_bytes":len(exported),"sha256":sha(exported)}
+                          "m0_base":hex(base),"ppma_bytes":len(exported),"sha256":sha(exported),
+                          "combined_reserve":budget["combined_reserve"],"allowed_m0":budget["allowed_m0"]}
 
 def package(b,image,tag):
     require(88<=len(b)<=LIMIT and sum32(b)==0,"PPMA size/checksum")
@@ -86,6 +88,7 @@ def package(b,image,tag):
     require(entry&1 and span(entry&~1,2,base,base+off),"M0 entry")
     # Loader copies checksum with M4: full footprint includes final four bytes.
     require(off+len(image)+4<=LIMIT,"combined footprint")
+    evaluate(off,len(image))
 
 # Stock qualification modules are unchanged on disk.
 c.reexport=reexport
@@ -134,11 +137,25 @@ def run():
     c.APP=app
     negatives=c.negative(a,b,blob,image,tag)
     req(len(blob)<=LIMIT and combined["m0_bytes"]<=F6_VIRTUAL,"F6 physical/virtual bound")
+    budget=evaluate(combined["m0_bytes"],len(image))
+    req(budget["ppma_bytes"]==len(blob),"adaptive size mismatch")
+    req(budget["combined_reserve"]==combined["combined_reserve"],"adaptive reserve mismatch")
+    # Construct a checksum-valid, correctly shaped fixture that consumes
+    # the first four bytes of mandatory reserve. Keep all old negatives.
+    bad_off=LIMIT-len(image)-CHECKSUM-RESERVE+4
+    if bad_off<=F6_VIRTUAL:
+        old_off=combined["m0_bytes"]
+        over=bytearray(blob[:old_off]+bytes(bad_off-old_off)+blob[old_off:])
+        struct.pack_into("<I",over,80,bad_off)
+        c.rejection("F6 mandatory reserve overflow",lambda:package(c.fixed_checksum(over),image,tag),"adaptive reserve",negatives)
+    else:
+        # When virtual limit is tighter, exercise the reserve independently.
+        c.rejection("F6 mandatory reserve arithmetic",lambda:evaluate(F6_VIRTUAL,LIMIT-F6_VIRTUAL-CHECKSUM-RESERVE+4),"adaptive reserve",negatives)
     over=bytearray(blob);struct.pack_into("<I",over,80,F6_VIRTUAL+4)
     c.rejection("F6 virtual overflow",lambda:package(c.fixed_checksum(over),image,tag),"M4 offset",negatives)
     over=blob+bytes(4*(1+(LIMIT-len(blob))//4))
     c.rejection("F6 combined overflow",lambda:package(over,image,tag),"PPMA size/checksum",negatives)
-    return {"virtual_m0_limit":F6_VIRTUAL,"physical_combined_limit":LIMIT,"status":"E4C2_COMBINED_STATIC_PASS","main":main,"regression_apps":len(regress),
+    return {"virtual_m0_limit":F6_VIRTUAL,"physical_combined_limit":LIMIT,"minimum_combined_reserve":RESERVE,"adaptive_budget":budget,"status":"E4C2_COMBINED_STATIC_PASS","main":main,"regression_apps":len(regress),
             "regression_bl":sum(x["call_count"] for x in regress),"abi":baseline,
             "candidate_tu_abi":387,"m4_nominal_core":core,"m4_static_ram":static,
             "combined":combined,"loader":loader,"negative_fixtures":negatives,

@@ -703,6 +703,7 @@ jobs:
             /tmp/f10f_painter | tee -a evidence/F10F_source_variants.log
           done
           python3 neptun_hackrf_sdk/a05_spectrum_f6/prepare.py
+          python3 neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py test | tee evidence/F10H_amb_test.log
           python3 neptun_hackrf_sdk/a05_spectrum_f6/virtual_layout.py prepare
       - name: Apply source-local IPA options
         run: python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py prepare
@@ -972,6 +973,10 @@ jobs:
           docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4c2_f6_f2":/sdk:ro -v "$PWD/evidence/trace_producer":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/trace_gate.py linked' | tee evidence/F6-F2_linked.log
       - name: Actual linked M0 budget (read-only)
         run: python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/F7_linked_budget.json mayhem/build/firmware/application/application.map
+      - name: F10H actual linked adaptive budget (mandatory reserve)
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py linked mayhem/build/firmware/application/application.map mayhem/build/firmware/baseband/NME2.bin evidence/F10H_adaptive_budget.json | tee evidence/F10H_linked_budget.log
       - name: F7 linked DSP instruction evidence
         run: |
           set -euo pipefail
@@ -1088,23 +1093,30 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, pathlib, struct, hashlib
+          import json, pathlib, struct, hashlib, sys
+          sys.path.insert(0,"neptun_hackrf_sdk/a05_spectrum_f6")
+          from adaptive_budget import VIRTUAL,PHYSICAL,RESERVE,evaluate
           root=pathlib.Path("evidence")
           report=json.loads((root/"E4C2_report.json").read_text())
           assert report["status"]=="E4C2_COMBINED_STATIC_PASS"
           p=pathlib.Path("mayhem/build/firmware/application/neptun_ui_lab.ppma")
           b=p.read_bytes()
-          assert 4<len(b)<=65536 and len(b)%4==0
-          assert report['virtual_m0_limit']==40960 and report['physical_combined_limit']==65536
-          assert report['combined']['m0_bytes']<=40960
-          assert report['combined']['m0_bytes']+report['combined']['m4_bytes']+4==len(b)
+          assert 4<len(b)<=PHYSICAL and len(b)%4==0
+          assert report['virtual_m0_limit']==VIRTUAL and report['physical_combined_limit']==PHYSICAL
+          assert report['minimum_combined_reserve']==RESERVE
+          budget=evaluate(report['combined']['m0_bytes'],report['combined']['m4_bytes'])
+          assert report['adaptive_budget']==budget and budget['ppma_bytes']==len(b)
+          assert budget['combined_reserve']>=RESERVE
+          linked=json.loads((root/"F10H_adaptive_budget.json").read_text())
+          assert linked["status"]=="AMB_LINKED_BUDGET_PASS" and all(linked[k]==value for k,value in budget.items())
           assert sum(x[0] for x in struct.iter_unpack("<I",b))%2**32==0
           release=pathlib.Path("release")
           release.mkdir(exist_ok=True)
           name="neptun_a05_spectrum_f5_f6.ppma"
           (release/name).write_bytes(b)
           (release/"SHA256SUMS.txt").write_text(hashlib.sha256(b).hexdigest()+"  "+name+"\n")
-          (release/"STATUS.txt").write_text("STATIC PASS / HARDWARE NOT TESTED\nFor controlled hardware audit only. Keep F5-F5 for rollback.\n")
+          (release/"STATUS.txt").write_text("STATIC PASS / HARDWARE NOT TESTED\nF10h NEPTUN-AMB-01: "+str(budget["combined_reserve"])+" B combined reserve.\nFor controlled hardware audit only. Keep previous hardware-qualified app for rollback.\n")
+          (release/"MEMORY_BUDGET.json").write_text(json.dumps(budget,indent=2)+"\n")
           PY
       - name: Upload F6 PPMA for hardware audit
         uses: actions/upload-artifact@v4
