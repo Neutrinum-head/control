@@ -355,6 +355,16 @@ struct UiPerf {
         }
     }
 };
+struct PerfMeter {
+    UiPerf value{};
+    bool valid=false;
+    void observe(uint32_t begin,uint32_t end){value.observe(begin,end);valid=true;}
+    void ticks(uint32_t elapsed){observe(0,elapsed);}
+    void format(char (&line)[27])const{
+        if(valid){value.format(line);return;}
+        for(unsigned k=3;k<=12;++k){line[k]='-';line[k+11]='-';}
+    }
+};
 class M4LabView final : public View {
 public:
     explicit M4LabView(NavigationView& nav);
@@ -387,7 +397,9 @@ private:
     uint32_t settings_generation_=0;unsigned settings_slot_=0,rail_pairs_=0,rail_total_=0;
     uint32_t valid_blocks_=0,invalid_blocks_=0,gap_blocks_=0,plot_sample_at_=0,quality_at_=0;
     bool plot_hold_=false,plot_mixed_=false,plot_live_=false;
-    UiPerf ui_perf_{};
+    PerfMeter ui_perf_{},tx_perf_{},rx_perf_{},dsp_perf_{},retune_perf_{},settle_perf_{},sweep_perf_{},frame_perf_{};
+    uint32_t sweep_at_=0,frame_at_=0;
+    bool frame_seen_=false;
     uint32_t phosphor_ticks()const{return MS2ST(phosphor_ms[ph_index_]);}
     uint32_t message_ticks()const{return MS2ST(message_ms[msg_index_]);}
     QuietText frame_line{{4,0,232,16},"RX 000000 / SYNC 000000",250u,0x7e01f8u};
@@ -560,7 +572,7 @@ void M4LabView::sync_run_button(){
     rate_field.set_editable(!live_running_);
 }
 void M4LabView::next_settings(){
-    settings_page_=(settings_page_+1u)%4u;graphics_refresh();settings_button.focus();
+    settings_page_=(settings_page_+1u)%7u;graphics_refresh();settings_button.focus();
 }
 void M4LabView::graphics_action(){
     if(settings_page_==1u)clear_mod();
@@ -571,7 +583,7 @@ void M4LabView::graphics_action(){
     }
 }
 void M4LabView::graphics_refresh(){
-    const bool normal=settings_page_==0,graphics=settings_page_==1,advanced=settings_page_==2,perf=settings_page_==3;
+    const bool normal=settings_page_==0,graphics=settings_page_==1,advanced=settings_page_==2,perf=settings_page_>=3;
     mode_field.hidden(!normal);lna_field.hidden(!normal);vga_field.hidden(!normal);rate_field.hidden(!normal);
     ph_field.hidden(!graphics);msg_field.hidden(!graphics);hold_field.hidden(!graphics);clear_button.hidden(normal||perf);
     rf_peak_text.hidden(!normal);quality_line.hidden(!graphics);rail_line.hidden(!(advanced||perf));scale_field.hidden(!advanced);perf_line.hidden(!perf);
@@ -584,7 +596,7 @@ void M4LabView::graphics_refresh(){
     scale_field.set_text(scale_mode_==0?"SCALE X1":scale_mode_==1?"SCALE AUTO":scale_mode_==2?"SCALE X2":scale_mode_==3?"SCALE X4":"SCALE X8");
     if(graphics){render_quality();quality_line.flush(chTimeNow(),true);}
     if(advanced){render_rail();rail_line.flush(chTimeNow(),true);}
-    if(perf){rail_line.set("PERF UI LAST/MAX (NO LCD)");render_perf();const auto now=chTimeNow();rail_line.flush(now,true);perf_line.flush(now,true);}
+    if(perf){render_perf();const auto now=chTimeNow();rail_line.flush(now,true);perf_line.flush(now,true);}
 }
 void M4LabView::apply_graphics(){
     if(!ph_delta_&&!msg_delta_&&!hold_delta_&&!scale_delta_)return;
@@ -595,8 +607,17 @@ void M4LabView::apply_graphics(){
     ph_delta_=msg_delta_=hold_delta_=scale_delta_=0;graphics_refresh();
 }
 void M4LabView::render_perf(){
+    // All rows are LAST/MAX elapsed ms; UI excludes Painter/LCD.
+    // TX includes the complete M0 transaction, RX and DP are measured on M4.
+    const PerfMeter* a=&ui_perf_,*b=&tx_perf_;
+    const char* labels="UITX";
+    if(settings_page_==4u){a=&rx_perf_;b=&dsp_perf_;labels="RXDP";}
+    else if(settings_page_==5u){a=&retune_perf_;b=&settle_perf_;labels="RTST";}
+    else if(settings_page_==6u){a=&sweep_perf_;b=&frame_perf_;labels="SWFR";}
     char line[]="UI 0000000000/0000000000ms";
-    ui_perf_.format(line);
+    line[0]=labels[0];line[1]=labels[1];a->format(line);
+    rail_line.set(std::string_view{line,sizeof(line)-1});
+    line[0]=labels[2];line[1]=labels[3];b->format(line);
     perf_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::render_rail(){
@@ -689,8 +710,10 @@ void M4LabView::apply_encoder(){
 }
 void M4LabView::tune(){
     auto& rx=portapack::receiver_model;
+    const auto tune_at=chTimeNow();
     rx.set_target_frequency(center());
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs()){live_fault();return;}
+    retune_perf_.observe(tune_at,chTimeNow());
     char freq[]="RF 0000 MHz / SCAN";
     unsigned mhz=2402u+index_*2u;
     for(int k=6;k>=3;--k){freq[k]=char('0'+mhz%10u);mhz/=10u;}
@@ -719,7 +742,8 @@ void M4LabView::start(){
     has_hit_=false;peak_=99;observed_=0;captures_=0;valid_blocks_=invalid_blocks_=gap_blocks_=0;rail_pairs_=rail_total_=0;plot_hold_=false;render_counts();render_quality();graphics_refresh();
     clear_rf();identification.present(Identification::Missing);
     status.set("RX / CHANNEL ENERGY");
-    tune();sync_run_button();stop_button.focus();service_ui(true);
+    tx_perf_={};rx_perf_={};dsp_perf_={};retune_perf_={};settle_perf_={};sweep_perf_={};frame_perf_={};frame_seen_=false;
+    tune();sweep_at_=last_;sync_run_button();stop_button.focus();service_ui(true);
 }
 void M4LabView::disable_live_radio(){
     live_running_=false;settling_=false;sync_run_button();
@@ -742,10 +766,16 @@ void M4LabView::stop(){
     status.set("STOPPED / NOT LIVE");clear_rf();identification.present(Identification::Stopped);setup_refresh();start_button.focus();service_ui(true);
 }
 void M4LabView::sample(){
+    const auto frame_now=chTimeNow();
     apply_graphics();
     if(!live_running_){apply_encoder();service_ui();return;}
-    if(settling_&&chTimeNow()-last_<MS2ST(20)){service_ui();return;}
-    settling_=false;
+    if(frame_seen_)frame_perf_.observe(frame_at_,frame_now);
+    frame_at_=frame_now;frame_seen_=true;
+    if(settling_){
+        const auto settled=chTimeNow();
+        if(settled-last_<MS2ST(20)){service_ui();return;}
+        settle_perf_.observe(last_,settled);settling_=false;
+    }
     if(!owned_||!live_quiet_||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
     const auto& rx=portapack::receiver_model;
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs()){live_fault();return;}
@@ -762,6 +792,7 @@ void M4LabView::sample(){
         if(k&&chTimeNow()-batch_started>=MS2ST(12))break;
         if(live_request_==UINT32_MAX){live_fault();return;}
         ++live_request_;
+        const auto tx_at=chTimeNow();
         const neptun_config_wire::Request r{0,uint8_t(fpga_rate_?1u:0u),1,0};
         if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)||
            !neptun_bt_wire::publish_display(shared_memory.bb_data.data,live_request_,scale_mode_)){live_fault();return;}
@@ -771,12 +802,20 @@ void M4LabView::sample(){
         live_quiet_=shared_memory.baseband_ready&&shared_memory.baseband_message==nullptr&&
             !shared_memory.m4_panic_msg[0]&&neptun_rx_result::quiescent(result);
         if(!live_quiet_){live_fault();return;}
-        if(result!=neptun_rx_result::Status::Complete){neptun_mod::bump(gap_blocks_);gap=true;break;}
+        if(result!=neptun_rx_result::Status::Complete){
+            tx_perf_.observe(tx_at,chTimeNow());rx_perf_.valid=false;dsp_perf_.valid=false;
+            neptun_mod::bump(gap_blocks_);gap=true;break;
+        }
         neptun_bt_wire::Result m{};
         if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)){live_fault();return;}
         if(captures_<999999u)++captures_;
         neptun_mod::View mv; // read_mod initializes all fields on success
         if(!neptun_bt_wire::read_mod(shared_memory.bb_data.data,live_request_,mv)||(m.clipped&&mv.count)||(!m.clipped&&mv.rails)){live_fault();return;}
+        neptun_bt_wire::PerfTicks timing{};
+        if(neptun_bt_wire::read_perf(shared_memory.bb_data.data,live_request_,timing)){
+            rx_perf_.ticks(timing.rx);dsp_perf_.ticks(timing.dsp);
+        }else{rx_perf_.valid=false;dsp_perf_.valid=false;}
+        tx_perf_.observe(tx_at,chTimeNow());
         rails+=mv.rails;raw_total+=2048u;
         if(m.clipped){neptun_mod::bump(invalid_blocks_);clip=true;continue;}
         neptun_mod::bump(valid_blocks_);
@@ -812,8 +851,10 @@ void M4LabView::sample(){
     render_counts();
     if(!mode_&&chTimeNow()-last_>=MS2ST(100)){
         index_=(index_+1u)%40u;tune();
+        if(!index_){sweep_perf_.observe(sweep_at_,last_);sweep_at_=last_;}
     }else if(mode_==1&&chTimeNow()-last_>=MS2ST(500)){
         index_=index_==0?12u:index_==12?39u:0u;tune();
+        if(!index_){sweep_perf_.observe(sweep_at_,last_);sweep_at_=last_;}
     }
     service_ui(gap||clip);
 }
@@ -832,7 +873,7 @@ void M4LabView::service_ui(bool force){
     frame_line.flush(now,force);frequency.flush(now,force);status.flush(now,force);
     level.flush(now,force);act_level.flush(now,force);rf_peak_text.flush(now,force);
     quality_line.flush(now,force);rail_line.flush(now,force);identification.flush(now,message_ticks(),force);
-    if(settings_page_==3u)perf_line.flush(now,force);
+    if(settings_page_>=3u)perf_line.flush(now,force);
     // Measure this service call, not the later Painter/LCD transfer.
     ui_perf_.observe(now,chTimeNow());
 }

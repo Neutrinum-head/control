@@ -164,6 +164,29 @@ int main(){
     unsigned mode=99;for(unsigned k=0;k<5;++k){assert(neptun_bt_wire::publish_display(buf,9,k)&&neptun_bt_wire::read_display(buf,9,mode)&&mode==k);}
     assert(!neptun_bt_wire::read_display(buf,10,mode)&&!neptun_bt_wire::publish_display(buf,10,5));
     buf[neptun_bt_wire::display_offset+3]^=1;assert(!neptun_bt_wire::read_display(buf,9,mode));
+    // Timing sidecar is isolated, sequenced, and cannot partially update output.
+    {
+        uint8_t perf_buf[512];
+        for(auto& v:perf_buf)v=0xabu;
+        neptun_bt_wire::PerfTicks timing{91,92};
+        assert(!neptun_bt_wire::read_perf(perf_buf,1,timing)&&timing.rx==91&&timing.dsp==92);
+        const uint32_t perf_ids[]={1,127,128,0x7fffffffu,UINT32_MAX};
+        unsigned faults=0;
+        for(auto id:perf_ids){
+            neptun_bt_wire::publish_perf(perf_buf,id,{0,UINT32_MAX});
+            assert(neptun_bt_wire::read_perf(perf_buf,id,timing)&&timing.rx==0&&timing.dsp==UINT32_MAX);
+            assert(!neptun_bt_wire::read_perf(perf_buf,id-1,timing));
+            for(unsigned k=0;k<sizeof(perf_buf);++k)
+                if(k<neptun_bt_wire::perf_offset||k>=neptun_bt_wire::perf_offset+neptun_bt_wire::perf_bytes)assert(perf_buf[k]==0xabu);
+            for(unsigned k=0;k<neptun_bt_wire::perf_bytes;++k)for(unsigned bit=0;bit<8;++bit){
+                perf_buf[neptun_bt_wire::perf_offset+k]^=uint8_t(1u<<bit);timing={91,92};
+                assert(!neptun_bt_wire::read_perf(perf_buf,id,timing)&&timing.rx==91&&timing.dsp==92);
+                perf_buf[neptun_bt_wire::perf_offset+k]^=uint8_t(1u<<bit);++faults;
+            }
+        }
+        assert(faults==960u);
+        std::puts("BT04A_PERF02_WIRE_HOST_PASS faults=960");
+    }
     neptun_mod::Settings set{},decoded{};uint8_t rec[neptun_mod::settings_bytes];uint32_t gen=0;
     assert(neptun_mod::encode_settings(rec,1,set)&&neptun_mod::decode_settings(rec,gen,decoded)&&gen==1&&decoded.scale==1);
     const auto same_settings=[](const neptun_mod::Settings& a,const neptun_mod::Settings& b){

@@ -18,6 +18,7 @@
 #include <memory>
 namespace {
 static_assert(!CH_NO_IDLE_THREAD&&CH_DBG_THREADS_PROFILING,"idle profiling");
+static_assert(CH_FREQUENCY==1000,"PERF M4 tick frequency");
 static_assert(sizeof(systime_t)==4&&sizeof(SharedMemory)==6728&&sizeof(shared_memory.bb_data.data)==512,"pinned ABI");
 static_assert(8+sizeof(struct extctx)<=neptun_spectrum::offset,"panic overlap");
 neptun_idle::CpuMeter cpu_meter{};
@@ -82,7 +83,10 @@ public:
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
+                const auto capture_at=chTimeNow();
                 auto result=neptun_rx::capture();
+                const uint32_t capture_ticks=uint32_t(chTimeNow()-capture_at);
+                uint32_t dsp_ticks=0;
                 if(result==neptun_rx::CaptureStatus::OwnershipFault){
                     physical_lifecycle.fault(id);
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
@@ -94,11 +98,13 @@ public:
                         const auto v=neptun_rx::samples[n];
                         return neptun::bt::IQ8{v.real(),v.imag()};
                     };
+                    const auto dsp_at=chTimeNow();
                     mod_workspace.reset();
                     const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample,&mod_workspace,scale_mode):neptun::bt::capture_level(bt_workspace,sample,&mod_workspace,scale_mode);
                     mod_result={};
                     if(!measurement.clipped)mod_workspace.finish(mod_result);
                     mod_result.rails=measurement.rail_pairs;
+                    dsp_ticks=uint32_t(chTimeNow()-dsp_at);
                     if(!physical_lifecycle.ready(id)||
                        !neptun_bt_wire::publish_mod(shared_memory.bb_data.data,id,mod_result)||
                        !neptun_bt_wire::publish(shared_memory.bb_data.data,
@@ -120,6 +126,9 @@ public:
                 const auto status=result==neptun_rx::CaptureStatus::Complete?neptun_rx_result::Status::Complete:
                     (result==neptun_rx::CaptureStatus::NoData?neptun_rx_result::Status::NoData:
                     neptun_rx_result::Status::DmaError);
+                // Optional telemetry is sequenced before the existing final result.
+                if(status==neptun_rx_result::Status::Complete)
+                    neptun_bt_wire::publish_perf(shared_memory.bb_data.data,id,{capture_ticks,dsp_ticks});
                 // The committed result follows the frame and quiescence evidence.
                 neptun_rx_result::publish(shared_memory.bb_data.data,id,status);
             }

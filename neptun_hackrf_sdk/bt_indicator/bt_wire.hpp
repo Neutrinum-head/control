@@ -117,3 +117,36 @@ inline bool read_display(const volatile uint8_t* b,uint32_t seq,unsigned& mode){
     neptun_spectrum::barrier();if(!ok||p[0]!=0xd6)return false;mode=m;return true;
 }
 }
+
+namespace neptun_bt_wire {
+// Target-private timing sidecar; published before the matching Complete result.
+constexpr unsigned perf_offset=464,perf_bytes=24;
+static_assert(display_offset+display_bytes<=perf_offset,"PERF/display overlap");
+static_assert(perf_offset+perf_bytes<=neptun_spectrum::offset+neptun_spectrum::area,"PERF bounds");
+struct PerfTicks { uint32_t rx,dsp; };
+inline uint32_t perf_hash(const volatile uint8_t* p){
+    uint32_t h=2166136261u;
+    for(unsigned k=1;k<20;++k)h=neptun_spectrum::step(h,p[k]);
+    return h;
+}
+inline void publish_perf(volatile uint8_t* b,uint32_t seq,const PerfTicks& v){
+    if(!seq)return;
+    auto p=b+perf_offset;p[0]=0;neptun_spectrum::barrier();
+    p[1]=0x50;p[2]=1;p[3]=0;
+    neptun_spectrum::put32(p+4,seq);
+    neptun_spectrum::put32(p+8,v.rx);neptun_spectrum::put32(p+12,v.dsp);
+    neptun_spectrum::put32(p+16,~seq);neptun_spectrum::put32(p+20,perf_hash(p));
+    neptun_spectrum::barrier();p[0]=0xd8;neptun_spectrum::barrier();
+}
+inline bool read_perf(const volatile uint8_t* b,uint32_t seq,PerfTicks& out){
+    const auto p=b+perf_offset;
+    if(!seq||p[0]!=0xd8)return false;
+    neptun_spectrum::barrier();
+    const PerfTicks v{neptun_spectrum::get32(p+8),neptun_spectrum::get32(p+12)};
+    const bool ok=p[1]==0x50&&p[2]==1&&!p[3]&&neptun_spectrum::get32(p+4)==seq&&
+        neptun_spectrum::get32(p+16)==~seq&&neptun_spectrum::get32(p+20)==perf_hash(p);
+    neptun_spectrum::barrier();
+    if(!ok||p[0]!=0xd8)return false;
+    out=v;return true;
+}
+}
