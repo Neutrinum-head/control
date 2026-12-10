@@ -67,6 +67,21 @@ int main(){
     std::puts("A08_RF_LIFECYCLE_HOST_PASS");
 
     namespace mr=neptun_indicator::menu_routes;
+    // Verify the shared checkpoint algorithm with variable length and
+    // empty labels; real RF strings have an independent compile-time
+    // previous-offset oracle in rf_menu.hpp.
+    char pool[512]{};uint16_t checkpoint[8]{},offset[64]{};
+    unsigned used=0;
+    for(unsigned i=0;i<64;++i){
+        offset[i]=uint16_t(used);
+        if(!(i&7u))checkpoint[i>>3]=uint16_t(used);
+        for(unsigned j=0;j<i%7;++j)pool[used++]=char('A'+(i+j)%26);
+        pool[used++]=0;
+    }
+    for(unsigned i=0;i<64;++i)if(mr::label_at(pool,checkpoint,i)!=pool+offset[i])return EXIT_FAILURE;
+    if(mr::label_at(pool,checkpoint,64)!=pool+offset[35]||
+       mr::label_at(pool,checkpoint,UINT32_MAX)!=pool+offset[35])return EXIT_FAILURE;
+    std::puts("A09_RF_LABEL_CHECKPOINT_HOST_PASS cases=66");
     namespace wl=neptun_indicator::widget_layout;
     const unsigned expected_footer[3][5]={{1,281,78,22,18},{81,281,78,22,20},{161,281,78,22,19}};
     const unsigned expected_menu[5][5]={{4,234,48,24,6},{56,234,48,24,7},{108,234,128,24,8},{4,270,112,28,9},{124,270,112,28,10}};

@@ -37,6 +37,7 @@ namespace ui::external_app::neptun_indicator {
 #include "/sdk/a08_indicator/a08_target/scale_calibration.hpp"
 #include "/sdk/a08_indicator/a08_target/native_storage.hpp"
 #include "/sdk/a08_indicator/a08_target/rx_cycle.hpp"
+#include "/sdk/a08_indicator/a08_target/rf_lifecycle.hpp"
 #include "/core_pin/core_audio/audio_client.hpp"
 namespace ctl=neptun_indicator::controller_audio;
 namespace gate=neptun_indicator::session_gate;
@@ -47,6 +48,7 @@ namespace cal=neptun_indicator::scale_calibration;
 namespace gr=neptun_indicator::gain_reset;
 namespace gs=neptun_indicator::gain_step;
 namespace rc=neptun_indicator::rx_cycle;
+namespace rfctl=neptun_indicator::rf_lifecycle;
 namespace mb=neptun_indicator::rx_mailbox;
 // One ownership transfer, using the pinned native push_view API.
 __attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
@@ -91,11 +93,7 @@ private:
     bool dirty_{},general_dirty_{};
     size_t page_{},next_{},tuned_index_{};
     bool owned_{},running_{},rx_enabled_{},tuned_{},audio_ready_{};
-    uint32_t saved_rate_{},saved_bandwidth_{};
-    int64_t saved_center_{};
-    ReceiverModel::Mode saved_mode_{ReceiverModel::Mode::SpectrumAnalysis};
-    unsigned saved_lna_{},saved_vga_{};
-    bool saved_amp_{};
+    rfctl::Snapshot<ReceiverModel::Mode> saved_rf_{};
     bp::Slice tuned_slice_{};
     uint64_t tuned_center_{};
     uint32_t tuned_rate_{};
@@ -201,9 +199,7 @@ private:
         watchdog_thread_=chThdCreateStatic(watchdog_wa_,sizeof watchdog_wa_,NORMALPRIO-1,watchdog_main,nullptr);
         if(!watchdog_thread_){set_profile("WATCHDOG FAILED",false);return;}
         auto& rx=portapack::receiver_model;
-        saved_rate_=rx.sampling_rate();saved_bandwidth_=rx.baseband_bandwidth();
-        saved_mode_=rx.modulation();saved_center_=rx.target_frequency();
-        saved_lna_=rx.lna();saved_vga_=rx.vga();saved_amp_=rx.rf_amp();
+        rfctl::save(rx,saved_rf_);
         baseband::run_image(portapack::spi_flash::image_tag_t{'N','I','N','1'});
         owned_=true;
         if(!image_idle()||!prepare_audio()){fail_live();return;}
@@ -220,10 +216,7 @@ private:
            !controller_.observe({controller_.epoch(),resources,resources,0,0})){
             fail_live();return;
         }
-        rx.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
-        rx.set_sampling_rate(20000000);rx.set_baseband_bandwidth(12000000);
-        rx.set_rf_amp(false);rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);rx.set_hidden_offset(0);
-        rx.enable();rx_enabled_=true;
+        rfctl::start(rx,saved_rf_);rx_enabled_=true;
         running_=true;tuned_=false;next_=0;reset_pending_=0;have_finish_=false;
         reset_channels(Reset::Start);
         refresh();kick();
@@ -242,10 +235,12 @@ private:
         if(!controller_.stop()){fail_live();return;}
         auto& rx=portapack::receiver_model;
         if(rx_enabled_){
+            // Preserve the native STOP ordering: clear the lease
+            // immediately after disable, before restoring the model.
             rx.disable();rx_enabled_=false;
-            rx.set_target_frequency(saved_center_);rx.set_modulation(saved_mode_);
-            rx.set_sampling_rate(saved_rate_);rx.set_baseband_bandwidth(saved_bandwidth_);
-            rx.set_rf_amp(saved_amp_);rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
+            rx.set_target_frequency(saved_rf_.center);
+            rfctl::apply_base(rx,saved_rf_.mode,saved_rf_.rate,saved_rf_.bandwidth);
+            rfctl::apply_gain(rx,saved_rf_.gain,true);
         }
         baseband::shutdown();
         neptun_ipc::shared_barrier();
@@ -292,10 +287,8 @@ private:
         const auto rate=bp::sample_rate(rf);
         auto& rx=portapack::receiver_model;
         if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
-        if(rx.rf_amp()!=e.amp)rx.set_rf_amp(e.amp);
         const auto g=applied_gain(j);
-        if(rx.lna()!=g.lna)rx.set_lna(g.lna);
-        if(rx.vga()!=g.vga)rx.set_vga(g.vga);
+        rfctl::apply_gain(rx,{g.lna,g.vga,e.amp},false);
         if(uint64_t(rx.target_frequency())!=center){
             // SPECTRUM F4-F3 uses this scoped stock switch with finite DMA.
             // Do not alter INDICATOR's configured settle or filter width.
@@ -304,7 +297,7 @@ private:
             rx.set_target_frequency(center);
             if(fast)radio::set_fast_retune(false);
         }
-        if(uint64_t(rx.target_frequency())!=center||rx.sampling_rate()!=rate){fail_live();return;}
+        if(!rfctl::frequency_matches(rx,center,rate)){fail_live();return;}
         tuned_slice_=slice;tuned_center_=center;tuned_rate_=rate;
         tuned_index_=j;tuned_=true;settle_tick_=chTimeNow();
     }
@@ -312,10 +305,9 @@ private:
     // The pre-dispatch and post-retirement checks are intentionally separate.
     __attribute__((noipa)) bool tuned_context_matches()const{
         const auto& e=entries_[tuned_index_];
-        const auto& rx=portapack::receiver_model;
+        auto& rx=portapack::receiver_model;
         const auto g=applied_gain(tuned_index_);
-        return uint64_t(rx.target_frequency())==tuned_center_&&rx.sampling_rate()==tuned_rate_&&
-               rx.rf_amp()==e.amp&&rx.lna()==g.lna&&rx.vga()==g.vga;
+        return rfctl::matches(rx,tuned_center_,tuned_rate_,{g.lna,g.vga,e.amp});
     }
     bool ready_capture()const{return mb::done_hint(shared_memory.bb_data.data);}
     __attribute__((noipa)) void queue_next(){

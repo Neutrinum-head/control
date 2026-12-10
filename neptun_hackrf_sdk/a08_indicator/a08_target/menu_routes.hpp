@@ -32,6 +32,15 @@ inline uint8_t route(bool settings,unsigned page,unsigned row){
 }
 constexpr bool channel_nav(bool settings,unsigned page){return settings?page>=3&&page!=5:page!=7;}
 static_assert(!channel_nav(true,0)&&!channel_nav(true,1)&&!channel_nav(true,5)&&channel_nav(true,8),"SET channel selection");
+// A checkpoint every eight NUL-terminated labels. At most seven short
+// strings are scanned; no allocation, copy, mutable storage or new literals.
+// Called by the stopped menu, never inside an RX/DSP loop.
+constexpr const char* label_at(const char* pool,const uint16_t (&checkpoint)[8],unsigned n){
+    if(n>=64)n=35;
+    const char* p=pool+checkpoint[n>>3];
+    for(unsigned left=n&7u;left;--left)while(*p++){}
+    return p;
+}
 constexpr unsigned field(uint8_t code){return code&127u;}
 constexpr bool editable(uint8_t code){return (code&edit_bit)!=0;}
 // Page sequence unchanged, including recovery to first page.

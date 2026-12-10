@@ -46,7 +46,7 @@ struct ConfigActions {
 void show_owned(NavigationView&,View*);
 // Explicit app-owned bytes, not a compiler-generated pointer table.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_labels"),used))
-static const char rf_labels[]=
+static constexpr char rf_labels[]=
     "LNA (dB)\0"
     "VGA (dB)\0"
     "RF AMP\0"
@@ -112,7 +112,18 @@ static const char rf_labels[]=
     "RECOVERED\0"
     "RX TIMING >\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
-static constexpr uint16_t rf_label_offsets[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,371,372,373,374,375,376,387,400,411,421,426,434,450,464,471,483,491,505,515,523,535,544,550,560,570,581,592,601,609,620,627,637,647};
+static constexpr uint16_t rf_label_offsets[]={0,90,190,287,372,421,505,581};
+static_assert(sizeof(rf_labels)==660&&sizeof(rf_label_offsets)==16,"label pool compact index");
+// Independent previous 64-entry offsets are compile-time only. Prove
+// every label (including empty and out-of-range fallbacks) unchanged.
+constexpr bool label_offsets_match(){
+    constexpr uint16_t previous[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,371,372,373,374,375,376,387,400,411,421,426,434,450,464,471,483,491,505,515,523,535,544,550,560,570,581,592,601,609,620,627,637,647};
+    for(unsigned i=0;i<64;++i)
+        if(mr::label_at(rf_labels,rf_label_offsets,i)!=rf_labels+previous[i])return false;
+    return mr::label_at(rf_labels,rf_label_offsets,64)==rf_labels+previous[35]&&
+           mr::label_at(rf_labels,rf_label_offsets,UINT32_MAX)==rf_labels+previous[35];
+}
+static_assert(label_offsets_match(),"all previous RF label offsets preserved");
 class ConfigMenu final:public LocalRoot {
 public:
     ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
@@ -199,7 +210,7 @@ private:
         if(general)general_changed_=true;else changed_=true;
         refresh();
     }
-    static const char* label(unsigned n){return rf_labels+rf_label_offsets[n<64?n:35];}
+    static __attribute__((noipa)) const char* label(unsigned n){return mr::label_at(rf_labels,rf_label_offsets,n);}
     __attribute__((noipa)) void show_diag(unsigned n,LocalButton& b,const rd::Stats& d){
         if(n==23){decimal(b,runtime_[index_].band);return;}
         static_assert(std::is_standard_layout<rd::Stats>::value&&
