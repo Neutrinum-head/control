@@ -1,0 +1,29 @@
+name: NEPTUN BT SDK n_261211 - verify archived clean reference
+on:
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/neptun_bt_sdk_n261211_reference.yml'
+      - 'neptun_hackrf_sdk/bt_indicator/sdk_n261211.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reference:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-bt'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_N261211_PRALINE_REFERENCE_EVIDENCE
+          run-id: 48821948711
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Exact official reconstruction and stock PPMA checks
+        run: python3 neptun_hackrf_sdk/bt_indicator/sdk_n261211.py reference

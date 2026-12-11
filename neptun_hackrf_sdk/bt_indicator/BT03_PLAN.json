@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "BT-03A aggregate BLE advertising sync-energy candidate and streaming indicator core",
+  "baseline": "c9cb3186f7911799ac0c6389188cf1ab8543bc4c",
+  "sdk_toolchain": "Existing pinned Mayhem SDK 834076356ef40c1cd5160a920ce6d912e83db427 and GCC 9.2.1 unchanged; host uses existing g++ and Python, no install. Exact target ARM compile/import/placement still required before PPMA.",
+  "api_evidence": "Prior BT02A IQ8 layout and energy module readback; F7 target prepare.py, HUNTER native M0/prepare and lab_features show existing FFT-only IPC output cannot supply raw channelized IQ. New independent host C++17 module accepts centered channel-filtered IQ8 at exactly 4 MS/s for prototype LE 1M sync detection. Bluetooth SIG Core v7.0 link layer public advertising access address and 8-bit preamble only; no payload, device address or tracking. RX/DDC and IPC adapter not implemented here.",
+  "memory_lifecycle": "Fixed caller-owned state, no allocation, no raw payload or IQ storage beyond previous IQ and aggregate energy ring. Four timing phases; reject windows with clipping, gaps or low energy. Output aggregate sync interval energy, not packet-wide power. Explicit no observation and invalid semantics. Threshold is caller configured, prototype rate is internal input contract, not RF coverage claim.",
+  "placement_review": "No virtual, callbacks, SDK imports, UI or new cross-core ABI. No old workflow or shared file change. C++17 fixed integers, exact host and UBSan tests; ARM placement not tested. Existing qualified gates remain mandatory for later PPMA.",
+  "test_plan": "Existing PRE-CODE plan and scan, normal/UBSan compile, deterministic synthetic FSK sync/negative inputs, CW/noise, wrong sequence, gaps, clipping, block partition, invalid configuration. No hardware characterization in this stage per user; integrated hardware audit later. Prototype LE 1M advertising only; no claim Classic/connected/coded/2M coverage.",
+  "rollback": "Prior exact BT02A c9cb3186f7911799ac0c6389188cf1ab8543bc4c retained; no changes to device, existing apps or FPGA.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/bt_indicator/ble_sync.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/bt_indicator/test_ble_sync.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

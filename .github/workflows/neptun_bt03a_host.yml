@@ -1,0 +1,32 @@
+name: NEPTUN BT-03A sync core host
+on:
+  push:
+    branches: [work/neptun-bt]
+    paths:
+      - '.github/workflows/neptun_bt03a_host.yml'
+      - 'neptun_hackrf_sdk/bt_indicator/ble_sync.hpp'
+      - 'neptun_hackrf_sdk/bt_indicator/test_ble_sync.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = 75215620d65e03d1a4e8df50b1d52fd801c96ca0
+          git diff --exit-code 8fba947067f257b94d74d4040dd6ebc53abbca06 -- . ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_ble_sync.cpp' ':!.github/workflows/neptun_bt03a_host.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/bt_indicator/BT03_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/bt_indicator/BT03_PLAN.json --report /tmp/bt03a.json
+          src=neptun_hackrf_sdk/bt_indicator/test_ble_sync.cpp
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 "$src" -o /tmp/bt03a
+          /tmp/bt03a
+          g++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=undefined -fno-sanitize-recover=all "$src" -o /tmp/bt03a_ubsan
+          /tmp/bt03a_ubsan
+          echo HOST_ONLY_NO_PPMA

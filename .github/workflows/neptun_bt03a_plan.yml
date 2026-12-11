@@ -1,0 +1,22 @@
+name: NEPTUN BT-03A pre-code
+on:
+  push:
+    branches: [work/neptun-bt]
+    paths:
+      - '.github/workflows/neptun_bt03a_plan.yml'
+      - 'neptun_hackrf_sdk/bt_indicator/BT03_PLAN.json'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = 75215620d65e03d1a4e8df50b1d52fd801c96ca0
+          git diff --exit-code c9cb3186f7911799ac0c6389188cf1ab8543bc4c -- . ':!neptun_hackrf_sdk/bt_indicator/BT03_PLAN.json' ':!.github/workflows/neptun_bt03a_plan.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/bt_indicator/BT03_PLAN.json
