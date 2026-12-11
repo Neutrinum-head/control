@@ -36,7 +36,9 @@ using NoiseScratch=sr::CompactScratch;
 struct Channel {
     neptun_indicator::target_state::State state;
     bp::Config rf;
+#if !defined(NEPTUN_INDICATOR_WIRE_V1)
     uint32_t measured_usable_hz{};
+#endif
     bt::PulseMemory pulse;
     uint64_t cursor{};
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
@@ -199,7 +201,10 @@ private:
         ok=ok&&states_&&id.epoch==epoch_&&id.count==count_&&
             id.audio_clock==audio_clock_&&settings.profile_generation==profile_&&next_<count_;
         if(ok)for(uint32_t i=0;i<next_;++i)if(states_[i].state.settings().id==settings.id)ok=false;
-        if(ok){states_[next_].rf=id.rf;states_[next_].measured_usable_hz=id.usable_hz;
+        if(ok){states_[next_].rf=id.rf;
+#if !defined(NEPTUN_INDICATOR_WIRE_V1)
+            states_[next_].measured_usable_hz=id.usable_hz;
+#endif
 #if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_M4_SETUP_ONCE)
             ok=states_[next_].state.configure(checked,0,7000000000LL)&&states_[next_].state.set_running(true);
 #else
@@ -261,12 +266,20 @@ private:
             // transaction. No additional RF capture or copied IQ buffer.
             // The selected nominal region is merely a diagnostic search
             // region, NOT qualified analog usable bandwidth or ENBW.
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+            if(ok&&block+1==blocks&&selected->state.settings().mode!=ch::Mode::Manual){
+#else
             if(ok&&block+1==blocks&&(selected->measured_usable_hz||selected->state.settings().mode!=ch::Mode::Manual)){
+#endif
                 sr::Selection bins{};
                 const int32_t center=shift>0?int32_t(rate/8):shift<0?-int32_t(rate/8):0;
                 // CAL uses the exact measured-plan usable band, never the
                 // nominal rate/2 used only for ordinary diagnostics.
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+                const uint32_t usable=rate/2;
+#else
                 const uint32_t usable=selected->measured_usable_hz?selected->measured_usable_hz:rate/2;
+#endif
                 if(sr::select(rate,usable,center-int32_t(width/2),center+int32_t((width+1)/2),bins)){
                     if(!noise_)noise_.reset(new(std::nothrow) NoiseScratch);
                     if(noise_){

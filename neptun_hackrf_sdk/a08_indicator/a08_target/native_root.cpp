@@ -620,7 +620,10 @@ private:
     // lease, but the input is a measured global plan, not a profile draft.
     // Rebind only after a fully retired context; keep staged results until
     // all contexts are acquired and the existing A/B commit has verified.
-    __attribute__((noipa)) bool start_preview(const pe::Entry& e,PreviewPort* port){
+#if defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((noipa))
+#endif
+    bool start_preview(const pe::Entry& e,PreviewPort* port){
         rx_entries_=&e;rx_states_=runtime_+capacity-1;preview_=port;
         rx_state(0).range.mode(false);
         port->requested=true;port->active=true;

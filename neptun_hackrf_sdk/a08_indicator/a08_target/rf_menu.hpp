@@ -30,8 +30,10 @@ struct PreviewPort {
     Meter* meter{};
     LocalButton* control{};
     bool requested{},active{};
+#if defined(NEPTUN_RF_CAL_ROLE)
     LocalButton* status{};
     bool calibration{};
+#endif
 };
 #if !defined(NEPTUN_RF_CAL_ROLE)
 struct RfScalar {
@@ -180,7 +182,7 @@ private:
     // five edge controls, six labels, six values, cancel.
     LocalButton widgets_[18],preview_button_;
     Meter preview_meter_;
-    PreviewPort preview_{&preview_meter_,&preview_button_,false,false,&widgets_[11],false};
+    PreviewPort preview_{&preview_meter_,&preview_button_,false,false};
     bool preview_layout_{};
     LocalButton& edge(unsigned i){return widgets_[i];}
     LocalButton& label_widget(unsigned i){return widgets_[5+i];}

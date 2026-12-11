@@ -41,6 +41,34 @@ int main(){
     neptun_ipc::put32(reference+252,neptun_ipc::checksum(reference+1,251));
     assert(std::memcmp(packet,reference,sizeof packet)==0);
     std::puts("A08_GROUPED_WIRE_REFERENCE_PASS");
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+    {
+        // Independent v1 byte oracle above stays unchanged. Recomputed
+        // CRC cannot admit v2 or any reserved byte in the v1-only image.
+        uint8_t bad[cfg::bytes];
+        channel::Settings result{};
+        for(unsigned off=244;off<252;++off)for(unsigned bit=0;bit<8;++bit){
+            std::memcpy(bad,reference,sizeof bad);bad[off]^=uint8_t(1u<<bit);
+            neptun_ipc::put32(bad+252,neptun_ipc::checksum(bad+1,251));
+            assert(!cfg::decode(bad,cfg::identity(bad),result,0,7000000000LL));
+        }
+        std::memcpy(bad,reference,sizeof bad);bad[3]=2;
+        neptun_ipc::put32(bad+244,12000000);neptun_ipc::put32(bad+248,0x11223344u);
+        neptun_ipc::put32(bad+252,neptun_ipc::checksum(bad+1,251));
+        assert(!cfg::decode(bad,cfg::identity(bad),result,0,7000000000LL));
+        uint8_t accepted[cfg::bytes];
+        cfg::ack(accepted,id,true);assert(cfg::accept_ack(accepted,id));
+        for(unsigned off=25;off<33;++off)for(unsigned bit=0;bit<8;++bit){
+            std::memcpy(bad,accepted,sizeof bad);bad[off]^=uint8_t(1u<<bit);
+            neptun_ipc::put32(bad+252,neptun_ipc::checksum(bad+1,251));
+            assert(!cfg::accept_ack(bad,id));
+        }
+        std::memcpy(bad,accepted,sizeof bad);bad[3]=2;
+        neptun_ipc::put32(bad+252,neptun_ipc::checksum(bad+1,251));
+        assert(!cfg::accept_ack(bad,id));
+        std::puts("A09_INDICATOR_V1_ROLE_ISOLATION_HOST_PASS cases=130");
+    }
+#else
     {
         auto cal_settings=s;cal_settings.mode=channel::Mode::Manual;
         cfg::Identity cal_id{9,0,1,true,{0,0,0},12000000,0x11223344u};
@@ -70,6 +98,7 @@ int main(){
         }
         std::puts("A09_MEASURED_CAL_PRIVATE_SETUP_HOST_PASS");
     }
+#endif
     // Native metrics selection must exactly equal the old copy-and-set path.
     // Normal profile/SD encoding must still preserve false as well as true.
     auto silent=s;silent.audio=false;

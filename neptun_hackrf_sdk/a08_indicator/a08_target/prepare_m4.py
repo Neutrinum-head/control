@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Register the actual INDICATOR M4 as an external-only image."""
 from pathlib import Path
-import subprocess
+import subprocess,os
+role=os.environ.get("NEPTUN_BUILD_ROLE","indicator")
+assert role in ("indicator","rf_cal")
+prefix="#define NEPTUN_RF_CAL_ROLE 1\n" if role=="rf_cal" else "#define NEPTUN_INDICATOR_WIRE_V1 1\n"
 r=Path("mayhem")
 p=r/"firmware/baseband/CMakeLists.txt"
 s=p.read_text()
@@ -11,7 +14,7 @@ anchor="DeclareTargets(PSAN spec_an)"
 assert s.count(anchor)==1
 target=p.parent/"proc_neptun_indicator.cpp"
 assert not target.exists()
-target.write_text('#include "/sdk/a08_indicator/a08_target/native_processor.cpp"\n')
+target.write_text(prefix+'#include "/sdk/a08_indicator/a08_target/native_processor.cpp"\n')
 block="""
 # NEPTUN INDICATOR external-only
 set(NEPTUN_A08_SAVED_ADD_TO_FIRMWARE ${add_to_firmware})

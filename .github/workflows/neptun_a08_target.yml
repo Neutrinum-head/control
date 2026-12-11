@@ -160,6 +160,14 @@ jobs:
               /tmp/a09_m4_setup
             done
           done
+          # Exact separated INDICATOR setup dialect, including every
+          # original scalar/v1 oracle and rechecksummed v2 rejection.
+          for define in NEPTUN_A09_SPARSE_ENTRY NEPTUN_A09_M4_COMPACT_SETUP; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_INDICATOR_WIRE_V1=1 -D$define=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a09_indicator_v1
+              /tmp/a09_indicator_v1
+            done
+          done
   native:
     needs: source
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'

@@ -6,7 +6,7 @@ root=Path("mayhem")
 source=Path(__file__).resolve().parent
 role=os.environ.get("NEPTUN_BUILD_ROLE","indicator")
 assert role in ("indicator","rf_cal")
-prefix="#define NEPTUN_RF_CAL_ROLE 1\n" if role=="rf_cal" else ""
+prefix="#define NEPTUN_RF_CAL_ROLE 1\n" if role=="rf_cal" else "#define NEPTUN_INDICATOR_WIRE_V1 1\n"
 Path("evidence/build_role.json").write_text(json.dumps({"role":role,"separate_sdk_checkout":True,"shared_tag":"NIN1","release_allowed":False},indent=2)+"\n")
 print("NEPTUN_SEPARATE_PPMA_ROLE",role)
 ref=Path("reference/mayhem/build/firmware/application/application.elf")

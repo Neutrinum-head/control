@@ -17,19 +17,29 @@ namespace w=neptun_ipc;
 constexpr size_t bytes=256;
 constexpr uint8_t ready=0xa6;
 static_assert(sizeof(double)==8 && std::numeric_limits<double>::is_iec559,"binary64");
+// Each independently loaded PPMA carries only its required setup dialect.
 struct Identity {
     uint64_t epoch{};uint32_t index{},count{};bool audio_clock{};band_plan::Config rf{};
-    // Only native measured-plan CAL uses v2; persisted profile records
-    // remain v1 with all legacy reserved bytes zero.
+#if !defined(NEPTUN_INDICATOR_WIRE_V1)
+    // Only measured-plan CAL uses v2; persisted profiles remain v1.
     uint32_t usable_hz{},response_id{};
+#endif
 };
 inline bool valid(const Identity& i){
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+    return i.epoch&&i.count&&i.index<i.count&&band_plan::valid(i.rf);
+#else
     return i.epoch&&i.count&&i.index<i.count&&band_plan::valid(i.rf)&&
         ((!i.usable_hz&&!i.response_id)||(i.usable_hz&&i.response_id&&
          i.count==1&&!i.index&&!i.rf.average&&i.audio_clock&&
          i.usable_hz<=band_plan::sample_rate(i.rf)));
+#endif
 }
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+inline uint8_t version(const Identity&){return 1;}
+#else
 inline uint8_t version(const Identity& i){return i.response_id?2:1;}
+#endif
 using settings_validation::field_offsets;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 static_assert(offsetof(c::Settings,profile_generation)==0 &&
@@ -95,7 +105,10 @@ __attribute__((noipa))
 #endif
 inline bool encode_bytes(uint8_t* p,const Identity& id,const c::Settings& s,
                    neptun_core::Hz lo,neptun_core::Hz hi,bool force_tone_metrics=false){
-    if(!valid(id)||!settings_validation::valid(s,lo,hi)||(id.response_id&&s.mode!=c::Mode::Manual))return false;
+    if(!valid(id)||!settings_validation::valid(s,lo,hi))return false;
+#if !defined(NEPTUN_INDICATOR_WIRE_V1)
+    if(id.response_id&&s.mode!=c::Mode::Manual)return false;
+#endif
     for(size_t i=0;i<bytes;++i)p[i]=0;
     p[1]='N';p[2]='C';p[3]=version(id);
     private_codec::put32(p+4,id.index);private_codec::put32(p+8,id.count);private_codec::put64(p+12,id.epoch);
@@ -115,7 +128,9 @@ inline bool encode_bytes(uint8_t* p,const Identity& id,const c::Settings& s,
     p[60]=uint8_t(s.mode);p[61]=uint8_t(s.audio||force_tone_metrics);
     private_codec::put32(p+232,s.avg_scale.segments);private_codec::put32(p+236,s.act_scale.segments);
     p[240]=id.audio_clock?1:0;p[241]=id.rf.rate;p[242]=id.rf.dc;p[243]=id.rf.average;
+#if !defined(NEPTUN_INDICATOR_WIRE_V1)
     private_codec::put32(p+244,id.usable_hz);private_codec::put32(p+248,id.response_id);
+#endif
     private_codec::put32(p+252,private_codec::checksum(p+1,251));p[0]=ready;return true;
 }
 template<class Out>
@@ -126,9 +141,13 @@ inline bool decode_bytes(const uint8_t* p,const Identity& expected,Out& out,
                    neptun_core::Hz lo,neptun_core::Hz hi){
     if(!match_header(p,expected,ready,'C')||p[60]>2||p[61]>1||p[62]||p[63])return false;
     if(p[240]!=(expected.audio_clock?1:0)||p[241]!=expected.rf.rate||p[242]!=expected.rf.dc||p[243]!=expected.rf.average)return false;
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+    for(size_t i=244;i<252;++i)if(p[i])return false;
+#else
     if(private_codec::get32(p+244)!=expected.usable_hz||
        private_codec::get32(p+248)!=expected.response_id||
        (expected.response_id&&p[60]!=uint8_t(c::Mode::Manual)))return false;
+#endif
     // Both wire frequencies are nonnegative signed 64-bit values.
     if((p[43]|p[51])&0x80u)return false;
     // No user defaults are required in decode staging. All named
@@ -179,7 +198,11 @@ inline bool decode_checked(const uint8_t (&p)[bytes],const Identity& id,
 constexpr uint8_t acknowledged=0xa7;
 inline Identity identity_bytes(const uint8_t* p){
     return {private_codec::get64(p+12),private_codec::get32(p+4),private_codec::get32(p+8),p[240]==1,
-        {p[241],p[242],p[243]},private_codec::get32(p+244),private_codec::get32(p+248)};
+        {p[241],p[242],p[243]}
+#if !defined(NEPTUN_INDICATOR_WIRE_V1)
+        ,private_codec::get32(p+244),private_codec::get32(p+248)
+#endif
+    };
 }
 inline Identity identity(const uint8_t (&p)[bytes]){return identity_bytes(p);}
 inline void ack(uint8_t (&p)[bytes],const Identity& id,bool ok){
@@ -187,13 +210,19 @@ inline void ack(uint8_t (&p)[bytes],const Identity& id,bool ok){
     p[1]='N';p[2]='A';p[3]=version(id);
     private_codec::put32(p+4,id.index);private_codec::put32(p+8,id.count);private_codec::put64(p+12,id.epoch);
     p[20]=ok?1:2;p[21]=id.audio_clock?1:0;p[22]=id.rf.rate;p[23]=id.rf.dc;p[24]=id.rf.average;
+#if !defined(NEPTUN_INDICATOR_WIRE_V1)
     private_codec::put32(p+25,id.usable_hz);private_codec::put32(p+29,id.response_id);
+#endif
     private_codec::put32(p+252,private_codec::checksum(p+1,251));p[0]=acknowledged;
 }
 inline bool accept_ack(const uint8_t (&p)[bytes],const Identity& id){
     if(!match_header(p,id,acknowledged,'A')||p[20]!=1||p[21]!=(id.audio_clock?1:0)||p[22]!=id.rf.rate||p[23]!=id.rf.dc||p[24]!=id.rf.average)return false;
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+    for(size_t i=25;i<252;++i)if(p[i])return false;
+#else
     if(private_codec::get32(p+25)!=id.usable_hz||private_codec::get32(p+29)!=id.response_id)return false;
     for(size_t i=33;i<252;++i)if(p[i])return false;
+#endif
     return true;
 }
 class Window {
