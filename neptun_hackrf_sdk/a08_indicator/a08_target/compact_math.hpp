@@ -227,6 +227,22 @@ NEPTUN_MATH_SHARED inline double sqrt_uint_restoring(uint64_t n){
     if(rem>root)++root;
     return number((uint64_t(e/2+1023u)<<52)+(root-0x0010000000000000ULL));
 }
+#if defined(NEPTUN_A09_LOG_PAIR)
+// Only positive normal power with normal p/16384: the mantissa is identical.
+// Do not change order to log(p)-14*ln(2), which can change exact decisions.
+NEPTUN_MATH_SHARED inline bool paired_dbfs(double p,Level& absolute,double& raw_log10){
+    static_assert(full_scale_power==16384.0,"power-of-two normalization");
+    const uint64_t u=bits(p);
+    const unsigned e0=unsigned(u>>52);
+    if(e0<=14||e0>=2047)return false;
+    int e=int(e0)-1023;
+    const double m=normalized_mantissa(u,e);
+    const auto parts=log_parts(m,e);
+    raw_log10=log_finish(parts)*0.43429448190325182765;
+    absolute={true,10*(log_finish(parts,-14)*0.43429448190325182765)};
+    return true;
+}
+#endif
 #undef NEPTUN_MATH_SHARED
 // Candidate FP32 kernels for bounded DSP domains. Neither replaces the
 // existing binary64 state math. M4 FPU executes ordinary float operations;
@@ -286,22 +302,6 @@ inline Level dbfs(double p){
     return {true,(bits(p)&0x7fffffffffffffffULL)==0?-std::numeric_limits<double>::infinity():10*compact_math::log10(p/full_scale_power)};
 #endif
 }
-#if defined(NEPTUN_A09_LOG_PAIR)
-// Only positive normal power with normal p/16384: the mantissa is identical.
-// Do not change order to log(p)-14*ln(2), which can change exact decisions.
-NEPTUN_MATH_SHARED inline bool paired_dbfs(double p,Level& absolute,double& raw_log10){
-    static_assert(full_scale_power==16384.0,"power-of-two normalization");
-    const uint64_t u=bits(p);
-    const unsigned e0=unsigned(u>>52);
-    if(e0<=14||e0>=2047)return false;
-    int e=int(e0)-1023;
-    const double m=normalized_mantissa(u,e);
-    const auto parts=log_parts(m,e);
-    raw_log10=log_finish(parts)*0.43429448190325182765;
-    absolute={true,10*(log_finish(parts,-14)*0.43429448190325182765)};
-    return true;
-}
-#endif
 // Indicator-only scalar candidates. Exact validation and the original
 // binary64 oracle stay independent. These kernels never read RF or IPC.
 inline float indicator_root(uint64_t n){
