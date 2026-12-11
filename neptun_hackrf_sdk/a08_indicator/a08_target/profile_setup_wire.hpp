@@ -32,7 +32,7 @@ constexpr bool contiguous(unsigned start,unsigned count){
 static_assert(contiguous(0,10)&&contiguous(10,3)&&contiguous(13,3)&&contiguous(16,5),
               "exact contiguous double groups");
 // The source/target byte spans exclude all padding and non-wire fields.
-#if !defined(__ARM_ARCH_7EM__)
+#if !defined(__ARM_ARCH_7EM__) || defined(NEPTUN_A09_M4_COMPACT_SETUP)
 struct TransferSpan {uint8_t setting,wire,length;};
 static_assert(sizeof(TransferSpan)==3,"compact wire span");
 #if defined(__ARM_ARCH_6M__)
@@ -48,7 +48,7 @@ static_assert(sizeof transfer_spans==15,"five exact byte spans");
 __attribute__((noipa))
 #endif
 inline void transfer_fields(uint8_t* dst,const uint8_t* src,bool decode){
-#if defined(__ARM_ARCH_7EM__)
+#if defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_A09_M4_COMPACT_SETUP)
     if(decode)std::memcpy(dst,src+20,40);else std::memcpy(dst+20,src,40);
     unsigned field=0,offset=64;
     for(unsigned run=0;run<4;++run){
@@ -118,7 +118,7 @@ inline bool decode_bytes(const uint8_t* p,const Identity& expected,Out& out,
     if((p[43]|p[51])&0x80u)return false;
     // No user defaults are required in decode staging. All named
     // fields are populated below, and validation precedes publication.
-    #if defined(NEPTUN_A09_SPARSE_ENTRY) || defined(NEPTUN_A09_DIRECT_ENTRY) || defined(NEPTUN_A09_ZERO_DECODE)
+    #if defined(NEPTUN_A09_SPARSE_ENTRY) || defined(NEPTUN_A09_DIRECT_ENTRY) || defined(NEPTUN_A09_ZERO_DECODE) || defined(NEPTUN_A09_M4_COMPACT_SETUP)
     c::Settings s=settings_validation::zero_settings();
     #elif defined(__ARM_ARCH_6M__)
     c::Settings s=profiles::entry_defaults().settings;

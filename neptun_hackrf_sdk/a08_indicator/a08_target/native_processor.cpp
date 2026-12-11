@@ -176,7 +176,7 @@ private:
         uint8_t record[cfg::bytes];
         if(!setup_.snapshot(record,cfg::ready)){fault_=true;return;}
         const auto id=cfg::identity(record);
-#if defined(NEPTUN_A09_STRUCTURAL)
+#if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_M4_SETUP_ONCE)
         neptun_indicator::settings_validation::CheckedSettings checked;
         const bool decoded=cfg::decode_checked(record,id,checked,0,7000000000LL);
         const auto* value=checked.get(0,7000000000LL);
@@ -199,7 +199,7 @@ private:
             id.audio_clock==audio_clock_&&settings.profile_generation==profile_&&next_<count_;
         if(ok)for(uint32_t i=0;i<next_;++i)if(states_[i].state.settings().id==settings.id)ok=false;
         if(ok){states_[next_].rf=id.rf;
-#if defined(NEPTUN_A09_STRUCTURAL)
+#if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_M4_SETUP_ONCE)
             ok=states_[next_].state.configure(checked,0,7000000000LL)&&states_[next_].state.set_running(true);
 #else
             ok=states_[next_].state.configure(settings,0,7000000000LL)&&states_[next_].state.set_running(true);

@@ -120,7 +120,8 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-DNEPTUN_A09_LINEAR_ACT=1","-DNEPTUN_A09_LINEAR_ACT_FP32=1",
                     "-fno-inline-small-functions","-fno-inline-functions",
                     "-fno-tree-dominator-opts","-fno-tree-sra","-fno-tree-pre",
-                    "-fno-ipa-cp","-fno-ipa-sra","-falign-functions=2"}
+                    "-fno-ipa-cp","-fno-ipa-sra","-falign-functions=2",
+                    "-DNEPTUN_A09_M4_COMPACT_SETUP=1","-DNEPTUN_A09_M4_SETUP_ONCE=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -354,8 +355,20 @@ for suffix,extra in (
     name=linear[0]+"_"+suffix
     new_names.append(name)
     variants.append((name,linear[1],linear[2],linear[3]+extra))
+# #643: no further saving from all nine new compiler flags.
+# Preserve historical experiments as nonfocused diagnostics, but now
+# qualify only source-local reuse of exact setup kernels and validated
+# ownership. No changed RF algorithms or numeric precision.
+setup_names=[]
+for suffix,extra in (
+    ("compact_setup",("-DNEPTUN_A09_M4_COMPACT_SETUP=1",)),
+    ("setup_once",("-DNEPTUN_A09_M4_SETUP_ONCE=1",)),
+    ("compact_setup_once",("-DNEPTUN_A09_M4_COMPACT_SETUP=1","-DNEPTUN_A09_M4_SETUP_ONCE=1"))):
+    name=linear[0]+"_"+suffix
+    setup_names.append(name)
+    variants.append((name,linear[1],linear[2],linear[3]+extra))
 if os.environ.get("NEPTUN_A09_FOCUSED")=="1":
-    names=("baseline",linear[0],*new_names)
+    names=("baseline",linear[0],*setup_names)
     variants=[v for v in variants if v[0] in names]
     assert tuple(v[0] for v in variants)==names
 rows=[];best=None;baseline=None

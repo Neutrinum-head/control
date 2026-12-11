@@ -151,6 +151,15 @@ jobs:
               done
             done
           done
+          # Reuse of existing exact profile setup kernels on M4.
+          # All unchanged oracles above remain mandatory. Exercise both
+          # candidates and their combination with rechecksummed bad records.
+          for defines in "-DNEPTUN_A09_M4_COMPACT_SETUP=1" "-DNEPTUN_A09_M4_SETUP_ONCE=1" "-DNEPTUN_A09_M4_COMPACT_SETUP=1 -DNEPTUN_A09_M4_SETUP_ONCE=1"; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror $defines -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a09_m4_setup
+              /tmp/a09_m4_setup
+            done
+          done
   native:
     needs: source
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'

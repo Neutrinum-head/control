@@ -83,8 +83,8 @@ constexpr bool field_bits_valid(uint64_t u,bool require_positive,bool require_no
 }
 NEPTUN_VALIDATE_SHARED inline bool fields_valid(const channel::Settings& s){
     const auto* p=reinterpret_cast<const uint8_t*>(&s);
-#if defined(__ARM_ARCH_7EM__)
-    // Preserve the measured M4 branch; the new M0/host path is independent.
+#if defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_A09_M4_COMPACT_SETUP)
+    // Keep the measured M4 reference branch for attribution.
     for(unsigned i=0;i<sizeof field_offsets;++i){
         double v;std::memcpy(&v,p+field_offsets[i],sizeof v);
         const uint32_t bit=1u<<i;
@@ -141,7 +141,12 @@ public:
     }
     void clear(){ready_=false;}
 private:
+#if defined(NEPTUN_A09_M4_COMPACT_SETUP)
+    // Inaccessible until assign has validated every field and copied it.
+    channel::Settings value_=zero_settings();
+#else
     channel::Settings value_{};
+#endif
     neptun_core::Hz lo_{},hi_{};
     bool ready_{};
 };

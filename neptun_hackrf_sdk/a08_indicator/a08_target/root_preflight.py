@@ -83,7 +83,7 @@ def choose_m0(root,rows,row,args):
     assert not any(flags in variants for flags in fresh)
     focused=os.environ.get("NEPTUN_A09_FOCUSED")=="1"
     if focused:
-        variants=[(),prior,*fresh]
+        variants=[(),prior]
     else:
         variants+=fresh
     reports=[];best=None;baseline=None
@@ -230,19 +230,11 @@ def select_linked():
         candidates.append(selected)
     if trial.get("focused"):
         prior=("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts")
-        assert len(trial["trials"])==9
-        assert [tuple(x["flags"]) for x in trial["trials"][:2]]==[(),prior]
+        # #643 proved no improvement over #641. Do not repeat the
+        # same compiler/link trials while only the M4 source changes.
+        assert [tuple(x["flags"]) for x in trial["trials"]]==[(),prior]
         candidates=[x for x in trial["trials"] if tuple(x["flags"])==prior and x.get("scope_eligible")]
         assert len(candidates)==1,"measured #641 baseline not reproducible"
-        # Actual linked size, including veneers, decides. Select up to
-        # three new local variants by the pre-existing object heuristic.
-        # Always retain the measured baseline and raw winner, even when
-        # raw estimate alone would not justify a linked-size claim.
-        ranked=sorted((x for x in trial["trials"][2:] if x.get("scope_eligible")),
-                      key=lambda x:(x["alignment_upper_bound"],x["raw"]))
-        candidates+=ranked[:3]
-        if selected not in candidates and selected.get("scope_eligible"):
-            candidates.append(selected)
     results=[]
     result_path=ev/"m0_linked_trials.json"
     winner=None

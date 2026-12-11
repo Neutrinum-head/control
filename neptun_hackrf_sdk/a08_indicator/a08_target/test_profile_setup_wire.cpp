@@ -190,6 +190,46 @@ int main(){
         assert(settings_validation::compact(s,0,7000000000LL)==channel::valid(s,0,7000000000LL));++compared;
     }
     std::printf("A08_COMPACT_VALIDATOR_EQUIVALENCE_PASS %u\n",compared);
+#if defined(NEPTUN_A09_M4_COMPACT_SETUP) || defined(NEPTUN_A09_M4_SETUP_ONCE)
+    {
+        // Valid checksum must not turn a malformed settings record into
+        // an accepted configuration. Check all binary64 fields against
+        // the independent full validator, not the compact classifier.
+        auto base=s;base.avg_scale.segments=60;
+        uint8_t canonical[cfg::bytes],mutated[cfg::bytes],encoded[cfg::bytes];
+        assert(cfg::encode(canonical,id,base,0,7000000000LL));
+        unsigned checks=0;
+        uint64_t random=0xa34b61cd59ef7812ULL;
+        for(unsigned field=0;field<21;++field){
+            const uint64_t original=neptun_ipc::get64(canonical+64+8*field);
+            for(unsigned i=0;i<2112;++i){
+                random^=random<<13;random^=random>>7;random^=random<<17;
+                const uint64_t bits=i<64?original^(uint64_t(1)<<i):random;
+                auto expected=base;
+                std::memcpy(reinterpret_cast<uint8_t*>(&expected)+settings_validation::field_offsets[field],&bits,8);
+                const bool valid=channel::valid(expected,0,7000000000LL);
+                std::memcpy(mutated,canonical,sizeof canonical);
+                neptun_ipc::put64(mutated+64+8*field,bits);
+                neptun_ipc::put32(mutated+252,neptun_ipc::checksum(mutated+1,251));
+                auto ordinary=base;
+                settings_validation::CheckedSettings checked;
+                assert(cfg::decode_checked(canonical,id,checked,0,7000000000LL));
+                assert(cfg::decode(mutated,id,ordinary,0,7000000000LL)==valid);
+                assert(cfg::decode_checked(mutated,id,checked,0,7000000000LL)==valid);
+                const auto* accepted=checked.get(0,7000000000LL);
+                assert(bool(accepted)==valid);
+                assert(cfg::encode(encoded,id,ordinary,0,7000000000LL));
+                assert(!std::memcmp(encoded,valid?mutated:canonical,sizeof encoded));
+                if(valid){
+                    assert(cfg::encode(encoded,id,*accepted,0,7000000000LL));
+                    assert(!std::memcmp(encoded,mutated,sizeof encoded));
+                }
+                ++checks;
+            }
+        }
+        std::printf("A09_M4_SETUP_EXACT_HOST_PASS cases=%u\n",checks);
+    }
+#endif
     channel::Settings scales{};
     namespace cal=scale_calibration;
 #if defined(NEPTUN_A09_M0_NUMERIC)
