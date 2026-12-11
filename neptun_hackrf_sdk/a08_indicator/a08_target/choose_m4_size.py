@@ -117,7 +117,10 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-DNEPTUN_A09_COMPACT_SQRT=1","-DNEPTUN_A09_SPLIT_PIPELINE=1",
                     "-DNEPTUN_A09_PREPARED=1","-DNEPTUN_A09_UNIFIED_BITS=1",
                     "-DNEPTUN_A09_FAST_INDICATION=1","-DNEPTUN_A09_SHARED_WORKSPACE=1",
-                    "-DNEPTUN_A09_LINEAR_ACT=1","-DNEPTUN_A09_LINEAR_ACT_FP32=1"}
+                    "-DNEPTUN_A09_LINEAR_ACT=1","-DNEPTUN_A09_LINEAR_ACT_FP32=1",
+                    "-fno-inline-small-functions","-fno-inline-functions",
+                    "-fno-tree-dominator-opts","-fno-tree-sra","-fno-tree-pre",
+                    "-fno-ipa-cp","-fno-ipa-sra","-falign-functions=2"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -333,9 +336,26 @@ for suffix,extra in (
     ("linear_act",("-DNEPTUN_A09_LINEAR_ACT=1",)),
     ("linear_act_fp32",("-DNEPTUN_A09_LINEAR_ACT=1","-DNEPTUN_A09_LINEAR_ACT_FP32=1"))):
     variants.append(("private_shared_lto_size_diag_"+suffix,base[1],base[2],base[3]+extra))
+# #641 linked winner: exact LINEAR_ACT saves 200 B; 96 B remain.
+# The new code graph has not been measured with these local GCC options.
+# No change to algorithms, FP semantics, SDK source or hardware contracts.
+linear=next(v for v in variants if v[0]=="private_shared_lto_size_diag_linear_act")
+new_names=[]
+for suffix,extra in (
+    ("no_once",("-fno-inline-functions-called-once",)),
+    ("no_small",("-fno-inline-small-functions",)),
+    ("no_inline",("-fno-inline-functions","-fno-inline-small-functions")),
+    ("no_dom",("-fno-tree-dominator-opts",)),
+    ("no_sra",("-fno-tree-sra",)),
+    ("no_pre",("-fno-tree-pre",)),
+    ("no_ipa",("-fno-ipa-cp","-fno-ipa-sra")),
+    ("align2",("-falign-functions=2",)),
+    ("no_dom_no_once",("-fno-tree-dominator-opts","-fno-inline-functions-called-once"))):
+    name=linear[0]+"_"+suffix
+    new_names.append(name)
+    variants.append((name,linear[1],linear[2],linear[3]+extra))
 if os.environ.get("NEPTUN_A09_FOCUSED")=="1":
-    names=("baseline","private_shared_lto_size_diag_unified_bits",
-           "private_shared_lto_size_diag_linear_act","private_shared_lto_size_diag_linear_act_fp32")
+    names=("baseline",linear[0],*new_names)
     variants=[v for v in variants if v[0] in names]
     assert tuple(v[0] for v in variants)==names
 rows=[];best=None;baseline=None
