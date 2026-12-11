@@ -256,6 +256,54 @@ private:
             }
         }
     }
+    // Physical finite acquisition, independent of request projection.
+    // Same clock boundaries, retirement status, last-block spectral
+    // consumer, exact merge order, rails and peak as the previous lambda.
+#if defined(NEPTUN_A09_HARMONY_FULL) && defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
+    bt::Capture acquire_finite(Channel& selected,neptun_indicator::band_moments::Workspace& band,
+            bp::Config rf,uint32_t rate,uint32_t width,int32_t shift,bool decimate,
+            uint32_t& rails,neptun_indicator::fractional_moments::Block& b){
+        if(!bp::supported(width,rf))return bt::Capture::NoData;
+        uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
+        const unsigned blocks=bp::blocks(rf);
+        for(unsigned block=0;block<blocks;++block){
+        last_diag_={};const auto capture_start=chTimeNow();
+        const auto status=neptun_rx::capture();
+        const auto dsp_start=chTimeNow();
+        capture_ms+=uint32_t(dsp_start-capture_start);
+        if(status==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
+        if(status==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
+        if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
+        neptun_indicator::fractional_moments::Block one{};
+        const bool ok=neptun_indicator::band_moments::measure(band,[](unsigned i){
+            const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
+        },width,one,shift,&rails,rate,&last_diag_,decimate);
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+        if(ok)selected.band.remember(band);
+#endif
+        // Last complete IQ block remains owned by this serialized RX
+        // transaction. No additional RF capture or copied IQ buffer.
+        // The selected nominal region is merely a diagnostic search
+        // region, NOT qualified analog usable bandwidth or ENBW.
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+        if(ok&&block+1==blocks&&selected.state.settings().mode!=ch::Mode::Manual){
+#else
+        if(ok&&block+1==blocks&&(selected.measured_usable_hz||selected.state.settings().mode!=ch::Mode::Manual)){
+#endif
+            measure_noise(selected,band,rate,width,shift,decimate);
+        }
+        dsp_ms+=uint32_t(chTimeNow()-dsp_start);
+        last_diag_.capture_ms=capture_ms;
+        last_diag_.dsp_ms=dsp_ms;
+        last_diag_.coverage=diag::coverage(blocks,block+1);
+        diag::retain_capture_peak(last_diag_,capture_peak);
+        if(!ok)return bt::Capture::NoData;
+        if(!block)b=one;else if(!neptun_indicator::fractional_moments::merge(b,one,b))return bt::Capture::NoData;
+        }
+        return bt::Capture::Complete;
+    }
 #if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
     __attribute__((noipa))
 #endif
@@ -285,44 +333,7 @@ private:
         auto& band=selected->band;
 #endif
         auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
-            if(!bp::supported(width,rf))return bt::Capture::NoData;
-            uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
-            const unsigned blocks=bp::blocks(rf);
-            for(unsigned block=0;block<blocks;++block){
-            last_diag_={};const auto capture_start=chTimeNow();
-            const auto status=neptun_rx::capture();
-            const auto dsp_start=chTimeNow();
-            capture_ms+=uint32_t(dsp_start-capture_start);
-            if(status==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
-            if(status==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
-            if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
-            neptun_indicator::fractional_moments::Block one{};
-            const bool ok=neptun_indicator::band_moments::measure(band,[](unsigned i){
-                const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
-            },width,one,shift,&rails,rate,&last_diag_,decimate);
-#if defined(NEPTUN_A09_SHARED_WORKSPACE)
-            if(ok)selected->band.remember(band);
-#endif
-            // Last complete IQ block remains owned by this serialized RX
-            // transaction. No additional RF capture or copied IQ buffer.
-            // The selected nominal region is merely a diagnostic search
-            // region, NOT qualified analog usable bandwidth or ENBW.
-#if defined(NEPTUN_INDICATOR_WIRE_V1)
-            if(ok&&block+1==blocks&&selected->state.settings().mode!=ch::Mode::Manual){
-#else
-            if(ok&&block+1==blocks&&(selected->measured_usable_hz||selected->state.settings().mode!=ch::Mode::Manual)){
-#endif
-                measure_noise(*selected,band,rate,width,shift,decimate);
-            }
-            dsp_ms+=uint32_t(chTimeNow()-dsp_start);
-            last_diag_.capture_ms=capture_ms;
-            last_diag_.dsp_ms=dsp_ms;
-            last_diag_.coverage=diag::coverage(blocks,block+1);
-            diag::retain_capture_peak(last_diag_,capture_peak);
-            if(!ok)return bt::Capture::NoData;
-            if(!block)b=one;else if(!neptun_indicator::fractional_moments::merge(b,one,b))return bt::Capture::NoData;
-            }
-            return bt::Capture::Complete;
+            return acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b);
         };
         if(!bt::serve_accepted<true,neptun_indicator::fractional_moments::Block,true>(producer_,request,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
             fault_=true;return;

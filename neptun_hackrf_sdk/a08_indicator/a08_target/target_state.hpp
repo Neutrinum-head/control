@@ -77,6 +77,12 @@ struct UnadjustedActivity {
 inline double q16_denominator(double q8){
     return compact_math::number(compact_math::bits(q8)+(uint64_t(8)<<52));
 }
+// Both levels use one validated fractional sample count; no new capture
+// or FP32 approximation at the GUARD / AUDIO decision boundary.
+struct FiniteLevels {double raw,envelope;};
+inline FiniteLevels finite_levels(const fm::Block& b,double q8){
+    return {double(b.sum_power)/q16_denominator(q8),double(b.sum_envelope)/q8};
+}
 class State {
 public:
     bool configure(const Settings& s,neptun_core::Hz lo,neptun_core::Hz hi) {
@@ -178,7 +184,10 @@ private:
         double raw,envelope;
         const double q4n=double(m.moments.count*(fractional?256u:16u));
         if constexpr(fractional){
- #if defined(NEPTUN_A09_HARMONY)
+ #if defined(NEPTUN_A09_HARMONY_FULL)
+            const auto levels=finite_levels(m.moments,q4n);
+            raw=levels.raw;envelope=levels.envelope;
+ #elif defined(NEPTUN_A09_HARMONY)
             static_assert(fm::max_count<=UINT32_MAX/65536u,"Q16 normalization bound");
             raw=double(m.moments.sum_power)/q16_denominator(q4n);
  #elif defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_COMPACT_SQRT)
@@ -187,7 +196,9 @@ private:
 #else
             raw=double(m.moments.sum_power)/(double(m.moments.count)*65536.0);
 #endif
+#if !defined(NEPTUN_A09_HARMONY_FULL)
             envelope=double(m.moments.sum_envelope)/q4n;
+#endif
         }else{
             raw=double(m.moments.sum_power)/double(m.moments.count);
             envelope=double(m.moments.sum_q4)/q4n;

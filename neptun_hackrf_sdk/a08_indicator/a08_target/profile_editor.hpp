@@ -166,15 +166,23 @@ NEPTUN_EDIT_SHARED inline bool separate(const Entry* a,size_t an,const Entry* b,
     const auto x=reinterpret_cast<uintptr_t>(a),y=reinterpret_cast<uintptr_t>(b);
     return x+an*sizeof(Entry)<=y||y+bn*sizeof(Entry)<=x;
 }
+NEPTUN_EDIT_SHARED inline bool metadata_valid(const Profile& p,neptun_core::Hz lo,neptun_core::Hz hi){
+    return p.name.valid()&&p.generation&&p.revision&&neptun_core::valid_domain(lo,hi)&&
+        p.count<=p.capacity&&buffer_ok(p.entries,p.capacity);
+}
+NEPTUN_EDIT_SHARED inline bool unique_ids(const Profile& p){
+    // Caller has proved metadata_valid and all entries are initialized.
+    for(size_t i=0;i<p.count;++i)
+        for(size_t j=0;j<i;++j)if(p.entries[j].settings.id==p.entries[i].settings.id)return false;
+    return true;
+}
 NEPTUN_EDIT_SHARED inline bool valid(const Profile& p,neptun_core::Hz lo,neptun_core::Hz hi){
-    if(!p.name.valid()||!p.generation||!p.revision||!neptun_core::valid_domain(lo,hi)||
-       p.count>p.capacity||!buffer_ok(p.entries,p.capacity))return false;
+    if(!metadata_valid(p,lo,hi))return false;
     for(size_t i=0;i<p.count;++i){
         const auto& e=p.entries[i];
         if(!valid_gain(e)||!e.name.valid()||e.settings.profile_generation!=p.generation||!settings_validation::valid(e.settings,lo,hi))return false;
-        for(size_t j=0;j<i;++j)if(p.entries[j].settings.id==e.settings.id)return false;
     }
-    return true;
+    return unique_ids(p);
 }
 enum class Result:uint8_t { Ok, Invalid, Busy, Conflict, Capacity, NoDraft, Running, Exhausted };
 class Editor {

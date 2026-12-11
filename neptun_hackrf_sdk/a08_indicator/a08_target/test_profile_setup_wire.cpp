@@ -381,6 +381,22 @@ int main(){
     for(size_t i=0;i<bytes.size();++i){bytes[i]^=1;assert(!check(bytes.size()));bytes[i]^=1;}
     for(size_t i=0;i<bytes.size();++i)assert(!check(i));
     assert(!check(bytes.size()+1)&&check(bytes.size()));
+    {
+        profiles::Entry e[2]{source[0],source[0]},decoded[2]{};
+        auto pair=p;pair.entries=e;pair.count=2;pair.capacity=2;
+        e[1].settings.id=e[0].settings.id==UINT64_MAX?1:e[0].settings.id+1;
+        std::vector<uint8_t> two;uint32_t digest=0;
+        assert(st::encode(pair,&two,wr,digest));
+        uint8_t duplicate[st::entry_bytes]{};
+        e[1].settings.id=e[0].settings.id;
+        assert(st::entry(duplicate,pair,1));
+        std::memcpy(two.data()+st::header_bytes+st::entry_bytes,duplicate,sizeof duplicate);
+        auto dst=q;dst.entries=decoded;dst.capacity=2;
+        Reader input{&two,0};
+        assert(!st::decode(dst,two.size(),&input,rd,digest));
+        assert(!profiles::valid(pair,st::lo,st::hi));
+    }
+    std::puts("A09_HARMONY_PROFILE_CROSS_RECORD_PASS");
     std::puts("A08_PROFILE_STORAGE_HOST_PASS");
     std::puts("A08_PROFILE_SETUP_WIRE_HOST_PASS");
 }

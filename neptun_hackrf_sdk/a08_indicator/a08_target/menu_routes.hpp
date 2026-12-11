@@ -31,6 +31,29 @@ inline uint8_t route(bool settings,unsigned page,unsigned row){
     return rows[page==0&&!settings?10:page][row];
 }
 constexpr bool channel_nav(bool settings,unsigned page){return settings?page>=3&&page!=5:page!=7;}
+enum PageBit:uint8_t {ChannelNav=1,Overview=2,General=4,Diagnostic=8,Cal=16,Timing=32,Preview=64};
+constexpr uint8_t page_bits_oracle(bool settings,unsigned page){
+    return uint8_t((channel_nav(settings,page)?ChannelNav:0)|
+        (page==7?Overview:0)|(settings&&page<2?General:0)|
+        (page==3||page==4?Diagnostic:0)|(settings&&page==5?Cal:0)|
+        (page==9?Timing:0)|(!settings&&page!=7?Preview:0));
+}
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.menu_page_bits"),used))
+#endif
+static constexpr uint8_t page_bits[2][10]={
+    {65,65,65,73,73,65,65,2,65,97},
+    {4,4,0,9,9,16,1,3,1,33}
+};
+constexpr uint8_t attributes(bool settings,unsigned page){
+    return page<10?page_bits[settings][page]:page_bits_oracle(settings,page);
+}
+constexpr bool page_bits_exact(){
+    for(unsigned s=0;s<2;++s)for(unsigned i=0;i<10;++i)
+        if(attributes(s,i)!=page_bits_oracle(s,i))return false;
+    return true;
+}
+static_assert(page_bits_exact(),"every page attribute preserved");
 static_assert(!channel_nav(true,0)&&!channel_nav(true,1)&&!channel_nav(true,5)&&channel_nav(true,8),"SET channel selection");
 // A checkpoint every eight NUL-terminated labels. At most seven short
 // strings are scanned; no allocation, copy, mutable storage or new literals.

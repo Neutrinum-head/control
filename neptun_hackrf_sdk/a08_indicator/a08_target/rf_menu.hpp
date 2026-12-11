@@ -399,7 +399,8 @@ private:
         if(input_error_||index_>=draft->count)mask=63;
         const bool full=mask==63;
         if(index_>=draft->count)index_=0;
-        const bool channel_nav=mr::channel_nav(settings_,page_index_);
+        const uint8_t attr=mr::attributes(settings_,page_index_);
+        const bool channel_nav=attr&mr::ChannelNav;
         if(input_error_)edge(0).set_text("INVALID INPUT");
         else if(settings_&&!channel_nav)edge(0).set_text(page_index_==5?"GLOBAL RF CAL":"SET / DEFAULTS");
         else if(draft->count!=ns::channel_slots)edge(0).set_text("LEGACY >6 / F16");
@@ -419,16 +420,16 @@ private:
             edge(1).hidden(!channel_nav);edge(2).hidden(!channel_nav);
             preview_layout(show_preview);
         }
-        const bool general=settings_&&page_index_<2;
+        const bool general=attr&mr::General;
+        const bool overview=attr&mr::Overview;
         const bool has=has_channel();
         // Same stopped diagnostic snapshot for the entire refresh.
-        const bool diag_valid=(page_index_==3||page_index_==4)&&has&&rd::valid(runtime_[index_].diag);
+        const bool diag_valid=(attr&mr::Diagnostic)&&has&&rd::valid(runtime_[index_].diag);
         for(unsigned i=0;i<6;++i){
             if(!(mask&(1u<<i)))continue;
             auto& b=value_widget(i);
             const auto code=mr::route(settings_,page_index_,i);
             const unsigned n=mr::field(code);
-            const bool overview=page_index_==7;
             const bool available=general||(overview?i<draft->count:has);
             if(full){
                 b.set_focusable(mr::editable(code)&&available);
@@ -437,9 +438,9 @@ private:
             if(n==mr::blank){b.set_text("");continue;}
             if(overview){manage_row(i);continue;}
             if(n==36){number(b,unsigned(index_+1));continue;}
-            if(cal_page()){b.set_text("RUN n-RF-CAL");continue;}
+            if(attr&mr::Cal){b.set_text("RUN n-RF-CAL");continue;}
             if(!available){b.set_text("---");continue;}
-            if(page_index_==9){
+            if(attr&mr::Timing){
                 if(runtime_[index_].timing_valid)number(b,runtime_[index_].timing[i]);else b.set_text("---");
             }else if(!field_io(n,&b,0))show_info(n,b,diag_valid);
         }

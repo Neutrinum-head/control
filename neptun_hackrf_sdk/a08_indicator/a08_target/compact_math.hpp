@@ -325,7 +325,7 @@ inline double follow(double previous,double value,double dt,Response r){
 // Store their original binary64 values; keep the interpolation order.
 struct ToneEndpoints {
     double low_log{},high_log{};
-#if defined(NEPTUN_A09_PREPARED)
+#if defined(NEPTUN_A09_PREPARED) || defined(NEPTUN_A09_HARMONY_FULL)
     double span{};
 #endif
 };
@@ -334,7 +334,7 @@ __attribute__((noipa))
 #endif
 inline ToneEndpoints tone_endpoints(const ToneConfig& c){
     return {compact_math::log(c.min_hz),compact_math::log(c.max_hz)
-#if defined(NEPTUN_A09_PREPARED)
+#if defined(NEPTUN_A09_PREPARED) || defined(NEPTUN_A09_HARMONY_FULL)
         ,c.high-c.low
 #endif
     };
@@ -346,7 +346,7 @@ __attribute__((noipa))
 #endif
 inline Tone tone_configured(Level l,const ToneConfig& c,const ToneEndpoints& endpoints) {
     if(!l.valid||!settings_validation::finite(l.db)||l.db<c.squelch)return {};
-#if defined(NEPTUN_A09_PREPARED)
+#if defined(NEPTUN_A09_PREPARED) || defined(NEPTUN_A09_HARMONY_FULL)
     // Same rounded binary64 span, once per validated channel configuration.
     const double x=std::clamp<double>((l.db-c.low)/endpoints.span,0.0,1.0);
 #else

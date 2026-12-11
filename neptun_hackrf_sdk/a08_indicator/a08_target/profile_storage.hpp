@@ -38,7 +38,7 @@ inline bool read_header(const uint8_t (&b)[header_bytes],pe::Profile& p){
     if(b[0]!='N'||b[1]!='I'||b[2]!='P'||b[3]!=1||b[57]||b[58]||b[59]||
        private_codec::get32(b+60)!=private_codec::checksum(b,60)||private_codec::get32(b+4)>p.capacity)return false;
     p.count=private_codec::get32(b+4);p.generation=private_codec::get64(b+8);p.revision=private_codec::get64(b+16);
-    return read_name(b+24,p.name)&&p.generation&&p.revision&&pe::buffer_ok(p.entries,p.capacity);
+    return read_name(b+24,p.name)&&pe::metadata_valid(p,lo,hi);
 }
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))

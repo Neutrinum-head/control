@@ -13,6 +13,19 @@ int main(){
         assert(compact_math::bits(target_state::q16_denominator(double(count*256u)))==
                compact_math::bits(double(count*65536u)));
     std::puts("A09_HARMONY_SHARED_NORMALIZATION_HOST_PASS cases=16384");
+    for(uint32_t count=1;count<=fractional_moments::max_count;++count){
+        fractional_moments::Block b{};
+        b.count=count;
+        for(uint32_t v:{0u,1u,127u,32768u}){
+            b.sum_power=uint64_t(v)*count*65536u;
+            b.sum_envelope=uint32_t(v)*count/32u;
+            const double q8=double(count*256u);
+            const auto levels=target_state::finite_levels(b,q8);
+            assert(compact_math::bits(levels.raw)==compact_math::bits(double(b.sum_power)/double(count*65536u)));
+            assert(compact_math::bits(levels.envelope)==compact_math::bits(double(b.sum_envelope)/q8));
+        }
+    }
+    std::puts("A09_HARMONY_FULL_LEVELS_HOST_PASS cases=65536");
     uint8_t shared[512]{};
     neptun_ipc::SharedWindow window(shared,sizeof shared);
     neptun_ipc::IndicatorClient client(window);
