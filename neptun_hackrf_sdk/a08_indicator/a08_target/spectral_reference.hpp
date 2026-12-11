@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#if defined(NEPTUN_A09_SPECTRAL_Q31)
+#include "simple_spectral_q31.hpp"
+#endif
 // Reuse the existing SPECTRUM Hann/linear-power path with caller-owned
 // scratch space. No radio ownership, retune, extra capture or FFT copy.
 #include "../../a04_f6/windowed_spectrum.hpp"
@@ -159,7 +162,9 @@ struct SpectralThresholds {
 };
 static_assert(sizeof(SpectralThresholds)==8400,"research threshold footprint");
 inline bool compact_convert(float p,int16_t& out){
-#if defined(NEPTUN_A09_LINEAR_ACT)
+#if defined(NEPTUN_A09_SPECTRAL_Q31)
+    return simple_spectral_q31::convert(p,out);
+#elif defined(NEPTUN_A09_LINEAR_ACT)
     // The exact accepted positive binary32 domain is [ceil_f(1e-20),10].
     // Both endpoint neighborhoods and every half-cell transition are
     // compared to the original converter and libm in the unchanged suite.

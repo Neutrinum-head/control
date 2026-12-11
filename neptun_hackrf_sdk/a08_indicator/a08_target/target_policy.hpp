@@ -45,6 +45,13 @@ inline Relative relative(double value,double reference) {
     if(!settings_validation::pair(value,reference))return {};
     return {true,10*(compact_math::log10(value)-compact_math::log10(reference))};
 }
+#if defined(NEPTUN_A09_LOG_PAIR)
+// Caller supplies the exact log10(value) from the same admitted observation.
+inline Relative relative_prelogged(double value,double reference,double value_log10){
+    if(!settings_validation::pair(value,reference))return {};
+    return {true,10*(value_log10-compact_math::log10(reference))};
+}
+#endif
 class AutoBackground {
 public:
     void reset(){*this=AutoBackground{};}
@@ -100,11 +107,20 @@ public:
 #if defined(__GNUC__) && !defined(__clang__)
     __attribute__((noipa))
 #endif
-    CompareResult compare_configured(const Observation& o,const CompareConfig& c,bool usable_observation) {
+    CompareResult compare_configured(const Observation& o,const CompareConfig& c,bool usable_observation
+#if defined(NEPTUN_A09_LOG_PAIR)
+                                    ,const double* value_log10=nullptr
+#endif
+                                    ) {
         if(!usable_observation||!frozen_||o.generation!=generation_) {
             missing();return {};
         }
+#if defined(NEPTUN_A09_LOG_PAIR)
+        const auto d=value_log10?target_policy::relative_prelogged(o.power,power_,*value_log10):
+            target_policy::relative(o.power,power_);
+#else
         const auto d=target_policy::relative(o.power,power_);
+#endif
         if(!d.valid){missing();return {};}
         const bool prior=o.contiguous&&previous_.valid&&previous_.outside;
         const double magnitude=std::abs(d.db);

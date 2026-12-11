@@ -84,6 +84,21 @@ NEPTUN_MATH_SHARED inline double expm1(double x){
 #endif
     return compact_math::exp(x)-1;
 }
+#if defined(NEPTUN_A09_LOG_PAIR)
+// One normalized mantissa polynomial for both absolute and relative levels.
+// Retain the original binary64 order and separate exponent finishing.
+// This is exact reuse, not a change to the precision of protective decisions.
+struct LogParts {int exponent;double mantissa_log;};
+NEPTUN_MATH_SHARED inline LogParts log_parts(double m,int e){
+    const double t=(m-1)/(m+1),z=t*t;
+    static constexpr double coefficients[]={1.0/13,1.0/11,1.0/9,1.0/7,1.0/5,1.0/3,1.0};
+    return {e,2*t*horner(z,1.0/15+z/17,coefficients,sizeof coefficients/sizeof *coefficients)};
+}
+inline double log_finish(LogParts p,int offset=0){
+    const int e=p.exponent+offset;
+    return (e*0.69314718036912381649+p.mantissa_log)+e*1.90821492927058770002e-10;
+}
+#endif
 NEPTUN_MATH_SHARED inline double log(double x){
 #if defined(NEPTUN_A09_UNIFIED_BITS)
     uint64_t u=bits(x);
@@ -106,10 +121,14 @@ NEPTUN_MATH_SHARED inline double log(double x){
     double m=number((u&0x000fffffffffffffULL)|0x3ff0000000000000ULL);
     if(m>1.4142135623730950488){m*=0.5;++e;}
 #endif
+#if defined(NEPTUN_A09_LOG_PAIR)
+    return log_finish(log_parts(m,e));
+#else
     const double t=(m-1)/(m+1),z=t*t;
     static constexpr double coefficients[]={1.0/13,1.0/11,1.0/9,1.0/7,1.0/5,1.0/3,1.0};
     const double y=2*t*horner(z,1.0/15+z/17,coefficients,sizeof coefficients/sizeof *coefficients);
     return (e*0.69314718036912381649+y)+e*1.90821492927058770002e-10;
+#endif
 }
 NEPTUN_MATH_SHARED inline double log10(double x){return compact_math::log(x)*0.43429448190325182765;}
 // Identical release law for observation peak and wall-clock pulse peak.
@@ -267,6 +286,22 @@ inline Level dbfs(double p){
     return {true,(bits(p)&0x7fffffffffffffffULL)==0?-std::numeric_limits<double>::infinity():10*compact_math::log10(p/full_scale_power)};
 #endif
 }
+#if defined(NEPTUN_A09_LOG_PAIR)
+// Only positive normal power with normal p/16384: the mantissa is identical.
+// Do not change order to log(p)-14*ln(2), which can change exact decisions.
+NEPTUN_MATH_SHARED inline bool paired_dbfs(double p,Level& absolute,double& raw_log10){
+    static_assert(full_scale_power==16384.0,"power-of-two normalization");
+    const uint64_t u=bits(p);
+    const unsigned e0=unsigned(u>>52);
+    if(e0<=14||e0>=2047)return false;
+    int e=int(e0)-1023;
+    const double m=normalized_mantissa(u,e);
+    const auto parts=log_parts(m,e);
+    raw_log10=log_finish(parts)*0.43429448190325182765;
+    absolute={true,10*(log_finish(parts,-14)*0.43429448190325182765)};
+    return true;
+}
+#endif
 // Indicator-only scalar candidates. Exact validation and the original
 // binary64 oracle stay independent. These kernels never read RF or IPC.
 inline float indicator_root(uint64_t n){

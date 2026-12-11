@@ -269,7 +269,20 @@ private:
             if(settings_.mode!=Mode::Auto&&!settings_.audio)
                 fast_avg=finite_avg_fp32(avg_,&settings_.avg_scale,next.avg,next.avg_bar);
         }
+#if defined(NEPTUN_A09_LOG_PAIR)
+        double raw_log10=0;
+        bool paired=false;
+        // Only combined finite transactions; keep ordinary finite and
+        // continuous paths as independent reference. Here avg_ == o.power.
+        if constexpr(!MayBeContinuous&&!Fast&&!std::is_same<Adjust,UnadjustedActivity>::value){
+            if(!fast_avg&&((settings_.mode==Mode::Auto&&next.background_ready)||
+                          (settings_.mode==Mode::Guard&&next.guard_frozen&&usable_observation)))
+                paired=compact_math::paired_dbfs(avg_,next.avg,raw_log10);
+        }
+        if(!fast_avg&&!paired){
+#else
         if(!fast_avg){
+#endif
             if constexpr(Fast){
                 next.avg=compact_math::indicator_dbfs(avg_,settings_.avg_scale.step);
                 if(settings_.mode!=Mode::Auto&&!indicator_audio_safe(next.avg,0.009))
@@ -303,14 +316,24 @@ private:
                     }
 #endif
                     if(!next.display_avg.valid){
-                        const auto rel=pol::relative(avg_,background_.power());next.display_avg={rel.valid,rel.db};
+#if defined(NEPTUN_A09_LOG_PAIR)
+                        const auto rel=paired?pol::relative_prelogged(avg_,background_.power(),raw_log10):
+                            pol::relative(avg_,background_.power());
+#else
+                        const auto rel=pol::relative(avg_,background_.power());
+#endif
+                        next.display_avg={rel.valid,rel.db};
                     }
                 }
             }
         }
         if(settings_.mode==Mode::Guard){
             if constexpr(MayBeContinuous)next.comparison=reference_.compare(o,settings_.comparison);
-            else next.comparison=reference_.compare_configured(o,settings_.comparison,usable_observation);
+            else next.comparison=reference_.compare_configured(o,settings_.comparison,usable_observation
+#if defined(NEPTUN_A09_LOG_PAIR)
+                ,paired?&raw_log10:nullptr
+#endif
+                );
         }
         if constexpr(MayBeContinuous){
             next.avg_bar=led(next.display_avg,settings_.avg_scale,previous_avg);

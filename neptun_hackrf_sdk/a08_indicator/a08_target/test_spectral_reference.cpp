@@ -333,6 +333,9 @@ int main(){
     };
     for(unsigned i=0;i<table.count;++i){
         assert(table.edge[i]==repeat.edge[i]&&(!i||table.edge[i]>table.edge[i-1]));
+#if defined(NEPTUN_A09_SPECTRAL_Q31)
+        assert(neptun_indicator::simple_spectral_q31::edge(i)==table.edge[i]);
+#endif
         for(int delta=-32;delta<=32;++delta)exact_check(table.edge[i]+delta);
         int16_t a=0,b=0;
         assert(table.convert(neptun_indicator::compact_math::fp32::number(table.edge[i]-1),a)&&
@@ -343,5 +346,18 @@ int main(){
     uint32_t bits=0x12345678u;
     for(unsigned i=0;i<4000000;++i){bits^=bits<<13;bits^=bits>>17;bits^=bits<<5;exact_check(bits);}
     std::printf("A09_SPECTRAL_EXACT_THRESHOLDS_HOST_PASS checks=%u transitions=%u RAM=%zu\n",checks,table.count,sizeof table);
+#if defined(NEPTUN_A09_SPECTRAL_Q31)
+    // Complete positive admitted binary32 domain, compare against all
+    // exact independently reconstructed transitions; no expensive log
+    // in the exhaustive loop. Prior libm/compact tests above remain.
+    unsigned j=0;uint64_t total=0;
+    for(uint32_t u=0x1e3ce509u;;++u){
+        while(j<table.count&&u>=table.edge[j])++j;
+        int16_t out=12345;
+        assert(sr::compact_convert(neptun_indicator::compact_math::fp32::number(u),out)&&out==int(j)-2000);
+        ++total;if(u==0x41200000u)break;
+    }
+    std::printf("A09_Q31_SPECTRAL_EXHAUSTIVE_HOST_PASS cases=%llu\n",static_cast<unsigned long long>(total));
+#endif
 #endif
 }

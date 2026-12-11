@@ -512,6 +512,31 @@ int main(){
         const double y=2*t*(1+z*(1.0/3+z*(1.0/5+z*(1.0/7+z*(1.0/9+z*(1.0/11+z*(1.0/13+z*(1.0/15+z/17))))))));
         return (e*0.69314718036912381649+y)+e*1.90821492927058770002e-10;
     };
+#if defined(NEPTUN_A09_LOG_PAIR)
+    // Independent original polynomial, exact bit comparisons, including
+    // every exponent whose normalized power stays normal and adjacent
+    // sqrt(2) mantissas. No relaxation of the existing wire tests.
+    unsigned pair_checks=0;
+    uint64_t pair_rng=0x91a2b3c4d5e6f708ULL;
+    for(unsigned e=15;e<2047;++e)for(unsigned k=0;k<256;++k){
+        pair_rng=pair_rng*6364136223846793005ULL+1;
+        const uint64_t m=k==0?0:k==1?1:k==2?0xfffffffffffffULL:
+            k==3?0x6a09e667f3bcdULL:k==4?0x6a09e667f3bccULL:
+            k==5?0x6a09e667f3bceULL:pair_rng&0xfffffffffffffULL;
+        const double v=cm::number((uint64_t(e)<<52)|m);
+        Level abs{};double raw=0;
+        assert(cm::paired_dbfs(v,abs,raw)&&abs.valid);
+        assert(cm::bits(raw)==cm::bits(log_reference(v)*0.43429448190325182765));
+        assert(cm::bits(abs.db)==cm::bits(10*(log_reference(v/16384.0)*0.43429448190325182765)));
+        pair_checks+=2;
+    }
+    for(double x:{0.0,-0.0,-1.0,std::numeric_limits<double>::infinity(),
+                  std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::min()}){
+        Level abs{true,123};double raw=42;
+        assert(!cm::paired_dbfs(x,abs,raw)&&abs.valid&&abs.db==123&&raw==42);
+    }
+    std::printf("A09_LOG_PAIR_EXACT_HOST_PASS checks=%u\n",pair_checks);
+#endif
     unsigned exact_checks=0;
 #if defined(NEPTUN_A09_UNIFIED_BITS)
     // Independent prior compact expressions. Check every exponent/sign

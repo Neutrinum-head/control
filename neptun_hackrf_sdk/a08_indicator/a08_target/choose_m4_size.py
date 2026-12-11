@@ -121,7 +121,8 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-fno-inline-small-functions","-fno-inline-functions",
                     "-fno-tree-dominator-opts","-fno-tree-sra","-fno-tree-pre",
                     "-fno-ipa-cp","-fno-ipa-sra","-falign-functions=2",
-                    "-DNEPTUN_A09_M4_COMPACT_SETUP=1","-DNEPTUN_A09_M4_SETUP_ONCE=1","-DNEPTUN_A09_HARMONY=1","-DNEPTUN_A09_HARMONY_FULL=1"}
+                    "-DNEPTUN_A09_M4_COMPACT_SETUP=1","-DNEPTUN_A09_M4_SETUP_ONCE=1","-DNEPTUN_A09_HARMONY=1","-DNEPTUN_A09_HARMONY_FULL=1",
+                    "-DNEPTUN_A09_LOG_PAIR=1","-DNEPTUN_A09_SPECTRAL_Q31=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -372,8 +373,13 @@ variants.append((harmony,linear[1],linear[2],linear[3]+("-DNEPTUN_A09_M4_COMPACT
 full=harmony+"_full"
 base_harmony=next(v for v in variants if v[0]==harmony)
 variants.append((full,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_HARMONY_FULL=1",)))
+# New source-local exact numeric candidates. Keep measured #667 baseline.
+pair=harmony+"_log_pair"
+q31=pair+"_q31"
+variants.append((pair,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_LOG_PAIR=1",)))
+variants.append((q31,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_LOG_PAIR=1","-DNEPTUN_A09_SPECTRAL_Q31=1")))
 if os.environ.get("NEPTUN_A09_FOCUSED")=="1":
-    names=("baseline",linear[0],*setup_names,harmony,full)
+    names=("baseline",harmony,pair,q31)
     variants=[v for v in variants if v[0] in names]
     assert tuple(v[0] for v in variants)==names
 rows=[];best=None;baseline=None
