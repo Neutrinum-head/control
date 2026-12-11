@@ -134,6 +134,12 @@ jobs:
               /tmp/a08_fast_indication
             done
           done
+          # Exact M0 numeric candidate: replay the full wire/validator suite
+          # as well as the independent integer conversion differential tests.
+          for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_SPARSE_ENTRY=1 -DNEPTUN_A09_M0_NUMERIC=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a08_m0_numeric
+            /tmp/a08_m0_numeric
+          done
   native:
     needs: source
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'
@@ -226,12 +232,12 @@ jobs:
           set -euo pipefail
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_root.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_m4.py
-          docker run --rm --network none -e VERSION_STRING=n_261104 -e NEPTUN_M0_SIZE_SWEEP=1 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
+          docker run --rm --network none -e VERSION_STRING=n_261104 -e NEPTUN_M0_SIZE_SWEEP=1 -e NEPTUN_A09_FOCUSED=1 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
       - name: PRO P0 independent NIN1 link and physical budget evidence
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/choose_m4_size.py'
+          docker run --rm --network none -e VERSION_STRING=n_261104 -e NEPTUN_A09_FOCUSED=1 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/choose_m4_size.py'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
           python3 - <<'PY'
           import hashlib, json

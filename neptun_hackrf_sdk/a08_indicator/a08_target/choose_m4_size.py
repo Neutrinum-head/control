@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """NIN1-only SDK object-library optimization; preserve every other target."""
-import hashlib,json,re,shlex,struct,subprocess,sys
+import hashlib,json,os,re,shlex,struct,subprocess,sys
 from pathlib import Path
 sys.path.insert(0,"/sdk/p06e4a")
 import validate_m4_baseline as m4
@@ -324,6 +324,12 @@ for suffix,extra in (
                "-DNEPTUN_A09_OUTLINE=1","-DNEPTUN_A09_UNIFIED_BITS=1")+extra))
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
+# This revision changes M0 only. Rebuild stock reference and #637
+# winner, retain full sweep as explicit opt-in when native M4 changes.
+if os.environ.get("NEPTUN_A09_FOCUSED")=="1":
+    names=("baseline","private_shared_lto_size_diag_unified_bits")
+    variants=[v for v in variants if v[0] in names]
+    assert tuple(v[0] for v in variants)==names
 rows=[];best=None;baseline=None
 try:
     for i,(name,flags,link_flags,native_flags) in enumerate(variants):

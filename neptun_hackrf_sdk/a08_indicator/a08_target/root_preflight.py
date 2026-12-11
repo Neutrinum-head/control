@@ -67,6 +67,13 @@ def choose_m0(root,rows,row,args):
         ("-DNEPTUN_A09_SELECTIVE_IPA=1","-fno-tree-dominator-opts"),
         ("-DNEPTUN_A09_SPARSE_ENTRY=1","-DNEPTUN_A09_SELECTIVE_IPA=1","-fno-tree-dominator-opts"),
         ("-DNEPTUN_A09_DIRECT_ENTRY=1","-DNEPTUN_A09_SELECTIVE_IPA=1","-fno-tree-dominator-opts")]
+    # #637 exact linked winner; one new arithmetic candidate only.
+    # Keep the default object for placement/import and sparse-byte proofs.
+    focused=os.environ.get("NEPTUN_A09_FOCUSED")=="1"
+    if focused:
+        prior=("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts")
+        assert prior in variants
+        variants=[(),prior,prior+("-DNEPTUN_A09_M0_NUMERIC=1",)]
     reports=[];best=None;baseline=None
     for i,flags in enumerate(variants):
         obj=ev/("m0_size_trial_%d.o"%i)
@@ -116,7 +123,7 @@ def choose_m0(root,rows,row,args):
         row,args=new,new_args
     chosen=next(r for r in reports if tuple(r["flags"])==flags)
     assert chosen["eligible"]
-    (ev/"m0_size_trials.json").write_text(json.dumps({"trials":reports,"selected_flags":flags,
+    (ev/"m0_size_trials.json").write_text(json.dumps({"trials":reports,"focused":focused,"selected_flags":flags,
         "selected_trial_sha256":chosen["object_sha256"],"raw":selected[3],
         "alignment_upper_bound":selected[4],
         "scope":"object footprint heuristic; registered and linked object gates remain mandatory"},indent=2)+"\n")
@@ -209,6 +216,12 @@ def select_linked():
     selected=next(r for r in trial["trials"] if tuple(r["flags"])==first)
     if selected not in candidates:
         candidates.append(selected)
+    if trial.get("focused"):
+        prior=("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts")
+        fresh=prior+("-DNEPTUN_A09_M0_NUMERIC=1",)
+        assert [tuple(x["flags"]) for x in trial["trials"]]==[(),prior,fresh]
+        candidates=[x for x in trial["trials"] if tuple(x["flags"]) in (prior,fresh) and x.get("scope_eligible")]
+        assert candidates and tuple(candidates[0]["flags"])==prior,"measured #637 baseline not reproducible"
     results=[]
     result_path=ev/"m0_linked_trials.json"
     winner=None

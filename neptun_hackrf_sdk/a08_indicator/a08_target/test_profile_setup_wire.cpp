@@ -192,6 +192,47 @@ int main(){
     std::printf("A08_COMPACT_VALIDATOR_EQUIVALENCE_PASS %u\n",compared);
     channel::Settings scales{};
     namespace cal=scale_calibration;
+#if defined(NEPTUN_A09_M0_NUMERIC)
+    {
+        // Independent pre-candidate binary64 conversion and native
+        // comparison oracles, including output ownership on rejection.
+        unsigned long long checks=0;
+        uint64_t seed=0x5df123ad;
+        auto number=[](uint64_t u){double x;std::memcpy(&x,&u,8);return x;};
+        auto check=[&](double x){
+            for(bool rounded:{false,true}){
+                int a=123,b=123;
+                const double q=rounded?std::round(x):x;
+                uint64_t u;std::memcpy(&u,&q,8);
+                const bool ok=u<(u>>63?0xc1e0000000200000ULL:0x41e0000000000000ULL);
+                if(ok)b=int(q);
+                assert(cal::checked_integer(x,rounded,a)==ok&&a==b);++checks;
+            }
+        };
+        auto neighbors=[&](double x){
+            check(x);check(std::nextafter(x,std::numeric_limits<double>::infinity()));
+            check(std::nextafter(x,-std::numeric_limits<double>::infinity()));
+        };
+        for(int i=-32769;i<=32769;++i)for(double off:{0.,0.5,-0.5})neighbors(i+off);
+        const double inf=std::numeric_limits<double>::infinity();
+        const double imin=double(std::numeric_limits<int>::min()),imax=double(std::numeric_limits<int>::max());
+        for(double x:{0.,-0.,0.5,-0.5,imax,imin,imax+0.5,imin-0.5,imin-1.,inf,-inf,
+                      std::numeric_limits<double>::quiet_NaN()})neighbors(x);
+        for(unsigned i=0;i<1048576;++i){
+            seed=seed*6364136223846793005ULL+1;const double x=number(seed);check(x);
+            seed=seed*6364136223846793005ULL+1;const double y=number(seed);
+            if(!std::isnan(x)&&!std::isnan(y)){
+                assert(settings_validation::ordered_less(x,y)==(x<y));
+                assert(settings_validation::ordered_less(y,x)==(y<x));
+                assert(!settings_validation::ordered_less(x,x));checks+=3;
+            }
+        }
+        for(double a:{0.,-0.,1.,-1.,inf,-inf})for(double b:{0.,-0.,1.,-1.,inf,-inf}){
+            assert(settings_validation::ordered_less(a,b)==(a<b));++checks;
+        }
+        std::printf("A09_M0_EXACT_NUMERIC_HOST_PASS checks=%llu\n",checks);
+    }
+#endif
     cal::Noise z{};
     for(unsigned i=0;i<31;++i)z.observe(-520,-396,true);
     assert(!z.ready()&&!z.apply(scales));

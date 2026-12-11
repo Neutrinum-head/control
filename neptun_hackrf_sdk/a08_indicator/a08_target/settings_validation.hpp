@@ -44,6 +44,16 @@ constexpr uint32_t nonnegative_fields=(1u<<7)|(1u<<8)|(1u<<12)|(1u<<15);
 static_assert(!(positive_fields&nonnegative_fields)&&
               ((positive_fields|nonnegative_fields)>>21)==0,"field policy");
 inline uint64_t bits(double x){uint64_t u;std::memcpy(&u,&x,sizeof u);return u;}
+#if defined(NEPTUN_A09_M0_NUMERIC)
+// Callers have excluded NaNs. Ordering includes infinities and both zeros.
+// Replace several imported binary64 predicates with one integer body.
+NEPTUN_VALIDATE_SHARED inline bool ordered_less(double a,double b){
+    const uint64_t x=bits(a),y=bits(b);
+    if(x==y||((x|y)<<1)==0)return false;
+    if((x^y)>>63)return (x>>63)!=0;
+    return x>>63?x>y:x<y;
+}
+#endif
 NEPTUN_VALIDATE_SHARED inline bool finite(double x){
     return (bits(x)&0x7ff0000000000000ULL)!=0x7ff0000000000000ULL;
 }
@@ -93,15 +103,26 @@ NEPTUN_VALIDATE_SHARED inline bool fields_valid(const channel::Settings& s){
 // Cross-field constraints remain exact binary64 and are evaluated only
 // after the independent scalar predicates have succeeded.
 NEPTUN_VALIDATE_SHARED inline bool scale_relation(const Scale& s){
+#if defined(NEPTUN_A09_M0_NUMERIC)
+    return s.segments&&!ordered_less(1,s.hysteresis)&&finite(s.low+s.step*double(s.segments));
+#else
     return s.segments&&s.hysteresis<=1&&finite(s.low+s.step*double(s.segments));
+#endif
 }
 NEPTUN_VALIDATE_SHARED inline bool compact(const channel::Settings& s,neptun_core::Hz lo,neptun_core::Hz hi){
     const auto& t=s.tone_scale;
     return s.profile_generation&&s.id&&s.max_age_us&&neptun_core::valid_range(s.range,lo,hi)&&
         (s.mode==channel::Mode::Manual||s.mode==channel::Mode::Auto||s.mode==channel::Mode::Guard)&&
-        fields_valid(s)&&s.comparison.hysteresis_db<s.comparison.threshold_db&&
+        fields_valid(s)&&
+#if defined(NEPTUN_A09_M0_NUMERIC)
+        ordered_less(s.comparison.hysteresis_db,s.comparison.threshold_db)&&
+        scale_relation(s.avg_scale)&&scale_relation(s.act_scale)&&
+        ordered_less(t.low,t.high)&&finite(t.high-t.low)&&!ordered_less(t.max_hz,t.min_hz);
+#else
+        s.comparison.hysteresis_db<s.comparison.threshold_db&&
         scale_relation(s.avg_scale)&&scale_relation(s.act_scale)&&
         t.high>t.low&&finite(t.high-t.low)&&t.max_hz>=t.min_hz;
+#endif
 }
 NEPTUN_VALIDATE_SHARED inline bool valid(const channel::Settings& s,neptun_core::Hz lo,neptun_core::Hz hi){
     return compact(s,lo,hi);
