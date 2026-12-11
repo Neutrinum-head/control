@@ -108,6 +108,9 @@ inline bool project(const sc::ViewRecord& v,const Stamp& stamp,wire::IndicatorRe
     }
     return wire::result_valid(r);
 }
+#if defined(NEPTUN_A09_LINEAR_ACT)
+inline int32_t round_small(double x){return compact_math::round_small(x);}
+#else
 // Exact signed rounding of finite binary64 values with |x| <= 65536.
 // The rounding bit is in the high word throughout that range. No floating
 // addition of 0.5 (which could round a predecessor onto the half boundary).
@@ -122,6 +125,7 @@ inline int32_t round_small(double x){
         ((0x100000u|(high&0xfffffu))+(1u<<(19-e)))>>(20-e);
     return high&0x80000000u?-int32_t(m):int32_t(m);
 }
+#endif
 // Same sentinels, exact binary64 multiply and range tests as decimal_db.
 #if defined(__ARM_ARCH_7EM__)
 __attribute__((noipa))
@@ -131,8 +135,15 @@ inline pv::Db10 decimal_db_native(bool valid,double db){
     const uint64_t u=compact_math::bits(db);
     if((u&0x7ff0000000000000ULL)==0x7ff0000000000000ULL)
         return u==0xfff0000000000000ULL?pv::zero_power:pv::unavailable;
+#if defined(NEPTUN_A09_LINEAR_ACT)
+    static_assert(pv::finite_min<0&&pv::finite_max>0,"signed finite range");
+    if(u>>63){
+        if(u>compact_math::bits((double(pv::finite_min)-0.5)/10))return pv::below_range;
+    }else if(u>compact_math::bits((double(pv::finite_max)+0.5)/10))return pv::above_range;
+#else
     if(db<(double(pv::finite_min)-0.5)/10)return pv::below_range;
     if(db>(double(pv::finite_max)+0.5)/10)return pv::above_range;
+#endif
     const int32_t q=round_small(db*10);
     if(q<pv::finite_min)return pv::below_range;
     if(q>pv::finite_max)return pv::above_range;
@@ -239,6 +250,32 @@ inline Level prepared_activity(double activity,double pulse){
     return current;
 }
 #endif
+#if defined(NEPTUN_A09_LINEAR_ACT)
+// Finite validated fractional moments and PulseMemory yield nonnegative
+// finite amplitudes (including +0). Compare in linear domain first.
+// Keep both exact logs within a conservative 4096-binary64-ULP interval
+// to retain the old comparison even at compact polynomial boundaries.
+// This is an ACT-only projection; AVG/AUTO/GUARD/AUDIO do not consume it.
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline Level linear_activity(double activity,double pulse,double step){
+    const uint64_t a=compact_math::bits(activity),p=compact_math::bits(pulse);
+    const uint64_t hi=std::max(a,p),lo=std::min(a,p);
+    const double amplitude=compact_math::number(hi),power=amplitude*amplitude;
+    if(hi!=lo&&hi-lo<=4096){
+        const auto x=compact_math::dbfs(power);
+        const double v=compact_math::number(lo);
+        const auto y=compact_math::dbfs(v*v);
+        return y.valid&&(!x.valid||y.db>x.db)?y:x;
+    }
+#if defined(NEPTUN_A09_LINEAR_ACT_FP32)
+    return compact_math::indicator_dbfs(power,step);
+#else
+    (void)step;return compact_math::dbfs(power);
+#endif
+}
+#endif
 // Only one already-configured laboratory channel. The caller owns the
 // serialized IPC endpoint, applied RX configuration and the clock callback.
 // The capture callback's non-Fault returns certify physical retirement;
@@ -300,6 +337,12 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
                 }
                 const double a=std::max(amplitude,peak);
                 return compact_math::indicator_dbfs(a*a,cfg.act_scale.step);
+            });
+#elif defined(NEPTUN_A09_LINEAR_ACT)
+            return channel.accept_finite_combined(measurement,[&](double mean,double amplitude){
+                const double peak=context.pulse?context.pulse->update_peak(mean,
+                    compact_math::sqrt_uint(block.peak_power)*0x1p-8,stamp.end_us,cfg):0.0;
+                return linear_activity(amplitude,peak,cfg.act_scale.step);
             });
 #elif defined(NEPTUN_A09_PREPARED)
             return channel.accept_finite_combined(measurement,[&](double mean,double amplitude){

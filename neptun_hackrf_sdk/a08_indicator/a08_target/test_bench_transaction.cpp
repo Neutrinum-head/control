@@ -197,6 +197,17 @@ int main(){
                     assert(std::abs(int(x.primary_count)-int(y.primary_count))<=3);
                     assert(std::abs(int(x.secondary_count)-int(y.secondary_count))<=3);
                     assert(std::abs(int(x.tone_hz)-int(y.tone_hz))<=1+int(x.tone_hz/100u));
+#elif defined(NEPTUN_A09_LINEAR_ACT_FP32)
+                    // Only ACT display may differ. Every other field and
+                    // the independent pulse history remain exact.
+                    assert(x.profile==y.profile&&x.channel==y.channel&&x.sequence==y.sequence&&
+                           x.end_ticks==y.end_ticks&&x.ticks_per_second==y.ticks_per_second&&
+                           x.quality==y.quality&&x.unit==y.unit&&x.valid_mask==y.valid_mask&&
+                           x.primary_db10==y.primary_db10&&x.absolute_db10==y.absolute_db10&&
+                           x.comparison_db10==y.comparison_db10&&x.primary_count==y.primary_count&&
+                           x.tone_hz==y.tone_hz);
+                    assert(std::abs(int(x.secondary_db10)-int(y.secondary_db10))<=1);
+                    assert(std::abs(int(x.secondary_count)-int(y.secondary_count))<=3);
 #else
                     assert(!std::memcmp(xb,yb,sizeof xb));
 #endif
@@ -217,6 +228,37 @@ int main(){
         std::printf("A09_COMBINED_ACT_WIRE_HOST_PASS cases=%u\n",checks);
 #endif
     }
+#if defined(NEPTUN_A09_LINEAR_ACT)
+    {
+        unsigned long long checks=0;
+        uint64_t random=1234567;
+        auto check=[&](double a,double p){
+            const auto x=compact_math::dbfs(a*a),y=compact_math::dbfs(p*p);
+            const auto ref=y.valid&&(!x.valid||y.db>x.db)?y:x;
+            const auto exact=bt::linear_activity(a,p,0.01);
+            assert(exact.valid==ref.valid&&compact_math::bits(exact.db)==compact_math::bits(ref.db));
+            const auto candidate=bt::linear_activity(a,p,0.1);
+            assert(candidate.valid==ref.valid);
+#if defined(NEPTUN_A09_LINEAR_ACT_FP32)
+            if(std::isfinite(ref.db))assert(std::abs(candidate.db-ref.db)<0.009);
+            else
+#endif
+                assert(compact_math::bits(candidate.db)==compact_math::bits(ref.db));
+            ++checks;
+        };
+        for(int e=-48;e<=6;++e)for(unsigned i=0;i<16384;++i){
+            random=random*6364136223846793005ULL+1;
+            const uint64_t u=(uint64_t(e+1023)<<52)|(random&0xfffffffffffffULL);
+            const double a=compact_math::number(u);
+            for(int delta:{-4097,-4096,-1,0,1,4096,4097})check(a,compact_math::number(u+delta));
+            random=random*6364136223846793005ULL+1;
+            check(a,compact_math::number((uint64_t((random%55)+975)<<52)|(random&0xfffffffffffffULL)));
+            check(a,0);
+        }
+        check(0,0);check(181,181);
+        std::printf("A09_LINEAR_ACT_HOST_PASS checks=%llu\n",checks);
+    }
+#endif
     // Independent scalar-domain oracles, in both the reference and fast
     // build. No loss of the original exact-reference suite.
     {

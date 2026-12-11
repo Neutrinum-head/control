@@ -66,7 +66,7 @@ inline bool finite_avg_fp32(double power,const Scale* scale,Level& result,Bar& b
 // conversion. The ordinary state API keeps the unadjusted measurement
 // and remains the independent reference path.
 struct UnadjustedActivity {
-#if defined(NEPTUN_A09_PREPARED)
+#if defined(NEPTUN_A09_PREPARED) || defined(NEPTUN_A09_LINEAR_ACT)
     Level operator()(double,double amplitude)const{return compact_math::dbfs(amplitude*amplitude);}
 #else
     Level operator()(Level level,double,double)const{return level;}
@@ -187,6 +187,15 @@ private:
         // FPU-seeded exact integer remainder path. The binary64 result
         // is unchanged; the general path retains the restoring oracle.
         double sd;
+#if defined(NEPTUN_A09_LINEAR_ACT_FP32)
+        // Only the combined native fractional ACT display may approximate
+        // the root. The independent finite/general reference is unchanged.
+        if constexpr(fractional&&!MayBeContinuous&&!std::is_same<Adjust,UnadjustedActivity>::value){
+            sd=settings_.act_scale.step>=0.1?
+                double(compact_math::indicator_root(variance)/(float(m.moments.count)*256.0f)):
+                compact_math::sqrt_uint(variance)/q4n;
+        }else
+#endif
         if constexpr(Fast){
             sd=settings_.act_scale.step>=0.1?
                 double(compact_math::indicator_root(variance)/float(q4n)):
@@ -251,7 +260,7 @@ private:
         const double amplitude=peak_.value().value;
         if constexpr(Fast)next.act=adjust(envelope,amplitude);
         else {
-#if defined(NEPTUN_A09_PREPARED)
+#if defined(NEPTUN_A09_PREPARED) || defined(NEPTUN_A09_LINEAR_ACT)
             // Original exact prepared path.
             next.act=adjust(envelope,amplitude);
 #else

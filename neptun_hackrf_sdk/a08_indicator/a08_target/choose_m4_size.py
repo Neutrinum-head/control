@@ -116,7 +116,8 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-DNEPTUN_A09_EXPONENT_BITS=1","-DNEPTUN_A09_DIAG_ONCE=1",
                     "-DNEPTUN_A09_COMPACT_SQRT=1","-DNEPTUN_A09_SPLIT_PIPELINE=1",
                     "-DNEPTUN_A09_PREPARED=1","-DNEPTUN_A09_UNIFIED_BITS=1",
-                    "-DNEPTUN_A09_FAST_INDICATION=1","-DNEPTUN_A09_SHARED_WORKSPACE=1"}
+                    "-DNEPTUN_A09_FAST_INDICATION=1","-DNEPTUN_A09_SHARED_WORKSPACE=1",
+                    "-DNEPTUN_A09_LINEAR_ACT=1","-DNEPTUN_A09_LINEAR_ACT_FP32=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -324,10 +325,17 @@ for suffix,extra in (
                "-DNEPTUN_A09_OUTLINE=1","-DNEPTUN_A09_UNIFIED_BITS=1")+extra))
 # -O3 is already in the original stock command. Use a separate explicit
 # final -O3 for the private variant, verified by count and last position.
-# This revision changes M0 only. Rebuild stock reference and #637
-# winner, retain full sweep as explicit opt-in when native M4 changes.
+# Two new finite ACT variants only: same exact decision path for
+# AVG/AUTO/GUARD/AUDIO, shared integer rounding for spectral and wire.
+# Keep the complete old inventory available without focused mode.
+base=next(v for v in variants if v[0]=="private_shared_lto_size_diag_unified_bits")
+for suffix,extra in (
+    ("linear_act",("-DNEPTUN_A09_LINEAR_ACT=1",)),
+    ("linear_act_fp32",("-DNEPTUN_A09_LINEAR_ACT=1","-DNEPTUN_A09_LINEAR_ACT_FP32=1"))):
+    variants.append(("private_shared_lto_size_diag_"+suffix,base[1],base[2],base[3]+extra))
 if os.environ.get("NEPTUN_A09_FOCUSED")=="1":
-    names=("baseline","private_shared_lto_size_diag_unified_bits")
+    names=("baseline","private_shared_lto_size_diag_unified_bits",
+           "private_shared_lto_size_diag_linear_act","private_shared_lto_size_diag_linear_act_fp32")
     variants=[v for v in variants if v[0] in names]
     assert tuple(v[0] for v in variants)==names
 rows=[];best=None;baseline=None

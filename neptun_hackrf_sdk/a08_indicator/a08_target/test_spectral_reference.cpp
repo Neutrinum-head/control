@@ -273,4 +273,32 @@ int main(){
     assert(candidate.status==reference.status&&candidate.density==reference.density);
     std::printf("A09_FP32_SPECTRAL_LOG_EXP_HOST_PASS cells=%u log=%u max_db10=%.9g exp=131073 max_relative=%.9g\n",cases,logs,max_db10,max_relative);
     std::printf("A09_SHARED_RF_REFERENCE_HOST_PASS reads=%u density=%d expected=%.1f\n",reads,measured.density,expected);
+#if defined(NEPTUN_A09_LINEAR_ACT)
+    // Every representable transition in the diagnostic range; compare
+    // actual selected compact math as well as independent libm.
+    sr::SpectralThresholds table{},repeat{};
+    table.prepare();repeat.prepare();
+    unsigned checks=0;
+    auto exact_check=[&](uint32_t u){
+        const float value=neptun_indicator::compact_math::fp32::number(u);
+        int16_t a=12345,b=12345,c=12345,d=12345;
+        const bool ref=sr::compact_convert_reference(value,a);
+        assert(sr::compact_convert(value,b)==ref&&a==b);
+        assert(table.convert(value,c)==ref&&a==c);
+        assert(convert(value,d)==ref&&a==d);
+        ++checks;
+    };
+    for(unsigned i=0;i<table.count;++i){
+        assert(table.edge[i]==repeat.edge[i]&&(!i||table.edge[i]>table.edge[i-1]));
+        for(int delta=-32;delta<=32;++delta)exact_check(table.edge[i]+delta);
+        int16_t a=0,b=0;
+        assert(table.convert(neptun_indicator::compact_math::fp32::number(table.edge[i]-1),a)&&
+               table.convert(neptun_indicator::compact_math::fp32::number(table.edge[i]),b));
+        assert(a==int(i)-2000&&b==a+1);
+    }
+    for(uint32_t edge:{0x1e3ce509u,0x41200000u})for(int delta=-32;delta<=32;++delta)exact_check(edge+delta);
+    uint32_t bits=0x12345678u;
+    for(unsigned i=0;i<4000000;++i){bits^=bits<<13;bits^=bits>>17;bits^=bits<<5;exact_check(bits);}
+    std::printf("A09_SPECTRAL_EXACT_THRESHOLDS_HOST_PASS checks=%u transitions=%u RAM=%zu\n",checks,table.count,sizeof table);
+#endif
 }

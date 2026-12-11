@@ -67,13 +67,13 @@ def choose_m0(root,rows,row,args):
         ("-DNEPTUN_A09_SELECTIVE_IPA=1","-fno-tree-dominator-opts"),
         ("-DNEPTUN_A09_SPARSE_ENTRY=1","-DNEPTUN_A09_SELECTIVE_IPA=1","-fno-tree-dominator-opts"),
         ("-DNEPTUN_A09_DIRECT_ENTRY=1","-DNEPTUN_A09_SELECTIVE_IPA=1","-fno-tree-dominator-opts")]
-    # #637 exact linked winner; one new arithmetic candidate only.
+    # #639 exact linked winner; M0 source unchanged in this M4 package.
     # Keep the default object for placement/import and sparse-byte proofs.
     focused=os.environ.get("NEPTUN_A09_FOCUSED")=="1"
     if focused:
         prior=("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts")
         assert prior in variants
-        variants=[(),prior,prior+("-DNEPTUN_A09_M0_NUMERIC=1",)]
+        variants=[(),prior]
     reports=[];best=None;baseline=None
     for i,flags in enumerate(variants):
         obj=ev/("m0_size_trial_%d.o"%i)
@@ -218,9 +218,8 @@ def select_linked():
         candidates.append(selected)
     if trial.get("focused"):
         prior=("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts")
-        fresh=prior+("-DNEPTUN_A09_M0_NUMERIC=1",)
-        assert [tuple(x["flags"]) for x in trial["trials"]]==[(),prior,fresh]
-        candidates=[x for x in trial["trials"] if tuple(x["flags"]) in (prior,fresh) and x.get("scope_eligible")]
+        assert [tuple(x["flags"]) for x in trial["trials"]]==[(),prior]
+        candidates=[x for x in trial["trials"] if tuple(x["flags"])==prior and x.get("scope_eligible")]
         assert candidates and tuple(candidates[0]["flags"])==prior,"measured #637 baseline not reproducible"
     results=[]
     result_path=ev/"m0_linked_trials.json"

@@ -160,8 +160,48 @@ inline bool compact_convert_reference(float p,int16_t& out){
     if(exact<-2000||exact>100)return false;
     out=int16_t(exact+(exact>=0?0.5:-0.5));return true;
 }
+// Research-only RAM/code tradeoff: build the 2100 exact quantizer
+// transitions in caller-owned storage. Native does NOT allocate this table;
+// only the HOST research test instantiates it until RAM and speed qualify.
+struct SpectralThresholds {
+    static constexpr unsigned count=2100;
+    uint32_t edge[count];
+    static uint64_t high_product(uint64_t a,uint64_t b){
+        const uint32_t al=uint32_t(a),ah=uint32_t(a>>32),bl=uint32_t(b),bh=uint32_t(b>>32);
+        const uint64_t p=uint64_t(al)*bl;
+        const uint64_t q=uint64_t(ah)*bl+(p>>32);
+        const uint64_t r=uint64_t(al)*bh+uint32_t(q);
+        return uint64_t(ah)*bh+(q>>32)+(r>>32);
+    }
+    void prepare(){
+        uint64_t m=0x5f8a7d8bf6c0ede6ULL; // normalized Q62 10^(-1999.5/100)
+        constexpr uint64_t d=0x05f687901262c24eULL; // Q64 (10^(1/100)-1)
+        uint32_t exponent=60;
+        for(unsigned i=0;i<count;++i){
+            edge[i]=(exponent<<23)+uint32_t((m+((uint64_t(1)<<39)-1))>>39)-(1u<<23);
+            m+=high_product(m,d);
+            if(m>>63){m>>=1;++exponent;}
+        }
+    }
+    bool convert(float p,int16_t& out)const{
+        const uint32_t u=compact_math::fp32::bits(p);
+        if(u<0x1e3ce509u||u>0x41200000u)return false;
+        unsigned lo=0,hi=count;
+        while(lo<hi){const unsigned mid=(lo+hi)>>1;if(u>=edge[mid])lo=mid+1;else hi=mid;}
+        out=int16_t(int(lo)-2000);return true;
+    }
+};
+static_assert(sizeof(SpectralThresholds)==8400,"research threshold footprint");
 inline bool compact_convert(float p,int16_t& out){
-#if defined(NEPTUN_A09_ADAPTIVE)
+#if defined(NEPTUN_A09_LINEAR_ACT)
+    // The exact accepted positive binary32 domain is [ceil_f(1e-20),10].
+    // Both endpoint neighborhoods and every half-cell transition are
+    // compared to the original converter and libm in the unchanged suite.
+    const uint32_t u=compact_math::fp32::bits(p);
+    if(u<0x1e3ce509u||u>0x41200000u)return false;
+    out=int16_t(compact_math::round_small(100*compact_math::log10(double(p))));
+    return true;
+#elif defined(NEPTUN_A09_ADAPTIVE)
     return convert_power(p,out);
 #else
     return compact_convert_reference(p,out);

@@ -240,6 +240,18 @@ inline bool release_exp(float x,float& out){
     return true;
 }
 }
+#if defined(NEPTUN_A09_LINEAR_ACT)
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline int32_t round_small(double x){
+    const uint32_t high=uint32_t(bits(x)>>32);
+    const int e=int((high>>20)&0x7ffu)-1023;
+    if(e< -1||e>16)return 0;
+    const uint32_t m=e==-1?1u:((0x100000u|(high&0xfffffu))+(1u<<(19-e)))>>(20-e);
+    return high&0x80000000u?-int32_t(m):int32_t(m);
+}
+#endif
 inline Level dbfs(double p){
 #if defined(NEPTUN_A09_UNIFIED_BITS)
     static_assert(full_scale_power==16384.0,"exact power-of-two normalization");
@@ -258,7 +270,12 @@ inline Level dbfs(double p){
 // Indicator-only scalar candidates. Exact validation and the original
 // binary64 oracle stay independent. These kernels never read RF or IPC.
 inline float indicator_root(uint64_t n){
+#if defined(NEPTUN_A09_LINEAR_ACT_FP32)
+    // Two native unsigned word conversions, not a software uint64->float.
+    const float x=float(uint32_t(n>>32))*0x1p32f+float(uint32_t(n));
+#else
     const float x=float(n);
+#endif
 #if defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4)
     float y;asm("vsqrt.f32 %0, %1" : "=t"(y) : "t"(x));return y;
 #else
