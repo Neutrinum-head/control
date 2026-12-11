@@ -949,6 +949,22 @@ jobs:
           assert not f11b_retire_order(rx.replace("if (dma_inactive()) sgpio.streaming_disable();","sgpio.streaming_disable();",1))
           assert not f11b_retire_order(rx.replace("    LPC_SGPIO->CTRL_ENABLE = 0;","",1).replace("    if (dma_config & 1u)","    LPC_SGPIO->CTRL_ENABLE = 0;\n    if (dma_config & 1u)",1))
           print("F11B HALT DRAIN GATE SOURCE ORDER PASS")
+          # F12: file navigation remains on CSV, independent from explicit compare.
+          def f12_csv_browse(source):
+              b=source.split("void M4LabView::browse_csv(int direction){",1)[1].split("void M4LabView::open_csv(",1)[0]
+              o=source.split("void M4LabView::open_csv(bool compare,int direction){",1)[1].split("bool M4LabView::export_cache()",1)[0]
+              f=source.split("void M4LabView::finish_storage(bool ok){",1)[1].split("void M4LabView::save_measurement()",1)[0]
+              return ("open_csv(false,direction);" in b and "open_csv(true,direction);" not in b
+                  and "setup_save.focus();" in b and 'if(!compare)setup_save.focus();' in o
+                  and 'if(job==StorageJob::ReadView){csv_browsing_=true;setup_save.focus();}' in f
+                  and 'else if(reading)setup_save.focus();' in f and 'csv_file_note(false);' in f
+                  and 'csv_direction_=0;' in f and 'open_csv(id==27);' in source
+                  and 'csv_rpc(packet,neptun_csv_wire::Feed,packet.data,n)' in source
+                  and 'if(data!=p.data)for(unsigned i=0;i<length;++i)p.data[i]=data[i];' in source)
+          assert f12_csv_browse(m), "F12 CSV browser ownership/focus"
+          assert not f12_csv_browse(m.replace("open_csv(false,direction);","open_csv(true,direction);"))
+          assert not f12_csv_browse(m.replace("if(job==StorageJob::ReadView){csv_browsing_=true;setup_save.focus();}","plot.focus();"))
+          print("F12 CSV BROWSE FOCUS AND DIRECT FEED SOURCE PASS")
           assert 'neptun_rx::capture_pending()' in p and 'neptun_rx::capture_end()' in p and 'neptun_rx::capture_begin()' in p
           assert 'neptun_rx::ring::' not in p and 'neptun_rx4ring' not in symbols
           assert "neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true};" in m

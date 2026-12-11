@@ -1199,7 +1199,7 @@ F10E_STORAGE_ATTR void M4LabView::edit_csv(unsigned id,int d,bool select,int64_t
 __attribute__((noipa)) bool M4LabView::csv_rpc(neptun_csv_wire::Packet& p,unsigned op,const uint8_t* data,unsigned length){
     if(!owned_||!live_quiet_||rx_enabled_||live_running_||record_open_||csv_request_==UINT32_MAX||length>neptun_csv_wire::capacity||live_block_reason())return false;
     p.seq=++csv_request_;p.op=uint8_t(op);p.n=uint8_t(length);
-    for(unsigned i=0;i<length;++i)p.data[i]=data[i];
+    if(data!=p.data)for(unsigned i=0;i<length;++i)p.data[i]=data[i];
     if(!neptun_csv_wire::write(shared_memory.bb_data.data,p,false))return false;
     live_quiet_=false;baseband::spectrum_streaming_start();
     live_quiet_=shared_memory.baseband_ready&&shared_memory.baseband_message==nullptr&&
@@ -1221,7 +1221,7 @@ static F10E_STORAGE_ATTR unsigned csv_neighbor(unsigned anchor,int direction,boo
 void M4LabView::browse_csv(int direction){
     if(record_open_||state_==LabState::Error){csv_status("CSV BUSY");return;}
     if(live_running_)stop_live();
-    open_csv(true,direction);
+    open_csv(false,direction);
     if(!setup_&&state_!=LabState::Error)setup_save.focus();
 }
 F10E_STORAGE_ATTR void M4LabView::open_csv(bool compare,int direction){
@@ -1245,6 +1245,7 @@ F10E_STORAGE_ATTR void M4LabView::open_csv(bool compare,int direction){
     neptun_csv_wire::Packet packet{};
     if(!csv_rpc(packet,neptun_csv_wire::Begin)){finish_storage(false);return;}
     start_storage("CSV READ / RF OFF");
+    if(!compare)setup_save.focus();
 }
 
 bool M4LabView::export_cache(){
@@ -1274,10 +1275,10 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
     const auto started=chTimeNow();
     for(unsigned pass=0;pass<64u;++pass){
         if(reading){
-            neptun_csv_wire::Packet packet{};uint8_t buffer[neptun_csv_wire::capacity];UINT n=0;
-            if(f_read(&buffers_.cache_input,buffer,sizeof buffer,&n)!=FR_OK){finish_storage(false);return;}
+            neptun_csv_wire::Packet packet{};UINT n=0;
+            if(f_read(&buffers_.cache_input,packet.data,sizeof packet.data,&n)!=FR_OK){finish_storage(false);return;}
             if(!n){finish_storage(true);return;}
-            if(!csv_rpc(packet,neptun_csv_wire::Feed,buffer,n)){finish_storage(false);return;}
+            if(!csv_rpc(packet,neptun_csv_wire::Feed,packet.data,n)){finish_storage(false);return;}
         }else{
             FileSink sink{&buffers_.record_file,buffers_.csv_buffer};
             bool ok;
@@ -1344,13 +1345,17 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
     if(!ok||!reading){
         set_messages(ok?"CSV COMPLETE / RF OFF":reading?"CSV READ STOP / INVALID":"CSV INCOMPLETE","");
         if(ok)csv_file_note(true);
-        start_button.focus();return;
+        if(setup_)setup_grid.focus();
+        else if(reading)setup_save.focus();
+        else start_button.focus();
+        return;
     }
     {
         setup_=false;plot.invalidate();visibility();
         set_messages(job==StorageJob::ReadCompare?"CSV COMPARE / WHITE REF":"CSV VIEW / RF OFF","");
-        if(job==StorageJob::ReadCompare)csv_file_note(false);else set_note("START LIVE");
-        plot.focus();
+        csv_file_note(false);
+        if(job==StorageJob::ReadView){csv_browsing_=true;setup_save.focus();}
+        else plot.focus();
     }
 }
 F10E_STORAGE_ATTR void M4LabView::save_measurement(){
