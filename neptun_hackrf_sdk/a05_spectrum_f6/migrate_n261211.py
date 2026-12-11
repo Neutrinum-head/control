@@ -118,6 +118,41 @@ def prepare():
     for p in WORK.rglob('*.py'):compile(p.read_text(),str(p),'exec')
     (EV/'N261211_reference_binding.json').write_text(json.dumps({'status':'REFERENCE_PASS','artifact':16544292155,'archive_sha256':'5d8f69e3c719a680351a9211cb65683c0aa875622e63c8f32a79b88600e9e49c','target':t,'helpers':{str(p.relative_to(WORK)):digest(p) for p in WORK.rglob('*.py')}},indent=2)+'\n')
     print('N261211 SHARED REFERENCE / 393-FIELD EXACT ABI DELTA PASS')
+def prepare_trace():
+    # n_261211 added exactly one comment, not a new access to SharedMemory.
+    header=UP/'firmware/common/message.hpp'
+    req(git(UP,'hash-object','firmware/common/message.hpp')=='8b5e605097b5745c96087b07b8725eecbf6e44e7','message.hpp pin')
+    origin=SDK/'p06e4c2_f6_f2/prepare_trace.py'
+    dest=WORK/'prepare_trace_n261211.py'
+    req(not dest.exists(),'trace migration already staged')
+    source=origin.read_text()
+    old="sdk=Path(__file__).resolve().parent"
+    req(source.count(old)==1,'trace source path anchor')
+    source=source.replace(old,"sdk=Path('neptun_hackrf_sdk/p06e4c2_f6_f2').resolve()")
+    anchor="assert headers=={'firmware/common/portapack_shared_memory.hpp'},headers"
+    req(source.count(anchor)==1,'trace header guard anchor')
+    replacement="""# Preserve the full raw grep inventory; exclude only the one pinned comment.
+comment="    // receiver noise for the app's encryption, kept up by the image at the start of bb_data"
+def audit_headers(lines):
+    hits=[line for line in lines if line.startswith('firmware/common/message.hpp:') and 'bb_data' in line]
+    assert len(hits)==1 and hits[0].split(':',2)[2]==comment,hits
+    remaining=[line for line in lines if line not in hits]
+    headers={line.split(':',1)[0] for line in remaining if 'bb_data' in line and line.split(':',1)[0].startswith(('firmware/baseband/','firmware/common/')) and Path(line.split(':',1)[0]).suffix in ('.h','.hpp','.hh','.hxx')}
+    assert headers=={'firmware/common/portapack_shared_memory.hpp'},headers
+lines=result.stdout.splitlines()
+audit_headers(lines)
+# Negative controls: an additional real access in message.hpp or any other
+# header must still fail. Original inventory and source pin remain mandatory.
+for bad in ('firmware/common/message.hpp:999: auto x = bb_data;', 'firmware/common/unexpected.hpp:1: auto x = bb_data;'):
+    try:audit_headers(lines+[bad])
+    except AssertionError:pass
+    else:raise AssertionError('trace scope negative accepted: '+bad)
+print('N261211 TRACE COMMENT CLASSIFICATION PASS; 2 negatives rejected')
+"""
+    source=source.replace(anchor,replacement)
+    compile(source,str(dest),'exec')
+    dest.write_text(source)
+    subprocess.run([sys.executable,str(dest)],check=True)
 def ipa_source():
     p=UP/'firmware/application/external/external.cmake'
     s=p.read_text()
@@ -143,4 +178,4 @@ def ipa_verify():
     print('IPA scope PASS: exact stock flags retained')
 if __name__=='__main__':
     req(not sys.flags.optimize,'Python optimization disabled')
-    {'prepare':prepare,'ipa-source':ipa_source,'ipa-verify':ipa_verify}[sys.argv[1]]()
+    {'prepare':prepare,'prepare-trace':prepare_trace,'ipa-source':ipa_source,'ipa-verify':ipa_verify}[sys.argv[1]]()

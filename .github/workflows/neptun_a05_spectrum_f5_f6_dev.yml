@@ -596,7 +596,7 @@ jobs:
       - name: Register external-only diagnostic M4
         run: python3 neptun_hackrf_sdk/p06e4c2/prepare_m4.py
       - name: Prepare target-local producer and inventory union users
-        run: python3 neptun_hackrf_sdk/p06e4c2_f6_f2/prepare_trace.py
+        run: python3 neptun_hackrf_sdk/a05_spectrum_f6/migrate_n261211.py prepare-trace
       - name: Install P07A spectrum components into isolated prepared target
         run: python3 migration_sdk/p07a/prepare.py
       - name: Install profile preview into P07A isolated M0 target
