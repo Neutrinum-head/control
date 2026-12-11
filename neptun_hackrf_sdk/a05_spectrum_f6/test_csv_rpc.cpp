@@ -49,6 +49,17 @@ int main(){
     assert(rpc(Abort));assert(!rpc(Meta));
  };
  check_trace();
+ // Max payload ends immediately before the RF result and is checksummed.
+ uint8_t guard[16];for(unsigned i=0;i<16;++i)guard[i]=mem[neptun_rx_result::offset+i]=uint8_t(0xa0+i);
+ q.seq=++seq;q.op=Feed;q.n=capacity;
+ for(unsigned i=0;i<capacity;++i)q.data[i]=uint8_t(i);
+ assert(write(mem,q,false)&&read(mem,rx,false)&&rx.n==capacity);
+ for(unsigned i=0;i<capacity;++i)assert(rx.data[i]==q.data[i]);
+ for(unsigned i=0;i<16;++i)assert(mem[neptun_rx_result::offset+i]==guard[i]);
+ mem[off+12+capacity-1]^=1;assert(!read(mem,rx,false));mem[off+12+capacity-1]^=1;
+ mem[off+1]=1;neptun_spectrum::put32(mem+off+check,digest(mem+off,q.n));assert(!read(mem,rx,false));mem[off+1]=version;
+ q.n=capacity+1;assert(!write(mem,q,false));q.n=0;
+ std::cout<<"F13 MAX CSV PAYLOAD / RF GUARD / VERSION PASS\n";
  c.start_khz=200000;c.stop_khz=600000;c.fft_shift=0;
  neptun_module::Grid g;assert(g.configure(200000000,600000000,7100000000LL,20000000,256,10000000));
  data.clear();neptun_export::StreamCapture s;assert(s.begin(sink,g,c));

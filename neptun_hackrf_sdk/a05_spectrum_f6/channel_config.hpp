@@ -102,6 +102,14 @@ __attribute__((noipa)) inline int32_t bin_offset(const Channel& c,unsigned k){
     return d<0?-hz:hz;
 }
 __attribute__((noipa)) inline int64_t bin_hz(const Channel& c,unsigned k){return center(c)+bin_offset(c,k);}
+// Grid frequencies are exact 1/2048 Hz. Preserve center-relative
+// half-away-from-zero rounding used by the calibrated bin_hz().
+inline int64_t rounded_peak_hz(const Channel& c,int64_t frequency){
+    const auto f=center(c);
+    const int64_t d=frequency-f*2048;
+    const auto rounded=int64_t((uint64_t(d<0?-d:d)+1024u)>>11);
+    return d<0?f-rounded:f+rounded;
+}
 inline int32_t bin_relative(const Channel& c,unsigned k){
     return int32_t((c.stop_khz-c.start_khz)*500u)+bin_offset(c,k);
 }

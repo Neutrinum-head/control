@@ -37,6 +37,11 @@ static_assert(sizeof(setup_labels)<=256);
 inline const char* setup_label(unsigned index){return setup_labels+setup_label_offsets[index<SetupCursor::count?index:0];}
 // CSV indices follow F7_0000.csv ... F7_9999.csv. No dependence on FAT order.
 constexpr unsigned csv_none=10000;
+// Adjacent index is the unique first candidate in circular order.
+inline unsigned csv_first_candidate(unsigned n,int direction,bool browsing){
+    if(!direction||!browsing)return n;
+    return direction<0?(n?n-1:9999u):(n==9999u?0u:n+1);
+}
 template<class C> unsigned csv_index(const C* p){
     if((p[0]|32)!='f'||p[1]!='7'||p[2]!='_')return csv_none;
     unsigned n=0;

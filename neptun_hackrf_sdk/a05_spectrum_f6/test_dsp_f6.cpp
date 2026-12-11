@@ -46,13 +46,13 @@ int main(){
     unsigned captures=0;
     auto sample=[&](unsigned i){assert(i<2048);const double phase=2*neptun_measure_core::pi*19.0*i/n;
        return neptun_dsp::Complex(0.25f*float(std::cos(phase)),0.25f*float(std::sin(phase)));};
-    assert(neptun_target::acquire(ws,work,power,bins,r,sample,transform,[&](){++captures;return true;}));
+    assert(neptun_target::acquire(ws,bins,r,sample,transform,[&](){++captures;return true;}));
     assert(captures==(n*a>2048?a-1:0));assert(bins[n/2+19]==68&&bins[n/2-19]==0);++checks;
-    if(n*a>2048){assert(!neptun_target::acquire(ws,work,power,bins,r,sample,transform,[](){return false;}));++checks;}
+    if(n*a>2048){assert(!neptun_target::acquire(ws,bins,r,sample,transform,[](){return false;}));++checks;}
  }
  // Confirm power averaging, not coherent averaging of different phases.
  Request r{0,3,2,0};bool phase=false;
- assert(neptun_target::acquire(ws,work,power,bins,r,[&](unsigned i){
+ assert(neptun_target::acquire(ws,bins,r,[&](unsigned i){
    const double x=2*neptun_measure_core::pi*19.0*i/2048;
    const float a=phase?-0.25f:0.25f;
    return neptun_dsp::Complex(a*float(std::cos(x)),a*float(std::sin(x)));
@@ -128,12 +128,12 @@ int main(){
          }
          assert(fft(reference,n));
          neptun_target::load_weighted(ws,0,n,[&](unsigned i){return input[i];});
-         std::copy(ws.work,ws.work+n,stock);
+         std::copy(ws.storage.general.work,ws.storage.general.work+n,stock);
          spec_an::dsp::fft(stock,ws.log2n,ws.sin_q);
          neptun_target::fft_qualified(ws);
          for(unsigned i=0;i<n;++i){
              const auto x=reference[i]*float(1.0/info.sum);
-             const Complex y(ws.work[i].re*ws.scale,ws.work[i].im*ws.scale);
+             const Complex y(ws.storage.general.work[i].re*ws.scale,ws.storage.general.work[i].im*ws.scale);
              const Complex old(stock[i].re*ws.scale,stock[i].im*ws.scale);
              paired_error=std::max(paired_error,double(std::abs(old-y)));
              assert(std::abs(int(neptun_dsp::quantize(std::norm(old)))-int(neptun_dsp::quantize(std::norm(y))))<=1);
@@ -153,7 +153,6 @@ int main(){
  for(unsigned shift=0;shift<4;++shift)for(unsigned avg:{1u,2u,4u,8u})for(unsigned win=0;win<3;++win){
      Request q{uint8_t(win),uint8_t(shift),uint8_t(avg),0};
      const unsigned n=size(q);
-     if(n==256&&win<2)continue;
      const bool separate=n*avg>2048;
      unsigned block=0,reads=0,arms=0,ends=0,finals=0,loads=0;bool pending=false;
      auto sample=[&](unsigned i){
@@ -167,23 +166,47 @@ int main(){
          if(more){pending=true;++arms;}
          return true;
      };
-     assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,retire,
+     assert(neptun_target::acquire(ws,bins,q,sample,transform,retire,
          neptun_target::NoPrefetch{},neptun_target::NoProgress{},arm,[&](){assert(!pending&&loads==avg&&ends==arms);++finals;return true;}));
      assert(!pending&&arms==(separate?avg-1:0)&&ends==arms&&finals==1);
      std::copy(bins,bins+n,copy);
      block=0;reads=0;
-     assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,[&](){++block;return true;}));
+     assert(neptun_target::acquire(ws,bins,q,sample,transform,[&](){++block;return true;}));
      assert(std::equal(bins,bins+n,copy));
      if(separate){
          block=0;reads=0;
-         assert(!neptun_target::acquire(ws,work,power,bins,q,sample,transform,[](){return true;},
+         assert(!neptun_target::acquire(ws,bins,q,sample,transform,[](){return true;},
              neptun_target::NoPrefetch{},neptun_target::NoProgress{},[](bool more){return !more;}));
          block=0;reads=0;
-         assert(!neptun_target::acquire(ws,work,power,bins,q,sample,transform,[](){return false;}));
+         assert(!neptun_target::acquire(ws,bins,q,sample,transform,[](){return false;}));
      }
      ++overlap_cases;
  }
+ assert(overlap_cases==48);
  std::printf("F7 FINITE AVG OVERLAP CONTRACT HOST PASS: %u configurations\n",overlap_cases);
+ unsigned f13_cases=0;
+ for(unsigned trial=0;trial<16;++trial)
+ for(unsigned avg:{1u,2u,4u,8u})for(unsigned win=0;win<2;++win){
+     const auto source=[&](unsigned i){return Complex(float(int((i*13+trial*17)%256)-128)/128.f,float(int((i*7+trial*31)%256)-128)/128.f);};
+     Request general{2,3,1,0};
+     assert(neptun_target::acquire(ws,bins,general,source,transform,[](){return true;}));
+     std::copy(bins,bins+2048,copy);
+     Request legacy{uint8_t(win),0,uint8_t(avg),0};
+     const unsigned base=2048-avg*256;
+     neptun_window::measure(work,power,avg,win!=0,[&](unsigned j,unsigned i){return source(base+j*256+i);},transform);
+     unsigned reads=0,transforms=0,releases=0;
+     assert(neptun_target::acquire(ws,bins,legacy,[&](unsigned i){assert(!releases);++reads;return source(i);},
+         [&](neptun_dsp::Block& b){++transforms;assert(transforms<avg||releases==1);transform(b);},[](){return true;},
+         neptun_target::NoPrefetch{},neptun_target::NoProgress{},neptun_target::NoAfterLoad{},
+         [&](){assert(reads==avg*256&&transforms==avg-1);++releases;return true;}));
+     assert(releases==1&&transforms==avg&&ws.legacy_active);
+     for(unsigned k=0;k<256;++k)assert(bins[k]==neptun_target::quantize_target(power[k]));
+     assert(neptun_target::acquire(ws,bins,general,source,transform,[](){return true;}));
+     assert(!ws.legacy_active&&std::equal(bins,bins+2048,copy));
+     ++f13_cases;
+ }
+ assert(f13_cases==128);
+ std::puts("F13 SHARED WORKSPACE / NATIVE FFT256 EXACT LEVELS / EARLY RELEASE PASS");
  // F8 opt-in and independently sequence-checked quiet evidence.
  for(unsigned shift=0;shift<4;++shift)for(unsigned avg:{1u,2u,4u,8u})for(unsigned win=0;win<3;++win){
      Request q{uint8_t(win),uint8_t(shift),uint8_t(avg),0,1,true,false,false,true},v{};
@@ -238,10 +261,10 @@ int main(){
      const unsigned count=stream_tail_samples(q),first=2048-count;
      assert(count==(size(q)*avg>2048?size(q):size(q)*avg));
      auto sample=[](unsigned i){return Complex(float(int(i%127)-63)/128.f,float(int(i%123)-61)/128.f);};
-     assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,[](){return true;}));
+     assert(neptun_target::acquire(ws,bins,q,sample,transform,[](){return true;}));
      std::copy(bins,bins+size(q),copy);
      unsigned lo=2048,hi=0;
-     assert(neptun_target::acquire(ws,work,power,bins,q,[&](unsigned i){assert(i>=first&&i<2048);lo=std::min(lo,i);hi=std::max(hi,i);return sample(i);},transform,[](){return true;}));
+     assert(neptun_target::acquire(ws,bins,q,[&](unsigned i){assert(i>=first&&i<2048);lo=std::min(lo,i);hi=std::max(hi,i);return sample(i);},transform,[](){return true;}));
      assert(lo==first&&hi==2047&&std::equal(bins,bins+size(q),copy));
  }
  for(uint8_t reason:{0u,1u,2u,3u,4u,5u,6u,8u}){
@@ -260,13 +283,13 @@ int main(){
          assert(processing&&i<2048);
          return Complex(float(int((i+pos*13)%127)-63)/128.f,float(int((i*3+pos)%123)-61)/128.f);
      };
-     assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,[&](){
+     assert(neptun_target::acquire(ws,bins,q,sample,transform,[&](){
          assert(armed&&processing);armed=false;processing=false;++pos;return true;
      },[&](unsigned j){assert(j==pos&&!armed&&!processing);armed=j+1<avg;processing=true;return true;}));
      assert(pos==avg-1&&!armed);
      std::copy(bins,bins+size(q),copy);
      pos=0;processing=true;
-     assert(neptun_target::acquire(ws,work,power,bins,q,sample,transform,[&](){++pos;return true;}));
+     assert(neptun_target::acquire(ws,bins,q,sample,transform,[&](){++pos;return true;}));
      assert(std::equal(bins,bins+size(q),copy));
  }
  assert(!pretune_settled(0,UINT32_MAX-1u)&&pretune_settled(1,UINT32_MAX-1u));

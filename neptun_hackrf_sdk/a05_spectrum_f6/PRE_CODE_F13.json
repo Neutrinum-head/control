@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "component": "F13 integrated exact DSP, shared workspace, peak/raster cache, transactional CSV",
+  "baseline": "a96a94f184a3b740883bf2798a58d9f881a2eb51",
+  "sdk_toolchain": "Mayhem5a2d755e436bfb364c1058334e7387ba322cc96a PRALINE, HackRF3088846ec851347982610c6255da45f237a17b83, existing GCC9.2.1 hard float. CI71 evidence 16552178815.",
+  "api_evidence": "CI71 actual M4 log10f calls __ieee754_log10f then returns result for positive finite normal p. Guarded quantizer domain (1e-8,1), identical FP32 expression. Existing FatFs, no SDK/loader changes. Exact new private CSV packet v2 payload144 fits 256..415, RF status starts416.",
+  "memory_lifecycle": "Explicit placement construction of disjoint active FFT work and power union members; trivially destructible. No heap allocation. Coefficients live outside union. CSV read stage overlays output scratch, never active during export; old saved trace committed only after complete validation and Abort acknowledgement. M0 view grows by bounded scratch delta plus peak cache; runtime heap watermark pending HW. No DMA ownership changes.",
+  "placement_review": "Pinned C linkage to actual newlib IEEE symbol; linked check requires direct core and absence of wrapper; all previous source, import, placement, ABI, stock firmware and combined reserve gates retained. Diagnostic reports actual link window only; mandatory adaptive gate untouched.",
+  "test_plan": "Retain all CI71 tests. Legacy exact 128 cases against unchanged measure oracle, all 48 overlap callbacks, 79964 span/FFT geometry cases, all bin rounding at RF edges, max CSV extent, corrupt/version negatives. Actual machine-code/stack/resource regression and HW acceptance required.",
+  "rollback": "Immutable CI71 commit a96a94f184a3b740883bf2798a58d9f881a2eb51 and corresponding n_261211 PPMA. No firmware/SDK/shared code changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/target_dsp.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/target_dsp.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/proc_neptun_memory.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/proc_neptun_memory.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_dsp_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_dsp_f6.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/setup_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/setup_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_wire.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_wire.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/f13_diagnostic.py",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "b09a172d3e3c1f9e94f27d7775c5ec3a1c04572987e70cb4a4790c4dff478734": "Explicit C linkage to verified pinned newlib hard-float IEEE log10f implementation; positive normal guard, original rounding and independent linked gate."
+  }
+}

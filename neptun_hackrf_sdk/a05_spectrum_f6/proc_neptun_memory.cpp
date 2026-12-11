@@ -27,8 +27,6 @@ static_assert(!CH_NO_IDLE_THREAD&&CH_DBG_THREADS_PROFILING,"idle profiling");
 static_assert(sizeof(systime_t)==4&&sizeof(SharedMemory)==6728&&sizeof(shared_memory.bb_data.data)==512,"pinned ABI");
 static_assert(8+sizeof(struct extctx)<=neptun_spectrum::offset,"panic overlap");
 volatile bool active=false;
-neptun_dsp::Block work{};
-neptun_dsp::Power power{};
 neptun_spectrum::Frame frame{};
 neptun_rx::Lifecycle physical_lifecycle{neptun_rx::Restart::Qualified};
 bool wire_owned=false;
@@ -40,7 +38,7 @@ neptun_csv_wire::Service csv_service{};
 // EventDispatcher owns both packets for the entire synchronous transaction.
 // No ISR or DMA callback accesses this workspace. Fixed BSS, not stack/heap.
 neptun_csv_wire::Packet csv_request_packet{},csv_response_packet{};
-static_assert(sizeof(neptun_csv_wire::Packet)==136,"bounded CSV packet workspace");
+static_assert(sizeof(neptun_csv_wire::Packet)==152,"bounded CSV packet workspace");
 }
 extern "C" void __real_update_performance_counters();
 extern "C" void __wrap_update_performance_counters(){
@@ -106,7 +104,7 @@ public:
         timing.capture=chTimeNow()-capture_start;
         if(result==neptun_rx::CaptureStatus::Complete){
             const auto before=chTimeNow();const auto first_capture=timing.capture;
-            if(!neptun_target::acquire(target_work,work,power,target_bins,r,[](unsigned n){
+            if(!neptun_target::acquire(target_work,target_bins,r,[](unsigned n){
                 const auto v=neptun_rx::samples[n];
                 return neptun_dsp::Complex{v.real()/128.0f,v.imag()/128.0f};
             },neptun_dsp::native_transform,[&](){

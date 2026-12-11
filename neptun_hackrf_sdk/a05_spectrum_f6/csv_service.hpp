@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace neptun_csv_wire {
-constexpr unsigned page_columns=24;
+constexpr unsigned page_columns=(capacity-2)/5;
+static_assert(page_columns==28,"F13 bounded page extent");
 inline bool valid_rate(uint32_t f){
     return f==20000000||f==10000000||f==5000000||f==2500000||f==1250000;
 }

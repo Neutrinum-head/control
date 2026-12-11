@@ -3,6 +3,8 @@
 #include "measurement_core.hpp"
 #include "windowed_spectrum_f6.hpp"
 #include "spec_an_dsp.hpp" // pinned Mayhem, no new library
+#include <new>
+#include <type_traits>
 namespace neptun_target {
 using namespace neptun_measure_core;
 // Fixed phase grid covers every supported FFT size (256..2048).
@@ -90,6 +92,22 @@ static constexpr uint8_t exponent_bounds[27][2]={
     {53,56},{56,59},{59,62},{62,65},{65,68},{68,71},{71,74},{74,77},{77,80}
 };
 static_assert(sizeof(float)==4,"binary32 target");
+// CI71 log10f returns this IEEE result for positive normal p.
+// Preserve original rounding, omit its unused domain-error wrapper.
+#if defined(BASEBAND_neptun_memory)
+#if !defined(__ARM_PCS_VFP) || !defined(__NEWLIB__)
+#error F13 requires pinned hard-float newlib
+#endif
+extern "C" float __ieee754_log10f(float);
+#endif
+inline uint8_t quantize_boundary(float p){
+#if defined(BASEBAND_neptun_memory)
+    const float q=80.0f+10.0f*__ieee754_log10f(p);
+    return q>0.0f?static_cast<uint8_t>(q+0.5f):0u;
+#else
+    return neptun_dsp::quantize(p);
+#endif
+}
 inline uint8_t quantize_target(float p){
     if(!(p>1e-8f))return 0;
     if(p>=1.0f)return 80;
@@ -105,7 +123,7 @@ inline uint8_t quantize_target(float p){
     // roundoff; use original rounding for all values within it.
     if((lo&&p<=level_threshold[lo-1]*1.001f)||
        (lo<80&&p>=level_threshold[lo]*0.999f))
-        return neptun_dsp::quantize(p);
+        return quantize_boundary(p);
     return uint8_t(lo);
 }
 // Reuse Mayhem's actual FFT (radix-4 first pass, quarter-wave table,
@@ -113,12 +131,25 @@ inline uint8_t quantize_target(float p){
 // 128 normalization, fftshift, linear power average and quantizer.
 static_assert(spec_an::kMaxFft==max_fft,"pinned stock FFT extent");
 struct Workspace {
-    spec_an::dsp::CFloat work[max_fft];
-    float power[max_fft];float weights[max_fft];
+    struct General {spec_an::dsp::CFloat work[max_fft];float power[max_fft];};
+    struct Legacy {neptun_dsp::Block work;neptun_dsp::Power power;};
+    static_assert(std::is_trivially_destructible<General>::value&&std::is_trivially_destructible<Legacy>::value,"workspace lifetime");
+    union Storage {
+        General general;
+        Legacy legacy;
+        constexpr Storage():general{}{}
+    } storage{};
+    float weights[max_fft];
     float sin_q[max_fft/4+1];
     unsigned cached_n{0},cached_window{0},log2n{0};
     float scale{0};
+    bool legacy_active{false};
+    Legacy& prepare_legacy(){
+        if(!legacy_active){::new(static_cast<void*>(&storage.legacy)) Legacy;legacy_active=true;}
+        return storage.legacy;
+    }
     void prepare(unsigned n,unsigned w){
+        if(legacy_active){::new(static_cast<void*>(&storage.general)) General;legacy_active=false;}
         if(cached_n==n&&cached_window==w)return;
         if(!cached_n)spec_an::dsp::init_sin_table(sin_q);
         log2n=8;while((1u<<log2n)<n)++log2n;
@@ -128,7 +159,8 @@ struct Workspace {
         cached_n=n;cached_window=w;
     }
 };
-static_assert(sizeof(Workspace)==34836,"F7 bounded workspace");
+static_assert(sizeof(Workspace)<=34840,"F13 bounded shared workspace");
+static_assert(sizeof(Workspace::Legacy)==3072,"legacy workspace extent");
 template<class Sample>
 __attribute__((noinline)) inline void load_weighted(Workspace& ws,unsigned first,unsigned n,Sample sample){
     // Read each IQ once, directly into the bit-reversed FFT workspace.
@@ -136,7 +168,7 @@ __attribute__((noinline)) inline void load_weighted(Workspace& ws,unsigned first
     for(unsigned i=0;i<n;++i){
         const auto v=sample(first+i);
         const float w=ws.weights[i];
-        ws.work[spec_an::dsp::bit_reverse(i,ws.log2n)]={v.real()*w,v.imag()*w};
+        ws.storage.general.work[spec_an::dsp::bit_reverse(i,ws.log2n)]={v.real()*w,v.imag()*w};
     }
 }
 // Pair adjacent stock DIT stages, retaining intermediate complex
@@ -148,7 +180,7 @@ inline FftValue fft_rot(FftValue v,float c,float s){
 inline FftValue fft_add(FftValue a,FftValue b){return {a.re+b.re,a.im+b.im};}
 inline FftValue fft_sub(FftValue a,FftValue b){return {a.re-b.re,a.im-b.im};}
 __attribute__((noinline)) inline void fft_qualified(Workspace& ws){
-    auto* const x=ws.work;const auto* const tab=ws.sin_q;
+    auto* const x=ws.storage.general.work;const auto* const tab=ws.sin_q;
     const unsigned n=1u<<ws.log2n;
     for(unsigned i=0;i<n;i+=4)spec_an::dsp::fft(x+i,2,tab);
     unsigned m=4;
@@ -181,24 +213,42 @@ __attribute__((noinline)) inline void fft_qualified(Workspace& ws){
         }
     }
 }
+inline void power_bin(float* power,uint8_t* out,unsigned k,unsigned j,unsigned blocks,float inv_blocks,float re,float im){
+    const float p=re*re+im*im;
+    const float sum=j?power[k]+p:p;
+    if(j+1==blocks)out[k]=quantize_target(sum*inv_blocks);
+    else power[k]=sum;
+}
 struct NoPrefetch {bool operator()(unsigned)const{return true;}};
 struct NoProgress {void operator()()const{}};
 struct NoAfterLoad {bool operator()(bool)const{return true;}};
 struct NoFinalLoad {bool operator()()const{return true;}};
 template<class Sample,class Native,class Recapture,class Before=NoPrefetch,class Progress=NoProgress,class AfterLoad=NoAfterLoad,class FinalLoad=NoFinalLoad>
-bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_power,
-             uint8_t (&out)[max_fft],const neptun_config_wire::Request& r,
+bool acquire(Workspace& ws,uint8_t (&out)[max_fft],const neptun_config_wire::Request& r,
              Sample sample,Native native,Recapture recapture,Before before={},Progress progress={},AfterLoad after_load={},FinalLoad final_load={}){
     if(!neptun_config_wire::valid(r)||r.page)return false;
     const unsigned n=neptun_config_wire::size(r);
     const bool separate=n*r.blocks>2048u;
     const unsigned base=separate?2048u-n:2048u-n*r.blocks;
     if(n==256&&r.window<2){
-        neptun_window::measure(legacy,legacy_power,r.blocks,r.window!=0,
-            [&](unsigned j,unsigned i){return sample(base+j*256u+i);},
-            [&](neptun_dsp::Block& b){progress();native(b);progress();});
-        if(!final_load())return false;
-        for(unsigned i=0;i<256;++i){if(!(i&31u))progress();out[i]=quantize_target(legacy_power[i]);}
+        auto& legacy=ws.prepare_legacy();
+        const float inv_blocks=1.0f/float(r.blocks);
+        for(unsigned j=0;j<r.blocks;++j){
+            if(!before(j))return false;
+            for(unsigned i=0;i<256;++i){
+                const auto v=sample(base+j*256u+i);
+                legacy.work[spec_an::dsp::bit_reverse(i,8)]=r.window?v*neptun_window::coefficient(i):v;
+            }
+            if(!after_load(false))return false;
+            // No further IQ reads after the final load. Keep owner quiet proof.
+            if(j+1==r.blocks&&!final_load())return false;
+            progress();native(legacy.work);progress();
+            for(unsigned k=0;k<256;++k){
+                if(!(k&31u))progress();
+                const auto& v=legacy.work[(k+128u)&255u];
+                power_bin(legacy.power.data(),out,k,j,r.blocks,inv_blocks,v.real()*(1.0f/256.0f),v.imag()*(1.0f/256.0f));
+            }
+        }
         return true;
     }
     ws.prepare(n,r.window);
@@ -218,12 +268,9 @@ bool acquire(Workspace& ws,neptun_dsp::Block& legacy,neptun_dsp::Power& legacy_p
         // order (scale each component before squaring) and exact FFT shift.
         for(unsigned k=0;k<n;++k){
             if(!(k&63u))progress();
-            const auto& v=ws.work[(k+n/2)&mask];
+            const auto& v=ws.storage.general.work[(k+n/2)&mask];
             const float re=v.re*scale,im=v.im*scale;
-            const float p=re*re+im*im;
-            const float sum=j?ws.power[k]+p:p;
-            if(j+1==r.blocks)out[k]=quantize_target(sum*inv_blocks);
-            else ws.power[k]=sum;
+            power_bin(ws.storage.general.power,out,k,j,r.blocks,inv_blocks,re,im);
         }
     }
     return true;

@@ -166,6 +166,31 @@ int main(){
         assert(neptun_mk::dense_span(span,fs,sh)==(uint64_t(span)*1000*n>=uint64_t(fs)*205));
         ++zoom_cases;
     }
+    unsigned peak_geometry=0;
+    for(unsigned span=10;span<=20000;++span)for(unsigned sh=0;sh<4;++sh){
+        neptun_config::Channel c;c.start_khz=100000;c.stop_khz=c.start_khz+span;c.fft_shift=sh;
+        const auto n=neptun_config::fft_size(c),fs=neptun_config::sample_rate(c);
+        neptun_module::Grid grid;neptun_module::Tile tile{};
+        assert(neptun_config::configure_grid(grid,c.start_khz,c.stop_khz,fs,n,neptun_config::sweep_width(c,false),0));
+        assert(grid.count()==1&&grid.tile(0,tile)&&tile.first<tile.end);
+        for(unsigned k:{tile.first,tile.end-1}){
+            assert(neptun_config::bin_included(c,k));
+            assert(neptun_config::rounded_peak_hz(c,grid.bin(tile,k))==neptun_config::bin_hz(c,k));
+        }
+        if(tile.first)assert(!neptun_config::bin_included(c,tile.first-1));
+        if(tile.end<n)assert(!neptun_config::bin_included(c,tile.end));
+        ++peak_geometry;
+    }
+    assert(peak_geometry==79964);
+    for(unsigned span:{10u,626u,1251u,2501u,5001u,20000u})
+    for(unsigned sh=0;sh<4;++sh)for(unsigned lo:{0u,100000u,7100000u-span}){
+        neptun_config::Channel c;c.start_khz=lo;c.stop_khz=lo+span;c.fft_shift=sh;
+        const auto n=neptun_config::fft_size(c),fs=neptun_config::sample_rate(c);
+        neptun_module::Grid grid;neptun_module::Tile tile{};
+        assert(neptun_config::configure_grid(grid,lo,lo+span,fs,n,neptun_config::sweep_width(c,false),0)&&grid.tile(0,tile));
+        for(unsigned k=0;k<n;++k)assert(neptun_config::rounded_peak_hz(c,grid.bin(tile,k))==neptun_config::bin_hz(c,k));
+    }
+    std::cout<<"F13 EXACT PEAK GEOMETRY PASS "<<peak_geometry<<" span/FFT cases\n";
     assert(zoom_cases==7392);
     std::cout<<"F11C EXACT NATIVE ZOOM PASS "<<zoom_cases<<" cases "<<zoom_bins<<" included bins\n";
     // Generic odd-width / clipped edges, plus exact stock geometry. The

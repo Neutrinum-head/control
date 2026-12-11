@@ -62,6 +62,8 @@ int main(){
              for(auto f:files)c.add(f);
              c.add(csv_none);
              assert(c.result()==expect);
+             const unsigned direct=csv_first_candidate(anchor,direction,!include);
+             for(auto f:files)if(f==direct)assert(direct==expect);
          }
      }
  }
