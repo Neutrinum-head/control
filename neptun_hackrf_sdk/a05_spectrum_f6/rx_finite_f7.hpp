@@ -59,15 +59,16 @@ static CaptureStatus gate_fault() {
     return CaptureStatus::OwnershipFault;
 }
 
-// The pinned DMA ISR holds the ISR system lock. Gate the source immediately
-// at TC/error; only the EventDispatcher owner retires DMA and checks quiet.
-static void tc_handler() { sgpio.streaming_disable(); asm volatile("dsb" ::: "memory"); complete_irq = true; }
-static void err_handler() { sgpio.streaming_disable(); asm volatile("dsb" ::: "memory"); error_irq = true; }
-
 static inline bool dma_inactive() {
     return (LPC_GPDMA->CH[portapack::sgpio_gpdma_channel_number].CONFIG &
             enable_active_mask) == 0;
 }
+
+// F11b: the finite LLI ends automatically. Keep the normal ISR fast gate
+// when E/A are clear; otherwise leave SGPIO clocks/requests intact for
+// the serialized owner to HALT and drain. No buffer is released by ISR.
+static void tc_handler() { if (dma_inactive()) sgpio.streaming_disable(); asm volatile("dsb" ::: "memory"); complete_irq = true; }
+static void err_handler() { if (dma_inactive()) sgpio.streaming_disable(); asm volatile("dsb" ::: "memory"); error_irq = true; }
 
 static CaptureStatus capture_begin() {
     if (capture_pending_flag || ownership_fault || !dma_inactive()) {
@@ -129,10 +130,8 @@ static CaptureStatus capture_end() {
         chThdSleepMilliseconds(1);
 
     chSysLock();
-    sgpio.streaming_disable();
-    // Stop requests first. DDI0196G: HALT, wait for ACTIVE/FIFO empty,
-    // only then clear E. Disabling an active channel is not a drain.
-    LPC_SGPIO->CTRL_ENABLE = 0;
+    // F11b: HALT rejects additional source requests. Do not stop the
+    // externally clocked SGPIO slices while DMA may still be draining.
     auto& dma_config = LPC_GPDMA->CH[portapack::sgpio_gpdma_channel_number].CONFIG;
     if (dma_config & 1u) dma_config |= 1u << 18;
     asm volatile("dsb" ::: "memory");
@@ -144,6 +143,11 @@ static CaptureStatus capture_end() {
 
     chSysLock();
     if ((dma_config & enable_active_mask) == 1u) channel.disable();
+    asm volatile("dsb" ::: "memory");
+    // Close the source after drain/disable; on a drain timeout this
+    // quarantines the source, but E/A still fails the quiet proof below.
+    sgpio.streaming_disable();
+    LPC_SGPIO->CTRL_ENABLE = 0;
     asm volatile("dsb" ::: "memory");
     const bool failed = error_irq || (LPC_GPDMA->INTERRSTAT & channel_mask);
     const bool done = complete_irq;

@@ -933,6 +933,22 @@ jobs:
           assert 'capture_pending_flag' in rx and 'reinterpret_cast<uint32_t>(samples), 0, control' in rx
           assert 'const bool quiet = dma_inactive() && LPC_SGPIO->CTRL_ENABLE == 0 && disable_asserted();' in rx
           assert 'if (!quiet || ownership_fault)' in rx and 'if (failed) return CaptureStatus::DmaError;' in rx and 'if (!done) return CaptureStatus::NoData;' in rx
+          # F11b: no SGPIO clock stop before the bounded HALT/drain/disable attempt.
+          def f11b_retire_order(source):
+              b=source.split("static CaptureStatus capture_end() {",1)[1].split("static bool quiet_after_capture()",1)[0]
+              seq=["if (dma_config & 1u) dma_config |= 1u << 18;",
+                   "while ((dma_config & (1u << 17))",
+                   "if ((dma_config & enable_active_mask) == 1u) channel.disable();",
+                   "sgpio.streaming_disable();",
+                   "LPC_SGPIO->CTRL_ENABLE = 0;",
+                   "const bool quiet = dma_inactive() && LPC_SGPIO->CTRL_ENABLE == 0 && disable_asserted();",
+                   "if (!quiet || ownership_fault)"]
+              return all(b.count(s)==1 for s in seq) and [b.index(s) for s in seq]==sorted(b.index(s) for s in seq) and all(
+                  ("static void "+isr+"() { if (dma_inactive()) sgpio.streaming_disable();") in source for isr in ("tc_handler","err_handler"))
+          assert f11b_retire_order(rx), "F11b physical retirement order"
+          assert not f11b_retire_order(rx.replace("if (dma_inactive()) sgpio.streaming_disable();","sgpio.streaming_disable();",1))
+          assert not f11b_retire_order(rx.replace("    LPC_SGPIO->CTRL_ENABLE = 0;","",1).replace("    if (dma_config & 1u)","    LPC_SGPIO->CTRL_ENABLE = 0;\n    if (dma_config & 1u)",1))
+          print("F11B HALT DRAIN GATE SOURCE ORDER PASS")
           assert 'neptun_rx::capture_pending()' in p and 'neptun_rx::capture_end()' in p and 'neptun_rx::capture_begin()' in p
           assert 'neptun_rx::ring::' not in p and 'neptun_rx4ring' not in symbols
           assert "neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true};" in m
