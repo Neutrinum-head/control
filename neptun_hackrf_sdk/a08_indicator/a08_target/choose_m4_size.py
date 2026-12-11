@@ -2,7 +2,7 @@
 """NIN1-only SDK object-library optimization; preserve every other target."""
 import hashlib,json,os,re,shlex,struct,subprocess,sys
 from pathlib import Path
-sys.path.insert(0,"/sdk/p06e4a")
+sys.path.insert(0,"/validator_sdk/p06e4a")
 import validate_m4_baseline as m4
 root=Path("/havoc")
 ev=Path("/evidence")

@@ -197,7 +197,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: portapack-mayhem/mayhem-firmware
-          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          ref: 5a2d755e436bfb364c1058334e7387ba322cc96a
           submodules: recursive
           fetch-depth: 0
           persist-credentials: false
@@ -205,7 +205,8 @@ jobs:
       - name: Exact SDK configure and native component compile
         run: |
           set -euo pipefail
-          test "$(git -C mayhem rev-parse HEAD)" = 834076356ef40c1cd5160a920ce6d912e83db427
+          test "$(git -C mayhem rev-parse HEAD)" = 5a2d755e436bfb364c1058334e7387ba322cc96a
+          test "$(git -C mayhem/hackrf rev-parse HEAD)" = 3088846ec851347982610c6255da45f237a17b83
           test -z "$(git -C mayhem status --porcelain)"
           git -C mayhem submodule status --recursive
           if git -C mayhem submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
@@ -222,23 +223,25 @@ jobs:
           echo "fd513fbecf0ca86b4e3d479d69608474f66a89e996038d536ac1e49aaf0fc6c5  /tmp/a08-core-pin/core_audio/audio_samples.hpp" | sha256sum -c
           sha256sum /tmp/a08-core-pin/core_audio/*
           mkdir -p evidence
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/compile_native.py'
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/compile_native.py'
           git -C mayhem diff --exit-code
           echo NATIVE_COMPONENT_COMPILE_ONLY_NO_PPMA
-      - name: Obtain verified P01 evidence
+      - name: Reuse verified HUNTER n_261211 stock reference
         uses: actions/download-artifact@v4
         with:
-          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
-          run-id: 46186100682
+          name: NEPTUN_SDK_n_261211_PRALINE_REFERENCE
+          run-id: 48821879707
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: reference
-      - name: Obtain qualified E4B-F2 ABI evidence
+      - name: Obtain immutable legacy ABI for migration delta
         uses: actions/download-artifact@v4
         with:
           name: NEPTUN_P06E4BF2_ABI_EVIDENCE
           run-id: 46450940370
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: abi_reference
+          path: abi_reference_old
+      - name: Bind verified n_261211 reference and preserve qualification helpers
+        run: python3 neptun_hackrf_sdk/a08_indicator/a08_target/migrate_n261211.py
       - name: Obtain F1 section baseline
         uses: actions/download-artifact@v4
         with:
@@ -258,12 +261,12 @@ jobs:
           set -euo pipefail
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_root.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_m4.py
-          docker run --rm --network none -e VERSION_STRING=n_261104 -e NEPTUN_M0_SIZE_SWEEP=1 -e NEPTUN_A09_FOCUSED=1 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
+          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_M0_SIZE_SWEEP=1 -e NEPTUN_A09_FOCUSED=1 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
       - name: PRO P0 independent NIN1 link and physical budget evidence
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261104 -e NEPTUN_A09_FOCUSED=1 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/choose_m4_size.py'
+          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_A09_FOCUSED=1 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/migration_sdk":/validator_sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/choose_m4_size.py'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
           python3 - <<'PY'
           import hashlib, json
@@ -307,7 +310,7 @@ jobs:
       - name: Select actual bounded M0 link footprint
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
           python3 - <<'PY'
           import json
@@ -406,7 +409,7 @@ jobs:
               modified=True
               ld.write_text(changed)
               assert ld.read_text()==changed
-              cmd=["docker","run","--rm","--network","none","-e","VERSION_STRING=n_261104",
+              cmd=["docker","run","--rm","--network","none","-e","VERSION_STRING=n_261211",
                    "-v",str(root.resolve())+":/havoc",
                    "-v",str(pathlib.Path("neptun_hackrf_sdk").resolve())+":/sdk:ro",
                    "-v","/tmp/a08-core-pin:/core_pin:ro","--entrypoint","/bin/sh",
@@ -420,7 +423,7 @@ jobs:
                   print((ev/"pro_p1_link.log").read_text(errors="replace")[-12000:],flush=True)
                   raise RuntimeError("extended link failed")
               assert ld.read_text()==changed,"linker regenerated or changed"
-              sys.path.insert(0,"neptun_hackrf_sdk/p04")
+              sys.path.insert(0,"migration_sdk/p04")
               import audit_veneer as arm
               import validate_m0 as m0
               ref=pathlib.Path("reference/mayhem/build/firmware/application/application.elf")
@@ -534,7 +537,7 @@ jobs:
           p=json.loads((ev/"pro_p3_static.json").read_text())
           q=json.loads((ev/"pro_p1_extended_link.json").read_text())
           assert p["status"]=="PRO_P3_STATIC_PASS" and q["status"]=="PRO_P3_STATIC_PASS" and q["linker_restore"]=="PASS"
-          cmd=["docker","run","--rm","--network","none","-e","VERSION_STRING=n_261104",
+          cmd=["docker","run","--rm","--network","none","-e","VERSION_STRING=n_261211",
                "-v",str(pathlib.Path("mayhem").resolve())+":/havoc",
                "-v",str(pathlib.Path("neptun_hackrf_sdk").resolve())+":/sdk:ro",
                "-v","/tmp/a08-core-pin:/core_pin:ro","--entrypoint","/bin/sh",
@@ -557,6 +560,9 @@ jobs:
           p["candidate_bytes"]=len(blob)
           p["hardware_audit_allowed"]=False
           p["stock_link_negative"]="PASS"
+          target=json.loads(pathlib.Path("reference/TARGET.json").read_text())
+          target.update(role=__import__("os").environ["NEPTUN_BUILD_ROLE"],candidate_sha256=digest,candidate_bytes=len(blob),candidate_commit=__import__("subprocess").check_output(["git","rev-parse","HEAD"],text=True).strip(),hardware_audit_allowed=False)
+          (out/"TARGET.json").write_text(json.dumps(target,indent=2)+"\n")
           (out/"PRO_STATIC_REPORT.json").write_text(json.dumps(p,indent=2)+"\n")
           (out/"READ_ME.txt").write_text("NEPTUN INDICATOR PRO A09 INTERNAL QUALIFICATION — PPMA NOT INCLUDED\nPRALINE n_261104 only. NOT HARDWARE QUALIFIED. NOT a release.\nNo physical RX, audio, lifecycle or alternative-image ownership qualification.\nFunctional completeness and device compatibility beyond the pinned build remain unverified.\n")
           print("PRO_STATIC_CANDIDATE_PASS",len(blob),digest)
@@ -565,14 +571,14 @@ jobs:
         if: steps.pro_link.outputs.qualified == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_A09_STATIC_EVIDENCE_${{ matrix.role }}
+          name: NEPTUN_A09_n_261211_STATIC_EVIDENCE_${{ matrix.role }}
           path: pro_static_candidate/
           if-no-files-found: error
       - name: Full link of PRELINK-qualified internal M0 root
         if: steps.pro_link.outputs.qualified != 'true'
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
       - name: Preserve M0 linker map including failed link
@@ -634,14 +640,14 @@ jobs:
           # Diagnostic only; the original mandatory P04/P05 acceptance gates below remain unchanged.
       - name: P05 stock firmware gate
         if: steps.pro_link.outputs.qualified != 'true'
-        run: python3 neptun_hackrf_sdk/p05/firmware_qa.py A08_root_firmware_qa.json
+        run: python3 migration_sdk/p05/firmware_qa.py A08_root_firmware_qa.json
       - name: Reproduce qualified common ABI and actual candidate TU ABI
         if: steps.pro_link.outputs.qualified != 'true'
         run: |
           set -euo pipefail
           mkdir -p evidence/abi_common evidence/abi_candidate
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence/abi_common":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/a08_indicator/a08_target/common_abi.py'
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro -v "$PWD/evidence/abi_candidate":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/a08_indicator/a08_target/candidate_abi.py'
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/migration_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence/abi_common":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/a08_indicator/a08_target/common_abi.py'
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/migration_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro -v "$PWD/evidence/abi_candidate":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/a08_indicator/a08_target/candidate_abi.py'
       - name: Combined P04 main/import/regression and independent PPMA gate
         if: steps.pro_link.outputs.qualified != 'true'
         run: |
@@ -667,13 +673,17 @@ jobs:
           out = Path("hardware_audit")
           out.mkdir()
           name = "n-RF-CAL.static.ppma" if role=="rf_cal" else "n-INDICATOR.static.ppma"
+          assert __import__("struct").unpack_from("<II",blob,8)==(3,0xf30eccf7)
           (out/name).write_bytes(blob)
+          target=json.loads(Path("reference/TARGET.json").read_text())
+          target.update(role=role,candidate_sha256=digest,candidate_bytes=len(blob),candidate_commit=__import__("subprocess").check_output(["git","rev-parse","HEAD"],text=True).strip(),hardware_audit_allowed=False)
+          (out/"TARGET.json").write_text(json.dumps(target,indent=2)+"\n")
           (out/"SHA256SUMS.txt").write_text(digest+"  "+name+"\n")
           shutil.copyfile("evidence/A08_combined_report.json", out/"A08_combined_report.json")
           (out/"READ_ME.txt").write_text(
             "NEPTUN SEPARATE ROLE STATIC DEVELOPMENT CANDIDATE: "+role+"\n"
             "NOT FOR HARDWARE AUDIT; no release.\n"
-            "Mayhem PRALINE n_261104 only; stock static qualification.\n"
+            "Mayhem PRALINE n_261211 only; stock static qualification.\n"
             "RF-CAL requires a genuinely measured RF response plan and confirmed 50 ohm termination.\n"
             "INDICATOR still requires the shared calibration consumer and remaining AUTO/GUARD/AR integration.\n"
             "Both roles must be launched independently from the stock menu; never overlay a live app.\n")
@@ -683,12 +693,12 @@ jobs:
         if: steps.pro_link.outputs.qualified != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_ROLE_STATIC_NOT_FOR_HW_${{ matrix.role }}
+          name: NEPTUN_ROLE_n_261211_STATIC_NOT_FOR_HW_${{ matrix.role }}
           path: hardware_audit/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a08-native-component-evidence-${{ matrix.role }}
+          name: a08-n261211-native-component-evidence-${{ matrix.role }}
           path: evidence/
           if-no-files-found: ignore

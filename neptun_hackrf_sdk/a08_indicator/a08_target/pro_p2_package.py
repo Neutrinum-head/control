@@ -6,7 +6,10 @@ The stock 32 KiB validators and release paths remain unmodified.
 import argparse, hashlib, json, pathlib, re, shutil, struct, subprocess, sys, tempfile
 
 SDK=pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(SDK/"p06e4c1"))
+# The portable geometry selftest may use the original modules. Native
+# qualification must use the verified target-specific validator staging.
+VALIDATORS=pathlib.Path("migration_sdk") if pathlib.Path("migration_sdk").is_dir() else SDK
+sys.path.insert(0,str(VALIDATORS/"p06e4c1"))
 import validate_combined as c
 m0,m4,arm=c.m0,c.m4,c.arm
 require=c.require
@@ -93,7 +96,7 @@ def check_package(blob,expected,image,limit):
     require(m0.sum32(blob)==0,"checksum")
     base,entry,header,version=struct.unpack_from("<4I",blob)
     off=struct.unpack_from("<I",blob,80)[0]
-    require(header==3 and version==0x1021a7a0,"PPMA version")
+    require(header==3 and version==0xf30eccf7,"PPMA version")
     require(blob[76:80]==TAG,"M4 tag")
     require(84<=off<=limit and off%4==0 and off<len(blob)-4,"M4 offset")
     require(len(image)>=8 and len(image)%4==0 and blob[off:-4]==image,"M4 payload")
@@ -156,7 +159,7 @@ def selftest():
     off=36*1024
     base=BASE+len(image)
     blob=bytearray(off+len(image)+4)
-    struct.pack_into("<4I",blob,0,base,base+85,3,0x1021a7a0)
+    struct.pack_into("<4I",blob,0,base,base+85,3,0xf30eccf7)
     blob[76:80]=TAG
     struct.pack_into("<I",blob,80,off)
     blob=fixed_checksum(blob)
@@ -191,7 +194,7 @@ def selftest():
     # An exactly filled physical budget may pass; a one-word larger image must fail.
     edge_limit=region_limit(len(image))
     edge=bytearray(edge_limit+len(image)+4)
-    struct.pack_into("<4I",edge,0,base,base+85,3,0x1021a7a0)
+    struct.pack_into("<4I",edge,0,base,base+85,3,0xf30eccf7)
     edge[76:80]=TAG
     struct.pack_into("<I",edge,80,edge_limit)
     edge=fixed_checksum(edge)
@@ -212,6 +215,7 @@ def selftest():
 
 def run(limit):
     require(not sys.flags.optimize,"Python optimization forbidden")
+    require(VALIDATORS==pathlib.Path("migration_sdk"),"n_261211 verified validators required")
     root=pathlib.Path("mayhem").resolve()
     ev=pathlib.Path("evidence")
     appdir=root/"build/firmware/application"

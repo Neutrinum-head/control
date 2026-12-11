@@ -85,8 +85,8 @@ def main():
         (a.OUT/"common_command_scope.json").write_text(json.dumps({
             "stock":stock,"private":private,"private_equal":bool(private)},indent=2)+"\n")
         return stock_values
-    # Original 387-field validation, negative fixtures and report are
-    # executed unchanged. Only unambiguous input selection is adapted.
+    # SDK-specific 393-field validation retains all 12 negative
+    # fixtures. Only unambiguous input selection is adapted.
     a.compile_one=probe
     try:a.main()
     finally:a.compile_one=original

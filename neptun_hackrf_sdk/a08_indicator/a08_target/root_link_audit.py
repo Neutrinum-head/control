@@ -5,7 +5,7 @@ from pathlib import Path
 sdk=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(sdk/"p06e4c2_f3"))
 import section_audit as sa
-sys.path.insert(0,str(sdk/"p06e4c2_f1"))
+sys.path.insert(0,str(Path("migration_sdk/p06e4c2_f1").resolve()))
 import prebuild_import_audit as ia
 root=Path("mayhem")
 ev=Path("evidence")

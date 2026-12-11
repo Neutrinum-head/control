@@ -10,11 +10,14 @@ prefix="#define NEPTUN_RF_CAL_ROLE 1\n" if role=="rf_cal" else ""
 Path("evidence/build_role.json").write_text(json.dumps({"role":role,"separate_sdk_checkout":True,"shared_tag":"NIN1","release_allowed":False},indent=2)+"\n")
 print("NEPTUN_SEPARATE_PPMA_ROLE",role)
 ref=Path("reference/mayhem/build/firmware/application/application.elf")
-assert hashlib.sha256(ref.read_bytes()).hexdigest()=="240e6a878373fa6b747864a62db08d1ea1e4ea0b89260faa9af25987ea4eeeab"
+assert hashlib.sha256(ref.read_bytes()).hexdigest()=="504df8b8fe0fa18d6144abc65b177ca1af34e1b7797359b942e40bff3d2a3f98"
 def git(*args):
     return subprocess.check_output(["git","-C",str(root),*args],text=True)
-assert git("rev-parse","HEAD").strip()=="834076356ef40c1cd5160a920ce6d912e83db427"
+assert git("rev-parse","HEAD").strip()=="5a2d755e436bfb364c1058334e7387ba322cc96a"
 assert not git("status","--porcelain").strip()
+assert subprocess.check_output(["git","-C",str(root/"hackrf"),"rev-parse","HEAD"],text=True).strip()=="3088846ec851347982610c6255da45f237a17b83"
+target=json.loads(Path("reference/TARGET.json").read_text())
+assert target["commit"]=="5a2d755e436bfb364c1058334e7387ba322cc96a" and target["version_md5"]=="0xf30eccf7"
 ext=root/"firmware/application/external"
 d=ext/"neptun_indicator"
 d.mkdir()

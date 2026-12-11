@@ -9,7 +9,7 @@ root=pathlib.Path("mayhem")
 appdir=root/"build/firmware/application"
 elf=appdir/"application.elf"
 def docker(script,extra=()):
-    cmd=["docker","run","--rm","--network","none","-e","VERSION_STRING=n_261104",
+    cmd=["docker","run","--rm","--network","none","-e","VERSION_STRING=n_261211",
          "-v",str(root.resolve())+":/havoc",*extra,
          "--entrypoint","/bin/sh","neptun-toolchain:infra01","-ec",script]
     return subprocess.run(cmd,check=True)
@@ -26,7 +26,7 @@ def run(limit):
     # Pro exporter has already been independently checked. Restore exact SDK.
     exporter=root/"firmware/tools/export_external_apps.py"
     original=exporter.read_bytes()
-    anchor=b"for external_image_prefix in sys.argv[5:]:\n"
+    anchor=b"for external_image_prefix in args[4:]:\n"
     req(original.count(anchor)==1,"pinned stock exporter loop")
     changed=original.replace(anchor,anchor+b'\tif external_image_prefix == "neptun_indicator":\n\t\tcontinue\n')
     ld=appdir/"external/external.ld"
@@ -43,17 +43,17 @@ def run(limit):
     req(ld.read_bytes()==linker,"extended linker regenerated")
     req(p2.sha(elf.read_bytes())==elf_hash,"firmware rebuilt different application ELF")
     req(not (appdir/"neptun_indicator.ppma").exists(),"stock exporter produced candidate")
-    subprocess.run([sys.executable,"neptun_hackrf_sdk/p05/firmware_qa.py","A08_pro_firmware_qa.json"],check=True)
+    subprocess.run([sys.executable,"migration_sdk/p05/firmware_qa.py","A08_pro_firmware_qa.json"],check=True)
     subprocess.run([sys.executable,str(pathlib.Path(__file__).with_name("root_link_audit.py")),"--pro-limit",str(limit)],check=True)
     # Same ABI probes and exact comparison used by the stock path.
     for name in ("abi_common","abi_candidate"):
         (ev/name).mkdir(exist_ok=True)
     sdk=pathlib.Path("neptun_hackrf_sdk").resolve()
     docker("python3 /sdk/a08_indicator/a08_target/common_abi.py",
-           ("-v",str(sdk/"p06e4b")+":/abi_sdk:ro","-v",str(sdk)+":/sdk:ro",
+           ("-v",str(pathlib.Path("migration_sdk/p06e4b").resolve())+":/abi_sdk:ro","-v",str(sdk)+":/sdk:ro",
             "-v",str((ev/"abi_common").resolve())+":/evidence"))
     docker("python3 /sdk/a08_indicator/a08_target/candidate_abi.py",
-           ("-v",str(sdk/"p06e4b")+":/abi_sdk:ro","-v",str(sdk)+":/sdk:ro",
+           ("-v",str(pathlib.Path("migration_sdk/p06e4b").resolve())+":/abi_sdk:ro","-v",str(sdk)+":/sdk:ro",
             "-v","/tmp/a08-core-pin:/core_pin:ro","-v",str((ev/"abi_candidate").resolve())+":/evidence"))
     a,b,image,common=v.common_evidence()
     req(limit==p2.region_limit(len(image)),"physical budget changed")

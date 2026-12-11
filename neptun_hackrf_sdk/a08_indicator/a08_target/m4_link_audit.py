@@ -2,7 +2,7 @@
 """Verify linked M4 image against the existing qualified ELF reconstruction."""
 import hashlib,json,subprocess,sys
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"p06e4a"))
+sys.path.insert(0,str(Path("migration_sdk/p06e4a").resolve()))
 import validate_m4_baseline as m4
 root=Path("mayhem/build/firmware/baseband")
 elf=root/"baseband_neptun_indicator.elf"
