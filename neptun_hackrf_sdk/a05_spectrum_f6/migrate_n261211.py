@@ -77,7 +77,7 @@ def prepare():
     # Copy existing Python helpers only into this ephemeral build workspace.
     # No new compiler, libraries, or modifications of protected historical gates.
     WORK.mkdir()
-    for d in ('p04','p05','p06e4a','p06e4b','p06e4c1','p06e4c2_f1','p06e4c2_f3','a05_spectrum_f6','a04_f1','p07a'):
+    for d in ('p04','p05','p06e4a','p06e4b','p06e4c1','p06e4c2_f1','p06e4c2_f3','a05_spectrum_f6','a04_f1','a04_f4','p07a'):
         (WORK/d).mkdir()
         for p in (SDK/d).glob('*.py'):shutil.copy2(p,WORK/d/p.name)
     patch(WORK/'p06e4b/abi_probe.py','"id.MAX":125','"id.MAX":133')
@@ -91,6 +91,10 @@ def prepare():
     patch(WORK/'p05/prepare.py',OLDPIN,PIN)
     patch(WORK/'a04_f1/prepare.py',OLDPIN,PIN)
     patch(WORK/'a04_f1/prepare.py','sdk = Path(__file__).resolve().parent','sdk = Path("neptun_hackrf_sdk/a04_f1").resolve()')
+    # n_261211 now configures SGPIO10 as GPIO_OUT/GPIO_OE on PRALINE too.
+    # Keep the existing local DISABLE readback and DMA ownership checks.
+    patch(WORK/'a04_f4/prepare.py','3b90b918e608454332cbb6fd8809384ed5eb23bc','58bb7219aa75f6c2ecb3b4b59ff7763056e4dbb0')
+    patch(WORK/'a04_f4/prepare.py','sdk=Path(__file__).resolve().parent','sdk=Path("neptun_hackrf_sdk/a04_f4").resolve()')
     patch(WORK/'p07a/prepare.py','sdk=Path(__file__).resolve().parent','sdk=Path("neptun_hackrf_sdk/p07a").resolve()')
     # upstream ui_painter.hpp changed copyright comment only; exact new blob pinned
     patch(WORK/'p07a/prepare.py','926d389b0f27c0f1204c69333452c852b89eab22','1d120eb20ce84aa957db87dde3d936fcb6765edb')

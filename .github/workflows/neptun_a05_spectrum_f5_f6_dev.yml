@@ -627,7 +627,7 @@ jobs:
           python3 neptun_hackrf_sdk/a04_f1/prepare_integration.py
           python3 neptun_hackrf_sdk/a04_f2/prepare.py
           python3 neptun_hackrf_sdk/a04_f3/prepare.py
-          python3 neptun_hackrf_sdk/a04_f4/prepare.py
+          python3 migration_sdk/a04_f4/prepare.py
           python3 neptun_hackrf_sdk/a04_f5/prepare.py
           python3 neptun_hackrf_sdk/a04_f6/prepare.py
           python3 neptun_hackrf_sdk/a04_f6_f1/prepare.py
