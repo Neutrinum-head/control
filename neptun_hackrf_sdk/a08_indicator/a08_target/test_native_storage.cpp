@@ -262,6 +262,84 @@ int main(){
     assert(!too_small.save_calibration(candidate,scratch_table));
     std::printf("A09_RF_CAL_AB_HOST_PASS cuts=%zu corruptions=%zu contexts=3\n",saved.size(),newest.size());
     }
+    // Complete session -> production A/B Store -> active calibration.
+    // Synthetic frames only. No assertion of physical RF qualification.
+    {
+        namespace rc=ns::rfcal;
+        namespace ro=neptun_indicator::rf_observation;
+        namespace an=neptun_indicator::adaptive_noise;
+        using R=ns::CalibrationRun::Result;
+        ro::Context plan[3]={
+            {100000000,20000000,1000000,1,600,16,16,0,0},
+            {200000000,20000000,1000000,1,600,16,16,0,0},
+            {200000000,20000000,1000000,1,600,24,16,0,0}};
+        ro::Calibration live[3]{},stage[3]{},verify[3]{};
+        rc::Table active{live,0,3,0},staged{stage,0,3,0},readback{verify,0,3,0};
+        ns::CalibrationRun run;
+        auto begin=[&](ns::Store& store,uint64_t epoch){
+            assert(run.begin(store,active,staged,readback,plan,3,epoch,true,30,true));
+        };
+        auto acquire=[&](uint64_t epoch,int16_t density){
+            uint64_t sequence=0;
+            for(unsigned k=0;k<3;++k){
+                assert(run.next()&&ro::same(*run.next(),plan[k]));
+                for(unsigned i=0;i<ro::GlobalSession::required;++i){
+                    ro::NoiseFrame f{{plan[k],epoch,++sequence,0,true},{an::Status::Ready,int16_t(density-int(k)*10)},-267,false};
+                    assert(run.observe(f)==(i+1<ro::GlobalSession::required?R::Accepted:k==2?R::Complete:R::ContextComplete));
+                }
+                if(k<2)assert(!run.ready()&&!run.commit(true));
+            }
+            assert(run.ready()&&!run.active());
+        };
+        reset();ns::Store store;
+        assert(!run.begin(store,active,staged,readback,plan,3,7,true,30,true));
+        assert(!store.load_calibration(active,readback));
+        assert(!run.begin(store,active,staged,readback,plan,3,7,false,30,true));
+        assert(!run.begin(store,active,staged,readback,plan,3,7,true,30,false));
+        assert(!run.begin(store,active,active,readback,plan,3,7,true,30,true));
+        assert(!run.begin(store,active,staged,staged,plan,3,7,true,30,true));
+        assert(!run.begin(store,active,staged,readback,plan,4,7,true,30,true));
+        assert(!run.begin(store,active,staged,readback,&live[0].context,1,7,true,30,true));
+        assert(!run.begin(store,active,staged,readback,&verify[0].context,1,7,true,30,true));
+        begin(store,7);
+        ro::NoiseFrame frame{{plan[0],7,1,0,true},{an::Status::Ready,-1000},-267,false};
+        assert(run.observe(frame)==R::Accepted&&!run.commit(true));
+        frame.observation.context=plan[1];++frame.observation.sequence;
+        assert(run.observe(frame)==R::Rejected&&run.samples()==0);
+        run.cancel();assert(!run.commit(true)&&!exists[44]&&!exists[45]&&!active.count);
+        begin(store,8);acquire(8,-1000);
+        assert(!run.commit(false)&&!exists[44]&&!active.count);
+        assert(run.commit(true)&&active.revision==1&&active.count==3&&live[0].density_db10==-1000);
+        assert(!run.ready()&&!run.commit(true)&&!exists[45]);
+        const auto old=files[44];assert(old.size()==rc::header_bytes+3*rc::entry_bytes);
+        unsigned failures=0;
+        for(size_t cut=0;cut<old.size();++cut){
+            reset();exists[44]=true;files[44]=old;
+            ns::Store writer;assert(writer.load_calibration(active,readback));
+            begin(writer,9);acquire(9,-1050);
+            budget=cut;
+            assert(!run.commit(true)&&active.revision==1&&live[0].density_db10==-1000);
+            assert(files[44]==old&&!exists[0]&&!exists[20]);
+            run.cancel();budget=std::numeric_limits<size_t>::max();
+            ns::Store reboot;assert(reboot.load_calibration(active,readback)&&active.revision==1);
+            ++failures;
+        }
+        reset();exists[44]=true;files[44]=old;
+        ns::Store writer;assert(writer.load_calibration(active,readback));
+        begin(writer,10);acquire(10,-1050);
+        sync_fail=true;
+        assert(!run.commit(true)&&active.revision==1&&live[0].density_db10==-1000&&files[44]==old);
+        sync_fail=false;run.cancel();
+        // Start again after restoring the exact prior durable slot.
+        reset();exists[44]=true;files[44]=old;
+        ns::Store final_store;assert(final_store.load_calibration(active,readback));
+        begin(final_store,11);acquire(11,-1050);
+        ++active.revision;assert(!run.commit(true)&&!exists[45]);--active.revision;
+        assert(run.commit(true)&&active.revision==2&&live[2].density_db10==-1070&&files[44]==old);
+        assert(!exists[0]&&!exists[20]);
+        ns::Store reboot;assert(reboot.load_calibration(active,readback)&&active.revision==2&&live[2].density_db10==-1070);
+        std::printf("A09_GLOBAL_CAL_TRANSACTION_HOST_PASS contexts=3 cuts=%u\n",failures);
+    }
     std::puts("A08_F17_TEN_BANKS_GENERAL_RECOVERY_HOST_PASS");
     std::puts("A08_PROFILE_BANKS_HOST_PASS");
     std::printf("A08_NATIVE_STORAGE_RECOVERY_PASS cuts=%u\n",cases);

@@ -266,6 +266,14 @@ public:
         if(!cal_writable_)recovery_=true;
         return false;
     }
+    // Query only after load_calibration established the A/B state.
+    // Empty is admissible only for two missing files. Existing valid
+    // records and the exact active revision must be retained on failure.
+    bool calibration_ready(const rfcal::Table& active)const{
+        return !fault_&&cal_writable_&&cal_revision_!=UINT32_MAX&&
+            active.revision==cal_revision_&&active.entries&&active.capacity&&
+            (active.revision?rfcal::table_valid(active):active.count==0);
+    }
     bool save_calibration(const rfcal::Table& candidate,rfcal::Table& scratch){
         if(fault_||!cal_writable_||cal_revision_==UINT32_MAX||
            candidate.revision!=cal_revision_+1||!rfcal::table_valid(candidate)||
@@ -413,5 +421,73 @@ private:
         const bool valid=store::decode(p,f_size(&file_),&file_,read,digest);
         return close()&&valid;
     }
+};
+
+// Shared calibration transaction coordinator. Only the serialized
+// controller may call it. The caller supplies physically qualified
+// contexts/frames and explicit termination confirmation; this class
+// does not infer RF response or environmental background from raw data.
+// All buffers and Store/active lifetime belong to that controller.
+class CalibrationRun {
+public:
+    using Context=rf_observation::Context;
+    using Result=rf_observation::GlobalSession::Result;
+    CalibrationRun()=default;
+    CalibrationRun(const CalibrationRun&)=delete;
+    CalibrationRun& operator=(const CalibrationRun&)=delete;
+    bool begin(Store& store,rfcal::Table& active,rfcal::Table staged,rfcal::Table readback,
+               const Context* plan,unsigned count,uint64_t epoch,bool confirmed,
+               unsigned spread,bool owner_idle){
+        cancel();
+        if(!owner_idle||!store.calibration_ready(active)||!count||
+           count>active.capacity||count>staged.capacity||count>readback.capacity||
+           !rfcal::separate(active,staged)||!rfcal::separate(active,readback)||
+           !rfcal::separate(staged,readback))return false;
+        // Reject a plan that aliases active or readback as well as staging:
+        // the input plan must remain a valid immutable snapshot source.
+        if(!plan||count>SIZE_MAX/sizeof(Context))return false;
+        const auto input=reinterpret_cast<uintptr_t>(plan);
+        const auto bytes=std::size_t(count)*sizeof(Context);
+        for(const auto* t:{&active,&readback}){
+            const auto target=reinterpret_cast<uintptr_t>(t->entries);
+            const auto capacity=std::size_t(t->capacity)*sizeof(rf_observation::Calibration);
+            if(input<=target?target-input<bytes:input-target<capacity)return false;
+        }
+        if(!session_.begin(plan,staged.entries,count,epoch,confirmed,spread))return false;
+        store_=&store;active_=&active;baseline_=active;
+        staged_=staged;readback_=readback;
+        return true;
+    }
+    bool active()const{return session_.active();}
+    bool ready()const{return session_.ready();}
+    unsigned completed()const{return session_.completed();}
+    unsigned samples()const{return session_.samples();}
+    const Context* next()const{return session_.next();}
+    Result observe(const rf_observation::NoiseFrame& frame){return session_.observe(frame);}
+    void cancel(){session_.cancel();store_=nullptr;active_=nullptr;}
+    bool commit(bool owner_idle){
+        if(!owner_idle||!store_||!active_||!session_.ready()||
+           active_->entries!=baseline_.entries||active_->capacity!=baseline_.capacity||
+           active_->revision!=baseline_.revision||active_->count!=baseline_.count||
+           !store_->calibration_ready(*active_))return false;
+        unsigned n=0;
+        const auto* complete=session_.complete_table(n);
+        if(complete!=staged_.entries||!n||n>active_->capacity||n>staged_.capacity||
+           n>readback_.capacity)return false;
+        rfcal::Table candidate{staged_.entries,n,staged_.capacity,baseline_.revision+1};
+        // save_calibration performs complete validation, sync, close and
+        // readback before advancing the writable revision. Keep the old
+        // active bytes and old SD slot on failure; do not publish a
+        // partially acquired or incompletely verified new table.
+        if(!store_->save_calibration(candidate,readback_))return false;
+        rfcal::adopt(*active_,candidate);
+        cancel();
+        return true;
+    }
+private:
+    rf_observation::GlobalSession session_{};
+    Store* store_{};
+    rfcal::Table* active_{};
+    rfcal::Table baseline_{},staged_{},readback_{};
 };
 }

@@ -3,6 +3,7 @@
 #include "adaptive_noise.hpp"
 #include "band_plan.hpp"
 #include "gain_step.hpp"
+#include <cstddef>
 namespace neptun_indicator::rf_observation {
 // This key describes the actual RF/DSP configuration, not the preferred one.
 struct Context {
@@ -86,9 +87,10 @@ inline NoiseResult evaluate(const NoiseFrame& f,const Calibration* terminated){
         out.environment_valid=adaptive_noise::excess(f.density,f.total_db10,enbw,out.environmental_excess);
     return out;
 }
-// Global session model: caller owns the complete requested context plan,
-// staging space and the last committed calibration table. No profile ID
-// or per-channel calibration is involved. Only complete runs are exportable.
+// Global session model: snapshot the plan into the caller-owned staging
+// records before accepting observations. The input plan can then be
+// reused by its owner; the active calibration table must remain separate.
+// No profile ID or per-channel calibration. Only complete runs export.
 // No automatic claim of termination, passband or response qualification.
 class GlobalSession {
 public:
@@ -99,25 +101,31 @@ public:
         cancel();
         if(!plan||!staged||!count||!epoch||!confirmed_50ohm||
            !max_spread_db10||max_spread_db10>300)return false;
+        if(count>SIZE_MAX/sizeof(Context)||count>SIZE_MAX/sizeof(Calibration))return false;
+        const auto a=reinterpret_cast<uintptr_t>(plan),b=reinterpret_cast<uintptr_t>(staged);
+        const auto pn=std::size_t(count)*sizeof(Context),sn=std::size_t(count)*sizeof(Calibration);
+        // Reject overlap before writing the snapshot. Compare distances,
+        // not potentially overflowing end addresses.
+        if(a<=b?b-a<pn:a-b<sn)return false;
         for(unsigned i=0;i<count;++i){
             if(!valid(plan[i]))return false;
             for(unsigned j=0;j<i;++j)if(same(plan[i],plan[j]))return false;
         }
-        plan_=plan;staged_=staged;count_=count;epoch_=epoch;spread_=max_spread_db10;
-        for(unsigned i=0;i<count_;++i)staged_[i]={};
+        staged_=staged;count_=count;epoch_=epoch;spread_=max_spread_db10;
+        for(unsigned i=0;i<count_;++i)staged_[i]={plan[i],0,false,false};
         return true;
     }
-    void cancel(){plan_=nullptr;staged_=nullptr;count_=index_=used_=spread_=0;epoch_=sequence_=0;}
-    bool active()const{return plan_&&index_<count_;}
-    bool ready()const{return plan_&&index_==count_;}
+    void cancel(){staged_=nullptr;count_=index_=used_=spread_=0;epoch_=sequence_=0;}
+    bool active()const{return staged_&&index_<count_;}
+    bool ready()const{return staged_&&index_==count_;}
     unsigned completed()const{return index_;}
     unsigned samples()const{return used_;}
-    const Context* next()const{return active()?plan_+index_:nullptr;}
+    const Context* next()const{return active()?&staged_[index_].context:nullptr;}
     Result observe(const NoiseFrame& f){
         if(!active()||f.observation.epoch!=epoch_||f.observation.sequence<=sequence_)return Result::Rejected;
         // Never reuse a rejected generation/sequence as a fresh frame.
         sequence_=f.observation.sequence;
-        if(!density_ready(f)||!same(f.observation.context,plan_[index_])){
+        if(!density_ready(f)||!same(f.observation.context,staged_[index_].context)){
             used_=0;return Result::Rejected;
         }
         const int16_t x=f.density.density;
@@ -131,7 +139,8 @@ public:
         // Median in the measured log-density domain, not an arithmetic
         // mean of linear power. A robust representative reference only.
         const int16_t mid=int16_t((int(values_[required/2-1])+values_[required/2])/2);
-        staged_[index_]={plan_[index_],mid,true,true};
+        auto& result=staged_[index_];
+        result.density_db10=mid;result.terminated=result.complete=true;
         used_=0;++index_;
         return ready()?Result::Complete:Result::ContextComplete;
     }
@@ -141,7 +150,6 @@ public:
         count=ready()?count_:0;return ready()?staged_:nullptr;
     }
 private:
-    const Context* plan_{};
     Calibration* staged_{};
     unsigned count_{},index_{},used_{},spread_{};
     uint64_t epoch_{},sequence_{};

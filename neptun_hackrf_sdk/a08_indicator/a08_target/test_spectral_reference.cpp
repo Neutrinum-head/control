@@ -173,7 +173,13 @@ int main(){
     assert(!session.begin(plan,staged,3,7,true,30));plan[1]=duplicate;
     assert(session.begin(plan,staged,3,7,true,30));
     unsigned n=99;
-    assert(!session.complete_table(n)&&n==0&&session.next()==plan);
+    assert(!session.complete_table(n)&&n==0&&session.next()!=plan&&ro::same(*session.next(),plan[0]));
+    // A caller may reuse the input array after begin; the run retains
+    // the original exact context, not a borrowed mutable plan.
+    const auto first_context=plan[0];
+    ++plan[0].center;
+    assert(ro::same(*session.next(),first_context)&&!ro::same(*session.next(),plan[0]));
+    plan[0]=first_context;
     ro::NoiseFrame frame{{plan[0],7,1,0,true},{an::Status::Ready,-1000},-267,false};
     assert(session.observe(frame)==R::Accepted&&session.samples()==1);
     assert(session.observe(frame)==R::Rejected&&session.samples()==1);
@@ -210,6 +216,7 @@ int main(){
     frame.observation.rails=0;frame.observation.fresh=false;
     assert(!ro::evaluate(frame,saved).environment_valid);
     session.cancel();assert(!session.complete_table(n)&&n==0);
+    assert(!session.begin(&staged[0].context,staged,1,8,true,30));
     // A cancelled new run never mutates a separately committed table.
     ro::Calibration committed[3]={staged[0],staged[1],staged[2]};
     assert(session.begin(plan,staged,3,9,true,30));
