@@ -1,0 +1,49 @@
+name: NEPTUN A05-F4-F1 hardware dump diagnosis
+on:
+  push:
+    branches: [work/neptun-spectrum]
+    paths: ['.github/workflows/neptun_a05_f4_hw_dump_diag.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  symbolize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_A05F4F1_SPECTRUM_EVIDENCE
+          run-id: 47314693124
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f4f1
+      - name: Read stack candidates against actual archived build
+        run: |
+          set -euo pipefail
+          command -v readelf
+          command -v addr2line
+          command -v c++filt
+          mkdir -p evidence
+          elf=f4f1/elf/application.elf
+          test -s "$elf"
+          sha256sum "$elf" | tee evidence/elf_sha256.txt
+          readelf -WSs "$elf" > evidence/sections_symbols.txt
+          readelf -Wl "$elf" > evidence/segments.txt
+          python3 - <<'PY' | tee evidence/dump_symbols.txt
+          import subprocess,re
+          elf="f4f1/elf/application.elf"
+          # Manually transcribed candidate Thumb addresses from operator images.
+          # Historical stack words, not a verified unwind or PC.
+          words=["00008F31","0000A6B5","00009FCE","0000A6B5","00009FCE","0001BA0B","00008F31","0000A6B5","00002683","00008F31","0000A6B5","00019FCE","0001B399","0000140B","00078C3F","00004173","00009121","0000915F","000091CF","00001A29","0000208D","000100A1","0007C345","00002F81"]
+          for x in sorted(set(words),key=lambda x:int(x,16)):
+              addr=int(x,16)&~1
+              print("STACK_WORD",x,"ADDRESS",hex(addr))
+              result=subprocess.run(["addr2line","-a","-f","-C","-i","-e",elf,hex(addr),hex(max(0,addr-2)),hex(max(0,addr-4))],capture_output=True,text=True)
+              print(result.stdout,result.stderr)
+          print("NOTE: symbol matches are hypotheses; actual device firmware identity and fault PC/LR must be verified.")
+          PY
+          grep -E '__process_stack_(base|end)__|app_neptun_ui_lab|memory_location' evidence/sections_symbols.txt | head -60 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_A05F4F1_HW_DUMP_SYMBOLS
+          path: evidence/
+          if-no-files-found: error

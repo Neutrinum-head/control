@@ -1,0 +1,54 @@
+name: NEPTUN A05-F5-F2 UTF16 diagnosis
+on:
+  push:
+    branches: [work/neptun-spectrum]
+    paths: ['.github/workflows/neptun_a05_f5_f2_diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_A05F5F1_SPECTRUM_EVIDENCE
+          run-id: 47337650407
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f5f1
+      - uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Verify archived inputs and inspect relocations
+        run: |
+          set -euo pipefail
+          echo "30be756b4863079e2e8c1bca19e95dd3a2a6649a88313fb5e1328c8064829f85  f5f1/import_audit/candidate.o" | sha256sum -c
+          echo "240e6a878373fa6b747864a62db08d1ea1e4ea0b89260faa9af25987ea4eeeab  reference/mayhem/build/firmware/application/application.elf" | sha256sum -c
+          mkdir -p evidence
+          readelf -Wr f5f1/import_audit/candidate.o > evidence/relocations.txt
+          readelf -WSs f5f1/import_audit/candidate.o > evidence/sections_symbols.txt
+          readelf -sW reference/mayhem/build/firmware/application/application.elf > evidence/p01_symbols.txt
+          python3 - <<'PY' | tee evidence/diagnosis.txt
+          import pathlib,re,subprocess
+          group=""
+          for line in pathlib.Path("evidence/relocations.txt").read_text().splitlines():
+              m=re.search(r"Relocation section '([^']+)'",line)
+              if m: group=m.group(1)
+              if ("basic_stringIDs" in line or "read_settings_slot" in line) and not m and group.startswith((".rel.text",".rela.text",".rel.rodata",".rela.rodata")):
+                  print("CALLER",subprocess.check_output(["c++filt",group.removeprefix(".rela").removeprefix(".rel").removeprefix(".text.")],text=True).strip(),line)
+          names=set()
+          for line in pathlib.Path("evidence/p01_symbols.txt").read_text().splitlines():
+              f=line.split()
+              if len(f)>=8 and f[0].endswith(":") and f[6]!="UND":names.add(f[7])
+          for n in ("f_open","f_read","f_close","f_write","f_sync"):
+              print("FATFS_API",n,"PRESENT" if n in names else "ABSENT")
+          assert all(n in names for n in ("f_open","f_read","f_close"))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_A05F5F2_UTF16_DIAGNOSTIC
+          path: evidence/
+          if-no-files-found: error

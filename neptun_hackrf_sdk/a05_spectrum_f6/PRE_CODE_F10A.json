@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "component": "F4-F10a exact bounded microkernels and M0 footprint recovery; all F10 functionality retained",
+  "baseline": "42b59467b800cea7517bd3a74f4217bf564ec60d",
+  "sdk_toolchain": "Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, existing ARM GCC9.2.1. CI48418070698 HOST/M4 PASS; M0 MAP 0xa630=42544, 1584B overflow, raw object sections 41099 vs F9c39502, M4 NME2.bin22812. Stock selected among 12 variants. Evidence16341911563 SHA256 d74e37a1cc4982695b2453621c207a93dbec2f943d06de9feabf536f70b5548b verified; actual candidate.o SHA256 8c0dd3f921533845ba60455a613f117f547ebdd71348b25cb90a77607a2ae33b and MAP inspected with llvm-objdump/nm. No new toolchain.",
+  "api_evidence": "Actual M0 relocations: 8 signed and 2 unsigned 64-bit divmod, 51 lmul, 65 memset, 64 memcpy. Grid::configure332B, keep_markers_visible152, edit_setup_value548, edit_csv240, raster_read524. Channel/CSV enforce exact kHz endpoints; actual rates integer kHz <=20MS/s, FFT256..2048. Named local kHz grid specialization, overload dispatch to generic reference only in older host type; explicit host equivalence covers actual specialization. 32-bit DDA preserves inclusive spans and raster semantics. Existing memcpy import and compile-time control byte offsets; no new IPC/API imports or RF changes.",
+  "memory_lifecycle": "Reuse fixed decimal/exact million, narrow numeric CSV fields, exact kHz geometry and dense threshold. No new buffers or allocation. Preserve byte CSV/settings wire, file ownership, END, storage job behavior, CAL guards, F10 DMA/QUIET, FFT, full frequency domain and resolution. Generic Grid remains available to independent tests. No limit increase.",
+  "placement_review": "R01-R08: named noipa local helpers, no new virtual, callback, heap, switch, pointer table or external linkage. Actual source-local flags unchanged. Existing F10 plan and all gates retained; F10a plan/scan and exact new header copy verification before build. Machine code delta not yet known.",
+  "test_plan": "Existing HOST/UBSan, byte-identical v5/v6/v7 CSV, controls/settings, raster, footprint tests retained. Add exhaustive legal keypad million conversion, fixed digits, exact center/span reference and marker placement; grid specialized vs generic all rates/FFT/boundaries, invalid width, exact dense threshold; DDA versus core raster for both directions. Full ARM import/placement/ABI/link/combined and firmware QA. M0 <=40960, PPMA<=65536. Actual HW audit F10 unchanged.",
+  "rollback": "F10 42b59467b800cea7517bd3a74f4217bf564ec60d immutable failed-link baseline; F9c408a8e3d static/speed baseline HW fail; F7 earlier scoped HW rollback. Fast-forward only with verified HEAD. No firmware/SDK/FPGA/CORE changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/setup_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/setup_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/calibration.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/calibration.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_shared_raster.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_shared_raster.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/settings_codec.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/settings_codec.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/prepare.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/prepare.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/micro_kernels.hpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

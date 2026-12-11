@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "F4-F10f measured compact painter/formatter and shared state transitions",
+  "baseline": "13ba617121082bdac97fe10bd1acc1e727cba506",
+  "sdk_toolchain": "Existing pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, GCC9.2.1 cache unchanged. #55 M0 41604/40960, M4 21780. 31 prior probes plus 13 source competitors.",
+  "api_evidence": "Verified #55 archive digest 6789e5e5f21e5ca386cdbb57eb3cf9b0dca290af900818557edb6a4e07a1f509, object4df4ae2daf62f8aa96c3cddfe877b3d8489dc66baf3cd834aa99f390e4809eab, map b8a23049e6b9a2422d3efb52c0923097b2341cd44d6441c567ea2fa053f43dd6. Actual disassembly no 64-bit divide, 27 lmul, 67 memcpy, 45 memset. paint_live3012, finish_live1716, encode936. Optional graph context passes identical fields to identical existing draw loop. Direct formatter 10 decimal digits, residual <=999999999; previous decimal_to_mhz retained. Local isolated normal and UBSan 1100040/1100040 exact. Peak guard reorders pure conditions, same first-maximum and rounded inclusion, no assumption about trace peak. Shared settings timer preserves original conditions. Thumb halfword function alignment optional, existing section/relocation checks unchanged.",
+  "memory_lifecycle": "No new persistent buffers/heap, graph context automatic local. No changes to RF capture, IPC, SD format/ownership, settings timer conditions or calibration criteria. Direct formatter uses 10-byte local scratch instead of Line and preserves output extent. Same UI layout, labels, draw order and dirty span algorithm. Optional alternatives selected only by existing measurement and gates.",
+  "placement_review": "Manual source scope, equivalent heuristic zero new matches. No stock flags/SDK/loader changes; original 31 probes remain, add 13 exact local contenders on measured copy_all flags. Original import, placement, ABI, linked M0 40960, combined 65536 and QA unchanged; exact selected object hash required. No PPMA from failed gate.",
+  "test_plan": "All previous HOST/UBSan and target tests retained, direct formatter exact independent oracle plus full sub-MHz domain, both Line wrapper alternatives tested against full narrow/wide/continuation CSV byte oracle, outlined dirty row test, exact original selected object identity. Actual ARM link, combined and firmware QA remain mandatory; hardware speed/layout/CSV/CAL and repeated lifecycle not tested.",
+  "rollback": "Immutable F10e 13ba617121082bdac97fe10bd1acc1e727cba506 best measured failed-link baseline. F9c static/speed reference and F7 previous scoped hardware rollback retained. Fast-forward exact head only. No critical data or firmware changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_number.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_number.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_native_number.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_native_number.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py"
+    }
+  ],
+  "reviews": {}
+}

@@ -11,7 +11,7 @@ public:
         if(!neptun_config::valid_request(c)||!g.count()||g.fft()!=neptun_config::fft_size(c)||
            g.low()!=int64_t(c.start_khz)*1000*neptun_module::units||
            g.high()!=int64_t(c.stop_khz)*1000*neptun_module::units)return false;
-        if(!literal(sink,"NEPTUN_SPECTRUM_CSV,6\r\nbuild,NEPTUN-A05-F1\r\nrecording,EXPLICIT_NEW_SWEEP\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\ntune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\n")||
+        if(!literal(sink,"NEPTUN_SPECTRUM_CSV,6\r\nbuild,NEPTUN-A05-F3\r\nrecording,EXPLICIT_NEW_SWEEP\r\nacquisition,SEQUENTIAL_NOT_SIMULTANEOUS\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\ntune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\n")||
            !kv(sink,"start_hz",int64_t(c.start_khz)*1000)||!kv(sink,"stop_hz",int64_t(c.stop_khz)*1000)||
            !kv(sink,"sample_rate_hz",20000000u)||!kv(sink,"tiles",g.count())||!acquisition(sink,c)||
            !literal(sink,"tile,bin,center_hz,nominal_hz,dbfs,first_seq,last_seq,m4_tick,limit\r\n"))return false;
