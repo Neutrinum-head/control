@@ -86,6 +86,18 @@ PATCHES = {
     'p06e4c1/validate_combined.py': [('387','393')],
     'p06e4c2/validate_candidate.py': [('387','393'), (OLD_ABI, ABI)],
     'p06e4c2_f1/prebuild_import_audit.py': [(OLD_ELF, ELF)],
+    'p06e4c2_f6_f2/prepare_trace.py': [(
+        "assert headers=={'firmware/common/portapack_shared_memory.hpp'},headers",
+        """assert headers=={'firmware/common/portapack_shared_memory.hpp','firmware/common/message.hpp'},headers
+# SDK n_261211: the additional grep hit is documentation, not a memory access.
+for path, expected in (
+    ('firmware/common/portapack_shared_memory.hpp','8f5029e23e9a1837e4c17ea3c4a52f1a849f69d1'),
+    ('firmware/common/message.hpp','8b5e605097b5745c96087b07b8725eecbf6e44e7')):
+    assert subprocess.check_output(['git','-C',str(root),'hash-object',path],text=True).strip()==expected,path
+message_hits=[line.split(':',2)[2].strip() for line in result.stdout.splitlines()
+              if line.startswith('firmware/common/message.hpp:') and 'bb_data' in line]
+assert message_hits==["// receiver noise for the app's encryption, kept up by the image at the start of bb_data"],message_hits
+print('N261211_UNION_HEADER_INVENTORY_PASS')""")],
     'a04_f7_diag/stock_link_diag.py': [(OLD_ELF, ELF), ('0xbdb83','0xbbb0f'), ('0xbdbaa','0xbbb36')],
 }
 
