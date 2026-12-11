@@ -387,8 +387,21 @@ private:
         const auto& e=rx_entry(session_.capture.index);
         auto& rx=portapack::receiver_model;
         const auto g=applied_gain(session_.capture.index);
-        return rfctl::matches(rx,session_.capture.center,session_.capture.rate,{g.lna,g.vga,e.amp})&&
-            (!calibration_||rx.baseband_bandwidth()==calibration_->point().rf_bandwidth);
+        const auto& cap=session_.capture;
+        if(calibration_){
+            const auto& p=calibration_->point();const auto& k=p.context;
+            // All plan geometry and gain must match the immutable entry.
+            // Re-read actual model state at BOTH dispatch and retirement.
+            // The subsequent CAL consumer uses this accepted context;
+            // it never reconstructs an independent RF observation.
+            if(cap.slice.start!=p.start||cap.slice.stop!=p.start+k.width||
+               cap.center!=k.center||cap.rate!=k.rate||
+               bp::filter_width(cap.slice.stop-cap.slice.start,e.rf)!=k.width||
+               g.lna!=k.lna||g.vga!=k.vga||e.amp!=(k.amp!=0)||
+               e.rf.dc!=k.dc||rx_state(cap.index).range.automatic||
+               rx.baseband_bandwidth()!=p.rf_bandwidth)return false;
+        }
+        return rfctl::matches(rx,cap.center,cap.rate,{g.lna,g.vga,e.amp});
     }
     bool ready_capture()const{return mb::done_hint(shared_memory.bb_data.data);}
     __attribute__((noipa)) void queue_next(){
@@ -544,6 +557,18 @@ private:
     // lease, but the input is a measured global plan, not a profile draft.
     // Rebind only after a fully retired context; keep staged results until
     // all contexts are acquired and the existing A/B commit has verified.
+    __attribute__((noipa)) bool start_preview(const pe::Entry& e,PreviewPort* port){
+        rx_entries_=&e;rx_states_=runtime_+capacity-1;preview_=port;
+        rx_state(0).range.mode(false);
+        port->requested=true;port->active=true;
+        start_live();
+        if(!session_.owned||!session_.running){
+            if(!session_.owned&&preview_)restore_rx_source();
+            port->requested=port->active=false;
+            return false;
+        }
+        return true;
+    }
     bool start_cal_context(PreviewPort* port){
         if(!calibration_||!calibration_->run.active()||session_.owned||preview_)return false;
         auto& c=*calibration_;
@@ -556,16 +581,8 @@ private:
         e.enabled=true;e.lna=k.lna;e.vga=k.vga;e.amp=k.amp!=0;e.rf=point.rf();
         e.settle_ms=200;c.attempts=0;
         if(!pe::valid_gain(e)||!neptun_indicator::settings_validation::valid(e.settings,lo,hi))return false;
-        rx_entries_=&e;rx_states_=runtime_+capacity-1;preview_=port;
-        rx_state(0).range.mode(false);
-        port->requested=true;port->active=true;port->status->set_text("CAL ACQUIRE");
-        start_live();
-        if(!session_.owned||!session_.running){
-            if(!session_.owned&&preview_)restore_rx_source();
-            port->requested=port->active=false;
-            return false;
-        }
-        return true;
+        port->status->set_text("CAL ACQUIRE");
+        return start_preview(e,port);
     }
     bool begin_cal(PreviewPort* port){
         if(!port->status||session_.owned||preview_||calibration_||controller_.epoch()==UINT64_MAX)return false;
@@ -573,17 +590,15 @@ private:
         if(!c||!storage_.load_response_plan(c->plan)){port->status->set_text("CAL PLAN FAIL");return false;}
         const unsigned n=c->plan.count;
         c->storage=ns::cal_heap::array<CalValue>(3u*n);
-        auto plan=ns::cal_heap::array<CalContext>(n);
-        if(!c->storage||!plan){port->status->set_text("CAL NO MEMORY");return false;}
+        if(!c->storage){port->status->set_text("CAL NO MEMORY");return false;}
         auto* data=c->storage.get();
         c->active={data,0,n,0};c->staged={data+n,0,n,0};c->readback={data+2u*n,0,n,0};
         storage_.load_calibration(c->active,c->readback);
-        for(unsigned i=0;i<n;++i)plan[i]=c->plan.points[i].context;
-        if(!c->run.begin(storage_,c->active,c->staged,c->readback,plan.get(),n,
-                         controller_.epoch()+1,true,30,true)){
+        if(!c->run.begin_from(storage_,c->active,c->staged,c->readback,c->plan.points.get(),n,
+                              controller_.epoch()+1,true,30,true)){
             port->status->set_text("CAL STORAGE FAIL");return false;
         }
-        plan.reset();calibration_=std::move(c);
+        calibration_=std::move(c);
         if(start_cal_context(port))return true;
         if(!session_.owned){calibration_.reset();port->status->set_text("CAL START FAIL");}
         return false;
@@ -600,18 +615,13 @@ private:
         namespace ro=neptun_indicator::rf_observation;
         namespace an=neptun_indicator::adaptive_noise;
         using R=ns::CalibrationRun::Result;
-        auto& c=*calibration_;const auto& point=c.point();
+        auto& c=*calibration_;
         const auto& state=rx_state(0);const auto& d=state.diag;
-        const auto& cap=session_.capture;
-        auto& model=portapack::receiver_model;
-        const auto& e=rx_entry(0);
-        const CalContext actual{cap.center,cap.rate,bp::filter_width(cap.slice.stop-cap.slice.start,e.rf),
-            point.context.response_id,point.context.enbw_db10,
-            uint8_t(model.lna()),uint8_t(model.vga()),uint8_t(model.rf_amp()),e.rf.dc};
-        if(cap.slice.start!=point.start||cap.slice.stop!=point.start+point.context.width||
-           !ro::same(actual,point.context)||model.baseband_bandwidth()!=point.rf_bandwidth){
-            end_cal("CAL RF MISMATCH",false);return true;
-        }
+        // Sole caller is on_capture after finish_capture(true) succeeded.
+        // The exact context passed tuned_context_matches before dispatch
+        // and again after physical retirement. CAL is fixed gain; no
+        // audio command or range update can modify that accepted context.
+        const auto& actual=c.point().context;
         const bool good=state.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&
             d.rate==actual.rate&&rd::full_coverage(d.coverage)&&!state.rails&&
             d.noise_candidate&&d.noise_bw_hz;
@@ -648,16 +658,7 @@ private:
         if(port->calibration)return self.begin_cal(port);
         const auto* e=pe::preview_entry(self.active_,self.editor_,index,lo,hi);
         if(!e)return false;
-        self.rx_entries_=e;self.rx_states_=self.runtime_+capacity-1;self.preview_=port;
-        self.rx_state(0).range.mode(false);
-        self.start_live();
-        if(!self.session_.owned||!self.session_.running){
-            // Admission failed before acquiring resources, or safe STOP
-            // already retired the temporary session.
-            if(!self.session_.owned)self.restore_rx_source();
-            return false;
-        }
-        port->active=true;return true;
+        return self.start_preview(*e,port);
     }
     bool change_bank(int delta){
         if(session_.owned||!delta)return false;

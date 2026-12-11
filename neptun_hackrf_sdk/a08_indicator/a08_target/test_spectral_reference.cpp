@@ -217,6 +217,20 @@ int main(){
     assert(!ro::evaluate(frame,saved).environment_valid);
     session.cancel();assert(!session.complete_table(n)&&n==0);
     assert(!session.begin(&staged[0].context,staged,1,8,true,30));
+    // Typed native plan records have additional fields after Context.
+    // The complete source object span is checked for aliasing and the
+    // staged immutable snapshot is identical to the legacy array path.
+    struct TypedPoint {ro::Context context;uint64_t start;uint32_t usable;};
+    TypedPoint points[3]={{plan[0],0,1},{plan[1],0,2},{plan[2],0,3}};
+    assert(session.begin_from(points,staged,3,19,true,30));
+    assert(ro::same(*session.next(),plan[0]));
+    ++points[0].context.center;
+    assert(ro::same(*session.next(),plan[0]));
+    session.cancel();
+    points[0].context=plan[0];points[1].context=plan[0];
+    assert(!session.begin_from(points,staged,3,19,true,30));
+    // Staging aliases the whole source span: reject before dereferencing.
+    assert(!session.begin_from(points,reinterpret_cast<ro::Calibration*>(points),1,19,true,30));
     assert(session.begin(plan,staged,3,20,true,30));
     assert(!session.rebind(21,true));
     frame.observation={plan[0],20,1,0,true};frame.density={an::Status::Ready,-1000};

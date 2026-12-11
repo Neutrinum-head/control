@@ -195,14 +195,41 @@ inline int16_t get16(const uint8_t* p){
 }
 inline void encode_entry(uint8_t (&b)[entry_bytes],const ro::Calibration& c){
     const auto& k=c.context;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    // Context layout verified in rf_observation.hpp. The wire inserts
+    // density at offset 22; both copies omit all padding.
+    std::memcpy(b,&k,22);
+    std::memcpy(b+24,&k.lna,4);
+    put16(b+22,c.density_db10);
+#else
     private_codec::put64(b,k.center);private_codec::put32(b+8,k.rate);
     private_codec::put32(b+12,k.width);private_codec::put32(b+16,k.response_id);
     put16(b+20,k.enbw_db10);put16(b+22,c.density_db10);
     b[24]=k.lna;b[25]=k.vga;b[26]=k.amp;b[27]=k.dc;
+#endif
 }
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline ro::Context decode_context(const uint8_t* b){
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    ro::Context c{};
+    std::memcpy(reinterpret_cast<uint8_t*>(&c),b,22);
+    std::memcpy(&c.lna,b+24,4);
+    return c;
+#else
     return {private_codec::get64(b),private_codec::get32(b+8),private_codec::get32(b+12),
         private_codec::get32(b+16),get16(b+20),b[24],b[25],b[26],b[27]};
+#endif
+}
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool read_header(uint8_t (&h)[header_bytes],uint64_t size,void* ctx,store::Read read,uint8_t kind){
+    return size>=header_bytes&&read(ctx,h,sizeof h)&&h[0]=='N'&&h[1]=='R'&&h[2]==kind&&h[3]==1&&
+        !private_codec::get32(h+16)&&
+        (kind!='P'||!private_codec::get32(h+12))&&
+        private_codec::get32(h+20)==private_codec::checksum(h,20);
 }
 inline bool decode_entry(const uint8_t (&b)[entry_bytes],ro::Calibration& c){
     c={decode_context(b),get16(b+22),true,true};
@@ -216,8 +243,10 @@ inline uint32_t digest(const Table& t){
     }
     return sum;
 }
-inline bool encode(const Table& t,void* ctx,store::Write write){
-    if(!table_valid(t))return false;
+namespace detail {
+// Internal writer for an immutable table already checked by the caller.
+// Public encode and Store::save_calibration each validate before entry.
+inline bool encode_validated(const Table& t,void* ctx,store::Write write){
     uint8_t h[header_bytes]{},b[entry_bytes];
     h[0]='N';h[1]='R';h[2]='C';h[3]=1;
     private_codec::put32(h+4,t.revision);private_codec::put32(h+8,t.count);
@@ -226,11 +255,14 @@ inline bool encode(const Table& t,void* ctx,store::Write write){
     for(unsigned i=0;i<t.count;++i){encode_entry(b,t.entries[i]);if(!write(ctx,b,sizeof b))return false;}
     return true;
 }
+}
+inline bool encode(const Table& t,void* ctx,store::Write write){
+    return table_valid(t)&&detail::encode_validated(t,ctx,write);
+}
 // Decode only into caller-owned scratch. A partial decode never becomes active.
 inline bool decode(Table& t,uint64_t size,void* ctx,store::Read read,bool& capacity_error){
     uint8_t h[header_bytes],b[entry_bytes];
-    if(size<header_bytes||!read(ctx,h,sizeof h)||h[0]!='N'||h[1]!='R'||h[2]!='C'||h[3]!=1||
-       private_codec::get32(h+16)||private_codec::get32(h+20)!=private_codec::checksum(h,20))return false;
+    if(!read_header(h,size,ctx,read,'C'))return false;
     const uint32_t n=private_codec::get32(h+8),rev=private_codec::get32(h+4);
     if(!rev||!n||size!=header_bytes+uint64_t(n)*entry_bytes)return false;
     if(!t.entries||n>t.capacity){capacity_error=true;return false;}
@@ -252,9 +284,8 @@ inline bool equal(const Table& a,const Table& b){
 inline bool separate(const Table& a,const Table& b){
     if(!a.entries||!b.entries||!a.capacity||!b.capacity||
        a.capacity>SIZE_MAX/sizeof(ro::Calibration)||b.capacity>SIZE_MAX/sizeof(ro::Calibration))return false;
-    const auto x=reinterpret_cast<uintptr_t>(a.entries),y=reinterpret_cast<uintptr_t>(b.entries);
-    return x<y?y-x>=size_t(a.capacity)*sizeof(ro::Calibration):
-        x-y>=size_t(b.capacity)*sizeof(ro::Calibration);
+    return ro::disjoint_bytes(a.entries,size_t(a.capacity)*sizeof(ro::Calibration),
+                              b.entries,size_t(b.capacity)*sizeof(ro::Calibration));
 }
 inline void adopt(Table& a,const Table& b){
     for(unsigned i=0;i<b.count;++i)a.entries[i]=b.entries[i];
@@ -287,13 +318,11 @@ struct Plan {
 };
 inline bool decode_plan(Plan& out,uint64_t size,void* ctx,store::Read read){
     uint8_t h[header_bytes],b[plan_entry_bytes];
-    if(size<header_bytes||!read(ctx,h,sizeof h)||h[0]!='N'||h[1]!='R'||h[2]!='P'||h[3]!=1||
-       private_codec::get32(h+12)||private_codec::get32(h+16)||
-       private_codec::get32(h+20)!=private_codec::checksum(h,20))return false;
+    if(!read_header(h,size,ctx,read,'P'))return false;
     const uint32_t n=private_codec::get32(h+4);
     // Reject impossible allocations before new[]. Actual heap allocation
     // is still checked; this upper bound is physical SRAM, not a channel cap.
-    if(!n||n>270336u/(sizeof(PlanPoint)+sizeof(ro::Context)+3*sizeof(ro::Calibration))||
+    if(!n||n>270336u/(sizeof(PlanPoint)+3*sizeof(ro::Calibration))||
        size!=header_bytes+uint64_t(n)*plan_entry_bytes)return false;
     auto points=cal_heap::array<PlanPoint>(n);
     if(!points)return false;
@@ -404,7 +433,7 @@ public:
            !rfcal::separate(candidate,scratch)||scratch.capacity<candidate.count)return false;
         const unsigned next=cal_slot_^1u;
         if(!open_write(calibration_path(next)))return false;
-        if(!finish_write(rfcal::encode(candidate,&file_,write)))return false;
+        if(!finish_write(rfcal::detail::encode_validated(candidate,&file_,write)))return false;
         unsigned missing=0;bool capacity_error=false;
         if(!read_calibration(next,scratch,missing,capacity_error)||!rfcal::equal(candidate,scratch))return false;
         cal_slot_=next;cal_revision_=candidate.revision;return true;
@@ -562,6 +591,12 @@ public:
     bool begin(Store& store,rfcal::Table& active,rfcal::Table staged,rfcal::Table readback,
                const Context* plan,unsigned count,uint64_t epoch,bool confirmed,
                unsigned spread,bool owner_idle){
+        return begin_from(store,active,staged,readback,plan,count,epoch,confirmed,spread,owner_idle);
+    }
+    template<class T>
+    bool begin_from(Store& store,rfcal::Table& active,rfcal::Table staged,rfcal::Table readback,
+                    const T* plan,unsigned count,uint64_t epoch,bool confirmed,
+                    unsigned spread,bool owner_idle){
         cancel();
         if(!owner_idle||!store.calibration_ready(active)||!count||
            count>active.capacity||count>staged.capacity||count>readback.capacity||
@@ -569,15 +604,12 @@ public:
            !rfcal::separate(staged,readback))return false;
         // Reject a plan that aliases active or readback as well as staging:
         // the input plan must remain a valid immutable snapshot source.
-        if(!plan||count>SIZE_MAX/sizeof(Context))return false;
-        const auto input=reinterpret_cast<uintptr_t>(plan);
-        const auto bytes=std::size_t(count)*sizeof(Context);
-        for(const auto* t:{&active,&readback}){
-            const auto target=reinterpret_cast<uintptr_t>(t->entries);
-            const auto capacity=std::size_t(t->capacity)*sizeof(rf_observation::Calibration);
-            if(input<=target?target-input<bytes:input-target<capacity)return false;
-        }
-        if(!session_.begin(plan,staged.entries,count,epoch,confirmed,spread))return false;
+        if(!plan||count>SIZE_MAX/sizeof(T))return false;
+        const auto bytes=size_t(count)*sizeof(T);
+        for(const auto* t:{&active,&readback})
+            if(!rf_observation::disjoint_bytes(plan,bytes,t->entries,
+               size_t(t->capacity)*sizeof(rf_observation::Calibration)))return false;
+        if(!session_.begin_from(plan,staged.entries,count,epoch,confirmed,spread))return false;
         store_=&store;active_=&active;baseline_=active;
         staged_=staged;readback_=readback;
         return true;

@@ -277,8 +277,14 @@ int main(){
         ro::Calibration live[3]{},stage[3]{},verify[3]{};
         rc::Table active{live,0,3,0},staged{stage,0,3,0},readback{verify,0,3,0};
         ns::CalibrationRun run;
+        rc::PlanPoint typed[3]{};
+        for(unsigned k=0;k<3;++k)
+            typed[k]={plan[k],plan[k].center-plan[k].width/2,12000000,12000000};
         auto begin=[&](ns::Store& store,uint64_t epoch){
-            assert(run.begin(store,active,staged,readback,plan,3,epoch,true,30,true));
+            // Exercise the exact native typed-plan path in every existing
+            // A/B interruption scenario, and retain the legacy Context path
+            // in the independent tests below.
+            assert(run.begin_from(store,active,staged,readback,typed,3,epoch,true,30,true));
         };
         auto acquire=[&](uint64_t epoch,int16_t density){
             uint64_t sequence=0;
@@ -302,7 +308,15 @@ int main(){
         assert(!run.begin(store,active,staged,readback,plan,4,7,true,30,true));
         assert(!run.begin(store,active,staged,readback,&live[0].context,1,7,true,30,true));
         assert(!run.begin(store,active,staged,readback,&verify[0].context,1,7,true,30,true));
+        auto bad=typed[1];typed[1].context=typed[0].context;
+        assert(!run.begin_from(store,active,staged,readback,typed,3,7,true,30,true));
+        typed[1]=bad;
+        assert(run.begin(store,active,staged,readback,plan,3,7,true,30,true));
+        run.cancel();
         begin(store,7);
+        ++typed[0].context.center;
+        assert(ro::same(*run.next(),plan[0]));
+        --typed[0].context.center;
         ro::NoiseFrame frame{{plan[0],7,1,0,true},{an::Status::Ready,-1000},-267,false};
         assert(run.observe(frame)==R::Accepted&&!run.commit(true));
         frame.observation.context=plan[1];++frame.observation.sequence;
@@ -368,6 +382,44 @@ int main(){
         assert(!store.load_response_plan(plan)&&!plan.count&&!exists[46]);
         const ro::Calibration c{{100000000,20000000,1000000,1,600,16,16,0,0},0,true,true};
         uint8_t h[rc::header_bytes]{},b[rc::plan_entry_bytes]{},context[rc::entry_bytes];
+        // Independent scalar wire oracle for both context transfer spans.
+        unsigned codec_cases=0;
+        uint32_t seed=0x83bc9017u;
+        auto random=[&](){seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return seed;};
+        for(unsigned j=0;j<8192;++j){
+            auto q=c;
+            q.context.center=uint64_t(random())<<32|random();
+            q.context.rate=random();q.context.width=random();q.context.response_id=random();
+            q.context.enbw_db10=int16_t(int(random()&65535u)-32768);
+            q.density_db10=int16_t(int(random()&65535u)-32768);
+            q.context.lna=uint8_t(random());q.context.vga=uint8_t(random());
+            q.context.amp=uint8_t(random());q.context.dc=uint8_t(random());
+            uint8_t reference[rc::entry_bytes]{};
+            private_codec::put64(reference,q.context.center);
+            private_codec::put32(reference+8,q.context.rate);
+            private_codec::put32(reference+12,q.context.width);
+            private_codec::put32(reference+16,q.context.response_id);
+            rc::put16(reference+20,q.context.enbw_db10);
+            rc::put16(reference+22,q.density_db10);
+            reference[24]=q.context.lna;reference[25]=q.context.vga;
+            reference[26]=q.context.amp;reference[27]=q.context.dc;
+            rc::encode_entry(context,q);
+            assert(!std::memcmp(context,reference,sizeof context));
+            auto r=rc::decode_context(context);
+            assert(ro::same(r,q.context));
+            // Each field difference must be seen, regardless of padding.
+            r.center^=1;assert(!ro::same(r,q.context));r.center^=1;
+            r.rate^=1;assert(!ro::same(r,q.context));r.rate^=1;
+            r.width^=1;assert(!ro::same(r,q.context));r.width^=1;
+            r.response_id^=1;assert(!ro::same(r,q.context));r.response_id^=1;
+            r.enbw_db10^=1;assert(!ro::same(r,q.context));r.enbw_db10^=1;
+            r.lna^=1;assert(!ro::same(r,q.context));r.lna^=1;
+            r.vga^=1;assert(!ro::same(r,q.context));r.vga^=1;
+            r.amp^=1;assert(!ro::same(r,q.context));r.amp^=1;
+            r.dc^=1;assert(!ro::same(r,q.context));r.dc^=1;
+            assert(ro::same(r,q.context));++codec_cases;
+        }
+        std::printf("A09_UNIFIED_RF_CODEC_HOST_PASS cases=%u\n",codec_cases);
         rc::encode_entry(context,c);std::memcpy(b,context,sizeof context);
         private_codec::put64(b+28,99500000);
         private_codec::put32(b+36,12000000);private_codec::put32(b+40,12000000);

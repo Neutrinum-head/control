@@ -4,6 +4,8 @@
 #include "band_plan.hpp"
 #include "gain_step.hpp"
 #include <cstddef>
+#include <cstring>
+#include <type_traits>
 namespace neptun_indicator::rf_observation {
 // This key describes the actual RF/DSP configuration, not the preferred one.
 struct Context {
@@ -17,9 +19,39 @@ inline bool valid(const Context& c){
         c.width&&c.width<=c.rate/2&&c.response_id&&c.enbw_db10>=0&&c.enbw_db10<=900&&
         c.lna<=40&&c.lna%8==0&&c.vga<=62&&c.vga%2==0&&c.amp<=1&&c.dc<=2;
 }
+// Only named fields, never tail padding. The contiguous prefix is
+// verified for the actual target ABI before selecting the compact path.
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+static_assert(std::is_standard_layout<Context>::value&&
+    offsetof(Context,center)==0&&offsetof(Context,rate)==8&&
+    offsetof(Context,width)==12&&offsetof(Context,response_id)==16&&
+    offsetof(Context,enbw_db10)==20&&offsetof(Context,lna)==22&&
+    offsetof(Context,vga)==23&&offsetof(Context,amp)==24&&
+    offsetof(Context,dc)==25,"exact RF context fields");
+#endif
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
 inline bool same(const Context& a,const Context& b){
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    return std::memcmp(&a,&b,26)==0;
+#else
     return a.center==b.center&&a.rate==b.rate&&a.width==b.width&&a.response_id==b.response_id&&
         a.enbw_db10==b.enbw_db10&&a.lna==b.lna&&a.vga==b.vga&&a.amp==b.amp&&a.dc==b.dc;
+#endif
+}
+// Source is a typed immutable array, not a raw strided pointer.
+// Both existing Context arrays and the native PlanPoint records use the
+// same validation and snapshot path; no temporary Context[] allocation.
+inline const Context& plan_context(const Context& c){return c;}
+template<class T> inline const Context& plan_context(const T& p){
+    static_assert(std::is_same<decltype(p.context),Context>::value,"typed RF context member");
+    return p.context;
+}
+inline bool disjoint_bytes(const void* a,size_t an,const void* b,size_t bn){
+    if(!a||!b||!an||!bn)return false;
+    const auto x=reinterpret_cast<uintptr_t>(a),y=reinterpret_cast<uintptr_t>(b);
+    return x<=y?y-x>=an:x-y>=bn;
 }
 struct Observation {
     Context context;
@@ -98,21 +130,24 @@ public:
     enum class Result:uint8_t {Rejected,Accepted,ContextComplete,Complete,Unstable};
     bool begin(const Context* plan,Calibration* staged,unsigned count,
                uint64_t epoch,bool confirmed_50ohm,unsigned max_spread_db10){
+        return begin_from(plan,staged,count,epoch,confirmed_50ohm,max_spread_db10);
+    }
+    template<class T>
+    bool begin_from(const T* plan,Calibration* staged,unsigned count,
+                    uint64_t epoch,bool confirmed_50ohm,unsigned max_spread_db10){
         cancel();
         if(!plan||!staged||!count||!epoch||!confirmed_50ohm||
            !max_spread_db10||max_spread_db10>300)return false;
-        if(count>SIZE_MAX/sizeof(Context)||count>SIZE_MAX/sizeof(Calibration))return false;
-        const auto a=reinterpret_cast<uintptr_t>(plan),b=reinterpret_cast<uintptr_t>(staged);
-        const auto pn=std::size_t(count)*sizeof(Context),sn=std::size_t(count)*sizeof(Calibration);
-        // Reject overlap before writing the snapshot. Compare distances,
-        // not potentially overflowing end addresses.
-        if(a<=b?b-a<pn:a-b<sn)return false;
+        if(count>SIZE_MAX/sizeof(T)||count>SIZE_MAX/sizeof(Calibration))return false;
+        if(!disjoint_bytes(plan,size_t(count)*sizeof(T),staged,size_t(count)*sizeof(Calibration)))return false;
+        // Validate the complete plan before modifying any staged bytes.
         for(unsigned i=0;i<count;++i){
-            if(!valid(plan[i]))return false;
-            for(unsigned j=0;j<i;++j)if(same(plan[i],plan[j]))return false;
+            const auto& c=plan_context(plan[i]);
+            if(!valid(c))return false;
+            for(unsigned j=0;j<i;++j)if(same(c,plan_context(plan[j])))return false;
         }
         staged_=staged;count_=count;epoch_=epoch;spread_=max_spread_db10;
-        for(unsigned i=0;i<count_;++i)staged_[i]={plan[i],0,false,false};
+        for(unsigned i=0;i<count_;++i)staged_[i]={plan_context(plan[i]),0,false,false};
         return true;
     }
     void cancel(){staged_=nullptr;count_=index_=used_=spread_=0;epoch_=sequence_=0;boundary_=false;}
