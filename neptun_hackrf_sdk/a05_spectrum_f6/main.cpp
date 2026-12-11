@@ -767,7 +767,7 @@ bool M4LabView::tune_checked(int64_t center){
 }
 void M4LabView::measure_live(){
     if(storage_job_!=StorageJob::Idle||live_running_||setup_||state_==LabState::Error)return;
-    if(!valid_live_request()){set_note("MIN SPAN 312 kHz");return;}
+    if(!valid_live_request()){set_note("MIN SPAN 10 kHz");return;}
     if(const auto* why=live_block_reason()){
         set_messages(why,"");return;
     }
@@ -1447,7 +1447,7 @@ F10E_UI_ATTR void M4LabView::quick_apply(const neptun_config::Channel& c,const n
     }
     if(!neptun_config::valid_live_request(c)){
         if(resume&&!live_running_)measure_live();
-        set_note("MIN SPAN 312 kHz");plot.focus();return;
+        set_note("MIN SPAN 10 kHz");plot.focus();return;
     }
     auto ref=reference_;
     if(ref.enabled&&(neptun_config::wide(c)||!neptun_cal::valid(ref,c)))ref.enabled=false;

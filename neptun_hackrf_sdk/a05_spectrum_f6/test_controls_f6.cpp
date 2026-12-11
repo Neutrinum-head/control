@@ -143,8 +143,8 @@ int main(){
      for(uint32_t lo:{0u,100000u,7100000u-width}){
          neptun_config::Channel p;p.start_khz=lo;p.stop_khz=lo+width;
          assert(neptun_config::valid_request(p));
-         assert(neptun_config::valid_live_request(p)==(width>=312));
-         if(width>=312)assert(neptun_config::sample_rate(p)==1250000u);
+         assert(neptun_config::valid_live_request(p)==(width>=10));
+         if(width>=10)assert(neptun_config::sample_rate(p)==1250000u);
      }
  }
  for(uint32_t width:{20000u,20001u,50000u,100000u,500000u,1000000u,7000000u,7100000u}){
@@ -157,6 +157,6 @@ int main(){
  {neptun_config::Channel p;p.start_khz=1000;p.stop_khz=1000;assert(!neptun_config::valid_live_request(p));
   p.stop_khz=999;assert(!neptun_config::valid_live_request(p));p.stop_khz=7100001;assert(!neptun_config::valid_live_request(p));
   p.stop_khz=1312;p.average=3;assert(!neptun_config::valid_live_request(p));}
- std::cout<<"F11A NATIVE FPGA LIVE POLICY AND WIDE RATE PASS\n";
+ std::cout<<"F11C NATIVE FPGA LIVE POLICY AND WIDE RATE PASS\n";
  std::cout<<"F6_CONTROLS_RATE_CAL_HOST_PASS\\n";
 }

@@ -52,7 +52,7 @@ __attribute__((noipa)) inline bool valid_request(const Channel& c){
         c.stop_khz-c.start_khz>=min_span&&c.stop_khz-c.start_khz<=max_request_span&&valid_controls(c);
 }
 // F11a: acquisition policy only. Historical CSV/settings geometry remains readable.
-constexpr uint32_t min_live_span_khz=312u;
+constexpr uint32_t min_live_span_khz=10u;
 inline bool valid_live_request(const Channel& c){return valid_request(c)&&c.stop_khz-c.start_khz>=min_live_span_khz;}
 inline bool valid(const Channel& c){return valid_request(c)&&c.stop_khz-c.start_khz<=max_span;}
 inline bool wide(const Channel& c){return c.stop_khz>c.start_khz&&c.stop_khz-c.start_khz>max_span;}

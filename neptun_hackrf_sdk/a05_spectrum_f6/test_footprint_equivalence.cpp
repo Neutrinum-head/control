@@ -126,6 +126,48 @@ int main(){
         assert(neptun_mk::dense_span(span,rate,sh)==(uint64_t(span)*1000u*fft>=uint64_t(rate)*205u));
     }
     std::cout<<"F10A KHZ GRID AND DENSE THRESHOLD DIFFERENTIAL PASS\n";
+    // F11c: genuine measured bins, not interpolated samples. Independent
+    // exact 1/2048-Hz oracle of half-open crop and peak-per-column.
+    unsigned zoom_cases=0;
+    uint64_t zoom_bins=0;
+    for(unsigned span=10;span<=625;++span)
+    for(unsigned sh=0;sh<4;++sh)
+    for(unsigned lo:{0u,100000u,7100000u-span}){
+        neptun_config::Channel c;c.start_khz=lo;c.stop_khz=lo+span;c.fft_shift=sh;
+        const unsigned n=256u<<sh,fs=1250000u;
+        assert(neptun_config::valid_live_request(c)&&neptun_config::sample_rate(c)==fs);
+        neptun_module::Grid grid;
+        assert(neptun_config::configure_grid(grid,lo,lo+span,fs,n,neptun_config::sweep_width(c,false),0));
+        neptun_module::Tile tile{};
+        assert(grid.count()==1&&grid.tile(0,tile)&&tile.center_hz==int64_t(lo)*1000+int64_t(span)*500);
+        const int64_t low=int64_t(lo)*1000*2048,extent=int64_t(span)*1000*2048,step=int64_t(fs)*2048/n;
+        assert(grid.step()==step&&grid.low()==low&&grid.high()==low+extent);
+        neptun_module::Column actual[205]{},expected[205]{};
+        uint8_t bins[2048]{};
+        unsigned first=n,end=n;
+        for(unsigned k=0;k<n;++k){
+            bins[k]=uint8_t(rand()%81);
+            const int64_t f=low+extent/2+(int64_t(k)-int64_t(n/2))*step;
+            assert(grid.bin(tile,k)==f);
+            if(f<low||f>=low+extent)continue;
+            if(first==n)first=k;
+            end=k+1;
+            ++zoom_bins;
+            auto& col=expected[(f-low)*205/extent];
+            if(!col.valid||bins[k]>col.level){col.valid=true;col.frequency=f;col.level=bins[k];}
+        }
+        assert(first<n&&tile.first==first&&tile.end==end);
+        neptun_module::Trace trace;
+        assert(trace.configure(grid,actual,205)&&trace.begin_pass()&&trace.accept(0,bins,n)&&trace.complete());
+        for(unsigned x=0;x<205;++x){
+            assert(actual[x].valid==expected[x].valid);
+            if(expected[x].valid)assert(actual[x].frequency==expected[x].frequency&&actual[x].level==expected[x].level&&actual[x].generation==trace.generation());
+        }
+        assert(neptun_mk::dense_span(span,fs,sh)==(uint64_t(span)*1000*n>=uint64_t(fs)*205));
+        ++zoom_cases;
+    }
+    assert(zoom_cases==7392);
+    std::cout<<"F11C EXACT NATIVE ZOOM PASS "<<zoom_cases<<" cases "<<zoom_bins<<" included bins\n";
     // Generic odd-width / clipped edges, plus exact stock geometry. The
     // immutable legacy implementation independently binary-searches bins
     // on each tile; compare every resulting endpoint, not only count.
