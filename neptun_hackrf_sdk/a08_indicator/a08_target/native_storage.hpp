@@ -3,6 +3,8 @@
 // Native FatFs I/O, same SDK interface as qualified SPECTRUM recording.
 #include "profile_storage.hpp"
 #include "rf_observation.hpp"
+#include <memory>
+#include <new>
 namespace neptun_indicator::native_storage {
 namespace store=profile_storage;
 namespace pe=profiles;
@@ -140,9 +142,12 @@ inline void encode_entry(uint8_t (&b)[entry_bytes],const ro::Calibration& c){
     put16(b+20,k.enbw_db10);put16(b+22,c.density_db10);
     b[24]=k.lna;b[25]=k.vga;b[26]=k.amp;b[27]=k.dc;
 }
+inline ro::Context decode_context(const uint8_t* b){
+    return {private_codec::get64(b),private_codec::get32(b+8),private_codec::get32(b+12),
+        private_codec::get32(b+16),get16(b+20),b[24],b[25],b[26],b[27]};
+}
 inline bool decode_entry(const uint8_t (&b)[entry_bytes],ro::Calibration& c){
-    c={{private_codec::get64(b),private_codec::get32(b+8),private_codec::get32(b+12),
-        private_codec::get32(b+16),get16(b+20),b[24],b[25],b[26],b[27]},get16(b+22),true,true};
+    c={decode_context(b),get16(b+22),true,true};
     return entry_valid(c);
 }
 inline uint32_t digest(const Table& t){
@@ -197,6 +202,56 @@ inline void adopt(Table& a,const Table& b){
     for(unsigned i=0;i<b.count;++i)a.entries[i]=b.entries[i];
     a.count=b.count;a.revision=b.revision;
 }
+// NRP1 is a separate, read-only operator-supplied measured response plan.
+// It is not an NRC1 calibration and its CRC proves integrity, not RF
+// metrology. Only the explicitly confirmed measured contexts may run.
+struct PlanPoint {
+    ro::Context context{};
+    uint64_t start{};
+    uint32_t usable{},rf_bandwidth{};
+    band_plan::Config rf()const{
+        return {uint8_t(context.rate==20000000?0:context.rate==10000000?1:2),context.dc,0};
+    }
+};
+inline bool point_valid(const PlanPoint& p){
+    const auto& c=p.context;
+    if(!ro::valid(c)||p.start>band_plan::max_hz||
+       c.width>band_plan::max_hz-p.start||!p.usable||p.usable>c.rate||
+       p.usable<c.width||p.rf_bandwidth!=12000000u)return false;
+    const auto rf=p.rf();
+    return band_plan::supported(c.width,rf)&&
+        band_plan::tune(p.start,p.start+c.width,rf)==c.center;
+}
+constexpr size_t plan_entry_bytes=48;
+struct Plan {
+    std::unique_ptr<PlanPoint[]> points{};
+    unsigned count{};
+};
+inline bool decode_plan(Plan& out,uint64_t size,void* ctx,store::Read read){
+    uint8_t h[header_bytes],b[plan_entry_bytes];
+    if(size<header_bytes||!read(ctx,h,sizeof h)||h[0]!='N'||h[1]!='R'||h[2]!='P'||h[3]!=1||
+       private_codec::get32(h+12)||private_codec::get32(h+16)||
+       private_codec::get32(h+20)!=private_codec::checksum(h,20))return false;
+    const uint32_t n=private_codec::get32(h+4);
+    // Reject impossible allocations before new[]. Actual heap allocation
+    // is still checked; this upper bound is physical SRAM, not a channel cap.
+    if(!n||n>270336u/(sizeof(PlanPoint)+sizeof(ro::Context)+3*sizeof(ro::Calibration))||
+       size!=header_bytes+uint64_t(n)*plan_entry_bytes)return false;
+    std::unique_ptr<PlanPoint[]> points(new(std::nothrow) PlanPoint[n]);
+    if(!points)return false;
+    uint32_t sum=2166136261u;
+    for(unsigned i=0;i<n;++i){
+        if(!read(ctx,b,sizeof b)||get16(b+22)||
+           private_codec::get32(b+44)!=private_codec::checksum(b,44))return false;
+        points[i]={decode_context(b),private_codec::get64(b+28),
+            private_codec::get32(b+36),private_codec::get32(b+40)};
+        if(!point_valid(points[i]))return false;
+        for(unsigned j=0;j<i;++j)if(ro::same(points[i].context,points[j].context))return false;
+        sum=store::combine(sum,private_codec::get32(b+44));
+    }
+    if(sum!=private_codec::get32(h+8))return false;
+    out.points=std::move(points);out.count=n;return true;
+}
 }
 class Store {
 public:
@@ -235,6 +290,17 @@ public:
         unsigned missing=0;
         if(!read_general(slot,verify,missing,false)||std::memcmp(b,verify,sizeof b))return false;
         general_revision_=rev;general_slot_=slot;return true;
+    }
+    // Read-only measured plan. Do not publish a partial plan on read or
+    // close failure, and never create/overwrite its input file.
+    bool load_response_plan(rfcal::Plan& plan){
+        copy_path(u"RF_PLAN.BIN",false);
+        unsigned missing=0;
+        if(!open_read(filename_,missing,0))return false;
+        rfcal::Plan next{};
+        const bool ok=rfcal::decode_plan(next,f_size(&file_),&file_,read);
+        if(!close()||!ok)return false;
+        plan=std::move(next);return true;
     }
     // Same FatFs owner, same read/write/sync/close helpers as profiles.
     // Load before saving. A missing file is distinguishable from a damaged
@@ -464,6 +530,7 @@ public:
     unsigned samples()const{return session_.samples();}
     const Context* next()const{return session_.next();}
     Result observe(const rf_observation::NoiseFrame& frame){return session_.observe(frame);}
+    bool rebind(uint64_t epoch,bool owner_idle){return session_.rebind(epoch,owner_idle);}
     void cancel(){session_.cancel();store_=nullptr;active_=nullptr;}
     bool commit(bool owner_idle){
         if(!owner_idle||!store_||!active_||!session_.ready()||

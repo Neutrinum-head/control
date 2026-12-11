@@ -46,6 +46,8 @@ struct PreviewPort {
     Meter* meter{};
     LocalButton* control{};
     bool requested{},active{};
+    LocalButton* status{};
+    bool calibration{};
 };
 struct ConfigActions {
     bool (*bank)(void*,int){};
@@ -177,8 +179,8 @@ private:
     // five edge controls, six labels, six values, cancel.
     LocalButton widgets_[18],preview_button_;
     Meter preview_meter_;
-    PreviewPort preview_{&preview_meter_,&preview_button_,false,false};
-    bool preview_layout_{};
+    PreviewPort preview_{&preview_meter_,&preview_button_,false,false,&widgets_[11],false};
+    bool preview_layout_{},cal_confirmed_{};
     LocalButton& edge(unsigned i){return widgets_[i];}
     LocalButton& label_widget(unsigned i){return widgets_[5+i];}
     LocalButton& value_widget(unsigned i){return widgets_[11+i];}
@@ -260,13 +262,16 @@ private:
         }
     }
     bool has_channel()const{return index_<editor_.draft()->count;}
-    bool preview_allowed()const{return !settings_&&page_index_!=7&&has_channel()&&config_.preview;}
+    bool cal_page()const{return settings_&&page_index_==5;}
+    bool preview_allowed()const{return config_.preview&&(cal_page()||(!settings_&&page_index_!=7&&has_channel()));}
     // Called before every edit, bank change, APPLY/CANCEL or destruction.
     // The draft is never modified while the controller borrows its entry.
     bool pause_preview(bool retain){
         const bool wanted=preview_.requested;
         if(preview_.active&&(!config_.preview||!config_.preview(actions_.context,index_,nullptr)))return false;
-        preview_.requested=retain&&wanted;
+        preview_.requested=retain&&wanted&&!preview_.calibration;
+        cal_confirmed_=false;
+        if(!preview_.active&&!preview_.requested)preview_.calibration=false;
         return true;
     }
     void preview_layout(bool show){
@@ -285,12 +290,14 @@ private:
     void resume_preview(bool allowed){
         if(!allowed){if(!pause_preview(false))chDbgPanic("NEPTUN PREVIEW OWNER");return;}
         if(preview_.requested&&!preview_.active){
+            preview_.calibration=cal_page();
             if(!config_.preview(actions_.context,index_,&preview_)){
                 preview_.requested=false;
-                preview_button_.set_text("PREVIEW FAIL");return;
+                preview_button_.set_text(cal_page()?"START CAL":"PREVIEW FAIL");return;
             }
         }
-        preview_button_.set_text(preview_.active?"STOP PREVIEW":"PREVIEW");
+        preview_button_.set_text(cal_page()?(preview_.active?"STOP CAL":"START CAL"):
+            (preview_.active?"STOP PREVIEW":"PREVIEW"));
     }
     void finish_input(){
         if(pending_==255)return;
@@ -431,7 +438,10 @@ private:
             if(n==mr::blank){b.set_text("");continue;}
             if(overview){manage_row(i);continue;}
             if(n==36){number(b,unsigned(index_+1));continue;}
-            if(settings_&&page_index_==5){b.set_text("NOT READY");continue;}
+            if(cal_page()){
+                if(!preview_.active)b.set_text("50 OHM / PLAN");
+                continue;
+            }
             if(!available){b.set_text("---");continue;}
             if(page_index_==9){
                 if(runtime_[index_].timing_valid)number(b,runtime_[index_].timing[i]);else b.set_text("---");
@@ -443,6 +453,13 @@ private:
     void action(int id,int delta){
         if(id==12){
             if(!preview_allowed())return;
+            if(cal_page()&&!preview_.active&&!preview_.requested&&!cal_confirmed_){
+                cal_confirmed_=true;
+                value_widget(0).set_text("CONNECT 50 OHM");
+                preview_button_.set_text("CONFIRM 50 OHM");
+                return;
+            }
+            cal_confirmed_=false;
             if(preview_.requested||preview_.active){if(!pause_preview(false))return;}
             else preview_.requested=true;
             refresh();return;

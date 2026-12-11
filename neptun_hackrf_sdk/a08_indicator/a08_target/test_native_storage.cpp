@@ -13,8 +13,8 @@ using UINT=unsigned;
 enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR,FR_EXIST,FR_NO_PATH};
 constexpr unsigned FA_READ=1,FA_WRITE=2,FA_CREATE_ALWAYS=8;
 struct FIL {unsigned slot{};size_t pos{};bool writing{},open{};};
-static std::vector<uint8_t> files[46];
-static bool exists[46]{},dirs[3]{},sync_fail{},close_fail{},mkdir_fail{};
+static std::vector<uint8_t> files[47];
+static bool exists[47]{},dirs[3]{},sync_fail{},close_fail{},mkdir_fail{};
 static FRESULT f_mkdir(const TCHAR* path){
     if(mkdir_fail)return FR_DISK_ERR;
     const std::u16string_view n(path);
@@ -27,7 +27,8 @@ static size_t budget=std::numeric_limits<size_t>::max();
 static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     const std::u16string_view name(path);
     unsigned s=0;
-    if(name==u"/NEPTUN/INDICATOR/RF_CAL_A.BIN"){if(!dirs[1])return FR_NO_PATH;s=44;}
+    if(name==u"/NEPTUN/INDICATOR/RF_PLAN.BIN"){if(!dirs[1])return FR_NO_PATH;s=46;}
+    else if(name==u"/NEPTUN/INDICATOR/RF_CAL_A.BIN"){if(!dirs[1])return FR_NO_PATH;s=44;}
     else if(name==u"/NEPTUN/INDICATOR/RF_CAL_B.BIN"){if(!dirs[1])return FR_NO_PATH;s=45;}
     else if(name==u"/NEPTUN/INDICATOR/GENERAL_A.BIN"){if(!dirs[1])return FR_NO_PATH;s=20;}
     else if(name==u"/NEPTUN/INDICATOR/GENERAL_B.BIN"){if(!dirs[1])return FR_NO_PATH;s=21;}
@@ -73,7 +74,7 @@ static pe::Profile profile(pe::Entry* entries,uint64_t rev){
     pe::Profile p{};p.entries=entries;p.capacity=1;p.generation=1;p.revision=rev;
     assert(p.name.assign("Lab"));return p;
 }
-static void reset(){for(unsigned i=0;i<46;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
+static void reset(){for(unsigned i=0;i<47;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
 int main(){
     pe::Entry e[1]{},scratch[1]{},loaded[1]{};
     auto p=profile(e,1);p.count=1;assert(e[0].name.assign("CW"));
@@ -339,6 +340,45 @@ int main(){
         assert(!exists[0]&&!exists[20]);
         ns::Store reboot;assert(reboot.load_calibration(active,readback)&&active.revision==2&&live[2].density_db10==-1070);
         std::printf("A09_GLOBAL_CAL_TRANSACTION_HOST_PASS contexts=3 cuts=%u\n",failures);
+    }
+    // Measured plan integrity/geometry, read-only storage and fail-closed
+    // publication. Fixture values are synthetic, never physical evidence.
+    {
+        namespace rc=ns::rfcal;
+        namespace ro=neptun_indicator::rf_observation;
+        using namespace neptun_indicator;
+        reset();ns::Store store;
+        rc::Plan plan{};
+        assert(!store.load_response_plan(plan)&&!plan.count&&!exists[46]);
+        const ro::Calibration c{{100000000,20000000,1000000,1,600,16,16,0,0},0,true,true};
+        uint8_t h[rc::header_bytes]{},b[rc::plan_entry_bytes]{},context[rc::entry_bytes];
+        rc::encode_entry(context,c);std::memcpy(b,context,sizeof context);
+        private_codec::put64(b+28,99500000);
+        private_codec::put32(b+36,12000000);private_codec::put32(b+40,12000000);
+        private_codec::put32(b+44,private_codec::checksum(b,44));
+        h[0]='N';h[1]='R';h[2]='P';h[3]=1;
+        private_codec::put32(h+4,1);
+        private_codec::put32(h+8,profile_storage::combine(2166136261u,private_codec::get32(b+44)));
+        private_codec::put32(h+20,private_codec::checksum(h,20));
+        files[46].assign(h,h+sizeof h);files[46].insert(files[46].end(),b,b+sizeof b);exists[46]=true;
+        const auto original=files[46];
+        assert(store.load_response_plan(plan)&&plan.count==1&&rc::point_valid(plan.points[0]));
+        assert(ro::same(plan.points[0].context,c.context)&&files[46]==original);
+        const auto* prior=plan.points.get();
+        unsigned checks=0;
+        for(size_t off=0;off<original.size();++off)for(unsigned bit=0;bit<8;++bit){
+            files[46]=original;files[46][off]^=uint8_t(1u<<bit);
+            assert(!store.load_response_plan(plan)&&plan.points.get()==prior&&plan.count==1);
+            ++checks;
+        }
+        files[46]=original;
+        auto point=plan.points[0];point.start++;assert(!rc::point_valid(point));
+        point=plan.points[0];point.context.response_id=0;assert(!rc::point_valid(point));
+        point=plan.points[0];point.usable=20000001;assert(!rc::point_valid(point));
+        point=plan.points[0];point.rf_bandwidth=10000000;assert(!rc::point_valid(point));
+        close_fail=true;assert(!store.load_response_plan(plan)&&plan.points.get()==prior);
+        close_fail=false;assert(files[46]==original&&!exists[44]&&!exists[45]);
+        std::printf("A09_MEASURED_RF_PLAN_HOST_PASS bit_faults=%u\n",checks);
     }
     std::puts("A08_F17_TEN_BANKS_GENERAL_RECOVERY_HOST_PASS");
     std::puts("A08_PROFILE_BANKS_HOST_PASS");

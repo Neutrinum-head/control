@@ -41,6 +41,35 @@ int main(){
     neptun_ipc::put32(reference+252,neptun_ipc::checksum(reference+1,251));
     assert(std::memcmp(packet,reference,sizeof packet)==0);
     std::puts("A08_GROUPED_WIRE_REFERENCE_PASS");
+    {
+        auto cal_settings=s;cal_settings.mode=channel::Mode::Manual;
+        cfg::Identity cal_id{9,0,1,true,{0,0,0},12000000,0x11223344u};
+        uint8_t cal_packet[cfg::bytes],mutated[cfg::bytes];
+        channel::Settings cal_decoded{};
+        assert(cfg::encode(cal_packet,cal_id,cal_settings,0,7000000000LL)&&cal_packet[3]==2);
+        assert(cfg::identity(cal_packet).usable_hz==cal_id.usable_hz&&
+               cfg::identity(cal_packet).response_id==cal_id.response_id);
+        assert(cfg::decode(cal_packet,cal_id,cal_decoded,0,7000000000LL));
+        auto wrong=cal_id;wrong.response_id=0;wrong.usable_hz=0;
+        assert(!cfg::decode(cal_packet,wrong,cal_decoded,0,7000000000LL));
+        for(unsigned off=244;off<252;++off)for(unsigned bit=0;bit<8;++bit){
+            std::memcpy(mutated,cal_packet,sizeof mutated);mutated[off]^=uint8_t(1u<<bit);
+            neptun_ipc::put32(mutated+252,neptun_ipc::checksum(mutated+1,251));
+            assert(!cfg::decode(mutated,cal_id,cal_decoded,0,7000000000LL));
+        }
+        assert(!cfg::encode(mutated,cal_id,s,0,7000000000LL));
+        wrong=cal_id;wrong.usable_hz=20000001;
+        assert(!cfg::encode(mutated,wrong,cal_settings,0,7000000000LL));
+        wrong=cal_id;wrong.count=2;
+        assert(!cfg::encode(mutated,wrong,cal_settings,0,7000000000LL));
+        cfg::ack(cal_packet,cal_id,true);assert(cfg::accept_ack(cal_packet,cal_id));
+        for(unsigned off=25;off<33;++off)for(unsigned bit=0;bit<8;++bit){
+            std::memcpy(mutated,cal_packet,sizeof mutated);mutated[off]^=uint8_t(1u<<bit);
+            neptun_ipc::put32(mutated+252,neptun_ipc::checksum(mutated+1,251));
+            assert(!cfg::accept_ack(mutated,cal_id));
+        }
+        std::puts("A09_MEASURED_CAL_PRIVATE_SETUP_HOST_PASS");
+    }
     // Native metrics selection must exactly equal the old copy-and-set path.
     // Normal profile/SD encoding must still preserve false as well as true.
     auto silent=s;silent.audio=false;

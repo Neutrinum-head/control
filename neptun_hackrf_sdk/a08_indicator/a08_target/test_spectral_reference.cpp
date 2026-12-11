@@ -217,6 +217,28 @@ int main(){
     assert(!ro::evaluate(frame,saved).environment_valid);
     session.cancel();assert(!session.complete_table(n)&&n==0);
     assert(!session.begin(&staged[0].context,staged,1,8,true,30));
+    assert(session.begin(plan,staged,3,20,true,30));
+    assert(!session.rebind(21,true));
+    frame.observation={plan[0],20,1,0,true};frame.density={an::Status::Ready,-1000};
+    for(unsigned i=0;i<ro::GlobalSession::required;++i){
+        frame.observation.sequence=i+1;
+        assert(session.observe(frame)==(i+1==ro::GlobalSession::required?R::ContextComplete:R::Accepted));
+    }
+    assert(!session.rebind(21,false)&&!session.rebind(20,true)&&session.rebind(21,true));
+    assert(!session.rebind(22,true));
+    frame.observation={plan[1],20,99,0,true};assert(session.observe(frame)==R::Rejected);
+    frame.observation.epoch=21;frame.observation.sequence=1;assert(session.observe(frame)==R::Accepted);
+    // Complete the snapshot again for the unchanged cancellation oracle.
+    session.cancel();assert(session.begin(plan,staged,3,30,true,30));
+    for(unsigned k=0;k<3;++k){
+        frame.observation={plan[k],30,0,0,true};
+        for(unsigned i=0;i<ro::GlobalSession::required;++i){
+            frame.observation.sequence=k*ro::GlobalSession::required+i+1;
+            session.observe(frame);
+        }
+    }
+    assert(session.ready());session.cancel();
+    std::puts("A09_CAL_PHYSICAL_EPOCH_REBIND_HOST_PASS");
     // A cancelled new run never mutates a separately committed table.
     ro::Calibration committed[3]={staged[0],staged[1],staged[2]};
     assert(session.begin(plan,staged,3,9,true,30));

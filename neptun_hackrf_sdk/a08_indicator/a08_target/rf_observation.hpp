@@ -115,7 +115,13 @@ public:
         for(unsigned i=0;i<count_;++i)staged_[i]={plan[i],0,false,false};
         return true;
     }
-    void cancel(){staged_=nullptr;count_=index_=used_=spread_=0;epoch_=sequence_=0;}
+    void cancel(){staged_=nullptr;count_=index_=used_=spread_=0;epoch_=sequence_=0;boundary_=false;}
+    // A new physical image epoch may start only after completing one
+    // context and retiring its exclusive RX owner. No replay across epochs.
+    bool rebind(uint64_t epoch,bool owner_idle){
+        if(!owner_idle||!active()||!boundary_||epoch<=epoch_)return false;
+        epoch_=epoch;sequence_=0;boundary_=false;return true;
+    }
     bool active()const{return staged_&&index_<count_;}
     bool ready()const{return staged_&&index_==count_;}
     unsigned completed()const{return index_;}
@@ -124,7 +130,7 @@ public:
     Result observe(const NoiseFrame& f){
         if(!active()||f.observation.epoch!=epoch_||f.observation.sequence<=sequence_)return Result::Rejected;
         // Never reuse a rejected generation/sequence as a fresh frame.
-        sequence_=f.observation.sequence;
+        sequence_=f.observation.sequence;boundary_=false;
         if(!density_ready(f)||!same(f.observation.context,staged_[index_].context)){
             used_=0;return Result::Rejected;
         }
@@ -141,7 +147,7 @@ public:
         const int16_t mid=int16_t((int(values_[required/2-1])+values_[required/2])/2);
         auto& result=staged_[index_];
         result.density_db10=mid;result.terminated=result.complete=true;
-        used_=0;++index_;
+        used_=0;++index_;boundary_=active();
         return ready()?Result::Complete:Result::ContextComplete;
     }
     // The caller must persist a full checked table transactionally before
@@ -153,6 +159,7 @@ private:
     Calibration* staged_{};
     unsigned count_{},index_{},used_{},spread_{};
     uint64_t epoch_{},sequence_{};
+    bool boundary_{};
     int16_t values_[required]{};
 };
 inline const Calibration* find(const Calibration* table,unsigned count,const Observation& o){
