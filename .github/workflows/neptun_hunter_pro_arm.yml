@@ -1,4 +1,4 @@
-name: NEPTUN HUNTER PRO HP08 isolated ARM qualification
+name: NEPTUN HUNTER PRO F9.1 integrated ARM qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -33,10 +33,12 @@ jobs:
           unzip -q neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
           cd neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8
           sha256sum -c SHA256SUMS.txt
+          echo '5829354df047caa2c1e89d88e1b5a3646369684601f58e1f45452e13b038e9dc  ../F9_1_CI_overlay.zip' | sha256sum -c
+          unzip -q ../F9_1_CI_overlay.zip -d audit_f91
+          (cd audit_f91 && sha256sum -c SHA256SUMS.txt)
+          python3 audit_f91/apply_f91_audio_target.py .
           python3 test_all.py
-          mkdir -p audit/candidate
-          cp main.cpp session.hpp storage.hpp log_batch.hpp archive_owner.hpp archive_stream.hpp archive_reducer.hpp notification_sequence.hpp audit/candidate/
-          bash audit/run_tests.sh
+          bash audit_f91/run_tests.sh
       - name: Obtain verified stock ELF and firmware
         uses: actions/download-artifact@v4
         with:
@@ -167,7 +169,7 @@ jobs:
       - name: Preserve internal candidate pending final private ABI and stack review
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_HUNTER_PRO_HP08_INTERNAL_STATIC_ONLY
+          name: NEPTUN_HUNTER_PRO_F91_HARDWARE_AUDIT_CANDIDATE
           path: candidate/
           if-no-files-found: error
       - name: Preserve failed stock firmware comparison inputs
@@ -206,6 +208,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_HUNTER_PRO_HP08_EVIDENCE
+          name: NEPTUN_HUNTER_PRO_F91_EVIDENCE
           path: evidence/
           if-no-files-found: warn
