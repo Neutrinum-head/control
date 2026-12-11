@@ -168,6 +168,13 @@ jobs:
               /tmp/a09_indicator_v1
             done
           done
+          # Cross-language fixture: never a deployable RF calibration.
+          fixture=$(mktemp -d)
+          python3 "$r/a08_target/rf_plan.py" --selftest --fixture-output "$fixture/rf.synthetic.fixture"
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_native_storage.cpp" -o /tmp/a09_plan_cross
+            /tmp/a09_plan_cross "$fixture/rf.synthetic.fixture"
+          done
   native:
     needs: source
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'

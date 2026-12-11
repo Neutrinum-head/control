@@ -272,7 +272,6 @@ private:
             if(ok&&block+1==blocks&&(selected->measured_usable_hz||selected->state.settings().mode!=ch::Mode::Manual)){
 #endif
                 sr::Selection bins{};
-                const int32_t center=shift>0?int32_t(rate/8):shift<0?-int32_t(rate/8):0;
                 // CAL uses the exact measured-plan usable band, never the
                 // nominal rate/2 used only for ordinary diagnostics.
 #if defined(NEPTUN_INDICATOR_WIRE_V1)
@@ -280,7 +279,7 @@ private:
 #else
                 const uint32_t usable=selected->measured_usable_hz?selected->measured_usable_hz:rate/2;
 #endif
-                if(sr::select(rate,usable,center-int32_t(width/2),center+int32_t((width+1)/2),bins)){
+                if(sr::select_band(rate,usable,width,shift,bins)){
                     if(!noise_)noise_.reset(new(std::nothrow) NoiseScratch);
                     if(noise_){
                         const auto e=sr::compact_measure(*noise_,bins,rate,true,[](unsigned i){

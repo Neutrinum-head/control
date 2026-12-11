@@ -8,6 +8,8 @@
 #include <limits>
 #include <string_view>
 #include <vector>
+#include <fstream>
+#include <iterator>
 using TCHAR=char16_t;
 using UINT=unsigned;
 enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR,FR_EXIST,FR_NO_PATH};
@@ -75,7 +77,28 @@ static pe::Profile profile(pe::Entry* entries,uint64_t rev){
     assert(p.name.assign("Lab"));return p;
 }
 static void reset(){for(unsigned i=0;i<47;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
-int main(){
+int main(int argc,char** argv){
+    // Optional cross-language synthetic fixture, never an SD deployment file.
+    if(argc==2){
+        std::ifstream input(argv[1],std::ios::binary);
+        assert(input);
+        std::vector<uint8_t> data((std::istreambuf_iterator<char>(input)),{});
+        assert(data.size()==24+3*48);
+        reset();ns::Store store(true);files[46]=data;exists[46]=true;
+        ns::rfcal::Plan plan{};
+        assert(store.load_response_plan(plan)&&plan.count==3);
+        assert(plan.points[0].context.center==100000000&&plan.points[0].context.rate==20000000);
+        assert(plan.points[1].context.center==200000000&&plan.points[1].context.rate==10000000);
+        assert(plan.points[2].context.center==299375000&&plan.points[2].context.rate==5000000);
+        assert(plan.points[2].context.dc==2&&plan.points[2].context.response_id==3);
+        for(size_t off=0;off<data.size();++off)for(unsigned bit=0;bit<8;++bit){
+            files[46]=data;files[46][off]^=uint8_t(1u<<bit);
+            assert(!store.load_response_plan(plan)&&plan.count==3);
+        }
+        std::puts("NEPTUN_RF_PLAN_PYTHON_NATIVE_HOST_PASS cases=1344");
+        return 0;
+    }
+    assert(argc==1);
     pe::Entry e[1]{},scratch[1]{},loaded[1]{};
     auto p=profile(e,1);p.count=1;assert(e[0].name.assign("CW"));
     e[0].settings.profile_generation=1;e[0].settings.id=1;
@@ -458,6 +481,7 @@ int main(){
         point=plan.points[0];point.context.response_id=0;assert(!rc::point_valid(point));
         point=plan.points[0];point.usable=20000001;assert(!rc::point_valid(point));
         point=plan.points[0];point.rf_bandwidth=10000000;assert(!rc::point_valid(point));
+        point=plan.points[0];point.usable=point.context.width;assert(!rc::point_valid(point));
         close_fail=true;assert(!store.load_response_plan(plan)&&plan.points.get()==prior);
         close_fail=false;assert(files[46]==original&&!exists[44]&&!exists[45]);
         std::printf("A09_MEASURED_RF_PLAN_HOST_PASS bit_faults=%u\n",checks);

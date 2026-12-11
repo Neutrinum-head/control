@@ -3,6 +3,7 @@
 // Native FatFs I/O, same SDK interface as qualified SPECTRUM recording.
 #include "profile_storage.hpp"
 #include "rf_observation.hpp"
+#include "spectral_selection.hpp"
 #include <memory>
 #include <new>
 namespace neptun_indicator::native_storage {
@@ -308,8 +309,11 @@ inline bool point_valid(const PlanPoint& p){
        c.width>band_plan::max_hz-p.start||!p.usable||p.usable>c.rate||
        p.usable<c.width||p.rf_bandwidth!=12000000u)return false;
     const auto rf=p.rf();
-    return band_plan::supported(c.width,rf)&&
-        band_plan::tune(p.start,p.start+c.width,rf)==c.center;
+    if(!band_plan::supported(c.width,rf)||
+       band_plan::tune(p.start,p.start+c.width,rf)!=c.center)return false;
+    spectral_reference::Selection bins{};
+    return spectral_reference::select_band(c.rate,p.usable,c.width,
+        band_plan::shift(p.start,p.start+c.width,rf),bins);
 }
 constexpr size_t plan_entry_bytes=48;
 struct Plan {
