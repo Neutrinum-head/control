@@ -8,6 +8,64 @@
 namespace neptun_indicator::native_storage {
 namespace store=profile_storage;
 namespace pe=profiles;
+
+// Use the pinned ChibiOS heap directly on M0: ordinary SDK new panics
+// on allocation failure and the nothrow C++ overloads are absent from
+// the stock firmware. Keep allocation/deallocation families paired.
+// The admission bound follows the existing P06D memory lab.
+namespace cal_heap {
+constexpr size_t reserve=16384,header=8;
+constexpr bool permit(size_t core,size_t heap,size_t fragments,size_t bytes){
+    if(!bytes||bytes>SIZE_MAX-(reserve+header)||core>SIZE_MAX-heap)return false;
+    const size_t c=core>=header?core-header:0;
+    const size_t h=fragments?heap/fragments:0;
+    return core+heap>=reserve+header+bytes&&(c>=bytes||h>=bytes);
+}
+#if defined(__ARM_ARCH_6M__)
+static_assert(CH_USE_HEAP&&CH_USE_MEMCORE&&!CH_USE_MALLOC_HEAP,"pinned heap");
+static_assert(sizeof(union heap_header)==header&&MEM_ALIGN_SIZE==8,"pinned heap alignment");
+__attribute__((noipa)) inline void* allocate(size_t bytes){
+    size_t heap=0;
+    const auto core=chCoreStatus();
+    const auto fragments=chHeapStatus(nullptr,&heap);
+    if(!permit(core,heap,fragments,bytes))return nullptr;
+    void* p=chHeapAlloc(nullptr,bytes);
+    if(!p)return nullptr;
+    size_t after=0;
+    chHeapStatus(nullptr,&after);
+    if(chCoreStatus()+after<reserve){chHeapFree(p);return nullptr;}
+    return p;
+}
+struct ArrayFree {
+    void operator()(void* p)const{if(p)chHeapFree(p);}
+};
+template<class T> struct ObjectFree {
+    void operator()(T* p)const{if(p){p->~T();chHeapFree(p);}}
+};
+template<class T> using Array=std::unique_ptr<T[],ArrayFree>;
+template<class T> using Object=std::unique_ptr<T,ObjectFree<T>>;
+template<class T> Array<T> array(size_t count){
+    static_assert(std::is_trivially_destructible<T>::value&&alignof(T)<=MEM_ALIGN_SIZE,"CAL array lifetime");
+    if(!count||count>SIZE_MAX/sizeof(T))return {};
+    void* raw=allocate(count*sizeof(T));
+    // Non-allocating placement array new, trivial destructor, no cookie.
+    return Array<T>(raw?::new(raw) T[count]():nullptr);
+}
+template<class T> Object<T> object(){
+    static_assert(alignof(T)<=MEM_ALIGN_SIZE,"CAL object alignment");
+    void* raw=allocate(sizeof(T));
+    return Object<T>(raw?::new(raw) T():nullptr);
+}
+#else
+template<class T> using Array=std::unique_ptr<T[]>;
+template<class T> using Object=std::unique_ptr<T>;
+template<class T> Array<T> array(size_t count){
+    if(!count||count>SIZE_MAX/sizeof(T))return {};
+    return Array<T>(new(std::nothrow) T[count]());
+}
+template<class T> Object<T> object(){return Object<T>(new(std::nothrow) T());}
+#endif
+}
 struct General {
     uint8_t lna{16},vga{16},amp{},rate{},dc{},average{};
     uint16_t settle_ms{20},external_att_tenths{};
@@ -224,7 +282,7 @@ inline bool point_valid(const PlanPoint& p){
 }
 constexpr size_t plan_entry_bytes=48;
 struct Plan {
-    std::unique_ptr<PlanPoint[]> points{};
+    cal_heap::Array<PlanPoint> points{};
     unsigned count{};
 };
 inline bool decode_plan(Plan& out,uint64_t size,void* ctx,store::Read read){
@@ -237,7 +295,7 @@ inline bool decode_plan(Plan& out,uint64_t size,void* ctx,store::Read read){
     // is still checked; this upper bound is physical SRAM, not a channel cap.
     if(!n||n>270336u/(sizeof(PlanPoint)+sizeof(ro::Context)+3*sizeof(ro::Calibration))||
        size!=header_bytes+uint64_t(n)*plan_entry_bytes)return false;
-    std::unique_ptr<PlanPoint[]> points(new(std::nothrow) PlanPoint[n]);
+    auto points=cal_heap::array<PlanPoint>(n);
     if(!points)return false;
     uint32_t sum=2166136261u;
     for(unsigned i=0;i<n;++i){

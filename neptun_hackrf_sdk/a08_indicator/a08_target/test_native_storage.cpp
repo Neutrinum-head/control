@@ -341,6 +341,22 @@ int main(){
         ns::Store reboot;assert(reboot.load_calibration(active,readback)&&active.revision==2&&live[2].density_db10==-1070);
         std::printf("A09_GLOBAL_CAL_TRANSACTION_HOST_PASS contexts=3 cuts=%u\n",failures);
     }
+    // Admission arithmetic matches the pinned allocator's conservative
+    // lower bound; aggregate free alone cannot justify an allocation.
+    {
+        namespace h=ns::cal_heap;
+        static_assert(h::permit(20296,8408,1,8192));
+        static_assert(!h::permit(20296,4280,1,8192));
+        static_assert(!h::permit(0,28672,7,8192));
+        static_assert(h::permit(16384+8+8,0,0,8));
+        static_assert(!h::permit(16384+8+7,0,0,8));
+        static_assert(!h::permit(SIZE_MAX,1,1,8));
+        static_assert(!h::permit(SIZE_MAX,0,0,SIZE_MAX));
+        assert(!h::array<uint64_t>(0)&&!h::array<uint64_t>(SIZE_MAX));
+        auto a=h::array<uint64_t>(3);
+        assert(a&&a[0]==0&&a[2]==0);
+        std::puts("A09_CAL_HEAP_ADMISSION_HOST_PASS");
+    }
     // Measured plan integrity/geometry, read-only storage and fail-closed
     // publication. Fixture values are synthetic, never physical evidence.
     {

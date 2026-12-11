@@ -126,14 +126,14 @@ private:
     using CalValue=neptun_indicator::rf_observation::Calibration;
     struct CalState {
         ns::rfcal::Plan plan;
-        std::unique_ptr<CalValue[]> storage;
+        ns::cal_heap::Array<CalValue> storage;
         ns::rfcal::Table active{},staged{},readback{};
         ns::CalibrationRun run;
         pe::Entry entry{};
         unsigned attempts{};
         const ns::rfcal::PlanPoint& point()const{return plan.points[run.completed()];}
     };
-    std::unique_ptr<CalState> calibration_{};
+    ns::cal_heap::Object<CalState> calibration_{};
     bool cal_transition_{};
     static_assert(capacity>neptun_indicator::native_storage::channel_slots,"preview runtime slot");
     size_t rx_count()const{return preview_?1:active_.count;}
@@ -569,11 +569,11 @@ private:
     }
     bool begin_cal(PreviewPort* port){
         if(!port->status||session_.owned||preview_||calibration_||controller_.epoch()==UINT64_MAX)return false;
-        std::unique_ptr<CalState> c(new(std::nothrow) CalState);
+        auto c=ns::cal_heap::object<CalState>();
         if(!c||!storage_.load_response_plan(c->plan)){port->status->set_text("CAL PLAN FAIL");return false;}
         const unsigned n=c->plan.count;
-        c->storage.reset(new(std::nothrow) CalValue[3u*n]);
-        std::unique_ptr<CalContext[]> plan(new(std::nothrow) CalContext[n]);
+        c->storage=ns::cal_heap::array<CalValue>(3u*n);
+        auto plan=ns::cal_heap::array<CalContext>(n);
         if(!c->storage||!plan){port->status->set_text("CAL NO MEMORY");return false;}
         auto* data=c->storage.get();
         c->active={data,0,n,0};c->staged={data+n,0,n,0};c->readback={data+2u*n,0,n,0};
