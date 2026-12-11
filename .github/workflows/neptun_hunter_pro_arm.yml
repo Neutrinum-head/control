@@ -29,13 +29,13 @@ jobs:
           mkdir -p evidence
           git merge-base --is-ancestor 01d0af6428b02717e9049f9c92a4ca5283a9f13c HEAD
           git diff --exit-code 01d0af6428b02717e9049f9c92a4ca5283a9f13c -- . ':!neptun_hackrf_sdk/hunter_pro/**' ':!.github/workflows/neptun_hunter_pro_arm.yml'
-          echo '514d9aecbe7bd29e6b619f4f8c26fa0a510d8a00d2108c8f22b4501c848bdb32  neptun_hackrf_sdk/hunter_pro/F8_9_PAGED_AUDIT_SOURCE.zip' | sha256sum -c
-          unzip -q neptun_hackrf_sdk/hunter_pro/F8_9_PAGED_AUDIT_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
+          echo 'ceeaea35f1be8190968074797bd757cad672465b6a2dbed18d2611089e3f5199  neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip' | sha256sum -c
+          unzip -q neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
           cd neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8
           sha256sum -c SHA256SUMS.txt
           python3 test_all.py
           mkdir -p audit/candidate
-          cp main.cpp session.hpp storage.hpp log_batch.hpp archive_owner.hpp archive_stream.hpp archive_reducer.hpp audit/candidate/
+          cp main.cpp session.hpp storage.hpp log_batch.hpp archive_owner.hpp archive_stream.hpp archive_reducer.hpp notification_sequence.hpp audit/candidate/
           bash audit/run_tests.sh
       - name: Obtain verified stock ELF and firmware
         uses: actions/download-artifact@v4

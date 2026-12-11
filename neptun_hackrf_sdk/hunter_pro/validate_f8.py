@@ -41,7 +41,7 @@ def run():
     # F8.2 runtime allocation evidence: verify the relocated file-backed arena
     # is entirely within the app section and is distinct from the M4 payload.
     v,raw,idx=b.sec(".external_app_"+app)
-    req(raw[16:32]==b"n-HUNTER F8.9".ljust(16,b"\0"),"F8.9 launcher metadata")
+    req(raw[16:32]==b"n-HUNTER F9.0".ljust(16,b"\0"),"F9.0 launcher metadata")
     def local_object(suffix,size):
         mangled="_ZN2ui12external_app13neptun_ui_labL"+str(len(suffix))+suffix+"E"
         matches=[(name,val,n,si) for name,val,n,info,si in b.syms if name in (suffix,mangled) and si==idx and n==size]
@@ -50,10 +50,10 @@ def run():
         off=val-v
         req(off>=84 and off+n<=len(raw) and off%4==0,"runtime object range "+suffix)
         return off,raw[off:off+n]
-    arena,zero=local_object("session_arena",4140)
+    arena,zero=local_object("session_arena",732)
     budget,raw_budget=local_object("runtime_budget",12)
     view_size,arena_size,page_bytes=struct.unpack("<III",raw_budget)
-    req(arena_size==4140 and page_bytes==4096 and 0<view_size<=14336 and zero==bytes(4140),"runtime memory budget")
+    req(arena_size==732 and page_bytes==0 and 0<view_size<=14336 and zero==bytes(732),"runtime memory budget")
     req(arena+arena_size<=budget or budget+12<=arena,"runtime object overlap")
     req(blob[arena:arena+arena_size]==zero,"arena missing in PPMA")
     runtime={"view_heap_bytes":view_size,"session_arena_bytes":arena_size,
