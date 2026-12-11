@@ -503,8 +503,14 @@ jobs:
           mkdir -p abi_reference
           docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/sdk261211/p06e4b":/sdk:ro -v "$PWD/abi_reference":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/abi_probe.py' 2>&1 | tee evidence/N261211_stock_abi.log
           python3 neptun_hackrf_sdk/bt_indicator/sdk_n261211.py abi_reference | tee evidence/N261211_abi_comparison.log
-          rm -rf mayhem/build
+          # CMake ran in the qualified container as root. Clean only its generated build tree.
+          test -d mayhem/build && test ! -L mayhem/build
+          test -f mayhem/build/CMakeCache.txt
+          docker run --rm --network none --user 0:0 -v "$PWD/mayhem/build":/cleanup --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'test -f /cleanup/CMakeCache.txt; find /cleanup -mindepth 1 -delete'
+          rmdir -- mayhem/build
+          test ! -e mayhem/build
           test -z "$(git -C mayhem status --porcelain)"
+          echo N261211_STOCK_BUILD_CLEANUP_PASS
       - name: Preflight preparation dependencies and hashes
         run: |
           set -euo pipefail
