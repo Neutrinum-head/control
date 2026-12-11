@@ -215,6 +215,47 @@ private:
         cfg::ack(record,id,ok);
         if(!setup_.publish(record,cfg::ready)||!ok)fault_=true;
     }
+    // Serialized diagnostic consumer of the same last IQ block. The
+    // optional outline is measured against the inlined compiler path.
+#if defined(NEPTUN_A09_HARMONY) && defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
+    void measure_noise(Channel& selected,neptun_indicator::band_moments::Workspace& band,
+                       uint32_t rate,uint32_t width,int32_t shift,bool decimate){
+        sr::Selection bins{};
+        // CAL uses the exact measured-plan usable band, never the
+        // nominal rate/2 used only for ordinary diagnostics.
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+        const uint32_t usable=rate/2;
+#else
+        const uint32_t usable=selected.measured_usable_hz?selected.measured_usable_hz:rate/2;
+#endif
+        if(sr::select_band(rate,usable,width,shift,bins)){
+            if(!noise_)noise_.reset(new(std::nothrow) NoiseScratch);
+            if(noise_){
+                const auto e=sr::compact_measure(*noise_,bins,rate,true,[](unsigned i){
+                    const auto x=neptun_rx::samples[i];
+                    return neptun_dsp::Complex(float(x.real())*0x1p-7f,float(x.imag())*0x1p-7f);
+                },sr::compact_convert);
+                if(e.status==an::Status::Ready){
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+                    // A coefficient/ENBW match is a digital geometry
+                    // match only, never a qualified analog background.
+                    if(!selected.bandwidth.matches(band,rate,decimate))
+                        for(uint32_t j=0;j<count_;++j)
+                            if(states_[j].bandwidth.matches(band,rate,decimate)){
+                                selected.bandwidth=states_[j].bandwidth;break;
+                            }
+#endif
+                    const auto bw=selected.bandwidth.get(band,rate,decimate);
+                    if(bw.effective_hz>0){
+                        last_diag_.noise_candidate=diag::candidate(e.density);
+                        last_diag_.noise_bw_hz=uint32_t(bw.effective_hz+0.5f);
+                    }
+                }
+            }
+        }
+    }
 #if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
     __attribute__((noipa))
 #endif
@@ -271,39 +312,7 @@ private:
 #else
             if(ok&&block+1==blocks&&(selected->measured_usable_hz||selected->state.settings().mode!=ch::Mode::Manual)){
 #endif
-                sr::Selection bins{};
-                // CAL uses the exact measured-plan usable band, never the
-                // nominal rate/2 used only for ordinary diagnostics.
-#if defined(NEPTUN_INDICATOR_WIRE_V1)
-                const uint32_t usable=rate/2;
-#else
-                const uint32_t usable=selected->measured_usable_hz?selected->measured_usable_hz:rate/2;
-#endif
-                if(sr::select_band(rate,usable,width,shift,bins)){
-                    if(!noise_)noise_.reset(new(std::nothrow) NoiseScratch);
-                    if(noise_){
-                        const auto e=sr::compact_measure(*noise_,bins,rate,true,[](unsigned i){
-                            const auto x=neptun_rx::samples[i];
-                            return neptun_dsp::Complex(float(x.real())*0x1p-7f,float(x.imag())*0x1p-7f);
-                        },sr::compact_convert);
-                        if(e.status==an::Status::Ready){
-#if defined(NEPTUN_A09_SHARED_WORKSPACE)
-                            // A coefficient/ENBW match is a digital geometry
-                            // match only, never a qualified analog background.
-                            if(!selected->bandwidth.matches(band,rate,decimate))
-                                for(uint32_t j=0;j<count_;++j)
-                                    if(states_[j].bandwidth.matches(band,rate,decimate)){
-                                        selected->bandwidth=states_[j].bandwidth;break;
-                                    }
-#endif
-                            const auto bw=selected->bandwidth.get(band,rate,decimate);
-                            if(bw.effective_hz>0){
-                                last_diag_.noise_candidate=diag::candidate(e.density);
-                                last_diag_.noise_bw_hz=uint32_t(bw.effective_hz+0.5f);
-                            }
-                        }
-                    }
-                }
+                measure_noise(*selected,band,rate,width,shift,decimate);
             }
             dsp_ms+=uint32_t(chTimeNow()-dsp_start);
             last_diag_.capture_ms=capture_ms;

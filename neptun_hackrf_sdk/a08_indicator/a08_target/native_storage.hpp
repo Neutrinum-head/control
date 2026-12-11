@@ -522,15 +522,8 @@ private:
         unsigned i=18;
         do {filename_[i++]=TCHAR(*suffix);} while(*suffix++!=0);
     }
-    __attribute__((noipa)) const TCHAR* general_path(unsigned slot,bool legacy=false){
-        if(legacy){
-            copy_path(u"CFG_A.BIN",true);
-            filename_[22]=TCHAR('A'+slot);
-        }else{
-            copy_path(u"GENERAL_A.BIN",false);
-            filename_[26]=TCHAR('A'+slot);
-        }
-        return filename_;
+    const TCHAR* general_path(unsigned slot,bool legacy=false){
+        return record_path(slot,legacy,true);
     }
     __attribute__((noipa)) bool read_general(unsigned slot,uint8_t (&b)[general_bytes],unsigned& missing,bool legacy){
         if(!open_read(general_path(slot,legacy),missing,slot))return false;
@@ -552,21 +545,30 @@ private:
         const bool synced=written&&f_sync(&file_)==FR_OK;
         return close()&&synced;
     }
-    __attribute__((noipa)) const TCHAR* path(unsigned slot,bool legacy=false){
-        if(!legacy){
+    const TCHAR* path(unsigned slot,bool legacy=false){
+        return record_path(slot,legacy,false);
+    }
+    // One stopped-owner pathname builder for both record families.
+    // Same exact on-disk paths and A/B placement, including legacy bank A.
+    __attribute__((noipa)) const TCHAR* record_path(unsigned slot,bool legacy,bool general){
+        unsigned position;
+        if(general){
+            copy_path(legacy?u"CFG_A.BIN":u"GENERAL_A.BIN",legacy);
+            position=legacy?22:26;
+        }else if(!legacy){
             copy_path(u"PROFILES/P01_A.NIP",false);
             filename_[28]=TCHAR(bank_==9?'1':'0');
             filename_[29]=TCHAR(bank_==9?'0':'1'+bank_);
-            filename_[31]=TCHAR('A'+slot);
-            return filename_;
-        }
-        if(!bank_){
+            position=31;
+        }else if(!bank_){
             copy_path(u"A.NIP",true);
-            filename_[18]=TCHAR('A'+slot);
-            return filename_;
+            position=18;
+        }else{
+            copy_path(u"2A.NIP",true);
+            filename_[18]=TCHAR(bank_==9?'A':'1'+bank_);
+            position=19;
         }
-        copy_path(u"2A.NIP",true);
-        filename_[18]=TCHAR(bank_==9?'A':'1'+bank_);filename_[19]=TCHAR('A'+slot);
+        filename_[position]=TCHAR('A'+slot);
         return filename_;
     }
     static bool read(void* ctx,uint8_t* data,size_t n){

@@ -197,7 +197,7 @@ private:
         if(b.id==11&&!self.settings_){self.change_profile(delta);return;}
         if(self.settings_||self.page_index_==0||self.page_index_==2||(self.page_index_==6&&b.id>=4))self.action(b.id,delta);
     }
-    static __attribute__((noipa)) void number(LocalButton& b,uint32_t n){b.set_text(pe::format_hz(n).data);}
+    static __attribute__((noipa)) void number(LocalButton& b,uint32_t n){b.set_text(pe::format_rf_hz(n).data);}
     static __attribute__((noipa)) void decimal(LocalButton& b,int16_t x){
         char s[8];neptun_indicator::local_format::decimal(x,s);b.set_text(s);
     }
@@ -327,7 +327,7 @@ private:
         } else if (field == 1) {
             assign_text(input_, item().name.text());
         } else {
-            const auto hz = pe::format_hz(field == 2 ? item().settings.range.start
+            const auto hz = pe::format_rf_hz(field == 2 ? item().settings.range.start
                                                      : item().settings.range.stop);
             assign_text(input_, hz.data);
         }
@@ -375,7 +375,7 @@ private:
         if(n>=37&&n<=39){
             if(!b){prompt(n-36);return false;}
             if(n==37)b->set_text(e.name.text());
-            else b->set_text(pe::format_hz(n==38?s.range.start:s.range.stop).data);
+            else b->set_text(pe::format_rf_hz(n==38?s.range.start:s.range.stop).data);
             return true;
         }
         if(n==40){

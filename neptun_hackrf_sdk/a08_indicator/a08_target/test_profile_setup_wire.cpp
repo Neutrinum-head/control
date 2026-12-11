@@ -10,6 +10,20 @@
 using namespace neptun_indicator;
 namespace cfg=profile_setup;
 int main(){
+    // Independent pre-HARMONY UI oracle, including invalid page fallback
+    // and extreme encoder inputs. All original wire tests remain.
+    for(bool settings:{false,true})for(unsigned page=0;page<256;++page){
+        const auto old=settings?(page==0?1:page==1?8:page==8?3:page==3?4:page==4?9:page==9?5:0):
+            (page==7?6:page==6?0:page==0?2:7);
+        assert(neptun_indicator::menu_routes::next(settings,page)==unsigned(old));
+    }
+    for(int count=1;count<=32;++count)for(int v=0;v<count;++v){
+        for(int d=-128;d<=128;++d)
+            assert(neptun_indicator::menu_routes::wrap(v,d,count)==(v+d%count+count)%count);
+        for(int d:{INT32_MIN,INT32_MAX})
+            assert(neptun_indicator::menu_routes::wrap(v,d,count)==(v+d%count+count)%count);
+    }
+    std::puts("A09_HARMONY_MENU_EXACT_PASS");
     channel::Settings s{};
     s.profile_generation=0x100000007ULL;s.id=0x200000009ULL;
     s.range={4999000000LL,5001000000LL};s.max_age_us=1234567;

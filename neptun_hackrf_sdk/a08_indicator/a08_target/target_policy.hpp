@@ -38,6 +38,9 @@ inline double smooth(double old,double value,double dt,Response r) {
     return compact_math::follow(old,value,dt,{r.rise,r.fall});
 }
 
+#if defined(NEPTUN_A09_HARMONY) && defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
 inline Relative relative(double value,double reference) {
     if(!settings_validation::pair(value,reference))return {};
     return {true,10*(compact_math::log10(value)-compact_math::log10(reference))};

@@ -57,5 +57,25 @@ NEPTUN_TEXT_SHARED inline HzText format_hz(int64_t hz){
     for(unsigned i=0;i<n;++i)out.data[i]=reverse[n-1-i];
     return out;
 }
+// Native menu frequency and unsigned diagnostic display domains are
+// 0..7 GHz and uint32 respectively. In that domain the high word is
+// at most one. 2^32 = 10*429496729 + 6, so the first quotient fits
+// uint32_t without a software wide-divide call. The generic full-domain
+// formatter above remains the host oracle; invalid native inputs reject.
+NEPTUN_TEXT_SHARED inline HzText format_rf_hz(int64_t hz){
+    HzText out{};
+    if(hz<0||uint64_t(hz)>7000000000ULL)return out;
+    uint32_t u=uint32_t(hz);
+    char reverse[10];unsigned n=0;
+    if(uint64_t(hz)>>32){
+        uint32_t q=u/10u,r=u-q*10u+6u;
+        q+=429496729u;
+        if(r>=10u){r-=10u;++q;}
+        reverse[n++]=char('0'+r);u=q;
+    }
+    do{const uint32_t q=u/10u;reverse[n++]=char('0'+u-q*10u);u=q;}while(u);
+    for(unsigned i=0;i<n;++i)out.data[i]=reverse[n-1-i];
+    return out;
+}
 #undef NEPTUN_TEXT_SHARED
 }

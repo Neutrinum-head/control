@@ -46,7 +46,12 @@ constexpr const char* label_at(const char* pool,const uint16_t (&checkpoint)[8],
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
-inline int wrap(int v,int delta,int count){return (v+delta%count+count)%count;}
+inline int wrap(int v,int delta,int count){
+    // One remainder; valid input gives -count < n < 2*count.
+    // Works for INT_MIN/INT_MAX encoder deltas without overflow.
+    const int n=v+delta%count;
+    return n<0?n+count:n>=count?n-count:n;
+}
 inline unsigned channel_step(unsigned v,unsigned count,bool previous){
     return previous?(v?v-1:count-1):(v+1==count?0:v+1);
 }
@@ -97,8 +102,14 @@ inline int bounded(int v,int delta,int lo,int hi){
     const int n=v+delta;return n<lo?lo:n>hi?hi:n;
 }
 // Page sequence unchanged, including recovery to first page.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.menu_next"),used))
+#endif
+static constexpr uint8_t page_next[2][10]={
+    {2,7,7,7,7,7,0,6,7,7},
+    {1,8,0,4,9,0,0,0,3,5}
+};
 constexpr unsigned next(bool settings,unsigned page){
-    return settings?(page==0?1:page==1?8:page==8?3:page==3?4:page==4?9:page==9?5:0):
-        (page==7?6:page==6?0:page==0?2:7);
+    return page<10?page_next[settings][page]:settings?0:7;
 }
 }

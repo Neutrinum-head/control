@@ -9,6 +9,10 @@ int main(){
     for(uint32_t count=1;count<=fractional_moments::max_count;++count)
         assert(compact_math::bits(double(count)*65536.0)==compact_math::bits(double(count*65536u)));
     std::puts("A09_Q16_DENOMINATOR_EXACT_HOST_PASS cases=16384");
+    for(uint32_t count=1;count<=fractional_moments::max_count;++count)
+        assert(compact_math::bits(target_state::q16_denominator(double(count*256u)))==
+               compact_math::bits(double(count*65536u)));
+    std::puts("A09_HARMONY_SHARED_NORMALIZATION_HOST_PASS cases=16384");
     uint8_t shared[512]{};
     neptun_ipc::SharedWindow window(shared,sizeof shared);
     neptun_ipc::IndicatorClient client(window);

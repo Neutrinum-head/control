@@ -649,7 +649,7 @@ private:
         e.settle_ms=200;c.attempts=0;
         if(!pe::valid_gain(e)||!neptun_indicator::settings_validation::valid(e.settings,lo,hi))return false;
         port->status->set_text("CAL ACQUIRE");
-        const auto frequency=pe::format_hz(k.center);
+        const auto frequency=pe::format_rf_hz(k.center);
         cal_context(frequency.data);
         return start_preview(e,port);
     }
@@ -770,8 +770,8 @@ private:
     }
     __attribute__((noipa)) void refresh_metadata(unsigned i,size_t j){
         const auto& e=banks_.active()[j];
-        const auto a=pe::format_hz(e.settings.range.start);
-        const auto b=pe::format_hz(e.settings.range.stop);
+        const auto a=pe::format_rf_hz(e.settings.range.start);
+        const auto b=pe::format_rf_hz(e.settings.range.stop);
         // Only the initialized prefix is passed to the length-aware widget.
         char range[42];size_t n=0;
         if(uint64_t(e.settings.range.stop-e.settings.range.start)>bp::max_width(e.rf))range[n++]='~';

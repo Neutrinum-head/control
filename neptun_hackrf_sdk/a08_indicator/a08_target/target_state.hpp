@@ -72,6 +72,11 @@ struct UnadjustedActivity {
     Level operator()(Level level,double,double)const{return level;}
 #endif
 };
+// Count is validated before normalization: 1..16384. Q8 and Q16
+// denominators are exactly representable normal binary64 values.
+inline double q16_denominator(double q8){
+    return compact_math::number(compact_math::bits(q8)+(uint64_t(8)<<52));
+}
 class State {
 public:
     bool configure(const Settings& s,neptun_core::Hz lo,neptun_core::Hz hi) {
@@ -173,7 +178,10 @@ private:
         double raw,envelope;
         const double q4n=double(m.moments.count*(fractional?256u:16u));
         if constexpr(fractional){
- #if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_COMPACT_SQRT)
+ #if defined(NEPTUN_A09_HARMONY)
+            static_assert(fm::max_count<=UINT32_MAX/65536u,"Q16 normalization bound");
+            raw=double(m.moments.sum_power)/q16_denominator(q4n);
+ #elif defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_COMPACT_SQRT)
             static_assert(fm::max_count<=UINT32_MAX/65536u,"Q16 normalization bound");
             raw=double(m.moments.sum_power)/double(m.moments.count*65536u);
 #else
