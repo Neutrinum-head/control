@@ -1,0 +1,131 @@
+name: NEPTUN BT SDK n_261211 - clean reference
+on:
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths: ['.github/workflows/neptun_bt_sdk_n261211_reference.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: neptun-sdk-n261211-stock-reference
+  cancel-in-progress: false
+jobs:
+  stock-reference:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-bt'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SDK_SHA: 5a2d755e436bfb364c1058334e7387ba322cc96a
+      HACKRF_SHA: 3088846ec851347982610c6255da45f237a17b83
+      VERSION_STRING: n_261211
+    steps:
+      - name: Checkout clean pinned upstream
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 5a2d755e436bfb364c1058334e7387ba322cc96a
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Verify source identity and unchanged toolchain recipes
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          mkdir -p ../sdk-evidence
+          test "$(git rev-parse HEAD)" = "$SDK_SHA"
+          test "$(git -C hackrf rev-parse HEAD)" = "$HACKRF_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git submodule status --recursive | tee ../sdk-evidence/submodules.txt
+          if grep -E '^[-+U]' ../sdk-evidence/submodules.txt; then exit 1; fi
+          test "$(git hash-object dockerfile-nogit)" = 79801a39eb6abc70a7e096972447213b23e20840
+          test "$(git hash-object firmware/tools/docker-entrypoint.sh)" = 4891b18a8b81e4c8f1ee299bc2b9f8bc50143101
+          printf '%s\n' "$SDK_SHA" "$HACKRF_SHA" "$VERSION_STRING" PRALINE > ../sdk-evidence/target.txt
+          test "$(printf '%s\n' "$VERSION_STRING" | md5sum | cut -c1-8)" = f30eccf7
+      - name: Restore exact qualified image (no fallback download)
+        id: image_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify and load qualified image
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$CACHE_HIT" = true
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c | tee sdk-evidence/image-check.log
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          image=neptun-toolchain:infra01
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker image inspect --format '{{.Id}}' "$image" > sdk-evidence/image-id.txt
+          docker run --rm --network none --entrypoint /bin/sh "$image" -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1; arm-none-eabi-gcc --version' > sdk-evidence/toolchain-versions.txt
+      - name: Build untouched PRALINE SDK offline
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING="$VERSION_STRING" -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../sdk-evidence/build.log
+          test -z "$(git status --porcelain --untracked-files=no)"
+          test -s build/firmware/application/application.elf
+          test -s build/firmware/application/application.map
+          test -s build/firmware/portapack-mayhem-firmware.bin
+          readelf -SW build/firmware/application/application.elf > ../sdk-evidence/sections.txt
+          readelf -sW build/firmware/application/application.elf > ../sdk-evidence/symbols.txt
+          sha256sum build/firmware/portapack-mayhem-firmware.bin build/firmware/application/application.elf build/firmware/application/application.map build/firmware/application/*.ppma > ../sdk-evidence/build.sha256
+          cp build/CMakeCache.txt build/compile_commands.json ../sdk-evidence/
+      - name: Compare clean images with digest-pinned official release
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,pathlib,urllib.request,zipfile
+          out=pathlib.Path('sdk-evidence')
+          build=pathlib.Path('mayhem/build/firmware')
+          root='https://github.com/portapack-mayhem/mayhem-firmware/releases/download/nightly-tag-2026-12-11/'
+          def sha(data): return hashlib.sha256(data).hexdigest()
+          def fetch(name,digest):
+              p=out/name
+              with urllib.request.urlopen(root+name,timeout=180) as response, p.open('wb') as f:
+                  import shutil
+                  shutil.copyfileobj(response,f)
+              assert sha(p.read_bytes())==digest, 'release archive digest mismatch: '+name
+              return p
+          def member(z,name):
+              matches=[n for n in z.namelist() if pathlib.PurePosixPath(n).name==name]
+              assert len(matches)==1, 'missing or ambiguous official member: '+name
+              return z.read(matches[0])
+          fw=fetch('FIRMWARE_mayhem_nightly_n_261211.zip','54fba2ef2cb4c1fdf7c5fbc57e8b38b55841c8b787009c9c6045548b8223cc06')
+          sd=fetch('COPY_TO_SDCARD_hpro_mayhem_nightly_n_261211-no-world-map.zip','970b70875d95a83c325a2d15d831030a689560df2409e1aefa3a5488f544c6ab')
+          report={'version':'n_261211','sdk':'5a2d755e436bfb364c1058334e7387ba322cc96a','board':'PRALINE','comparisons':{}}
+          def compare(name,actual,expected):
+              report['comparisons'][name]={'actual_sha256':sha(actual),'official_sha256':sha(expected),'match':actual==expected}
+          with zipfile.ZipFile(fw) as z:
+              compare('firmware_hpro.bin',(build/'portapack-mayhem-firmware.bin').read_bytes(),member(z,'firmware_hpro.bin'))
+          with zipfile.ZipFile(sd) as z:
+              for name in ('font_viewer.ppma','mcu_temperature.ppma','stopwatch.ppma','calculator.ppma','spec_an.ppma'):
+                  compare(name,(build/'application'/name).read_bytes(),member(z,name))
+          report['pass']=all(v['match'] for v in report['comparisons'].values())
+          (out/'comparison.json').write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report,indent=2))
+          assert report['pass'], 'stock reference does not match official release'
+          print('N261211_STOCK_REFERENCE_PASS')
+          PY
+      - name: Preserve qualified reference and diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_N261211_PRALINE_REFERENCE_EVIDENCE
+          if-no-files-found: error
+          path: |
+            sdk-evidence/*.txt
+            sdk-evidence/*.log
+            sdk-evidence/*.json
+            sdk-evidence/*.sha256
+            mayhem/build/firmware/application/application.elf
+            mayhem/build/firmware/application/application.map
+            mayhem/build/firmware/portapack-mayhem-firmware.bin
+            mayhem/build/firmware/application/font_viewer.ppma
+            mayhem/build/firmware/application/mcu_temperature.ppma
+            mayhem/build/firmware/application/stopwatch.ppma
+            mayhem/build/firmware/application/calculator.ppma
+            mayhem/build/firmware/application/spec_an.ppma
