@@ -1,4 +1,4 @@
-name: NEPTUN BT-04A native candidate full static gates
+name: NEPTUN BT-04A n_261211 native candidate full static gates
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -418,7 +418,7 @@ jobs:
       - name: BT04A source and host gates
         run: |
           set -euo pipefail
-          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/mod_view.hpp' ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml'
+          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/mod_view.hpp' ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml' ':!.github/workflows/neptun_bt_sdk_n261211_reference.yml' ':!neptun_hackrf_sdk/bt_indicator/sdk_n261211.py'
           test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = 75215620d65e03d1a4e8df50b1d52fd801c96ca0
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json --report evidence/BT04A_source_audit.json
@@ -429,20 +429,25 @@ jobs:
               /tmp/bt04a | tee -a evidence/BT04A_host.log
             done
           done
-      - name: Obtain verified P01 evidence
+      - name: Obtain pinned n_261211 clean reference evidence
         uses: actions/download-artifact@v4
         with:
-          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
-          run-id: 46186100682
+          name: NEPTUN_N261211_PRALINE_REFERENCE_EVIDENCE
+          run-id: 48821948711
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: reference
-      - name: Obtain qualified E4B-F2 ABI evidence
+      - name: Qualify archived stock reference and prepare immutable gate overlay
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/bt_indicator/sdk_n261211.py reference | tee evidence/N261211_reference.log
+          python3 neptun_hackrf_sdk/bt_indicator/sdk_n261211.py overlay | tee evidence/N261211_overlay.log
+      - name: Obtain prior ABI evidence for exact migration comparison
         uses: actions/download-artifact@v4
         with:
           name: NEPTUN_P06E4BF2_ABI_EVIDENCE
           run-id: 46450940370
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: abi_reference
+          path: abi_legacy
       - name: Obtain F1 section baseline
         uses: actions/download-artifact@v4
         with:
@@ -465,16 +470,47 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: portapack-mayhem/mayhem-firmware
-          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          ref: 5a2d755e436bfb364c1058334e7387ba322cc96a
           submodules: recursive
           fetch-depth: 0
           persist-credentials: false
           path: mayhem
+      - name: Restore exact qualified image (no fallback download)
+        id: image_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify and load qualified image
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [ "$CACHE_HIT" != true ]; then
+            echo "INFRA BLOCKED: exact qualified toolchain cache unavailable" | tee evidence/toolchain-origin.txt
+            exit 1
+          fi
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c | tee evidence/image-check.log
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          image=neptun-toolchain:infra01
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker image inspect --format '{{.Id}}' "$image" > evidence/image-id.txt
+          docker run --rm --network none --entrypoint /bin/sh "$image" -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1; arm-none-eabi-gcc --version' > evidence/toolchain-versions.txt
+          echo CACHE_HIT > evidence/toolchain-origin.txt
+      - name: Independently measure clean stock M0/M4 ABI
+        run: |
+          set -euo pipefail
+          mkdir -p abi_reference
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/sdk261211/p06e4b":/sdk:ro -v "$PWD/abi_reference":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/abi_probe.py' 2>&1 | tee evidence/N261211_stock_abi.log
+          python3 neptun_hackrf_sdk/bt_indicator/sdk_n261211.py abi_reference | tee evidence/N261211_abi_comparison.log
+          rm -rf mayhem/build
+          test -z "$(git -C mayhem status --porcelain)"
       - name: Preflight preparation dependencies and hashes
         run: |
           set -euo pipefail
           {
-            test "$(git -C mayhem rev-parse HEAD)" = 834076356ef40c1cd5160a920ce6d912e83db427
+            test "$(git -C mayhem rev-parse HEAD)" = 5a2d755e436bfb364c1058334e7387ba322cc96a
+            test "$(git -C mayhem/hackrf rev-parse HEAD)" = 3088846ec851347982610c6255da45f237a17b83
             test -z "$(git -C mayhem status --porcelain)"
             git -C mayhem submodule status --recursive
             if git -C mayhem submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
@@ -488,8 +524,8 @@ jobs:
             test -s mayhem/firmware/common/memory_map.hpp
             test -d evidence
             sha256sum -c <<'EOF'
-          240e6a878373fa6b747864a62db08d1ea1e4ea0b89260faa9af25987ea4eeeab  reference/mayhem/build/firmware/application/application.elf
-          e681dfcd21ae4b9fc48f9c16fa47a08e8371b8a1042e0c9a4ad4513d13dc5c9f  reference/mayhem/build/firmware/portapack-mayhem-firmware.bin
+          82f565a05a384fda597adb3fa9f800d7de02cf1ab9eead35aef7fd1382f18dca  reference/mayhem/build/firmware/application/application.elf
+          76a551c685c2c7feabca45f74a8bad502e3c4080442b897ed7b9ed9e2ace6a09  reference/mayhem/build/firmware/portapack-mayhem-firmware.bin
           EOF
             test "$(git hash-object neptun_hackrf_sdk/p06e4b/abi_probe.py)" = 57a3910c651be800adf47788664ab4deabccf746
             test "$(git hash-object neptun_hackrf_sdk/p06e4a/validate_m4_baseline.py)" = 7fc5ae0046243e6672b8a2e19e619d6d67460c2d
@@ -519,13 +555,13 @@ jobs:
           set -euo pipefail
           python3 neptun_hackrf_sdk/p06e4c2_f6_f2/audit_prepare_pins.py | tee evidence/F6-F2_prepare_pins.log
       - name: Isolate and register UI Lab only
-        run: python3 neptun_hackrf_sdk/p05/prepare.py neptun_hackrf_sdk/p06e4c2_f6_f2/main.cpp
+        run: python3 sdk261211/p05/prepare.py neptun_hackrf_sdk/p06e4c2_f6_f2/main.cpp
       - name: Register external-only diagnostic M4
         run: python3 neptun_hackrf_sdk/p06e4c2/prepare_m4.py
       - name: Prepare target-local producer and inventory union users
         run: python3 neptun_hackrf_sdk/p06e4c2_f6_f2/prepare_trace.py
       - name: Install P07A spectrum components into isolated prepared target
-        run: python3 neptun_hackrf_sdk/p07a/prepare.py
+        run: python3 sdk261211/p07a/prepare.py
       - name: Install profile preview into P07A isolated M0 target
         run: |
           set -euo pipefail
@@ -550,11 +586,11 @@ jobs:
       - name: Install isolated A04-F1 M4 and integrated M0
         run: |
           set -euo pipefail
-          python3 neptun_hackrf_sdk/a04_f1/prepare.py
+          python3 sdk261211/a04_f1/prepare.py
           python3 neptun_hackrf_sdk/a04_f1/prepare_integration.py
           python3 neptun_hackrf_sdk/a04_f2/prepare.py
           python3 neptun_hackrf_sdk/a04_f3/prepare.py
-          python3 neptun_hackrf_sdk/a04_f4/prepare.py
+          python3 sdk261211/a04_f4/prepare.py
           python3 neptun_hackrf_sdk/a04_f5/prepare.py
           python3 neptun_hackrf_sdk/a04_f6/prepare.py
           python3 neptun_hackrf_sdk/a04_f6_f1/prepare.py
@@ -562,35 +598,19 @@ jobs:
           python3 neptun_hackrf_sdk/a04_f7_target/prepare.py
           python3 neptun_hackrf_sdk/a04_f7_f3/prepare.py
           python3 neptun_hackrf_sdk/bt_indicator/prepare.py
-      - name: Apply source-local IPA options
-        run: python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py prepare
-      - name: Restore exact qualified image (no fallback download)
-        id: image_cache
-        uses: actions/cache/restore@v4
-        with:
-          path: .neptun-toolchain
-          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
-      - name: Verify and load qualified image
-        env:
-          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+      - name: Verify stock external IPA policy is inherited, without modifying it
         run: |
-          set -euo pipefail
-          if [ "$CACHE_HIT" != true ]; then
-            echo "INFRA BLOCKED: exact qualified toolchain cache unavailable" | tee evidence/toolchain-origin.txt
-            exit 1
-          fi
-          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c | tee evidence/image-check.log
-          gzip -dc .neptun-toolchain/image.tar.gz | docker load
-          image=neptun-toolchain:infra01
-          test "$(docker image inspect --format '{{.Id}}' "$image")" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
-          docker image inspect --format '{{.Id}}' "$image" > evidence/image-id.txt
-          docker run --rm --network none --entrypoint /bin/sh "$image" -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1; arm-none-eabi-gcc --version' > evidence/toolchain-versions.txt
-          echo CACHE_HIT > evidence/toolchain-origin.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('mayhem/firmware/application/external/external.cmake').read_text()
+          assert s.count('external/neptun_ui_lab/main.cpp')==1
+          assert s.count('PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining"')==1
+          PY
       - name: Configure exact PRALINE build for early import audit
         working-directory: mayhem
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/F6-F2_configure.log
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/F6-F2_configure.log
           test -s build/compile_commands.json
           test -s build/firmware/flashsize.h
       - name: Verify direct M4 buffer users and isolated linker flag
@@ -601,13 +621,13 @@ jobs:
       - name: Compile two isolated M0 objects without full build
         run: |
           set -euo pipefail
-          python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py verify
+          python3 neptun_hackrf_sdk/bt_indicator/sdk_n261211.py ipa_verify
           mkdir -p evidence/import_audit
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/bt_indicator":/sdk:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2_f1":/audit:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/old:ro -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /audit/prebuild_import_audit.py compile' 2>&1 | tee evidence/import_audit/compile.log
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/bt_indicator":/sdk:ro -v "$PWD/sdk261211/p06e4c2_f1":/audit:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/old:ro -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /audit/prebuild_import_audit.py compile' 2>&1 | tee evidence/import_audit/compile.log
       - name: PRE-BUILD IMPORT AUDIT against verified P01 ELF
         run: |
           set -euo pipefail
-          python3 neptun_hackrf_sdk/p06e4c2_f1/prebuild_import_audit.py audit | tee evidence/import_audit/audit.log
+          python3 sdk261211/p06e4c2_f1/prebuild_import_audit.py audit | tee evidence/import_audit/audit.log
       - name: F7 regression import exclusion
         run: |
           python3 -c 'import json; r=json.load(open("evidence/import_audit/prebuild_report.json")); assert not set(r["candidate_imports"]) & {"_ZN5radio20set_tuning_frequencyExb","__aeabi_lasr"}; print("F7_LINK_REGRESSION_IMPORTS_ABSENT")'
@@ -633,11 +653,11 @@ jobs:
         working-directory: mayhem
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/build.log
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/build.log
       - name: Verify actual compiler flag scope
-        run: python3 neptun_hackrf_sdk/p06a_f3/ipa_scope.py verify
+        run: python3 neptun_hackrf_sdk/bt_indicator/sdk_n261211.py ipa_verify
       - name: Verify full-build command and object imports against preflight
-        run: python3 neptun_hackrf_sdk/p06e4c2_f1/prebuild_import_audit.py verify
+        run: python3 sdk261211/p06e4c2_f1/prebuild_import_audit.py verify
       - name: Verify linked tick hook and DMB
         run: |
           set -euo pipefail
@@ -647,20 +667,20 @@ jobs:
       - name: Full firmware and reference M4 QA
         id: stock_qa
         if: ${{ success() && steps.arm_build.conclusion == 'success' }}
-        run: python3 neptun_hackrf_sdk/p05/firmware_qa.py A04_F7_target_firmware_qa.json
+        run: python3 sdk261211/p05/firmware_qa.py A04_F7_target_firmware_qa.json
       - name: Reproduce common ABI with actual build commands
         run: |
           set -euo pipefail
           mkdir -p evidence/abi_common evidence/abi_candidate
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/sdk:ro -v "$PWD/evidence/abi_common":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/abi_probe.py' | tee evidence/E4C2_abi_common.log
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/sdk261211/p06e4b":/sdk:ro -v "$PWD/evidence/abi_common":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/abi_probe.py' | tee evidence/E4C2_abi_common.log
       - name: Verify actual candidate TU ABI
         run: |
           set -euo pipefail
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/sdk:ro -v "$PWD/evidence/abi_candidate":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/candidate_abi.py' | tee evidence/E4C2_abi_candidate.log
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/sdk261211/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/sdk:ro -v "$PWD/evidence/abi_candidate":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/candidate_abi.py' | tee evidence/E4C2_abi_candidate.log
       - name: Combined candidate gate
         run: |
           set -euo pipefail
-          python3 neptun_hackrf_sdk/p06e4c2/validate_candidate.py | tee evidence/E4C2_gate.log
+          python3 sdk261211/p06e4c2/validate_candidate.py | tee evidence/E4C2_gate.log
       - name: Final immutable source guard
         run: |
           git diff --exit-code 13c5562028bf037c209e4b584f1b2e1bbe8b181d -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p06e4c1 neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06a_f3 neptun_hackrf_sdk/p06d_f2
@@ -696,7 +716,7 @@ jobs:
           for n in proc_neptun_memory.cpp bt_wire.hpp capture_bt.hpp ble_sync.hpp iq_energy.hpp mod_view.hpp; do
             cmp neptun_hackrf_sdk/bt_indicator/$n mayhem/firmware/baseband/$n
           done
-          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/mod_view.hpp' ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml'
+          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/mod_view.hpp' ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml' ':!.github/workflows/neptun_bt_sdk_n261211_reference.yml' ':!neptun_hackrf_sdk/bt_indicator/sdk_n261211.py'
           cmp neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module.hpp
           for n in measurement.hpp config_wire.hpp calibration.hpp range_export.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
@@ -739,11 +759,12 @@ jobs:
         run: |
           mkdir -p release
           cp mayhem/build/firmware/application/neptun_ui_lab.ppma release/neptun_bt.ppma
+          printf '%s\n' VERSION=n_261211 SDK=5a2d755e436bfb364c1058334e7387ba322cc96a HACKRF=3088846ec851347982610c6255da45f237a17b83 BOARD=PRALINE GCC=9.2.1 VERSION_MD5=0xF30ECCF7 "NEPTUN_COMMIT=$(git rev-parse HEAD)" > release/SDK_TARGET.txt
           (cd release && sha256sum neptun_bt.ppma > SHA256SUMS.txt)
       - name: Upload static-qualified BT BLE lab candidate
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_BT04A_BLE_LAB_STATIC_ONLY
+          name: NEPTUN_BT04A_n_261211_BLE_LAB_STATIC_ONLY
           path: release/
           if-no-files-found: error
       - name: Compare stock-link regression after failed QA (read-only)
@@ -752,7 +773,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence/stock_diag
-          python3 neptun_hackrf_sdk/a04_f7_diag/stock_link_diag.py compare reference/mayhem/build/firmware/application/application.elf mayhem/build/firmware/application/application.elf > evidence/stock_diag/current_vs_reference.json
+          python3 sdk261211/a04_f7_diag/stock_link_diag.py compare reference/mayhem/build/firmware/application/application.elf mayhem/build/firmware/application/application.elf > evidence/stock_diag/current_vs_reference.json
       - name: Collect available ELF diagnostics
         if: always()
         run: |
@@ -764,6 +785,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_BT04A_INTERNAL_TARGET_EVIDENCE
-          path: evidence/
+          name: NEPTUN_BT04A_n_261211_INTERNAL_TARGET_EVIDENCE
+          path: |
+            evidence/
+            abi_reference/
           if-no-files-found: warn
