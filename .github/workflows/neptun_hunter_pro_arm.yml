@@ -1,0 +1,236 @@
+name: NEPTUN HUNTER PRO F9.1 n_261211 ARM qualification
+on:
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'neptun_hackrf_sdk/hunter_pro/**'
+      - '.github/workflows/neptun_hunter_pro_arm.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: neptun-arm-hunter-pro
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-hunter-pro'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check exact inputs and preserve old branch
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git merge-base --is-ancestor 01d0af6428b02717e9049f9c92a4ca5283a9f13c HEAD
+          git diff --exit-code 01d0af6428b02717e9049f9c92a4ca5283a9f13c -- . ':!neptun_hackrf_sdk/hunter_pro/**' ':!.github/workflows/neptun_hunter_pro_arm.yml'
+          echo 'ceeaea35f1be8190968074797bd757cad672465b6a2dbed18d2611089e3f5199  neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip' | sha256sum -c
+          unzip -q neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
+          cd neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8
+          sha256sum -c SHA256SUMS.txt
+          echo '5829354df047caa2c1e89d88e1b5a3646369684601f58e1f45452e13b038e9dc  ../F9_1_CI_overlay.zip' | sha256sum -c
+          unzip -q ../F9_1_CI_overlay.zip -d audit_f91
+          (cd audit_f91 && sha256sum -c SHA256SUMS.txt)
+          cp -a audit/baseline audit_f91/baseline
+          python3 ../relocate_f91_arena.py audit_f91
+          python3 audit_f91/apply_f91_audio_target.py .
+          python3 test_all.py
+          bash audit_f91/run_tests.sh
+      - name: Obtain legacy qualified common ABI evidence (migration delta)
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4BF2_ABI_EVIDENCE
+          run-id: 46450940370
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: abi_reference_old
+      - name: Obtain F1 placement baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4C2F1_EVIDENCE
+          run-id: 46459816604
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f1_reference
+      - name: Obtain F2 placement negative control
+        uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P06E4C2F2_EVIDENCE
+          run-id: 46468067658
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f2_reference
+      - name: Check placement controls
+        run: python3 neptun_hackrf_sdk/p06e4c2_f3/section_audit.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/HP08_placement_controls.json
+      - name: Existing pinned SDK checkout in CI
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 5a2d755e436bfb364c1058334e7387ba322cc96a
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Restore exact qualified compiler cache only
+        id: image_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify image and compiler
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$CACHE_HIT" = true || { echo 'INFRA BLOCKED: qualified toolchain cache unavailable'; exit 1; }
+          echo '20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz' | sha256sum -c
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          test "$(docker image inspect --format '{{.Id}}' neptun-toolchain:infra01)" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker run --rm --network none --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1'
+      - name: Stage n_261211 SDK-specific qualification helpers
+        run: python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py bootstrap
+      - name: Build clean stock n_261211 PRALINE reference (reuse shared compiler)
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/n261211_stock_build.log
+      - name: Compare stock firmware to independent upstream official binary
+        run: python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py copy-reference
+      - name: Compile clean stock M0 and M4 ABI reference
+        run: |
+          set -euo pipefail
+          mkdir -p abi_reference
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/migration_sdk/p06e4b":/sdk:ro -v "$PWD/abi_reference":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/abi_probe.py'
+          python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py bind-reference
+      - name: Publish reusable verified n_261211 stock reference for all lanes
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_SDK_n_261211_PRALINE_REFERENCE
+          path: reference/
+          if-no-files-found: error
+      - name: DryRun and apply candidate-only source preparation
+        run: |
+          set -euo pipefail
+          # Remove only generated build tree after preserving the exact stock reference.
+          test -f mayhem/build/CMakeCache.txt
+          test -f reference/TARGET.json
+          sudo rm -rf -- mayhem/build
+          python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8/prepare_target.py
+          python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8/prepare_target.py --apply
+      - name: Configure exact PRALINE candidate
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/HP08_configure.log
+      - name: Early independent M4 target compile and stack evidence
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/m4_preflight
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro":/sdk:ro -v "$PWD/evidence/m4_preflight":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/preflight_m4_f8.py' 2>&1 | tee evidence/HP08_m4_preflight.log
+      - name: Early M0 import and placement checks
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py verify-ipa
+          mkdir -p evidence/import_audit
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8":/sdk:ro -v "$PWD/migration_sdk/p06e4c2_f1":/audit:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/old:ro -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /audit/prebuild_import_audit.py compile' 2>&1 | tee evidence/import_audit/compile.log
+          python3 migration_sdk/p06e4c2_f1/prebuild_import_audit.py audit
+          python3 neptun_hackrf_sdk/a04_f7_f3/placement.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/import_audit/candidate.o evidence/HP08_placement.json
+          python3 -c 'import json; r=json.load(open("evidence/HP08_placement.json")); assert r["status"]=="PREBUILD_PLACEMENT_PASS" and not r["candidate_rejected"]'
+          python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/HP08_prelink_budget.json
+      - name: Compare exact private ARM IPC layout before linking
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/private_abi
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8":/sdk:ro -v "$PWD/evidence/private_abi":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/private_abi.py' 2>&1 | tee evidence/HP08_private_abi.log
+      - name: Full ARM build
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/HP08_build.log
+      - name: Check actual M0 imports and stock firmware
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py verify-ipa
+          python3 migration_sdk/p06e4c2_f1/prebuild_import_audit.py verify
+          python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/HP08_linked_budget.json mayhem/build/firmware/application/application.map
+          python3 migration_sdk/p05/firmware_qa.py HP08_firmware_qa.json
+      - name: Reproduce common and candidate ABI evidence
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/abi_common evidence/abi_candidate
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/migration_sdk/p06e4b":/sdk:ro -v "$PWD/evidence/abi_common":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/abi_probe.py'
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/migration_sdk/p06e4b":/abi_sdk:ro -v "$PWD/migration_sdk/hunter_pro":/sdk:ro -v "$PWD/evidence/abi_candidate":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/candidate_abi.py'
+      - name: Independent ELF and PPMA qualification
+        run: |
+          set -euo pipefail
+          python3 migration_sdk/hunter_pro/validate_f8.py | tee evidence/HP08_gate.log
+          python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py final-check
+          git diff --exit-code 01d0af6428b02717e9049f9c92a4ca5283a9f13c -- . ':!neptun_hackrf_sdk/hunter_pro/**' ':!.github/workflows/neptun_hunter_pro_arm.yml'
+          git -C mayhem diff --exit-code -- firmware/baseband/baseband_dma.cpp firmware/baseband/baseband_thread.cpp firmware/common/thread_wait.cpp firmware/common/gpdma.cpp firmware/common/baseband_sgpio.cpp firmware/baseband/event_m4.cpp firmware/common/portapack_shared_memory.hpp firmware/common/message.hpp
+          # Internal static candidate only; private ABI and stack review still required.
+          mkdir -p candidate
+          cp mayhem/build/firmware/application/neptun_ui_lab.ppma candidate/n-HUNTER.ppma
+          cp evidence/F91_TARGET.json candidate/TARGET.json
+          (cd candidate && sha256sum n-HUNTER.ppma > SHA256SUMS.txt)
+      - name: Preserve exact linked F8 stack and lifecycle evidence
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/linked
+          cp mayhem/build/firmware/application/application.elf evidence/linked/
+          cp mayhem/build/firmware/application/application.map evidence/linked/
+          cp mayhem/build/firmware/baseband/baseband_hunter_pro.elf evidence/linked/
+          cp mayhem/build/firmware/baseband/HP08.bin evidence/linked/
+          cp mayhem/build/compile_commands.json evidence/linked/
+          find mayhem/build/firmware/baseband -name '*hunter_pro*.map' -type f -exec cp '{}' evidence/linked/ ';'
+          readelf -sW evidence/linked/baseband_hunter_pro.elf > evidence/linked/m4_symbols.txt
+          readelf -sW evidence/linked/application.elf > evidence/linked/m0_symbols.txt
+          (cd evidence/linked && sha256sum application.elf application.map baseband_hunter_pro.elf HP08.bin compile_commands.json > SHA256SUMS.txt)
+          (cd candidate && sha256sum -c SHA256SUMS.txt)
+      - name: Preserve internal candidate pending final private ABI and stack review
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_HUNTER_PRO_F91_n_261211_HARDWARE_AUDIT_CANDIDATE
+          path: candidate/
+          if-no-files-found: error
+      - name: Preserve failed stock firmware comparison inputs
+        if: failure()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/firmware_failure
+          if test -f reference/TARGET.json; then cp reference/TARGET.json evidence/firmware_failure/; fi
+          for item in portapack-mayhem-firmware.bin application/application.map application/application.elf; do
+            if test -f "mayhem/build/firmware/$item"; then
+              cp "mayhem/build/firmware/$item" "evidence/firmware_failure/candidate_$(basename "$item")"
+            fi
+          done
+          if test -f reference/mayhem/build/firmware/portapack-mayhem-firmware.bin; then
+            cp reference/mayhem/build/firmware/portapack-mayhem-firmware.bin evidence/firmware_failure/reference_firmware.bin
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,json,hashlib
+          p=Path('evidence/firmware_failure')
+          a=p/'reference_firmware.bin'
+          b=p/'candidate_portapack-mayhem-firmware.bin'
+          if a.is_file() and b.is_file():
+              x,y=a.read_bytes(),b.read_bytes()
+              report={}
+              for name,data in [('reference',x),('candidate',y)]:
+                  report[name]={'size':len(data),'sha256':hashlib.sha256(data).hexdigest(),
+                    'stamp_offsets':{hex(o):data[o-16:o+32].hex() for o in (0xbbb0f,0xbbb36)},
+                    'date_candidates':[{'offset':hex(m.start()),'text':m.group().decode('ascii')} for m in re.finditer(rb'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ 0-9][0-9] 20[0-9]{2}\x00',data)][:128],
+                    'time_candidates':[{'offset':hex(m.start()),'text':m.group().decode('ascii')} for m in re.finditer(rb'[0-2][0-9]:[0-5][0-9]:[0-5][0-9]\x00',data)][:128]}
+              report['different_bytes']=sum(i!=j for i,j in zip(x,y))
+              report['first_differences']=[hex(i) for i,(u,v) in enumerate(zip(x,y)) if u!=v][:64]
+              (p/'comparison.json').write_text(json.dumps(report,indent=2)+'\n')
+              print(json.dumps(report,indent=2))
+          PY
+      - name: Preserve build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_HUNTER_PRO_F91_n_261211_EVIDENCE
+          path: evidence/
+          if-no-files-found: warn

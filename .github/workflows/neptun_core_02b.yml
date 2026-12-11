@@ -1,0 +1,102 @@
+name: NEPTUN CORE-02B IPC host qualification
+on:
+  push:
+    branches: [work/neptun-core]
+    paths: ['neptun_hackrf_sdk/core_02b/**', '.github/workflows/neptun_core_02b.yml']
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths: ['neptun_hackrf_sdk/core_02b/**', '.github/workflows/neptun_core_02b.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-core')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE and immutable source guard
+        run: |
+          set -euo pipefail
+          git diff --exit-code 19418d561246472b2494d7301794595afeb31d56 -- . ':!neptun_hackrf_sdk/core_02b/**' ':!.github/workflows/neptun_core_02b.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/core_02b/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/core_02b/PRE_CODE_PLAN.json
+      - name: Host and UBSan
+        run: |
+          set -euo pipefail
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_ipc.cpp -o /tmp/core02b
+            /tmp/core02b
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_shared.cpp -o /tmp/core02b_shared
+            /tmp/core02b_shared
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_transaction.cpp -o /tmp/core02b_transaction
+            /tmp/core02b_transaction
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/core_02b/test_audio.cpp -o /tmp/core02b_audio
+            /tmp/core02b_audio
+          done
+          echo HOST_ONLY_NOT_TARGET_ABI
+  arm:
+    needs: host
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-core'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        id: image_cache
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify cached toolchain and compile both cores
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$CACHE_HIT" = true
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          test "$(docker image inspect --format '{{.Id}}' neptun-toolchain:infra01)" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          mkdir -p evidence
+          docker run --rm --network none -v "$PWD":/work -w /work --entrypoint /bin/sh neptun-toolchain:infra01 -ec '
+            test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1
+            for cpu in cortex-m0 cortex-m4; do
+              extra=""
+              if [ "$cpu" = cortex-m4 ]; then extra="-mfpu=fpv4-sp-d16 -mfloat-abi=hard"; fi
+              arm-none-eabi-g++ -mcpu=$cpu -mthumb $extra -Os -std=c++17 -ffunction-sections -fdata-sections -fno-common -fno-rtti -fno-exceptions -fno-ipa-cp -fno-ipa-sra -fno-partial-inlining -fstack-usage -c neptun_hackrf_sdk/core_02b/arm_probe.cpp -o evidence/$cpu.o
+              arm-none-eabi-size -A evidence/$cpu.o > evidence/$cpu.size
+              arm-none-eabi-nm -u evidence/$cpu.o > evidence/$cpu.imports
+              arm-none-eabi-objdump -dr evidence/$cpu.o > evidence/$cpu.disassembly
+              arm-none-eabi-readelf -A evidence/$cpu.o > evidence/$cpu.attributes
+              grep -q "\bdmb\b" evidence/$cpu.disassembly
+            done
+          '
+          cat evidence/*.size evidence/*.imports evidence/*.su
+          echo ISOLATED_ARM_COMPILE_NOT_SDK_INTEGRATION
+      - name: Checkout pinned SDK
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 834076356ef40c1cd5160a920ce6d912e83db427
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Compile native PRALINE integration components
+        run: |
+          set -euo pipefail
+          test "$(git -C mayhem rev-parse HEAD)" = 834076356ef40c1cd5160a920ce6d912e83db427
+          test -z "$(git -C mayhem status --porcelain)"
+          if git -C mayhem submodule status --recursive | grep -E '^[-+U]'; then exit 1; fi
+          docker run --rm --network none -e VERSION_STRING=n_261104 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/core_02b/compile_native.py'
+          git -C mayhem diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CORE02B3-ARM-evidence
+          path: evidence/
