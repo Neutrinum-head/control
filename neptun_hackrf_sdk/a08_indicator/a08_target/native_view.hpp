@@ -37,6 +37,12 @@ public:
     std::string title() const override;
     void focus() override;
     void set_profile(std::string_view name,bool running,unsigned bank=10);
+#if defined(NEPTUN_RF_CAL_ROLE)
+    Meter& cal_meter(){return rows_[0].meter;}
+    LocalButton& cal_control(){return footer_[0];}
+    LocalButton& cal_status(){return profile_;}
+    void cal_context(std::string_view text){rows_[0].name.set_text(text);}
+#endif
     void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false);
     void clear(unsigned slot);
     void update_meter(unsigned slot,const cr::Record& record,uint16_t rails,uint16_t peaks){

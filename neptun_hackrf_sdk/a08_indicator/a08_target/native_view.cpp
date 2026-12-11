@@ -60,6 +60,19 @@ void Meter::paint(Painter& p){
 }
 NativeView::NativeView(Actions actions):actions_{actions}{
     set_style(&small_);
+#if defined(NEPTUN_RF_CAL_ROLE)
+    profile_.as_label();place(profile_,{4,4,232,24},heading_);
+    profile_.set_text("RF CAL / PLAN.BIN");
+    rows_[0].name.as_label();place(rows_[0].name,{4,34,232,20},small_);
+    rows_[0].name.set_text("GLOBAL RECEIVER NOISE");
+    rows_[0].frequency.as_label();place(rows_[0].frequency,{4,62,232,20},small_);
+    rows_[0].frequency.set_text("CONNECT 50 OHM / NO RF INPUT");
+    rows_[0].meter.set_parent_rect({0,100,240,30});add_child(&rows_[0].meter);
+    rows_[1].frequency.as_label();place(rows_[1].frequency,{4,150,232,20},small_);
+    rows_[1].frequency.set_text("MEASURED PLAN REQUIRED");
+    place_button(footer_[0],{4,240,232,32},18,heading_,this,selected);
+    footer_[0].set_text("START CAL");
+#else
     bind(profile_,geom::profile,22,true,bank_rotated);
     for(unsigned i=0;i<geom::visible_rows;++i){
         auto& row=rows_[i];
@@ -78,11 +91,15 @@ NativeView::NativeView(Actions actions):actions_{actions}{
         button.set_text(i==0?"START":i==1?"PROFILE":"SET");
     }
     profile_.set_text("NO PROFILE");
+#endif
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
 __attribute__((noipa)) void NativeView::bind(LocalButton& button,geom::Region r,int16_t id,bool heading,LocalButton::Rotate rotate){
     place_button(button,rect(r),id,heading?heading_:small_,this,selected,rotate);
 }
+#endif
 void NativeView::selected(void* owner,LocalButton& b){static_cast<NativeView*>(owner)->dispatch(b);}
+#if !defined(NEPTUN_RF_CAL_ROLE)
 void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){
     auto& self=*static_cast<NativeView*>(owner);
     if(!delta||!self.actions_.request)return;
@@ -90,7 +107,11 @@ void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){
     else if(b.id>=0&&b.id<18&&self.rows_[unsigned(b.id)/3].initialized)
         self.actions_.request(self.actions_.context,delta>0?Command::AutoGain:Command::FixedGain,unsigned(b.id)/3);
 }
+#endif
 void NativeView::dispatch(LocalButton& b){
+#if defined(NEPTUN_RF_CAL_ROLE)
+    if(actions_.request&&b.id==18)actions_.request(actions_.context,Command::Run,0);
+#else
     if(!actions_.request||b.id<0||b.id>22)return;
     const unsigned id=unsigned(b.id);
     if(id<18){
@@ -102,15 +123,22 @@ void NativeView::dispatch(LocalButton& b){
     }
     const Command cmd=id==18?Command::Run:id==19?Command::Settings:id==20?Command::Profiles:Command::Page;
     actions_.request(actions_.context,cmd,0);
+#endif
 }
 std::string NativeView::title() const{return app_title();}
 void NativeView::focus(){run_button().focus();}
 void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
+#if defined(NEPTUN_RF_CAL_ROLE)
+    (void)bank;profile_.set_text(name);
+    if(running_!=running){running_=running;run_button().set_text(running?"STOP CAL":"START CAL");}
+#else
     if(bank<10)bank_=uint8_t(bank);
     char line[48];bank_prefix(line,bank_);
     label(line+4,sizeof line-4,name);profile_.set_text(line);
     if(running_!=running){running_=running;run_button().set_text(running?"STOP":"START");}
+#endif
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
 __attribute__((noipa)) void NativeView::Row::set_initialized(bool value){
     initialized=value;
     name.set_focusable(value);audio.set_focusable(value);enable.set_focusable(value);
@@ -131,4 +159,5 @@ void NativeView::clear(unsigned slot){
     row.set_initialized(false);
     row.meter.present(empty_record());
 }
+#endif
 }

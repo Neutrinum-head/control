@@ -343,7 +343,10 @@ inline bool decode_plan(Plan& out,uint64_t size,void* ctx,store::Read read){
 class Store {
 public:
     static constexpr unsigned banks=10;
-    Store(){fault_=!directory(u"/NEPTUN")||!directory(u"/NEPTUN/INDICATOR")||!directory(u"/NEPTUN/INDICATOR/PROFILES");}
+    explicit Store(bool shared_only=false){
+        fault_=!directory(u"/NEPTUN")||(shared_only?!directory(u"/NEPTUN/RF_CAL"):
+            (!directory(u"/NEPTUN/INDICATOR")||!directory(u"/NEPTUN/INDICATOR/PROFILES")));
+    }
     unsigned bank()const{return bank_;}
     bool recovery_pending()const{return recovery_||fault_;}
     bool load_general(General& g){
@@ -381,9 +384,9 @@ public:
     // Read-only measured plan. Do not publish a partial plan on read or
     // close failure, and never create/overwrite its input file.
     bool load_response_plan(rfcal::Plan& plan){
-        copy_path(u"RF_PLAN.BIN",false);
+        if(fault_||!directory(u"/NEPTUN/RF_CAL"))return false;
         unsigned missing=0;
-        if(!open_read(filename_,missing,0))return false;
+        if(!open_read(reinterpret_cast<const TCHAR*>(u"/NEPTUN/RF_CAL/PLAN.BIN"),missing,0))return false;
         rfcal::Plan next{};
         const bool ok=rfcal::decode_plan(next,f_size(&file_),&file_,read);
         if(!close()||!ok)return false;
@@ -394,6 +397,7 @@ public:
     // file; never overwrite two damaged records or an ambiguous same revision.
     bool load_calibration(rfcal::Table& active,rfcal::Table& scratch){
         cal_writable_=false;cal_revision_=0;
+        if(fault_||!directory(u"/NEPTUN/RF_CAL"))return false;
         if(!rfcal::separate(active,scratch)||scratch.capacity<active.capacity)return false;
         unsigned missing=0,chosen=0;uint32_t revision=0;
         bool capacity_error=false;
@@ -493,9 +497,7 @@ private:
     unsigned cal_slot_{1};uint32_t cal_revision_{};
     bool cal_writable_{};
     const TCHAR* calibration_path(unsigned slot){
-        copy_path(u"RF_CAL_A.BIN",false);
-        filename_[25]=TCHAR('A'+slot);
-        return filename_;
+        return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN/RF_CAL/CAL_B.BIN":u"/NEPTUN/RF_CAL/CAL_A.BIN");
     }
     bool read_calibration(unsigned slot,rfcal::Table& t,unsigned& missing,bool& capacity_error){
         if(!open_read(calibration_path(slot),missing,slot))return false;
@@ -574,6 +576,18 @@ private:
         const bool valid=store::decode(p,f_size(&file_),&file_,read,digest);
         return close()&&valid;
     }
+};
+
+// Read-only consumer facade: no calibration write method, no profile
+// directory creation. A caller supplies distinct bounded table buffers
+// and must match the exact context and physical response identity.
+class SharedCalibrationReader {
+public:
+    bool load(rfcal::Table& active,rfcal::Table& scratch){
+        return storage_.load_calibration(active,scratch);
+    }
+private:
+    Store storage_{true};
 };
 
 // Shared calibration transaction coordinator. Only the serialized

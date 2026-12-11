@@ -60,7 +60,14 @@ namespace ui::external_app::neptun_indicator {
 class ControllerView final:public NativeView {
 public:
     __attribute__((noipa)) explicit ControllerView(NavigationView& nav)
-        :NativeView(Actions{this,request}),nav_(nav){
+        :NativeView(Actions{this,request}),nav_(nav)
+#if defined(NEPTUN_RF_CAL_ROLE)
+        ,storage_(true)
+#endif
+        {
+#if defined(NEPTUN_RF_CAL_ROLE)
+        cal_port_={&cal_meter(),&cal_control(),false,false,&cal_status(),true};
+#else
         active_.name.assign("LAB PROFILE");
         active_.generation=1;active_.revision=1;
         active_.entries=banks_.active();active_.capacity=capacity;
@@ -72,27 +79,39 @@ public:
         neptun_indicator::native_storage::fill_slots(active_,general_);
         if(have_general)apply_volume();
         refresh();
+#endif
     }
     ~ControllerView() {stop_live();stop_watchdog();}
     void focus() override {
         // Returning from editor by system Back cancels uncommitted draft.
         // Retire a preview before freeing/reusing its borrowed draft.
+#if !defined(NEPTUN_RF_CAL_ROLE)
         if(preview_)stop_live();
         editor_.cancel();
-        refresh();NativeView::focus();
+        refresh();
+#endif
+        NativeView::focus();
     }
 private:
     // Internal integration storage bound only. Product capacity and heap
     // acceptance must be established separately.
+#if defined(NEPTUN_RF_CAL_ROLE)
+    static constexpr size_t capacity=1;
+#else
     static constexpr size_t capacity=8;
+#endif
     static constexpr int64_t lo=0,hi=7000000000LL;
     NavigationView& nav_;
+#if !defined(NEPTUN_RF_CAL_ROLE)
     pe::EntryBanks<capacity> banks_;
     pe::Profile active_{};
     pe::Editor editor_;
+#endif
     neptun_indicator::native_storage::Store storage_{};
+#if !defined(NEPTUN_RF_CAL_ROLE)
     neptun_indicator::native_storage::General general_{};
     bool dirty_{},general_dirty_{};
+#endif
     // Internal state only; preserve initialization order and exact types.
     // The serialized RX owner holds one immutable tuned context until
     // completion/retirement. Do not copy its slice into each consumer.
@@ -117,9 +136,16 @@ private:
     // spare slot. No second receiver, controller, IQ buffer or SD owner.
     // Resolve entry/runtime base pointers once on admission/retirement;
     // no per-access choice between normal and preview storage in RX.
+#if defined(NEPTUN_RF_CAL_ROLE)
+    const pe::Entry* rx_entries_{};
+#else
     const pe::Entry* rx_entries_{banks_.active()};
+#endif
     ChannelRuntime* rx_states_{runtime_};
     PreviewPort* preview_{};
+#if defined(NEPTUN_RF_CAL_ROLE)
+    PreviewPort cal_port_{};
+    bool cal_confirmed_{};
     // Allocated only during a guided GLOBAL CAL session; no second
     // RX owner and no permanent multi-context M4 state allocation.
     using CalContext=neptun_indicator::rf_observation::Context;
@@ -135,14 +161,24 @@ private:
     };
     ns::cal_heap::Object<CalState> calibration_{};
     bool cal_transition_{};
+    size_t rx_count()const{return preview_?1:0;}
+    bool source_ready()const{return preview_&&calibration_&&rx_entries_;}
+#else
     static_assert(capacity>neptun_indicator::native_storage::channel_slots,"preview runtime slot");
     size_t rx_count()const{return preview_?1:active_.count;}
+    bool source_ready()const{return active_.count==neptun_indicator::native_storage::channel_slots;}
+#endif
     const pe::Entry& rx_entry(size_t j)const{return rx_entries_[j];}
     bool rx_enabled(size_t j)const{return preview_||rx_entry(j).enabled;}
     ChannelRuntime& rx_state(size_t j){return rx_states_[j];}
     const ChannelRuntime& rx_state(size_t j)const{return rx_states_[j];}
     __attribute__((noipa)) void restore_rx_source(){
-        preview_=nullptr;rx_entries_=banks_.active();rx_states_=runtime_;
+        preview_=nullptr;rx_states_=runtime_;
+#if defined(NEPTUN_RF_CAL_ROLE)
+        rx_entries_=nullptr;
+#else
+        rx_entries_=banks_.active();
+#endif
     }
     uint8_t reset_pending_{};
     neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
@@ -239,10 +275,14 @@ private:
     }
     // Preserve sentinel 10: keep the displayed bank.
     __attribute__((noipa)) void status(const char* message,bool running,bool update_bank=false){
+#if defined(NEPTUN_RF_CAL_ROLE)
+        (void)update_bank;set_profile(message,running);
+#else
         set_profile(message,running,update_bank?storage_.bank():10);
+#endif
     }
     void start_live(){
-        if(session_.running||session_.owned||active_.count!=neptun_indicator::native_storage::channel_slots||!controller_.editable()||
+        if(session_.running||session_.owned||!source_ready()||!controller_.editable()||
            !image_idle()||!ps::Window(shared_memory.bb_data.data,512).empty()||
            portapack::get_antenna_bias()||portapack::persistent_memory::config_converter()||
            portapack::persistent_memory::config_freq_rx_correction()!=0){
@@ -272,8 +312,10 @@ private:
             // Native setup encodes tone metrics without copying Settings.
             // Only M0 enables the physically acknowledged audio command.
             ps::Identity id{controller_.epoch()+1,uint32_t(j),uint32_t(count),true,e.rf};
+#if defined(NEPTUN_RF_CAL_ROLE)
             if(calibration_){id.usable_hz=calibration_->point().usable;
                 id.response_id=calibration_->point().context.response_id;}
+#endif
             if(!ni::setup_controlled(controller_,id,e.settings,session_.owned)){
                 fail_live();return;
             }
@@ -285,7 +327,9 @@ private:
         rfctl::start(rx,session_.saved_rf);session_.rx_enabled=true;
         session_.running=true;session_.tuned=false;session_.next=0;reset_pending_=0;timing_.have_finish=false;
         reset_channels(Reset::Start);
+#if !defined(NEPTUN_RF_CAL_ROLE)
         if(!preview_)refresh();
+#endif
         kick();
     }
     void request_stop(){
@@ -319,20 +363,26 @@ private:
         }
         session_.owned=false;session_.audio_ready=false;
         stop_watchdog();
+#if !defined(NEPTUN_RF_CAL_ROLE)
         if(!preview_)save_profile();
+#endif
         reset_channels(Reset::Stop);
         if(preview_){
             auto* port=preview_;
             restore_rx_source();
             port->active=port->requested=false;
             port->meter->present(empty_record());
-            if(port->calibration){
-                port->control->set_text("START CAL");
-                if(!cal_transition_){calibration_.reset();port->status->set_text("CAL CANCELLED");}
-            }else port->control->set_text("PREVIEW");
+#if defined(NEPTUN_RF_CAL_ROLE)
+            port->control->set_text("START CAL");
+            if(!cal_transition_){calibration_.reset();port->status->set_text("CAL CANCELLED");}
+#else
+            port->control->set_text("PREVIEW");
+#endif
             return;
         }
+#if !defined(NEPTUN_RF_CAL_ROLE)
         refresh();
+#endif
     }
     __attribute__((noipa)) size_t enabled_from(size_t j)const{
         const size_t count=rx_count();
@@ -388,6 +438,7 @@ private:
         auto& rx=portapack::receiver_model;
         const auto g=applied_gain(session_.capture.index);
         const auto& cap=session_.capture;
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(calibration_){
             const auto& p=calibration_->point();const auto& k=p.context;
             // All plan geometry and gain must match the immutable entry.
@@ -401,6 +452,7 @@ private:
                e.rf.dc!=k.dc||rx_state(cap.index).range.automatic||
                rx.baseband_bandwidth()!=p.rf_bandwidth)return false;
         }
+#endif
         return rfctl::matches(rx,cap.center,cap.rate,{g.lna,g.vga,e.amp});
     }
     bool ready_capture()const{return mb::done_hint(shared_memory.bb_data.data);}
@@ -416,9 +468,11 @@ private:
         if(!session_.tuned){stop_live();return;}
         const auto& e=rx_entry(session_.capture.index);
         const auto& s=e.settings;
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(calibration_&&portapack::receiver_model.baseband_bandwidth()!=calibration_->point().rf_bandwidth){
             end_cal("CAL RF MISMATCH",false);return;
         }
+#endif
         if(!tuned_context_matches()||!clock_now(timing_.capture_begin)){fail_live();return;}
         const auto delay=rc::settle_remaining(chTimeNow(),session_.capture.settle_tick,MS2ST(e.settle_ms));
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
@@ -488,9 +542,13 @@ private:
     }
     __attribute__((noipa)) void on_capture(bool recovered=false){
         if(!session_.owned||!controller_.pending()||!ready_capture())return;
+#if defined(NEPTUN_RF_CAL_ROLE)
         const auto id=controller_.transaction_identity();
+#endif
         if(!finish_capture(session_.running,recovered)){fail_live();return;}
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(session_.running&&calibration_&&cal_step(id))return;
+#endif
         // One retired transaction may issue exactly one next request.
         // The M4 completion remains deferred; no loop or new RX owner.
         // Avoid a second M0 queue hop on the normal capture path.
@@ -515,7 +573,10 @@ private:
         if(preview_){
             const auto& state=rx_state(0);
             preview_->meter->present(state.record,state.rails,state.peaks.packed(chTimeNow()));
-        }else refresh_rows(false);
+        }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        else refresh_rows(false);
+#endif
     }
     static void request(void* p,Command c,unsigned slot){
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
@@ -542,6 +603,7 @@ private:
         }
         if(mode==Reset::Profile)reset_pending_=0;
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
     __attribute__((noipa)) void save_profile(){if(!session_.owned&&dirty_&&storage_.save(active_,banks_.draft()))dirty_=false;}
     __attribute__((noipa)) void apply_volume(){
         auto& rx=portapack::receiver_model;
@@ -553,6 +615,7 @@ private:
         self.general_=g;self.general_dirty_=false;self.apply_volume();return true;
     }
     static unsigned current_bank(void* p){return static_cast<ControllerView*>(p)->storage_.bank();}
+#endif
     // Native CAL acquisition uses the existing single-channel preview
     // lease, but the input is a measured global plan, not a profile draft.
     // Rebind only after a fully retired context; keep staged results until
@@ -569,19 +632,22 @@ private:
         }
         return true;
     }
+#if defined(NEPTUN_RF_CAL_ROLE)
     bool start_cal_context(PreviewPort* port){
         if(!calibration_||!calibration_->run.active()||session_.owned||preview_)return false;
         auto& c=*calibration_;
         const auto& point=c.point();const auto& k=point.context;
         if(!c.run.next()||!neptun_indicator::rf_observation::same(k,*c.run.next()))return false;
         auto& e=c.entry;
-        e.settings.profile_generation=active_.generation;e.settings.id=1;
+        e.settings.profile_generation=1;e.settings.id=1;
         e.settings.range={int64_t(point.start),int64_t(point.start+k.width)};
         e.settings.max_age_us=1000000;e.settings.mode=pe::c::Mode::Manual;e.settings.audio=false;
         e.enabled=true;e.lna=k.lna;e.vga=k.vga;e.amp=k.amp!=0;e.rf=point.rf();
         e.settle_ms=200;c.attempts=0;
         if(!pe::valid_gain(e)||!neptun_indicator::settings_validation::valid(e.settings,lo,hi))return false;
         port->status->set_text("CAL ACQUIRE");
+        const auto frequency=pe::format_hz(k.center);
+        cal_context(frequency.data);
         return start_preview(e,port);
     }
     bool begin_cal(PreviewPort* port){
@@ -647,6 +713,8 @@ private:
         preview_->status->set_text(progress);
         return false;
     }
+#endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
     static bool preview_request(void* p,size_t index,PreviewPort* port){
         auto& self=*static_cast<ControllerView*>(p);
         if(!port){
@@ -655,7 +723,6 @@ private:
         }
         if(self.session_.owned||self.preview_||!port->meter||!port->control||
            self.active_.count!=neptun_indicator::native_storage::channel_slots)return false;
-        if(port->calibration)return self.begin_cal(port);
         const auto* e=pe::preview_entry(self.active_,self.editor_,index,lo,hi);
         if(!e)return false;
         return self.start_preview(*e,port);
@@ -764,6 +831,19 @@ private:
         else return;
         ++active_.revision;dirty_=true;save_profile();refresh();queue_next();
     }
+#else
+    void dispatch_request(Command command,unsigned){
+        if(command!=Command::Run)return;
+        if(session_.owned){cal_confirmed_=false;stop_live();return;}
+        if(!cal_confirmed_){
+            cal_confirmed_=true;cal_status().set_text("CONNECT 50 OHM");
+            cal_control().set_text("CONFIRM 50 OHM");return;
+        }
+        cal_confirmed_=false;
+        if(!begin_cal(&cal_port_))cal_control().set_text("START CAL");
+        else cal_control().set_text("STOP CAL");
+    }
+#endif
 };
 void initialize_app(NavigationView& nav){show_owned(nav,new ControllerView(nav));}
 }
@@ -771,7 +851,12 @@ extern "C" {
 __attribute__((section(".external_app.app_neptun_indicator.application_information"),used))
 application_information_t _application_information_neptun_indicator={
     (uint8_t*)0,ui::external_app::neptun_indicator::initialize_app,
-    CURRENT_HEADER_VERSION,VERSION_MD5,"n-INDICATOR",
+    CURRENT_HEADER_VERSION,VERSION_MD5,
+#if defined(NEPTUN_RF_CAL_ROLE)
+    "n-RF-CAL",
+#else
+    "n-INDICATOR",
+#endif
     {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
      0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},
     ui::Color::cyan().v,app_location_t::UTILITIES,-1,{'N','I','N','1'},0

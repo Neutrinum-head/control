@@ -14,12 +14,12 @@ enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR,FR_EXIST,FR_NO_PATH};
 constexpr unsigned FA_READ=1,FA_WRITE=2,FA_CREATE_ALWAYS=8;
 struct FIL {unsigned slot{};size_t pos{};bool writing{},open{};};
 static std::vector<uint8_t> files[47];
-static bool exists[47]{},dirs[3]{},sync_fail{},close_fail{},mkdir_fail{};
+static bool exists[47]{},dirs[4]{},sync_fail{},close_fail{},mkdir_fail{};
 static FRESULT f_mkdir(const TCHAR* path){
     if(mkdir_fail)return FR_DISK_ERR;
     const std::u16string_view n(path);
-    unsigned i=n==u"/NEPTUN"?0:n==u"/NEPTUN/INDICATOR"?1:n==u"/NEPTUN/INDICATOR/PROFILES"?2:3;
-    if(i>=3||(i&&!dirs[i-1]))return FR_NO_PATH;
+    unsigned i=n==u"/NEPTUN"?0:n==u"/NEPTUN/INDICATOR"?1:n==u"/NEPTUN/INDICATOR/PROFILES"?2:n==u"/NEPTUN/RF_CAL"?3:4;
+    if(i>=4||(i&&!dirs[i==2?1:0]))return FR_NO_PATH;
     if(dirs[i])return FR_EXIST;
     dirs[i]=true;return FR_OK;
 }
@@ -27,9 +27,9 @@ static size_t budget=std::numeric_limits<size_t>::max();
 static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     const std::u16string_view name(path);
     unsigned s=0;
-    if(name==u"/NEPTUN/INDICATOR/RF_PLAN.BIN"){if(!dirs[1])return FR_NO_PATH;s=46;}
-    else if(name==u"/NEPTUN/INDICATOR/RF_CAL_A.BIN"){if(!dirs[1])return FR_NO_PATH;s=44;}
-    else if(name==u"/NEPTUN/INDICATOR/RF_CAL_B.BIN"){if(!dirs[1])return FR_NO_PATH;s=45;}
+    if(name==u"/NEPTUN/RF_CAL/PLAN.BIN"){if(!dirs[3])return FR_NO_PATH;s=46;}
+    else if(name==u"/NEPTUN/RF_CAL/CAL_A.BIN"){if(!dirs[3])return FR_NO_PATH;s=44;}
+    else if(name==u"/NEPTUN/RF_CAL/CAL_B.BIN"){if(!dirs[3])return FR_NO_PATH;s=45;}
     else if(name==u"/NEPTUN/INDICATOR/GENERAL_A.BIN"){if(!dirs[1])return FR_NO_PATH;s=20;}
     else if(name==u"/NEPTUN/INDICATOR/GENERAL_B.BIN"){if(!dirs[1])return FR_NO_PATH;s=21;}
     else if(name.size()==36&&name.substr(0,28)==u"/NEPTUN/INDICATOR/PROFILES/P"){
@@ -353,6 +353,20 @@ int main(){
         assert(run.commit(true)&&active.revision==2&&live[2].density_db10==-1070&&files[44]==old);
         assert(!exists[0]&&!exists[20]);
         ns::Store reboot;assert(reboot.load_calibration(active,readback)&&active.revision==2&&live[2].density_db10==-1070);
+        const auto shared_a=files[44],shared_b=files[45];
+        // A separate consumer sees exactly the same committed table.
+        // It creates no INDICATOR directories and modifies no file.
+        reset();files[44]=shared_a;files[45]=shared_b;exists[44]=exists[45]=true;
+        ns::SharedCalibrationReader reader;
+        ro::Calibration consumer_data[3]{},consumer_scratch[3]{};
+        rc::Table consumer{consumer_data,0,3,0},temp{consumer_scratch,0,3,0};
+        assert(reader.load(consumer,temp)&&consumer.revision==2&&consumer.count==3);
+        ro::Observation obs{plan[2],21,1,0,true};
+        assert(ro::find(consumer.entries,consumer.count,obs)==consumer_data+2);
+        ++obs.context.response_id;assert(!ro::find(consumer.entries,consumer.count,obs));
+        assert(dirs[0]&&dirs[3]&&!dirs[1]&&!dirs[2]&&files[44]==shared_a&&files[45]==shared_b);
+        for(unsigned i=0;i<44;++i)assert(!exists[i]);
+        std::puts("NEPTUN_SHARED_RF_CAL_READER_HOST_PASS");
         std::printf("A09_GLOBAL_CAL_TRANSACTION_HOST_PASS contexts=3 cuts=%u\n",failures);
     }
     // Admission arithmetic matches the pinned allocator's conservative

@@ -4,7 +4,13 @@
 namespace ui::external_app::neptun_indicator {
 LocalRoot::LocalRoot():View(){}
 __attribute__((noipa)) std::string LocalRoot::app_title(){
-    std::string value;value.assign("n-INDICATOR",11);return value;
+    std::string value;
+#if defined(NEPTUN_RF_CAL_ROLE)
+    value.assign("n-RF-CAL",8);
+#else
+    value.assign("n-INDICATOR",11);
+#endif
+    return value;
 }
 __attribute__((noipa)) LocalButton::LocalButton():Widget(Rect{0,0,0,0}){
     set_focusable(true);

@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Register the internal RC1 root in the disposable pinned SDK checkout."""
 from pathlib import Path
-import hashlib, re, subprocess, shutil
+import hashlib, re, subprocess, shutil, os, json
 root=Path("mayhem")
 source=Path(__file__).resolve().parent
+role=os.environ.get("NEPTUN_BUILD_ROLE","indicator")
+assert role in ("indicator","rf_cal")
+prefix="#define NEPTUN_RF_CAL_ROLE 1\n" if role=="rf_cal" else ""
+Path("evidence/build_role.json").write_text(json.dumps({"role":role,"separate_sdk_checkout":True,"shared_tag":"NIN1","release_allowed":False},indent=2)+"\n")
+print("NEPTUN_SEPARATE_PPMA_ROLE",role)
 ref=Path("reference/mayhem/build/firmware/application/application.elf")
 assert hashlib.sha256(ref.read_bytes()).hexdigest()=="240e6a878373fa6b747864a62db08d1ea1e4ea0b89260faa9af25987ea4eeeab"
 def git(*args):
@@ -25,7 +30,7 @@ s+='\nset_source_files_properties(external/neptun_indicator/main.cpp PROPERTIES 
 p.write_text(s)
 # The tier generator scans literal section attributes; use the actual source
 # rather than a wrapper, and keep its includes resolvable from the pinned tree.
-(d/"main.cpp").write_text((source/"native_root.cpp").read_text().replace('#include "local_button.cpp"','#include "/sdk/a08_indicator/a08_target/local_button.cpp"').replace('#include "native_view.cpp"','#include "/sdk/a08_indicator/a08_target/native_view.cpp"').replace('#include "native_profile.cpp"','#include "/sdk/a08_indicator/a08_target/native_profile.cpp"'))
+(d/"main.cpp").write_text(prefix+(source/"native_root.cpp").read_text().replace('#include "local_button.cpp"','#include "/sdk/a08_indicator/a08_target/local_button.cpp"').replace('#include "native_view.cpp"','#include "/sdk/a08_indicator/a08_target/native_view.cpp"').replace('#include "native_profile.cpp"','#include "/sdk/a08_indicator/a08_target/native_profile.cpp"'))
 subprocess.run(["python3",str(root/"tools/update_external_tier_ld.py")],check=True)
 # CMake regenerates the tiers on every configure. Patch only the new app
 # block in the disposable SDK generator, never stock app regions or limits.
