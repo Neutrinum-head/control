@@ -352,6 +352,31 @@ int main(){
     assert(bt::pulse_decay(std::numeric_limits<double>::infinity())==0);
     std::printf("A08_PULSE_DECAY_REFERENCE_PASS abs=%.9g rel=%.9g\n",max_abs,max_rel);
     namespace cm=compact_math;
+    // HOLD optimization must match the previous full expression, not
+    // merely return held; include both zeros and actual release intervals.
+    {
+        uint64_t rng=0x9de23798634e0a12ULL;
+        auto next=[&](){rng=rng*6364136223846793005ULL+1;return rng;};
+        unsigned checks=0;
+        auto check=[&](double target,double held,double elapsed,double tau){
+            const double reference=target+(held-target)*cm::exp(-elapsed/tau);
+            const double candidate=cm::decay_toward(target,held,elapsed,tau);
+            assert(cm::bits(candidate)==cm::bits(reference));++checks;
+        };
+        for(unsigned i=0;i<65536;++i){
+            const double a=std::min(181.0,cm::number((uint64_t(next()%1031)<<52)|(next()&0xfffffffffffffULL)));
+            const double b=std::min(181.0,cm::number((uint64_t(next()%1031)<<52)|(next()&0xfffffffffffffULL)));
+            const double tau=cm::number((uint64_t(1+next()%2046)<<52)|(next()&0xfffffffffffffULL));
+            check(std::min(a,b),std::max(a,b),0.0,tau);
+            check(std::min(a,b),std::max(a,b),-0.0,tau);
+            check(std::min(a,b),std::max(a,b),double(next()%2000000)*1e-6,tau);
+        }
+        for(double a:{0.0,-0.0,0x1p-1074,0x1p-22,1.0,10.0,181.0})
+            for(double b:{0.0,0x1p-1074,0x1p-22,1.0,10.0,181.0})if(a<=b)
+                for(double tau:{0x1p-1074,1e-6,0.1,1.0,std::numeric_limits<double>::max()})
+                    for(double elapsed:{0.0,-0.0,0x1p-1074,0.1})check(a,b,elapsed,tau);
+        std::printf("A09_HOLD_ZERO_EXACT_HOST_PASS checks=%u\n",checks);
+    }
 #if defined(NEPTUN_A09_EXPONENT_BITS)
     assert(cm::bits(1.4142135623730950488)==0x3ff6a09e667f3bcdULL);
     auto check_mantissa=[](uint64_t u){

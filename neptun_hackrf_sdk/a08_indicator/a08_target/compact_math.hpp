@@ -134,7 +134,16 @@ NEPTUN_MATH_SHARED inline double log10(double x){return compact_math::log(x)*0.4
 // Identical release law for observation peak and wall-clock pulse peak.
 // Keep multiplication and subtraction order; do not change to an FMA.
 NEPTUN_MATH_SHARED inline double decay_toward(double target,double held,double elapsed,double release){
-    return target+(held-target)*compact_math::exp(-elapsed/release);
+    const double delta=held-target;
+    // Valid finite positive release and either signed zero elapsed:
+    // exp(-elapsed/release) == 1 exactly. Keep the original rounded
+    // subtraction and addition (returning held is not bit-exact).
+    // Invalid release retains the original exceptional arithmetic.
+    if((bits(elapsed)<<1)==0){
+        const uint64_t u=bits(release);
+        if(u&&u<0x7ff0000000000000ULL)return target+delta;
+    }
+    return target+delta*compact_math::exp(-elapsed/release);
 }
 // Correctly rounded sqrt of the SAME binary64 conversion of a nonnegative
 // integer as sqrt(double(n)). This domain has no NaNs, infinities or subnormals.
