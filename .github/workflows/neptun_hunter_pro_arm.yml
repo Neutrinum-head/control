@@ -36,6 +36,7 @@ jobs:
           echo '5829354df047caa2c1e89d88e1b5a3646369684601f58e1f45452e13b038e9dc  ../F9_1_CI_overlay.zip' | sha256sum -c
           unzip -q ../F9_1_CI_overlay.zip -d audit_f91
           (cd audit_f91 && sha256sum -c SHA256SUMS.txt)
+          cp -a audit/baseline audit_f91/baseline
           python3 audit_f91/apply_f91_audio_target.py .
           python3 test_all.py
           bash audit_f91/run_tests.sh
