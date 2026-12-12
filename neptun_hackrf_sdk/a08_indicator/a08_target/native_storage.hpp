@@ -311,37 +311,64 @@ inline bool point_valid(const PlanPoint& p){
     const auto rf=p.rf();
     if(!band_plan::supported(c.width,rf)||
        band_plan::tune(p.start,p.start+c.width,rf)!=c.center)return false;
-    spectral_reference::Selection bins{};
-    return spectral_reference::select_band(c.rate,p.usable,c.width,
-        band_plan::shift(p.start,p.start+c.width,rf),bins);
+    return spectral_reference::enough_band(c.rate,p.usable,c.width,
+        band_plan::shift(p.start,p.start+c.width,rf));
 }
 constexpr size_t plan_entry_bytes=48;
 struct Plan {
     cal_heap::Array<PlanPoint> points{};
     unsigned count{};
 };
-inline bool decode_plan(Plan& out,uint64_t size,void* ctx,store::Read read){
-    uint8_t h[header_bytes],b[plan_entry_bytes];
+struct PlanHeader {uint32_t count{},digest{};};
+inline bool read_plan_header(PlanHeader& out,uint64_t size,void* ctx,store::Read read){
+    uint8_t h[header_bytes];
     if(!read_header(h,size,ctx,read,'P'))return false;
     const uint32_t n=private_codec::get32(h+4);
-    // Reject impossible allocations before new[]. Actual heap allocation
-    // is still checked; this upper bound is physical SRAM, not a channel cap.
+    // Same physical admission bound as the full guided CAL owner.
     if(!n||n>270336u/(sizeof(PlanPoint)+3*sizeof(ro::Calibration))||
        size!=header_bytes+uint64_t(n)*plan_entry_bytes)return false;
+    out={n,private_codec::get32(h+8)};return true;
+}
+inline bool read_plan_point(PlanPoint& out,void* ctx,store::Read read,uint32_t& sum){
+    uint8_t b[plan_entry_bytes];
+    if(!read(ctx,b,sizeof b)||get16(b+22)||
+       private_codec::get32(b+44)!=private_codec::checksum(b,44))return false;
+    out={decode_context(b),private_codec::get64(b+28),
+        private_codec::get32(b+36),private_codec::get32(b+40)};
+    if(!point_valid(out))return false;
+    sum=store::combine(sum,private_codec::get32(b+44));return true;
+}
+inline bool decode_plan(Plan& out,uint64_t size,void* ctx,store::Read read){
+    PlanHeader h{};
+    if(!read_plan_header(h,size,ctx,read))return false;
+    const uint32_t n=h.count;
     auto points=cal_heap::array<PlanPoint>(n);
     if(!points)return false;
     uint32_t sum=2166136261u;
     for(unsigned i=0;i<n;++i){
-        if(!read(ctx,b,sizeof b)||get16(b+22)||
-           private_codec::get32(b+44)!=private_codec::checksum(b,44))return false;
-        points[i]={decode_context(b),private_codec::get64(b+28),
-            private_codec::get32(b+36),private_codec::get32(b+40)};
-        if(!point_valid(points[i]))return false;
+        if(!read_plan_point(points[i],ctx,read,sum))return false;
         for(unsigned j=0;j<i;++j)if(ro::same(points[i].context,points[j].context))return false;
-        sum=store::combine(sum,private_codec::get32(b+44));
     }
-    if(sum!=private_codec::get32(h+8))return false;
+    if(sum!=h.digest)return false;
     out.points=std::move(points);out.count=n;return true;
+}
+// Internal consumer of an independently decoded, duplicate-free NRC1
+// table. Exact ordered context equality proves plan uniqueness too.
+// Only logical starts are retained; they cannot be inferred from LO
+// frequency in offset mode. The validated analog bandwidth is fixed
+// by point_valid(). No full Plan array or second spectral selection.
+inline bool match_plan(const PlanHeader& expected,const Table& table,uint64_t* starts,
+                       uint64_t size,void* ctx,store::Read read){
+    PlanHeader h{};
+    if(!starts||!table.entries||!table.revision||!read_plan_header(h,size,ctx,read)||
+       h.count!=expected.count||h.digest!=expected.digest||h.count!=table.count)return false;
+    uint32_t sum=2166136261u;
+    for(unsigned i=0;i<h.count;++i){
+        PlanPoint point{};
+        if(!read_plan_point(point,ctx,read,sum)||!ro::same(point.context,table.entries[i].context))return false;
+        starts[i]=point.start;
+    }
+    return sum==h.digest;
 }
 }
 class Store {
@@ -388,44 +415,35 @@ public:
     // Read-only measured plan. Do not publish a partial plan on read or
     // close failure, and never create/overwrite its input file.
     bool load_response_plan(rfcal::Plan& plan){
-        if(fault_||!directory(u"/NEPTUN/RF_CAL"))return false;
-        unsigned missing=0;
-        if(!open_read(reinterpret_cast<const TCHAR*>(u"/NEPTUN/RF_CAL/PLAN.BIN"),missing,0))return false;
+        if(!open_plan())return false;
         rfcal::Plan next{};
         const bool ok=rfcal::decode_plan(next,f_size(&file_),&file_,read);
         if(!close()||!ok)return false;
         plan=std::move(next);return true;
     }
+    bool probe_response_plan(rfcal::PlanHeader& header){
+        if(!open_plan())return false;
+        const bool ok=rfcal::read_plan_header(header,f_size(&file_),&file_,read);
+        return close()&&ok;
+    }
+    bool match_response_plan(const rfcal::PlanHeader& header,const rfcal::Table& table,uint64_t* starts){
+        if(!open_plan())return false;
+        const bool ok=rfcal::match_plan(header,table,starts,f_size(&file_),&file_,read);
+        return close()&&ok;
+    }
     // Same FatFs owner, same read/write/sync/close helpers as profiles.
     // Load before saving. A missing file is distinguishable from a damaged
     // file; never overwrite two damaged records or an ambiguous same revision.
     bool load_calibration(rfcal::Table& active,rfcal::Table& scratch){
-        cal_writable_=false;cal_revision_=0;
-        if(fault_||!directory(u"/NEPTUN/RF_CAL"))return false;
-        if(!rfcal::separate(active,scratch)||scratch.capacity<active.capacity)return false;
-        unsigned missing=0,chosen=0;uint32_t revision=0;
-        bool capacity_error=false;
-        for(unsigned i=0;i<2;++i){
-            if(!read_calibration(i,scratch,missing,capacity_error))continue;
-            // Equal revisions are not generated by the A/B writer.
-            // Refuse ambiguous copies rather than pick one arbitrarily.
-            if(scratch.count>active.capacity||scratch.revision==revision){
-                recovery_=true;return false;
-            }
-            if(scratch.revision>revision){chosen=i;revision=scratch.revision;}
-        }
-        if(fault_||capacity_error){recovery_=true;return false;}
-        if(revision){
-            // Do not modify the active table until both slots have been
-            // inspected and the selected complete record is read again.
-            if(!read_calibration(chosen,scratch,missing,capacity_error)||
-               scratch.revision!=revision||scratch.count>active.capacity){recovery_=true;return false;}
-            rfcal::adopt(active,scratch);
-            cal_slot_=chosen;cal_revision_=revision;cal_writable_=true;return true;
-        }
-        cal_writable_=missing==3;cal_slot_=1;
-        if(!cal_writable_)recovery_=true;
-        return false;
+        if(!begin_calibration_read()||!rfcal::separate(active,scratch)||scratch.capacity<active.capacity)return false;
+        if(!select_calibration(scratch,active.capacity))return false;
+        rfcal::adopt(active,scratch);return true;
+    }
+    // Disposable private destination, never an active published table.
+    // Same A/B selection and readback, but no second array or copy.
+    bool load_calibration_snapshot(rfcal::Table& scratch){
+        return begin_calibration_read()&&scratch.entries&&scratch.capacity&&
+            select_calibration(scratch,scratch.capacity);
     }
     // Query only after load_calibration established the A/B state.
     // Empty is admissible only for two missing files. Existing valid
@@ -500,6 +518,35 @@ private:
     bool general_writable_{};
     unsigned cal_slot_{1};uint32_t cal_revision_{};
     bool cal_writable_{};
+    bool begin_calibration_read(){
+        cal_writable_=false;cal_revision_=0;
+        return !fault_&&directory(u"/NEPTUN/RF_CAL");
+    }
+    __attribute__((noipa)) bool select_calibration(rfcal::Table& scratch,unsigned capacity){
+        unsigned missing=0,chosen=0;uint32_t revision=0;
+        bool capacity_error=false;
+        for(unsigned i=0;i<2;++i){
+            if(!read_calibration(i,scratch,missing,capacity_error))continue;
+            if(scratch.count>capacity||scratch.revision==revision){
+                recovery_=true;return false;
+            }
+            if(scratch.revision>revision){chosen=i;revision=scratch.revision;}
+        }
+        if(fault_||capacity_error){recovery_=true;return false;}
+        if(revision){
+            if(!read_calibration(chosen,scratch,missing,capacity_error)||
+               scratch.revision!=revision||scratch.count>capacity){recovery_=true;return false;}
+            cal_slot_=chosen;cal_revision_=revision;cal_writable_=true;return true;
+        }
+        cal_writable_=missing==3;cal_slot_=1;
+        if(!cal_writable_)recovery_=true;
+        return false;
+    }
+    __attribute__((noipa)) bool open_plan(){
+        if(fault_||!directory(u"/NEPTUN/RF_CAL"))return false;
+        unsigned missing=0;
+        return open_read(reinterpret_cast<const TCHAR*>(u"/NEPTUN/RF_CAL/PLAN.BIN"),missing,0);
+    }
     const TCHAR* calibration_path(unsigned slot){
         return reinterpret_cast<const TCHAR*>(slot?u"/NEPTUN/RF_CAL/CAL_B.BIN":u"/NEPTUN/RF_CAL/CAL_A.BIN");
     }
@@ -590,6 +637,11 @@ private:
 class SharedCalibrationReader {
 public:
     bool load_plan(rfcal::Plan& plan){return storage_.load_response_plan(plan);}
+    bool probe(rfcal::PlanHeader& header){return storage_.probe_response_plan(header);}
+    bool snapshot(rfcal::Table& scratch){return storage_.load_calibration_snapshot(scratch);}
+    bool match(const rfcal::PlanHeader& header,const rfcal::Table& table,uint64_t* starts){
+        return storage_.match_response_plan(header,table,starts);
+    }
     bool load(rfcal::Table& active,rfcal::Table& scratch){
         return storage_.load_calibration(active,scratch);
     }
@@ -608,44 +660,43 @@ public:
         uint32_t rate{},rf_bandwidth{};
         uint8_t lna{},vga{},amp{},dc{};
     };
-    void reset(){plan_={};entries_.reset();revision_=0;}
+    void reset(){starts_.reset();entries_.reset();count_=0;revision_=0;}
     bool load(){
         reset();
         auto reader=cal_heap::object<SharedCalibrationReader>();
-        if(!reader||!reader->load_plan(plan_)){reset();return false;}
-        const auto count=plan_.count;
+        rfcal::PlanHeader header{};
+        if(!reader||!reader->probe(header))return false;
+        const auto count=header.count;
         entries_=cal_heap::array<rf_observation::Calibration>(count);
-        auto scratch=cal_heap::array<rf_observation::Calibration>(count);
-        rfcal::Table active{entries_.get(),0,count,0},temp{scratch.get(),0,count,0};
-        if(!entries_||!scratch||!reader->load(active,temp)||active.count!=count){
+        rfcal::Table active{entries_.get(),0,count,0};
+        if(!entries_||!reader->snapshot(active)||active.count!=count){
             reset();return false;
         }
-        // Require the complete ordered measured context set. The guided
-        // CAL producer writes the same plan order; stale/different plans
-        // must not silently become eligible just because a subset agrees.
-        for(unsigned i=0;i<count;++i)
-            if(!rf_observation::same(plan_.points[i].context,entries_[i].context)){
-                reset();return false;
-            }
-        revision_=active.revision;return true;
+        starts_=cal_heap::array<uint64_t>(count);
+        // Reopen the measured plan only while stopped. Match both
+        // header identity and every fully validated ordered record.
+        // No active publication until both inputs close successfully.
+        if(!starts_||!reader->match(header,active,starts_.get())){
+            reset();return false;
+        }
+        count_=count;revision_=active.revision;return true;
     }
     bool ready()const{return revision_!=0;}
     int16_t project(const Actual& a,uint64_t epoch,uint64_t sequence,
                     uint16_t rails,bool fresh,int16_t total)const{
         namespace an=adaptive_noise;
-        if(!ready()||!fresh||!epoch||!sequence||rails)return an::unavailable;
-        unsigned found=plan_.count;
-        for(unsigned i=0;i<plan_.count;++i){
-            const auto& p=plan_.points[i];const auto& k=p.context;
-            if(a.start!=p.start||a.stop!=p.start+k.width||a.center!=k.center||
-               a.rate!=k.rate||a.rf_bandwidth!=p.rf_bandwidth||
-               a.lna!=k.lna||a.vga!=k.vga||a.amp!=k.amp||a.dc!=k.dc)continue;
+        if(!ready()||!fresh||!epoch||!sequence||rails||a.rf_bandwidth!=12000000u)return an::unavailable;
+        unsigned found=count_;
+        for(unsigned i=0;i<count_;++i){
+            const auto& k=entries_[i].context;const auto start=starts_[i];
+            if(a.start!=start||a.stop!=start+k.width||a.center!=k.center||
+               a.rate!=k.rate||a.lna!=k.lna||a.vga!=k.vga||a.amp!=k.amp||a.dc!=k.dc)continue;
             // More than one measured response for the same applied
             // geometry is ambiguous (e.g. different ENBW/response IDs).
-            if(found!=plan_.count)return an::unavailable;
+            if(found!=count_)return an::unavailable;
             found=i;
         }
-        if(found==plan_.count)return an::unavailable;
+        if(found==count_)return an::unavailable;
         const auto& ref=entries_[found];
         // load() admits only complete, terminated, density-valid records
         // through Store::load_calibration and exact ordered context match.
@@ -660,8 +711,9 @@ public:
             excess:an::unavailable;
     }
 private:
-    rfcal::Plan plan_{};
     cal_heap::Array<rf_observation::Calibration> entries_{};
+    cal_heap::Array<uint64_t> starts_{};
+    unsigned count_{};
     uint32_t revision_{};
 };
 

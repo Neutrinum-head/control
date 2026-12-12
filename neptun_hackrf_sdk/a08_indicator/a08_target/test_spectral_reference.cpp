@@ -57,6 +57,7 @@ int main(){
             const int32_t hi=int32_t(seed%(usable+1))-int32_t(usable/2);
             sr::Selection old{},now{};
             assert(select_reference(rate,usable,lo,hi,old)==sr::select(rate,usable,lo,hi,now));
+             assert(sr::enough_sides(rate,usable,lo,hi)==(now.lm>=7&&now.rm>=7));
             assert(old.lm==now.lm&&old.rm==now.rm);
             for(unsigned i=0;i<an::cells;++i)assert(old.left[i]==now.left[i]&&old.right[i]==now.right[i]);
             ++selection_checks;
@@ -73,6 +74,7 @@ int main(){
                 for(uint32_t usable:{rate/4-1,rate/4,rate/2,rate-1,rate}){
                     sr::Selection old{},now{};
                     assert(select_reference(rate,usable,lo,hi,old)==sr::select(rate,usable,lo,hi,now));
+             assert(sr::enough_sides(rate,usable,lo,hi)==(now.lm>=7&&now.rm>=7));
                     assert(old.lm==now.lm&&old.rm==now.rm);
                     for(unsigned i=0;i<an::cells;++i)assert(old.left[i]==now.left[i]&&old.right[i]==now.right[i]);
                     ++edge_checks;

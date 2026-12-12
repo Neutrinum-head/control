@@ -499,6 +499,19 @@ int main(int argc,char** argv){
         assert(writer.save_calibration({&calibrated,1,1,1},scratch));
         const auto prior_cal=files[44];
         assert(receiver.load()&&receiver.ready());
+        // Compare disposable single-array selection with the independent
+        // published-table API. Both inspect both A/B slots and reread.
+        {
+            ns::SharedCalibrationReader reader;
+            ro::Calibration selected{},oracle{},temp{};
+            rc::Table one{&selected,0,1,0},old{&oracle,0,1,0},work{&temp,0,1,0};
+            assert(reader.snapshot(one)&&reader.load(old,work)&&rc::equal(one,old));
+            rc::PlanHeader header{};
+            uint64_t start=0;
+            assert(reader.probe(header)&&reader.match(header,one,&start)&&start==99500000);
+            ++header.digest;assert(!reader.match(header,one,&start));
+            --header.digest;++header.count;assert(!reader.match(header,one,&start));
+        }
         const ns::ReceiverCalibration::Actual actual{99500000,100500000,100000000,
                                                     20000000,12000000,16,16,0,0};
         auto project=[&](const ns::ReceiverCalibration::Actual& a){
@@ -546,6 +559,20 @@ int main(int argc,char** argv){
         assert(!receiver.load()&&!receiver.ready()&&project(actual)==adaptive_noise::unavailable);
         files[46]=original;assert(receiver.load()&&project(actual)==100);
         receiver.reset();assert(!receiver.ready()&&project(actual)==adaptive_noise::unavailable);
+        // New consumer must refuse ambiguous valid equal revisions, and
+        // preserve original recovery when one slot is damaged.
+        files[45]=prior_cal;exists[45]=true;
+        assert(!receiver.load()&&!receiver.ready());
+        files[45][0]^=1;
+        assert(receiver.load()&&project(actual)==100);
+        receiver.reset();files[45].clear();exists[45]=false;
+        for(size_t off=0;off<original.size();++off){
+            files[46]=original;files[46][off]^=1;
+            assert(!receiver.load()&&!receiver.ready()&&project(actual)==adaptive_noise::unavailable);
+        }
+        files[46]=original;
+        close_fail=true;assert(!receiver.load()&&!receiver.ready());close_fail=false;
+        assert(receiver.load()&&project(actual)==100);receiver.reset();
         assert(files[44]==prior_cal&&files[46]==original&&!exists[45]);
         std::printf("A09_RECEIVER_CAL_CONSUMER_HOST_PASS rejected_geometry=%u projections=4096\n",rejected);
     }

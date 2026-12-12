@@ -39,6 +39,25 @@ inline bool select(uint32_t rate,uint32_t usable,int32_t channel_lo,int32_t chan
     }
     return out.lm>=7&&out.rm>=7;
 }
+// Plan admission needs only the exact predicate, not bin indices.
+// The eligible interval is [-limit,limit] excluding [-2,2].
+// Its third smallest eligible bin is 3 for limit=4, otherwise
+// 2-limit for limit>=5. With limit<4 there cannot be three bins.
+// Compare integer boundaries to that bin; no rounded division on
+// either side and no writes to temporary selection arrays.
+inline bool enough_sides(uint32_t rate,uint32_t usable,int32_t lo,int32_t hi){
+    if((rate!=5000000&&rate!=10000000&&rate!=20000000)||!usable||usable>rate||
+       lo>=hi||lo< -int32_t(usable/2)||hi>int32_t(usable/2))return false;
+    const int32_t step=int32_t(rate/64),edge=int32_t(usable)*2;
+    if(edge<5*step)return false;
+    const int32_t limit=(edge-step)/step;
+    const int32_t third=(limit==4?3:2-limit)*step;
+    return lo*4-3*step>=third&&-hi*4-3*step>=third;
+}
+inline bool enough_band(uint32_t rate,uint32_t usable,uint32_t width,int32_t shift){
+    const int32_t center=shift>0?int32_t(rate/8):shift<0?-int32_t(rate/8):0;
+    return enough_sides(rate,usable,center-int32_t(width/2),center+int32_t((width+1)/2));
+}
 inline bool select_band(uint32_t rate,uint32_t usable,uint32_t width,int32_t shift,Selection& out){
     const int32_t center=shift>0?int32_t(rate/8):shift<0?-int32_t(rate/8):0;
     return select(rate,usable,center-int32_t(width/2),center+int32_t((width+1)/2),out);
