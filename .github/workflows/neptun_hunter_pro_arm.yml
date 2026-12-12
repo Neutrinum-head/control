@@ -42,6 +42,7 @@ jobs:
           echo 'acdaa935d3acbfebbe5a33b555b0452ef268127c75a73d8ff58d42c1b33ac0fd  ../F9_2_CI_overlay.zip' | sha256sum -c
           unzip -q ../F9_2_CI_overlay.zip -d audit_f92
           (cd audit_f92 && sha256sum -c SHA256SUMS.txt)
+          python3 ../fix_f92_reject_placement.py patch audit_f92
           cp -a audit/baseline audit_f92/hunter/baseline
           python3 audit_f92/hunter/apply_f91_audio_target.py .
           python3 test_all.py
@@ -139,6 +140,7 @@ jobs:
           mkdir -p evidence/import_audit
           docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8":/sdk:ro -v "$PWD/migration_sdk/p06e4c2_f1":/audit:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/old:ro -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /audit/prebuild_import_audit.py compile' 2>&1 | tee evidence/import_audit/compile.log
           python3 migration_sdk/p06e4c2_f1/prebuild_import_audit.py audit
+          python3 neptun_hackrf_sdk/hunter_pro/fix_f92_reject_placement.py verify evidence/import_audit/candidate.o
           python3 neptun_hackrf_sdk/a04_f7_f3/placement.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/import_audit/candidate.o evidence/HP08_placement.json
           python3 -c 'import json; r=json.load(open("evidence/HP08_placement.json")); assert r["status"]=="PREBUILD_PLACEMENT_PASS" and not r["candidate_rejected"]'
           python3 neptun_hackrf_sdk/a04_f7_diag/prelink_budget.py evidence/import_audit/candidate.o evidence/HP08_prelink_budget.json
