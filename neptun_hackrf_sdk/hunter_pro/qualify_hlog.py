@@ -14,7 +14,18 @@ def prepare():
     req((ROOT/'evidence/HP08_report.json').is_file() and json.loads((ROOT/'evidence/HP08_report.json').read_text())['status']=='HP08_COMBINED_STATIC_PASS','HUNTER static gate')
     req(subprocess.check_output(['git','-C',str(UP),'rev-parse','HEAD'],text=True).strip()=='5a2d755e436bfb364c1058334e7387ba322cc96a','SDK pin')
     subprocess.run(['git','-C',str(UP),'restore','--','firmware/baseband/CMakeLists.txt'],check=True)
-    for name in ('main.cpp','hlog_reader.hpp','hlog_fat_source.hpp'):shutil.copy2(SRC/name,APP/name)
+    # CI35: copy2 preserved source timestamps and Make reused the HUNTER TU.
+    row,args=command(UP)
+    target=P(row['directory'])/args[args.index('-o')+1]
+    obj=UP/target.relative_to('/havoc')
+    expected=UP/'build/firmware/application/CMakeFiles/application.elf.dir/external/neptun_ui_lab/main.cpp.obj'
+    req(obj.resolve()==expected.resolve() and obj.is_file() and not obj.is_symlink(),'expected prior HUNTER object')
+    for name in ('main.cpp','hlog_reader.hpp','hlog_fat_source.hpp'):
+        shutil.copyfile(SRC/name,APP/name)
+        req(sha(SRC/name)==sha(APP/name),'HLOG source copy mismatch: '+name)
+    obj.unlink()
+    req(not obj.exists(),'HUNTER object invalidation')
+    print('HLOG target object invalidated; required fresh compile')
     EV.mkdir(parents=True,exist_ok=True)
     print('HLOG source prepared: no M4 target registration')
 def command(root):
