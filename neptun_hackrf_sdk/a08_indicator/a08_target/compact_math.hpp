@@ -145,6 +145,17 @@ NEPTUN_MATH_SHARED inline double decay_toward(double target,double held,double e
     }
     return target+delta*compact_math::exp(-elapsed/release);
 }
+#if defined(NEPTUN_A09_NATIVE_ENV_SQRT)
+// Validated nonnegative finite binary32 only. Same instruction already used
+// by the integer square-root seed and indicator_root. No FPSCR changes.
+__attribute__((always_inline)) inline float native_root_nonnegative(float x){
+#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4)
+    float y;asm("vsqrt.f32 %0, %1" : "=t"(y) : "t"(x));return y;
+#else
+    return std::sqrt(x);
+#endif
+}
+#endif
 // Correctly rounded sqrt of the SAME binary64 conversion of a nonnegative
 // integer as sqrt(double(n)). This domain has no NaNs, infinities or subnormals.
 // With even exponent e, sqrt significand = sqrt(M * 2^52).
@@ -173,7 +184,9 @@ NEPTUN_MATH_SHARED inline double sqrt_uint(uint64_t n){
     float f;
     std::memcpy(&f,&f_bits,sizeof f);
     float seed;
-#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4)
+#if defined(NEPTUN_A09_NATIVE_ENV_SQRT)
+    seed=native_root_nonnegative(f);
+#elif defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4)
     // Scalar VFP instruction, same binary32 operation as the host seed.
     asm("vsqrt.f32 %0, %1" : "=t"(seed) : "t"(f));
 #else
@@ -320,7 +333,9 @@ inline float indicator_root(uint64_t n){
 #else
     const float x=float(n);
 #endif
-#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4)
+#if defined(NEPTUN_A09_NATIVE_ENV_SQRT)
+    return native_root_nonnegative(x);
+#elif defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4)
     float y;asm("vsqrt.f32 %0, %1" : "=t"(y) : "t"(x));return y;
 #else
     return std::sqrt(x);

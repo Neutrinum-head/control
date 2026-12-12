@@ -7,6 +7,9 @@
 #include "band_plan.hpp"
 #include "rf_diag.hpp"
 #include "fir_decimate2.hpp"
+#if defined(NEPTUN_A09_NATIVE_ENV_SQRT)
+#include "compact_math.hpp"
+#endif
 #include <type_traits>
 #include <array>
 // Filtered observations are not integer ADC samples. Q16 power and
@@ -260,7 +263,13 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
                 // Scale by an exact power of two. Round the magnitude
                 // independently from the power; do not sqrt rounded power.
                 const uint32_t power=uint32_t(p*65536.0f+0.5f);
+#if defined(NEPTUN_A09_NATIVE_ENV_SQRT)
+                // The preceding finite [0,max_power] guard already
+                // excludes every invalid sqrt input. Keep Q8 rounding.
+                const uint32_t env=uint32_t(compact_math::native_root_nonnegative(p)*256.0f+0.5f);
+#else
                 const uint32_t env=uint32_t(std::sqrt(p)*256.0f+0.5f);
+#endif
                 ++block.count;block.sum_power+=power;block.sum_envelope+=env;
                 block.sum_envelope_squared+=uint64_t(env*env);
                 if(power>block.peak_power)block.peak_power=power;

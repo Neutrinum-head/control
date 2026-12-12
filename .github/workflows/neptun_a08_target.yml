@@ -23,6 +23,7 @@ jobs:
       - name: PRE-CODE and immutable scope
         run: |
           set -euo pipefail
+          g++ --version
           git diff --exit-code 829d5acd731e2dcf3679517c8591005a16c5cb82 -- . ':!neptun_hackrf_sdk/a08_indicator/a08_target/**' ':!.github/workflows/neptun_a08_target.yml'
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
           if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp ]; then echo PLAN_ONLY; exit 0; fi
@@ -198,6 +199,14 @@ jobs:
             done
             g++ -std=c++17 -Wall -Wextra -Werror -ffp-contract=off -DNEPTUN_A09_SPECTRAL_Q31=1 -DNEPTUN_A09_LOG_PAIR=1 -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_spectral_reference.cpp" -o /tmp/a09_spectral_q31
             /tmp/a09_spectral_q31
+          done
+          # Exact moment/oracle regression for the direct FPU candidate.
+          # HOST executes the same standard sqrt; actual VFP is native-only.
+          for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
+            for src in "$r/a08_target/test_band_moments.cpp" "$r/a08_target/test_bench_transaction.cpp"; do
+              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_NATIVE_ENV_SQRT=1 -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_env_sqrt
+              /tmp/a09_env_sqrt
+            done
           done
   native:
     needs: source

@@ -122,7 +122,8 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-fno-tree-dominator-opts","-fno-tree-sra","-fno-tree-pre",
                     "-fno-ipa-cp","-fno-ipa-sra","-falign-functions=2",
                     "-DNEPTUN_A09_M4_COMPACT_SETUP=1","-DNEPTUN_A09_M4_SETUP_ONCE=1","-DNEPTUN_A09_HARMONY=1","-DNEPTUN_A09_HARMONY_FULL=1",
-                    "-DNEPTUN_A09_LOG_PAIR=1","-DNEPTUN_A09_SPECTRAL_Q31=1"}
+                    "-DNEPTUN_A09_LOG_PAIR=1","-DNEPTUN_A09_SPECTRAL_Q31=1",
+                    "-DNEPTUN_A09_NATIVE_ENV_SQRT=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -378,8 +379,13 @@ pair=harmony+"_log_pair"
 q31=pair+"_q31"
 variants.append((pair,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_LOG_PAIR=1",)))
 variants.append((q31,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_LOG_PAIR=1","-DNEPTUN_A09_SPECTRAL_Q31=1")))
+# #671 ruled out both extra log/Q31 images for the current budget.
+# Keep their nonfocused inventory and exact HOST oracles; focus actual
+# native attribution on the qualified HARMONY route and the IQ hot loop.
+env_sqrt=harmony+"_env_sqrt"
+variants.append((env_sqrt,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_NATIVE_ENV_SQRT=1",)))
 if os.environ.get("NEPTUN_A09_FOCUSED")=="1":
-    names=("baseline",harmony,pair,q31)
+    names=("baseline",harmony,env_sqrt)
     variants=[v for v in variants if v[0] in names]
     assert tuple(v[0] for v in variants)==names
 rows=[];best=None;baseline=None
@@ -395,6 +401,12 @@ try:
             rows.append(rec);print("A09_M4_SDK_TRIAL_REJECTED",json.dumps(rec),flush=True)
             continue
         rec.update(name=name,flags=list(flags),link_flags=list(link_flags),native_flags=list(native_flags))
+        if name in (harmony,env_sqrt):
+            asm_text=subprocess.check_output(["arm-none-eabi-objdump","-d","-C",str(elf)],text=True)
+            (ev/("m4_"+name+"_disassembly.txt")).write_text(asm_text)
+            rec["vsqrt_instructions"]=len(re.findall(r"\bvsqrt\.f32\b",asm_text))
+            rec["sqrtf_call_edges"]=len(re.findall(r"\b(?:bl|blx|b\.w)\b.*<[^>]*sqrtf[^>]*>",asm_text))
+            print("A09_ENV_SQRT_ATTRIBUTION",json.dumps({k:rec[k] for k in ("name","bytes","vsqrt_instructions","sqrtf_call_edges")}),flush=True)
         if i==0:baseline=rec
         assert baseline is not None
         rec["eligible"]=rec["heap"]>=baseline["heap"] and rec["static"]<=baseline["static"] and same_vectors(baseline["vectors"],rec["vectors"])

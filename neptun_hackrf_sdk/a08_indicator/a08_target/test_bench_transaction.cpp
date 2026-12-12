@@ -361,6 +361,15 @@ int main(){
         auto check=[&](double target,double held,double elapsed,double tau){
             const double reference=target+(held-target)*cm::exp(-elapsed/tau);
             const double candidate=cm::decay_toward(target,held,elapsed,tau);
+            if(cm::bits(candidate)!=cm::bits(reference)){
+                // #673 failure must print exact operands before abort.
+                // No tolerance, skip, retry or replacement of the oracle.
+                std::fprintf(stderr,"A09_HOLD_MISMATCH case=%u compiler=%s target=%a held=%a elapsed=%a tau=%a ref=%a got=%a ref_bits=%016llx got_bits=%016llx\n",
+                    checks,__VERSION__,target,held,elapsed,tau,reference,candidate,
+                    static_cast<unsigned long long>(cm::bits(reference)),
+                    static_cast<unsigned long long>(cm::bits(candidate)));
+                std::fflush(stderr);
+            }
             assert(cm::bits(candidate)==cm::bits(reference));++checks;
         };
         for(unsigned i=0;i<65536;++i){
