@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "A08.5A compact presentation integration and portrait geometry for synthetic laboratory snapshots; no physical UI, RF, IPC or audio driver",
+  "baseline": "1114ba5a26a3ac803446b9f8bce4db376f63a81d",
+  "sdk_toolchain": "Existing HOST C++17 normal/UBSan; pinned GCC9.2.1/Mayhem previous evidence retained. No dependencies or copies. Native Mayhem widget APIs checked at 834076356ef40c1cd5160a920ce6d912e83db427.",
+  "api_evidence": "CORE design HEAD 280b0d0966013c140577870eea24191448211b27. Reuse A08.4 State::snapshot, compact_view.hpp, compact_numeric.hpp. Preserve quality and exact generation/id/epoch/sequence/time; producer maps snapshot to integer presentation, no recomputation of LED counts. Distinguish dBFS versus relative AUTO display, stale/invalid/rail/zero, and optional whole-Hz tone value for display only. No RF operation, scheduler, classification, audio playback, IPC wire ABI. Source native ui_widget.hpp Button/Checkbox/OptionsField/NumberField and ui_navigation.cpp 16px status, FocusManager. App-local 240x304 geometry: profile 16px, six 44px rows, footer 24px. Name and frequency label widths explicitly bounded; use existing 5x8 header / compact 8x16 or 5x8 numeric formatting at actual integration. Physical navigation remains native; no global input hooks.",
+  "memory_lifecycle": "Fixed caller-owned projection, no allocations or I/O. One authoritative state, no duplication on consumer. Exact identity carried with each snapshot. Source remains reference math, not compact full DSP; no claim of actual cross-core publication. Validity is supplied by serialized producer. Reject mismatched identity and invalid statuses; clear displayed values on unavailable status. Layout helpers only for six visible slots, not profile channel limit.",
+  "placement_review": "New stage-local files and workflow only, historical scope immutable. Generic POD layout and text format; no SDK import/actual target widget or placement claim. HOST tests first.",
+  "test_plan": "Use reference synthetic channel snapshots to verify projection for manual and AUTO, stale/STOP/disabled/rail/zero, all quality states, exact metadata, relative units and tone options representation. Verify six rows and footer within 240x304, no overlaps and exact 60 LED cells; bounds test. Regression all previous normal/UBSan. No hardware, ARM runtime or new PPMA.",
+  "rollback": "Separate stage, previous stages and CORE/F7-F3 unchanged.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_5/presentation_adapter.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_5/layout.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_5/test_presentation_adapter.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

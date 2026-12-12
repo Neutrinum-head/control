@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include <cstdint>
+namespace neptun_indicator::band_plan {
+constexpr uint64_t max_hz=7000000000ULL;
+constexpr int32_t offset_bins=256;
+// AUTO leaves the pinned PRALINE FPGA DC block/quarter shift intact.
+// OFF disables only additional app offset. OFFSET is an explicit test mode.
+struct Config {uint8_t rate{},dc{},average{};};
+inline bool valid(Config c){return c.rate<=2&&c.dc<=2&&c.average<=3;}
+inline uint32_t sample_rate(Config c){return 20000000u>>c.rate;}
+inline unsigned blocks(Config c){return 1u<<c.average;}
+inline uint32_t max_width(Config c){return (c.dc==2?4000000u:10000000u)>>c.rate;}
+inline uint32_t min_width(Config c){return (sample_rate(c)+255u)/256u;}
+// Configuration is a preferred rate. Narrow measurements use a lower
+// supported rate, without rewriting the user profile.
+inline Config effective(uint64_t width,Config c){
+    while(c.rate<2&&width<min_width(c))++c.rate;
+    return c;
+}
+inline uint32_t filter_width(uint64_t width,Config c){
+    return width<min_width(c)?min_width(c):uint32_t(width);
+}
+struct Slice {uint64_t start,stop;};
+// Preconditions: validated logical endpoints and RF configuration.
+// The cursor is zero at START/wrap, otherwise the previous slice end.
+// Balanced last pair prevents an arbitrarily short remainder.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline Slice slice(uint64_t lo,uint64_t hi,uint64_t cursor,Config c){
+    const uint64_t start=cursor?cursor:lo;
+    const uint64_t left=hi-start;
+    const uint32_t cap=max_width(c);
+#if defined(__ARM_ARCH_7EM__)
+    // #609 native M4 expression; #613 common narrowing grew NIN1.
+    return {start,left<=cap?hi:start+(left<2u*cap?(left+1u)/2u:cap)};
+#else
+    // Narrow only in the bounded branch: left < 2*cap <= 20 MHz.
+    return {start,left<=cap?hi:start+(left<2u*cap?(uint32_t(left)+1u)/2u:cap)};
+#endif
+}
+inline uint64_t advance(Slice s,uint64_t hi){return s.stop==hi?0:s.stop;}
+inline bool supported(uint64_t width,Config c){
+    if(!valid(c))return false;
+    return width>=min_width(c)&&width<=max_width(c);
+}
+#if defined(__ARM_ARCH_7EM__)
+// Retain the exact #609 M4 source form. Cortex-M0 keeps its separately
+// measured compact arithmetic; both paths have the same integer contract.
+inline int32_t shift(uint64_t start,uint64_t stop,Config c={}){
+    if(c.dc!=2||start>=stop||stop>max_hz||!valid(c)||stop-start>max_width(c))return 0;
+    const uint64_t center=start+(stop-start)/2;
+    return center>=sample_rate(c)/8?offset_bins:-offset_bins;
+}
+inline uint64_t tune(uint64_t start,uint64_t stop,Config c={}){
+    const uint64_t center=start+(stop-start)/2;
+    const int32_t bins=shift(start,stop,c);
+    const auto offset=sample_rate(c)/8;
+    return bins>0?center-offset:bins<0?center+offset:center;
+}
+#else
+// Both consumers share the exact original offset admission conditions.
+inline bool offset_enabled(uint64_t start,uint64_t stop,uint64_t width,Config c){
+    return c.dc==2&&start<stop&&stop<=max_hz&&valid(c)&&width<=max_width(c);
+}
+inline int32_t shift(uint64_t start,uint64_t stop,Config c={}){
+    const uint64_t width=stop-start;
+    if(!offset_enabled(start,stop,width,c))return 0;
+    const uint64_t center=start+width/2;
+    return center>=sample_rate(c)/8?offset_bins:-offset_bins;
+}
+inline uint64_t tune(uint64_t start,uint64_t stop,Config c={}){
+    const uint64_t width=stop-start;
+    const uint64_t center=start+width/2;
+    if(!offset_enabled(start,stop,width,c))return center;
+    const auto offset=sample_rate(c)/8;
+    return center>=offset?center-offset:center+offset;
+}
+#endif
+}

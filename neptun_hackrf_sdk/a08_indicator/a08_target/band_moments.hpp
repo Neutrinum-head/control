@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+// Direct complex channel selection; finite independent DMA blocks.
+// Two Butterworth biquads, nominal -3 dB at half the requested width.
+// No FFT, IFFT, circular convolution or filter state carried across gaps.
+#include "../a08_3/block_moments.hpp"
+#include "band_plan.hpp"
+#include "rf_diag.hpp"
+#include "fir_decimate2.hpp"
+#if defined(NEPTUN_A09_NATIVE_ENV_SQRT)
+#include "compact_math.hpp"
+#endif
+#include <type_traits>
+#include <array>
+// Filtered observations are not integer ADC samples. Q16 power and
+// Q8 envelope preserve fractional information on the native finite path.
+// Eight 2048-sample captures are the largest current averaging transaction.
+namespace neptun_indicator::fractional_moments {
+constexpr uint32_t max_count=8u*2048u,max_power=1u<<31,max_env=46341;
+static_assert(uint64_t(max_count)*max_count*max_env*max_env<=UINT64_MAX,"variance bound");
+static_assert(uint64_t(max_count)*max_env<=UINT32_MAX,"envelope bound");
+struct Block {
+    uint64_t sum_power{},sum_envelope_squared{};
+    uint32_t count{},sum_envelope{},rail_count{},peak_power{};
+};
+inline bool valid(const Block& b){
+    return b.count&&b.count<=max_count&&b.rail_count<=b.count&&
+        b.peak_power<=max_power&&b.peak_power<=b.sum_power&&
+        b.sum_power<=uint64_t(b.count)*b.peak_power&&
+        b.sum_envelope<=b.count*max_env&&
+        b.sum_envelope_squared<=uint64_t(b.sum_envelope)*max_env&&
+        uint64_t(b.count)*b.sum_envelope_squared>=uint64_t(b.sum_envelope)*b.sum_envelope;
+}
+inline bool variance_numerator(const Block& b,uint64_t& out){
+    if(!valid(b))return false;
+    out=uint64_t(b.count)*b.sum_envelope_squared-uint64_t(b.sum_envelope)*b.sum_envelope;
+    return true;
+}
+inline bool merge(const Block& a,const Block& b,Block& out){
+    if(!valid(a)||!valid(b)||a.count>max_count-b.count)return false;
+    Block m{a.sum_power+b.sum_power,a.sum_envelope_squared+b.sum_envelope_squared,
+        a.count+b.count,a.sum_envelope+b.sum_envelope,a.rail_count+b.rail_count,
+        std::max(a.peak_power,b.peak_power)};
+    if(!valid(m))return false;
+    out=m;return true;
+}
+}
+namespace neptun_indicator::band_moments {
+namespace bm=neptun_indicator::bounded;
+constexpr unsigned n=2048;
+constexpr uint32_t fs=20000000,nominal_width=10000000;
+constexpr unsigned fir_first=fir_decimate2::taps-1;
+constexpr unsigned fir_count=(n-1-fir_first)/2+1;
+inline bool can_decimate(uint64_t width,uint32_t rate,int32_t shift){
+    return shift==0&&width>0&&width<=rate/32;
+}
+struct Section {
+    float b{},a1{},a2{},i1{},i2{},q1{},q2{};
+    // Both cascaded sections use one implementation with distinct damping.
+#if defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
+    void setup(float k,float k2,float damping){
+        const float norm=1/(1+damping*k+k2);
+        b=k2*norm;a1=2*(k2-1)*norm;a2=(1-damping*k+k2)*norm;
+        reset();
+    }
+    void reset(){i1=i2=q1=q2=0;}
+    inline float step(float x,float& z1,float& z2)const{
+        const float t=b*x,y=t+z1;
+        z1=2*t-a1*y+z2;z2=t-a2*y;return y;
+    }
+    void apply(float& i,float& q){i=step(i,i1,i2);q=step(q,q1,q2);}
+};
+struct Workspace {Section first,second;uint32_t width{},rate{};};
+static_assert(sizeof(Workspace)==64,"bounded cached direct filter workspace");
+// The delay states are reset for EVERY finite block. Only the six
+// coefficient words and their exact geometry key need survive a switch.
+struct PreparedCoefficients {
+    uint32_t width{},rate{};
+    float first_b{},first_a1{},first_a2{},second_b{},second_a1{},second_a2{};
+    void restore(Workspace& w,uint32_t wanted_width,uint32_t wanted_rate)const{
+        if(w.width==wanted_width&&w.rate==wanted_rate)return;
+        if(!width||width!=wanted_width||rate!=wanted_rate)return;
+        w.first.b=first_b;w.first.a1=first_a1;w.first.a2=first_a2;
+        w.second.b=second_b;w.second.a1=second_a1;w.second.a2=second_a2;
+        w.width=width;w.rate=rate;
+    }
+    void remember(const Workspace& w){
+        if(width==w.width&&rate==w.rate)return;
+        width=w.width;rate=w.rate;
+        first_b=w.first.b;first_a1=w.first.a1;first_a2=w.first.a2;
+        second_b=w.second.b;second_a1=w.second.a1;second_a2=w.second.a2;
+    }
+};
+static_assert(sizeof(PreparedCoefficients)==32,"per-channel coefficient cache");
+inline unsigned warmup(uint64_t width,uint32_t rate){
+    return width?unsigned((uint64_t(6)*rate+width-1)/width):n;
+}
+// Both native filter and noise integral have already validated width
+// and the supported sample rates. Their largest numerator is < 2^27.
+// Keep the unrestricted host helper as a separate reference.
+inline unsigned warmup_validated(uint32_t width,uint32_t rate){
+    return (6u*rate+width-1u)/width;
+}
+inline bool supported(uint64_t width){return band_plan::supported(width,{});}
+// The validated prewarp argument is in [0,pi/4]. Restricted polynomial
+// avoids general-purpose argument reduction and its large constant tables.
+inline float prewarp(float x){
+    const float z=x*x;
+    const float sn=x*(1.0f+z*(-1.0f/6+z*(1.0f/120+z*(-1.0f/5040+z*(1.0f/362880-z/39916800)))));
+    const float cs=1.0f+z*(-1.0f/2+z*(1.0f/24+z*(-1.0f/720+z*(1.0f/40320-z/3628800))));
+    return sn/cs;
+}
+// Digital response evaluated from the actual rounded Section coefficients.
+// c=cos(omega). Squared denominator uses the real and imaginary parts
+// after multiplication by exp(j*omega); no complex temporaries.
+inline double section_power(const Section& s,double c){
+    const double a=double(s.a1)+(1.0+double(s.a2))*c;
+    const double z=1.0-double(s.a2);
+    const double numerator=2.0*double(s.b)*(1.0+c);
+    return numerator*numerator/(a*a+z*z*(1.0-c*c));
+}
+inline double digital_response_power(const Workspace& ws,uint32_t input_rate,bool decimate,double f){
+    const double w=6.2831853071795864769*f/input_rate;
+    double fir=1;
+    if(decimate){
+        fir=16384;
+        for(unsigned k=0;k<8;++k)fir+=2.0*fir_decimate2::side[k]*std::cos(w*(2*k+1));
+        fir/=32768;
+    }
+    const double c=std::cos(decimate?2*w:w);
+    return fir*fir*section_power(ws.first,c)*section_power(ws.second,c);
+}
+// Exact FIR autocorrelation at the output clock. Compute from the same
+// Q15 coefficients used by output(); no independent response table.
+constexpr int32_t fir_tap(unsigned i){
+    return i==15?16384:(i&1u)?0:fir_decimate2::side[(i<15?14-i:i-16)/2];
+}
+constexpr std::array<float,16> noise_correlation(){
+    std::array<float,16> out{};
+    for(unsigned m=0;m<16;++m){
+        int64_t sum=0;
+        for(unsigned i=0;i+2*m<31;++i)sum+=int64_t(fir_tap(i))*fir_tap(i+2*m);
+        out[m]=float(sum)*0x1p-30f;
+    }
+    return out;
+}
+inline constexpr auto fir_noise_correlation=noise_correlation();
+struct NoiseBandwidth {float effective_hz{},enbw_hz{};};
+// Finite-block white-input energy. For IIR impulse h[j], adding the
+// next shifted FIR impulse increases cumulative row energy by
+// h[j]^2 R[0] + 2*h[j]*sum_{m=1..15} h[j-m] R[m].
+// R is the FIR autocorrelation at the output clock; direct path R=delta.
+// Average ONLY the retained rows, including the actual zero-state start.
+// effective_hz is for uncorrected total power. enbw_hz divides by the
+// actual steady-state DC power gain. Neither is analog RF qualification.
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline NoiseBandwidth finite_noise_bandwidth(const Workspace& ws,uint32_t input_rate,bool decimate){
+    if(!ws.width||(input_rate!=5000000&&input_rate!=10000000&&input_rate!=fs)||
+       ws.rate!=(decimate?input_rate/2:input_rate)||ws.width<(input_rate+255)/256||
+       ws.width>input_rate/2||(decimate&&!can_decimate(ws.width,input_rate,0)))return {};
+    const unsigned total=decimate?fir_count:n,skip=warmup_validated(ws.width,ws.rate);
+    if(skip>=total)return {};
+    auto a=ws.first,b=ws.second;a.reset();b.reset();
+    float past[16]{},energy=0,sum=0;
+    for(unsigned j=0;j<total;++j){
+        float x=a.step(j==0?1.0f:0.0f,a.i1,a.i2);
+        x=b.step(x,b.i1,b.i2);
+        float cross=0;
+        if(decimate){
+            for(unsigned m=1;m<16;++m)cross+=past[(j-m)&15u]*fir_noise_correlation[m];
+            energy+=x*(x*fir_noise_correlation[0]+2*cross);
+            past[j&15u]=x;
+        }else energy+=x*x;
+        if(j>=skip)sum+=energy;
+    }
+    const float ga=(4*a.b)/((a.a1+1)+a.a2),gb=(4*b.b)/((b.a1+1)+b.a2);
+    const float g=ga*gb,dc=g*g;
+    const float effective=float(input_rate)*sum/float(total-skip);
+    const float enbw=effective/dc;
+    if(!(effective>0&&effective<=2.0f*input_rate&&enbw>0&&enbw<=1.001f*input_rate))return {};
+    return {effective,enbw};
+}
+struct NoiseBandwidthCache {
+    uint32_t width{},rate_key{};
+    NoiseBandwidth value{};
+    bool matches(const Workspace& ws,uint32_t rate,bool decimate)const{
+        return width&&width==ws.width&&rate_key==(rate|(decimate?0x80000000u:0u));
+    }
+    NoiseBandwidth get(const Workspace& ws,uint32_t rate,bool decimate){
+        const uint32_t key=rate|(decimate?0x80000000u:0u);
+        if(width!=ws.width||rate_key!=key){
+            value=finite_noise_bandwidth(ws,rate,decimate);
+            width=ws.width;rate_key=key;
+        }
+        return value;
+    }
+};
+template<class Reader,class Block=bm::Block>
+#if defined(NEPTUN_A09_SPLIT_PIPELINE) && defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false){
+    if(rail_count)*rail_count=0;
+    if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>rate/2||
+       (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
+    // Width is already validated: 6*rate+width fits uint32_t.
+    if(decimate&&!can_decimate(width,rate,center_bin))return false;
+    const auto w=uint32_t(width);
+    const uint32_t dsp_rate=decimate?rate/2:rate;
+    const unsigned total=decimate?fir_count:n;
+    const unsigned skip=warmup_validated(w,dsp_rate);
+    if(skip>=total)return false;
+    if(ws.width!=w||ws.rate!=dsp_rate){
+        const float k=prewarp(1.57079632679f*float(w)/float(dsp_rate));
+        const float k2=k*k;
+        ws.first.setup(k,k2,1.847759065f);
+        ws.second.setup(k,k2,0.765366865f);
+        ws.width=w;ws.rate=dsp_rate;
+    }else{
+        ws.first.reset();ws.second.reset();
+    }
+    uint32_t rails=0;
+    constexpr bool fractional=std::is_same<Block,fractional_moments::Block>::value;
+    static_assert(fractional||std::is_same<Block,bm::Block>::value,"known moment representation");
+    Block block{};
+    static_assert(n%bm::chunk_count==0,"complete bounded chunks");
+    // Widen once per chunk; no modulo or first-sample branch per IQ.
+    for(unsigned base=0;base<n;base+=bm::chunk_count){
+        uint32_t squares=0;
+        for(unsigned pos=base;pos<base+bm::chunk_count;++pos){
+            const auto v=read(pos);
+            if(v.i==-128||v.i==127||v.q==-128||v.q==127)++rails;
+            if(diag){const uint32_t p=uint32_t(int(v.i)*v.i+int(v.q)*v.q);
+                diag->sum_i+=v.i;diag->sum_q+=v.q;diag->sum_power+=p;
+                if(p>diag->peak_power)diag->peak_power=p;}
+            float i=v.i,q=v.q;
+            unsigned sample_pos=pos;
+            if(decimate){
+                if(pos<fir_first||((pos-fir_first)&1u))continue;
+                const auto z=fir_decimate2::output(read,pos);
+                i=z.i;q=z.q;
+                sample_pos=(pos-fir_first)/2;
+            }
+            if(center_bin){
+                // Exact Fs/8 mixer, 8 phases; no oscillator drift or table.
+                const unsigned phase=(center_bin>0?pos:0u-pos)&7u;
+                if(phase&1){const float x=(i+q)*0.70710678118f;q=(q-i)*0.70710678118f;i=x;}
+                if(phase&2){const float x=i;i=q;q=-x;}
+                if(phase&4){i=-i;q=-q;}
+            }
+            ws.first.apply(i,q);ws.second.apply(i,q);
+            if(sample_pos<skip)continue;
+            const float p=i*i+q*q;
+            // A filter transient beyond the moment representation is invalid,
+            // not an invented ADC rail. Continue raw diagnostics to block end.
+            if(!(p>=0&&p<=bm::max_power)){block.count=n;continue;}
+            if(block.count>=n)continue;
+            if constexpr(fractional){
+                // Scale by an exact power of two. Round the magnitude
+                // independently from the power; do not sqrt rounded power.
+                const uint32_t power=uint32_t(p*65536.0f+0.5f);
+#if defined(NEPTUN_A09_NATIVE_ENV_SQRT)
+                // The preceding finite [0,max_power] guard already
+                // excludes every invalid sqrt input. Keep Q8 rounding.
+                const uint32_t env=uint32_t(compact_math::native_root_nonnegative(p)*256.0f+0.5f);
+#else
+                const uint32_t env=uint32_t(std::sqrt(p)*256.0f+0.5f);
+#endif
+                ++block.count;block.sum_power+=power;block.sum_envelope+=env;
+                block.sum_envelope_squared+=uint64_t(env*env);
+                if(power>block.peak_power)block.peak_power=power;
+            }else{
+                const uint32_t power=uint32_t(p+0.5f);
+                const uint32_t env=bm::detail::envelope<bm::Path::FloatCorrected>(power);
+                ++block.count;block.sum_power+=power;block.sum_q4+=env;
+                squares+=env*env;
+                if(power>block.peak_power)block.peak_power=power;
+            }
+        }
+        if constexpr(!fractional)block.sum_q4_squared+=squares;
+    }
+    if(rail_count)*rail_count=rails;
+    if(diag){diag->rails=rails;diag->rate=rate;}
+    if(rails||block.count!=total-skip||!valid(block))return false;
+    out=block;return true;
+}
+}

@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "A08.3D HOST reference display policies on synthetic laboratory scalar observations, no RF integration",
+  "baseline": "fdca53020797ab2edfbcf25a7074c0c3de6fd9f5",
+  "sdk_toolchain": "Existing C++17 HOST compiler normal/UBSan. Prior A08.3B ARM cache/compiler qualification preserved; no SDK or dependency installation. Exact target compilation remains pending.",
+  "api_evidence": "A08.2 indicator_math.hpp reference level, validity, hysteresis and response; A08.3A bounded moments and A08.3C checkpoint immutable. Reuse mathematical principles; no RF, decoder, device identification, clock/register access, audio, or SDK APIs. New standalone generic scalar visualization policies: background adaptation from explicitly qualified calibration observations, frozen reference comparison, decaying display peak. Separate validity from zero. No claims about RF background estimation on unknown signals or classification.",
+  "memory_lifecycle": "Caller-owned fixed-size value state; no allocation or I/O. Finite positive observation duration, bounded finite scalar power input in C8 domain, reject inconsistent inputs without mutating state. Explicit reset on configuration change; missing data invalidate display and interrupt time accumulation. Frozen reference stays unchanged until explicit reset. No silent persistence.",
+  "placement_review": "New stage-local header and tests; old workflows and sources immutable. Pure host math; target code size and placement not established. Exact ARM/ABI/full-link and audio integration gates later.",
+  "test_plan": "Synthetic scalar steps, fixed reference, weighted background learning, invalid/gap/generation state, hold/release, finite arithmetic, no learning from unqualified observations, reset and boundary tests; previous A08.2/3A/3C HOST/UBSan regression. No real RF or device tests.",
+  "rollback": "Separate stage branch, accepted A08.2/3A/3B/3C and F7-F3 unchanged. No merge/PPMA/device writes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_3d/display_policy.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_3d/test_display_policy.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

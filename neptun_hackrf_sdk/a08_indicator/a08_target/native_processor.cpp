@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Actual external-only INDICATOR processor, one serialized image owner.
+// Internal target pending M0 controller, selected-band and audio qualification.
+#include "event_m4.hpp"
+#include "baseband_processor.hpp"
+#include "portapack_shared_memory.hpp"
+#include "profile_setup_wire.hpp"
+#include "native_capture_probe.cpp"
+#include "audio_ack.hpp"
+#include "gain_reset.hpp"
+#include "band_moments.hpp"
+#include "spectral_reference.hpp"
+#include "rx_cycle.hpp"
+#include "rx_mailbox.hpp"
+#include "/core_pin/core_audio/audio_service.hpp"
+#include <memory>
+#include <new>
+
+namespace {
+namespace cfg=neptun_indicator::profile_setup;
+namespace bt=neptun_indicator::bench_transaction;
+namespace ch=neptun_indicator::channel;
+namespace ipc=neptun_ipc;
+namespace bp=neptun_indicator::band_plan;
+namespace diag=neptun_indicator::rf_diag;
+namespace gr=neptun_indicator::gain_reset;
+namespace rc=neptun_indicator::rx_cycle;
+namespace mb=neptun_indicator::rx_mailbox;
+namespace sr=neptun_indicator::spectral_reference;
+namespace an=neptun_indicator::adaptive_noise;
+// One reusable FFT workspace; allocated on demand, never per channel or
+// per DMA block. Candidate only until a measured RF response is provided.
+using NoiseScratch=sr::CompactScratch;
+// Channel-owned coefficients survive round-robin retuning. Filter delay
+// elements are still cleared on every finite block (no continuity claim).
+struct Channel {
+    neptun_indicator::target_state::NativeState state;
+    bp::Config rf;
+#if !defined(NEPTUN_INDICATOR_WIRE_V1)
+    uint32_t measured_usable_hz{};
+#endif
+    bt::PulseMemory pulse;
+    uint64_t cursor{};
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+    neptun_indicator::band_moments::PreparedCoefficients band{};
+#else
+    neptun_indicator::band_moments::Workspace band{};
+#endif
+    neptun_indicator::band_moments::NoiseBandwidthCache bandwidth{};
+};
+static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
+bt::Stamp stamp(){
+    static uint32_t previous=chTimeNow();
+    static uint64_t ticks=0;
+    const uint32_t now=chTimeNow(),delta=now-previous;
+    if(delta>0x7fffffffu||ticks>UINT64_MAX-delta)return {};
+    ticks+=delta;previous=now;
+    static_assert(CH_FREQUENCY==1000,"qualified millisecond clock");
+    return bt::stamp_milliseconds(ticks);
+}
+class Processor final:public BasebandProcessor {
+public:
+    Processor():owns_(setup_.empty()&&neptun_rx::dma_inactive()&&neptun_audio::released()){}
+    void execute(const buffer_c8_t&) override {}
+    void on_message(const Message* const msg) override {
+        if(!owns_||fault_||!msg)return;
+        if(msg->id==Message::ID::UpdateSpectrum){run_deferred();return;}
+        if(msg->id==Message::ID::SpectrumStreamingConfig){
+            const auto mode=static_cast<const SpectrumStreamingConfigMessage*>(msg)->mode;
+            if(mode==SpectrumStreamingConfigMessage::Mode::Stopped){
+                if(!configured_)configure();
+                else if(!deferred_.idle())run_deferred();
+                else if(gr::pending(shared_memory.bb_data.data))reset_gain();
+                return;}
+            if(mode==SpectrumStreamingConfigMessage::Mode::Running){
+                uint16_t delay;
+                if(!configured_||transaction_==UINT32_MAX||
+                   !mb::read(shared_memory.bb_data.data,{epoch_,transaction_+1},mb::request,delay)||
+                   !deferred_.queue()){fault_=true;return;}
+                EventDispatcher::events_flag(EVT_MASK_SPECTRUM);
+                return;
+            }
+        }
+        if(msg->id==Message::ID::AudioBeep){
+            const auto* tone=static_cast<const AudioBeepMessage*>(msg);
+            const bool rx_idle=!(LPC_GPDMA->CH[portapack::i2s0_rx_gpdma_channel_number].CONFIG&((1u<<0)|(1u<<17)));
+            // Clock lease is asserted by the exclusive M0 codec owner at setup.
+            // It is not inferred from the message or a successful compilation.
+            const ipc::Identity id{epoch_,transaction_};
+            if(!configured_||!audio_clock_||!rx_idle||tone->sample_rate!=neptun_audio::sample_rate||
+               tone->duration_ms!=10||!neptun_indicator::audio_ack::tone_ready(shared_memory.bb_data.data,512,id)){
+                fault_=true;return;
+            }
+            const bool played=neptun_audio::play(tone->freq,true,audio_clock_)==neptun_audio::ToneStatus::Complete;
+            const auto began=chTimeNow();
+            while(played&&(LPC_I2S0->STATE&(15u<<16))&&chTimeNow()-began<MS2ST(20))
+                chThdSleepMilliseconds(1);
+            const bool drained=played&&neptun_audio::released()&&!(LPC_I2S0->STATE&(15u<<16));
+            if(!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,tone->freq,drained)||!drained)
+                fault_=true;
+            return;
+        }
+        if(msg->id==Message::ID::RequestSignal){
+            const auto* request=static_cast<const RequestSignalMessage*>(msg);
+            if(request->signal==RequestSignalMessage::Signal::BeepStopRequest&&!neptun_audio::released())fault_=true;
+        }
+    }
+    bool retire(){
+        if(!owns_||fault_||!deferred_.idle()||!neptun_audio::released()||(audio_clock_&&(LPC_I2S0->STATE&(15u<<16)))||neptun_rx::ownership_fault||
+           !neptun_rx::dma_inactive()||
+           (neptun_rx::initialized&&(!neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE)))return false;
+        if(producer_.state()==ipc::State::Ready&&!producer_.close(true))return false;
+        if(producer_.state()!=ipc::State::Idle)return false;
+        states_.reset();return wire_.clear_after_release(true);
+    }
+private:
+    void run_deferred(){
+        if(!deferred_.claim())return;
+        const ipc::Identity id{epoch_,transaction_+1};
+        uint16_t delay=0;
+        if(!mb::read(shared_memory.bb_data.data,id,mb::request,delay)){fault_=true;return;}
+        if(delay)chThdSleepMilliseconds(delay);
+        uint32_t rails=0;
+        capture(rails);
+        if(fault_||transaction_!=id.transaction||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
+           neptun_rx::ownership_fault||
+           (neptun_rx::initialized&&(!neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE))||
+           !deferred_.finish(true)){
+            fault_=true;return;
+        }
+        // Only now may the current CORE Request be retired. Its marker is
+        // the physical-owner's proof, never merely the CORE result status.
+        bool retired=false;
+#if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_DIAG_ONCE)
+        const auto result=diag::publish_once(shared_memory.bb_data.data,512,id,last_diag_);
+        retired=result==diag::PublishResult::Published;
+        // A transport failure is never reclassified as absent diagnostics.
+        if(result==diag::PublishResult::InvalidStats){
+            if(rails)retired=neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,rails,true,true);
+            else retired=diag::publish_empty(shared_memory.bb_data.data,512,id);
+        }
+#else
+        if(diag::valid(last_diag_))retired=diag::publish(shared_memory.bb_data.data,512,id,last_diag_);
+        else if(rails)retired=neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,rails,true,true);
+        else retired=diag::publish_empty(shared_memory.bb_data.data,512,id);
+#endif
+        if(!retired){fault_=true;return;}
+        // Notification is a hint, never the authoritative retirement.
+        // Retry boundedly if the stock application queue is temporarily full.
+        const SpecAnCapturedMessage message{uint16_t(id.epoch),id.transaction};
+        for(unsigned retry=0;retry<4;++retry){
+            if(shared_memory.application_queue.push(message))return;
+            chThdSleepMilliseconds(1);
+        }
+    }
+    rc::Deferred deferred_;
+#if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
+    void reset_gain(){
+        const ipc::Identity id{epoch_,transaction_};unsigned index=0;
+        if(!states_||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
+           !neptun_audio::released()||(LPC_I2S0->STATE&(15u<<16))||
+           !gr::receive(shared_memory.bb_data.data,512,id,gr::request,index)||index>=count_){
+            fault_=true;return;
+        }
+        auto& c=states_[index];
+        // Do not reset the slice cursor; M0 and M4 advance it together.
+        if(!c.state.configure(c.state.settings(),0,7000000000LL)){
+            fault_=true;return;
+        }
+        c.pulse.reset();
+        if(!gr::send(shared_memory.bb_data.data,512,id,index,gr::ack))fault_=true;
+    }
+#if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
+    void configure(){
+        uint8_t record[cfg::bytes];
+        if(!setup_.snapshot(record,cfg::ready)){fault_=true;return;}
+        const auto id=cfg::identity(record);
+#if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_M4_SETUP_ONCE)
+        neptun_indicator::settings_validation::CheckedSettings checked;
+        const bool decoded=cfg::decode_checked(record,id,checked,0,7000000000LL);
+        const auto* value=checked.get(0,7000000000LL);
+        if(!decoded||!value){
+            cfg::ack(record,id,false);setup_.publish(record,cfg::ready);fault_=true;return;
+        }
+        const auto& settings=*value;
+        bool ok=id.index==next_;
+#else
+        ch::Settings settings{};
+        bool ok=cfg::decode(record,id,settings,0,7000000000LL)&&id.index==next_;
+#endif
+        if(ok&&next_==0){
+            ok=id.count<=SIZE_MAX/sizeof(Channel);
+            if(ok)states_.reset(new(std::nothrow) Channel[id.count]);
+            ok=ok&&bool(states_);
+            if(ok){epoch_=id.epoch;count_=id.count;profile_=settings.profile_generation;audio_clock_=id.audio_clock;}
+        }
+        ok=ok&&states_&&id.epoch==epoch_&&id.count==count_&&
+            id.audio_clock==audio_clock_&&settings.profile_generation==profile_&&next_<count_;
+        if(ok)for(uint32_t i=0;i<next_;++i)if(states_[i].state.settings().id==settings.id)ok=false;
+        if(ok){states_[next_].rf=id.rf;
+#if !defined(NEPTUN_INDICATOR_WIRE_V1)
+            states_[next_].measured_usable_hz=id.usable_hz;
+#endif
+#if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_M4_SETUP_ONCE)
+            ok=states_[next_].state.configure(checked,0,7000000000LL)&&states_[next_].state.set_running(true);
+#else
+            ok=states_[next_].state.configure(settings,0,7000000000LL)&&states_[next_].state.set_running(true);
+#endif
+        }
+        if(ok){++next_;configured_=next_==count_;}
+        cfg::ack(record,id,ok);
+        if(!setup_.publish(record,cfg::ready)||!ok)fault_=true;
+    }
+    // Serialized diagnostic consumer of the same last IQ block. The
+    // optional outline is measured against the inlined compiler path.
+#if defined(NEPTUN_A09_HARMONY) && defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
+    void measure_noise(Channel& selected,neptun_indicator::band_moments::Workspace& band,
+                       uint32_t rate,uint32_t width,int32_t shift,bool decimate){
+        sr::Selection bins{};
+        // CAL uses the exact measured-plan usable band, never the
+        // nominal rate/2 used only for ordinary diagnostics.
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+        const uint32_t usable=rate/2;
+#else
+        const uint32_t usable=selected.measured_usable_hz?selected.measured_usable_hz:rate/2;
+#endif
+        if(sr::select_band(rate,usable,width,shift,bins)){
+            if(!noise_)noise_.reset(new(std::nothrow) NoiseScratch);
+            if(noise_){
+                const auto e=sr::compact_measure(*noise_,bins,rate,true,[](unsigned i){
+                    const auto x=neptun_rx::samples[i];
+                    return neptun_dsp::Complex(float(x.real())*0x1p-7f,float(x.imag())*0x1p-7f);
+                },sr::compact_convert);
+                if(e.status==an::Status::Ready){
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+                    // A coefficient/ENBW match is a digital geometry
+                    // match only, never a qualified analog background.
+                    if(!selected.bandwidth.matches(band,rate,decimate))
+                        for(uint32_t j=0;j<count_;++j)
+                            if(states_[j].bandwidth.matches(band,rate,decimate)){
+                                selected.bandwidth=states_[j].bandwidth;break;
+                            }
+#endif
+                    const auto bw=selected.bandwidth.get(band,rate,decimate);
+                    if(bw.effective_hz>0){
+                        last_diag_.noise_candidate=diag::candidate(e.density);
+                        last_diag_.noise_bw_hz=uint32_t(bw.effective_hz+0.5f);
+                    }
+                }
+            }
+        }
+    }
+    // Physical finite acquisition, independent of request projection.
+    // Same clock boundaries, retirement status, last-block spectral
+    // consumer, exact merge order, rails and peak as the previous lambda.
+#if defined(NEPTUN_A09_HARMONY_FULL) && defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
+    bt::Capture acquire_finite(Channel& selected,neptun_indicator::band_moments::Workspace& band,
+            bp::Config rf,uint32_t rate,uint32_t width,int32_t shift,bool decimate,
+            uint32_t& rails,neptun_indicator::fractional_moments::Block& b){
+        if(!bp::supported(width,rf))return bt::Capture::NoData;
+        uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
+        const unsigned blocks=bp::blocks(rf);
+        for(unsigned block=0;block<blocks;++block){
+        last_diag_={};const auto capture_start=chTimeNow();
+        const auto status=neptun_rx::capture();
+        const auto dsp_start=chTimeNow();
+        capture_ms+=uint32_t(dsp_start-capture_start);
+        if(status==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
+        if(status==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
+        if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
+        neptun_indicator::fractional_moments::Block one{};
+        const bool ok=neptun_indicator::band_moments::measure(band,[](unsigned i){
+            const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
+        },width,one,shift,&rails,rate,&last_diag_,decimate);
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+        if(ok)selected.band.remember(band);
+#endif
+        // Last complete IQ block remains owned by this serialized RX
+        // transaction. No additional RF capture or copied IQ buffer.
+        // The selected nominal region is merely a diagnostic search
+        // region, NOT qualified analog usable bandwidth or ENBW.
+#if defined(NEPTUN_INDICATOR_WIRE_V1)
+        if(ok&&block+1==blocks&&selected.state.settings().mode!=ch::Mode::Manual){
+#else
+        if(ok&&block+1==blocks&&(selected.measured_usable_hz||selected.state.settings().mode!=ch::Mode::Manual)){
+#endif
+            measure_noise(selected,band,rate,width,shift,decimate);
+        }
+        dsp_ms+=uint32_t(chTimeNow()-dsp_start);
+        last_diag_.capture_ms=capture_ms;
+        last_diag_.dsp_ms=dsp_ms;
+        last_diag_.coverage=diag::coverage(blocks,block+1);
+        diag::retain_capture_peak(last_diag_,capture_peak);
+        if(!ok)return bt::Capture::NoData;
+        if(!block)b=one;else if(!neptun_indicator::fractional_moments::merge(b,one,b))return bt::Capture::NoData;
+        }
+        return bt::Capture::Complete;
+    }
+#if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
+    __attribute__((noipa))
+#endif
+    void capture(uint32_t& rails){
+        if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
+        if(producer_.state()==ipc::State::Idle&&!producer_.open(epoch_)){fault_=true;return;}
+        // One authoritative snapshot and acceptance by the pinned CORE
+        // producer; the serialized request cannot change while Pending.
+        ipc::IndicatorRequest request{};
+        if(!producer_.accept(request)){fault_=true;return;}
+        Channel* selected=nullptr;
+        for(uint32_t i=0;i<count_;++i)if(states_[i].state.settings().id==request.channel){selected=&states_[i];break;}
+        if(!selected){fault_=true;return;}
+        rails=0;
+        last_diag_={};
+        const auto& logical=selected->state.settings().range;
+        const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
+        const auto rf=bp::effective(slice.stop-slice.start,selected->rf);
+        const uint32_t rate=bp::sample_rate(rf);
+        const auto width=bp::filter_width(slice.stop-slice.start,rf);
+        const auto shift=bp::shift(request.start_hz,request.stop_hz,rf);
+        const bool decimate=neptun_indicator::band_moments::can_decimate(width,rate,shift);
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+        auto& band=shared_band_;
+        selected->band.restore(band,uint32_t(width),decimate?rate/2:rate);
+#else
+        auto& band=selected->band;
+#endif
+        auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
+            return acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b);
+        };
+        if(!bt::serve_accepted<true,neptun_indicator::fractional_moments::Block,true>(producer_,request,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
+            fault_=true;return;
+        }
+        selected->cursor=bp::advance(slice,logical.stop);
+        ++transaction_;
+    }
+    cfg::Window setup_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
+    ipc::SharedWindow wire_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
+    ipc::IndicatorProducer producer_{wire_};
+    std::unique_ptr<Channel[]> states_{};
+#if defined(NEPTUN_A09_SHARED_WORKSPACE)
+    neptun_indicator::band_moments::Workspace shared_band_{};
+#endif
+    diag::Stats last_diag_{};
+    std::unique_ptr<NoiseScratch> noise_{};
+    uint64_t epoch_{},profile_{},sequence_{};
+    uint32_t count_{},next_{},transaction_{};
+    bool owns_{},configured_{},fault_{},audio_clock_{};
+};
+}
+int main(){
+    bool retired=false;
+    {
+        auto owner=std::unique_ptr<Processor>(new Processor());
+        auto* processor=owner.get();
+        EventDispatcher dispatcher{std::move(owner)};
+        dispatcher.run();
+        retired=processor->retire();
+    }
+    if(retired){ipc::shared_barrier();shared_memory.clear_baseband_ready();ipc::shared_barrier();}
+    return 0;
+}
