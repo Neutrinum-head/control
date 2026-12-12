@@ -41,7 +41,7 @@ def run():
     # F8.2 runtime allocation evidence: verify the relocated file-backed arena
     # is entirely within the app section and is distinct from the M4 payload.
     v,raw,idx=b.sec(".external_app_"+app)
-    req(raw[16:32]==b"n-HUNTER F9.1".ljust(16,b"\0"),"F9.1 launcher metadata")
+    req(raw[16:32]==b"n-HUNTER F9.2".ljust(16,b"\0"),"F9.1 launcher metadata")
     def local_object(suffix,size):
         mangled="_ZN2ui12external_app13neptun_ui_labL"+str(len(suffix))+suffix+"E"
         matches=[(name,val,n,si) for name,val,n,info,si in b.syms if name in (suffix,mangled) and si==idx and n==size]

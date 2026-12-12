@@ -1,4 +1,4 @@
-name: NEPTUN HUNTER PRO F9.1 n_261211 ARM qualification
+name: NEPTUN HUNTER PRO F9.2 and HLOG n_261211 ARM qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -38,9 +38,23 @@ jobs:
           (cd audit_f91 && sha256sum -c SHA256SUMS.txt)
           cp -a audit/baseline audit_f91/baseline
           python3 ../relocate_f91_arena.py audit_f91
-          python3 audit_f91/apply_f91_audio_target.py .
-          python3 test_all.py
           bash audit_f91/run_tests.sh
+          echo 'acdaa935d3acbfebbe5a33b555b0452ef268127c75a73d8ff58d42c1b33ac0fd  ../F9_2_CI_overlay.zip' | sha256sum -c
+          unzip -q ../F9_2_CI_overlay.zip -d audit_f92
+          (cd audit_f92 && sha256sum -c SHA256SUMS.txt)
+          cp -a audit/baseline audit_f92/hunter/baseline
+          python3 audit_f92/hunter/apply_f91_audio_target.py .
+          python3 test_all.py
+          bash audit_f92/hunter/run_tests.sh
+          python3 audit_f92/hlog/generate_fixture.py /tmp/neptun_hlog_fixture.nhj
+          for san in plain ubsan; do
+            opts=()
+            if test "$san" = ubsan; then opts=(-fsanitize=undefined -fno-sanitize-recover=all); fi
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror "${opts[@]}" audit_f92/test_rx_plan.cpp -o /tmp/neptun_rx_plan
+            /tmp/neptun_rx_plan
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror "${opts[@]}" -Iaudit_f92/hlog/host_reference audit_f92/hlog/test_hlog.cpp -o /tmp/neptun_hlog_test
+            /tmp/neptun_hlog_test /tmp/neptun_hlog_fixture.nhj
+          done
       - name: Obtain legacy qualified common ABI evidence (migration delta)
         uses: actions/download-artifact@v4
         with:
@@ -91,32 +105,21 @@ jobs:
           docker run --rm --network none --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1'
       - name: Stage n_261211 SDK-specific qualification helpers
         run: python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py bootstrap
-      - name: Build clean stock n_261211 PRALINE reference (reuse shared compiler)
-        working-directory: mayhem
-        run: |
-          set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/n261211_stock_build.log
-      - name: Compare stock firmware to independent upstream official binary
-        run: python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py copy-reference
-      - name: Compile clean stock M0 and M4 ABI reference
-        run: |
-          set -euo pipefail
-          mkdir -p abi_reference
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/migration_sdk/p06e4b":/sdk:ro -v "$PWD/abi_reference":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/abi_probe.py'
-          python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py bind-reference
-      - name: Publish reusable verified n_261211 stock reference for all lanes
-        uses: actions/upload-artifact@v4
+      - name: Reuse verified CI32 n_261211 stock reference
+        uses: actions/download-artifact@v4
         with:
           name: NEPTUN_SDK_n_261211_PRALINE_REFERENCE
-          path: reference/
-          if-no-files-found: error
+          run-id: 48821879707
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Validate exact reused stock files and ABI
+        run: python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py reuse-reference
       - name: DryRun and apply candidate-only source preparation
         run: |
           set -euo pipefail
-          # Remove only generated build tree after preserving the exact stock reference.
-          test -f mayhem/build/CMakeCache.txt
+          # Fresh checkout; reuse only validated reference, not a second compiler or SDK.
+          test ! -e mayhem/build
           test -f reference/TARGET.json
-          sudo rm -rf -- mayhem/build
           python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8/prepare_target.py
           python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8/prepare_target.py --apply
       - name: Configure exact PRALINE candidate
@@ -188,10 +191,39 @@ jobs:
           readelf -sW evidence/linked/application.elf > evidence/linked/m0_symbols.txt
           (cd evidence/linked && sha256sum application.elf application.map baseband_hunter_pro.elf HP08.bin compile_commands.json > SHA256SUMS.txt)
           (cd candidate && sha256sum -c SHA256SUMS.txt)
-      - name: Preserve internal candidate pending final private ABI and stack review
+      - name: Prepare independent read-only HLOG M0 target
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py prepare
+      - name: Configure HLOG target
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON'
+      - name: HLOG M0 preflight imports and placement
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py verify-ipa
+          mkdir -p evidence/hlog
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro":/sdk:ro -v "$PWD/evidence/hlog":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/qualify_hlog.py compile'
+          python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py preflight
+          python3 neptun_hackrf_sdk/a04_f7_f3/placement.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/hlog/candidate.o evidence/hlog/placement.json
+      - name: Full independent HLOG ARM build
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/hlog/build.log
+      - name: Independent HLOG ELF PPMA and stock firmware qualification
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py verify-ipa
+          python3 migration_sdk/p05/firmware_qa.py HLOG_firmware_qa.json
+          python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py final
+          (cd candidate && sha256sum n-HUNTER.ppma n-HLOG.ppma > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - name: Preserve both internal candidates pending hardware review
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_HUNTER_PRO_F91_n_261211_HARDWARE_AUDIT_CANDIDATE
+          name: NEPTUN_F92_HUNTER_HLOG_n_261211_HARDWARE_AUDIT_CANDIDATES
           path: candidate/
           if-no-files-found: error
       - name: Preserve failed stock firmware comparison inputs
@@ -231,6 +263,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_HUNTER_PRO_F91_n_261211_EVIDENCE
+          name: NEPTUN_F92_HUNTER_HLOG_n_261211_EVIDENCE
           path: evidence/
           if-no-files-found: warn

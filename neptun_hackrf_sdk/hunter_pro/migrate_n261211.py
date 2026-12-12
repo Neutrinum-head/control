@@ -127,8 +127,29 @@ def bind_reference():
     report['abi_entries']=N;report['abi_manifest_sha256']=abihash
     report['legacy_abi_delta']=dict(NEW_IDS,**{'id.MAX':133})
     (ROOT/'reference/TARGET.json').write_text(json.dumps(report,indent=2)+'\n')
-    shutil.copytree(fresh,ROOT/'reference/abi_reference')
+    if not (ROOT/'reference/abi_reference').exists():shutil.copytree(fresh,ROOT/'reference/abi_reference')
     print('OFFICIAL REFERENCE AND 393-FIELD ABI PASS')
+def reuse_reference():
+    req(git(UP,'rev-parse','HEAD')==PIN and git(UP/'hackrf','rev-parse','HEAD')==SUB,'SDK pin')
+    req(not git(UP,'status','--porcelain'),'stock checkout dirty')
+    report=json.loads((ROOT/'reference/TARGET.json').read_text())
+    expected={
+        'application/application.elf':'504df8b8fe0fa18d6144abc65b177ca1af34e1b7797359b942e40bff3d2a3f98',
+        'application/application.map':'a2de1a262dd5ced3fde88bd17bbeba9fca4ac0d7445d9b1b21e6814b7788724d',
+        'portapack-mayhem-firmware.bin':'48a5990a3572fb4c8fcb46e065102bcce2370d0139ce8f599aa529d98a41a9e6',
+        'application/calculator.ppma':'ff9903c71e65feccb48e6c9168e50c55e6f00eaa422a528a48ea9e3bae30e106',
+        'application/font_viewer.ppma':'475ba1008fdf4b26161c1b2e24ee45e1ae876ffe46c9a07ed69d87cb98151b95',
+        'application/mcu_temperature.ppma':'c282c0057834112343735eeb28a4b49634695683baff17a3b40bfb97b62ed767',
+        'application/stopwatch.ppma':'c907f40fe640427cc193f2d9da3fcb3d4813c3dfdd420fe7caedbd70b33501b6',
+        'application/spec_an.ppma':'b42c2c4850f7aa2b8225b7e17ac1d280afeee1fa7fe25b3713999c38f2872e14'}
+    req(report['commit']==PIN and report['hackrf']==SUB and report['board']=='PRALINE' and report['gcc']=='9.2.1' and report['stock_files']==expected,'wrong reference identity')
+    req(all(digest(REF/x)==v for x,v in expected.items()),'reference file hash')
+    req(sha(normalized((REF/'portapack-mayhem-firmware.bin').read_bytes()))==OFFICIAL_NORMALIZED,'official normalized reference')
+    req(report['abi_entries']==N and report['abi_manifest_sha256']=='4cffc629dd3e4c3a8d621efd9c84f26eed9cc5a0a1a32e350076e8258c0ba9ff','reference ABI identity')
+    (EV/'stock_reference.json').write_text(json.dumps(report,indent=2)+'\n')
+    shutil.copytree(ROOT/'reference/abi_reference',ROOT/'abi_reference')
+    bind_reference()
+    print('CI32 exact reference reused: all stock files and ABI verified')
 def verify_ipa():
     def read(p):
         d={}
@@ -160,4 +181,4 @@ def final_check():
     print('PPMA target header and checksum PASS')
 if __name__=='__main__':
     req(not sys.flags.optimize,'Python optimization disabled')
-    {'bootstrap':bootstrap,'copy-reference':copy_reference,'bind-reference':bind_reference,'verify-ipa':verify_ipa,'final-check':final_check}[sys.argv[1]]()
+    {'bootstrap':bootstrap,'reuse-reference':reuse_reference,'copy-reference':copy_reference,'bind-reference':bind_reference,'verify-ipa':verify_ipa,'final-check':final_check}[sys.argv[1]]()
