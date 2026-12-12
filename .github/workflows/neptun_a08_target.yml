@@ -346,7 +346,7 @@ jobs:
       - name: PRO P0 independent NIN1 link and physical budget evidence
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_A09_FOCUSED=1 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/migration_sdk":/validator_sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/choose_m4_size.py'
+          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_A09_FOCUSED=1 -e NEPTUN_BUILD_ROLE -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/migration_sdk":/validator_sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/choose_m4_size.py'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
           python3 - <<'PY'
           import hashlib, json
