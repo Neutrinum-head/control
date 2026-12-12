@@ -365,6 +365,15 @@ inline float indicator_dbfs_normal(uint64_t u){
 #if defined(NEPTUN_A09_COMMON_ENERGY)
 // Validated finite fractional variance; independent Q16/Q8 moments stay exact.
 // Split uint64 conversion avoids a software uint64->float helper.
+// The production visual ACT path works directly on binary32 power.
+// Same polynomial as indicator_dbfs_normal, but no binary64 square,
+// comparison, conversion to double power or mantissa extraction.
+inline float visual_dbfs(float power){
+    const uint32_t u=fp32::bits(power);
+    const int e=int((u>>23)&255u)-127-14;
+    const float m=float(u&0x7fffffu)*0x1p-23f;
+    return 3.01029995664f*(float(e)+m+m*(1.0f-m)*(0.42f-0.14f*m));
+}
 inline float activity_power(uint64_t variance,uint32_t count){
     const float v=float(uint32_t(variance>>32))*0x1p32f+float(uint32_t(variance));
     const float n=float(count)*256.0f;

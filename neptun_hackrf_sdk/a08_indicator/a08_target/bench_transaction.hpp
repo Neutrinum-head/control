@@ -281,11 +281,12 @@ inline Level linear_activity(double activity,double pulse,double step){
 // PulseMemory history retain the existing independent calculations.
 inline Level energy_activity(double amplitude,double pulse,float power,bool eligible,double step){
     if(!eligible)return linear_activity(amplitude,pulse,step);
-    const double p=std::max(double(power),pulse*pulse);
-    const uint64_t u=compact_math::bits(p);
-    if(u>=compact_math::bits(0x1p-100)&&u<=compact_math::bits(32768.0))
-        return {true,double(compact_math::indicator_dbfs_normal(u))};
-    return compact_math::dbfs(p);
+    const float peak=float(pulse);
+    const float p=std::max(power,peak*peak);
+    if(p>=0x1p-100f&&p<=32768.0f)
+        return {true,double(compact_math::visual_dbfs(p))};
+    // Keep exact classification and exceptional/tiny-power behavior.
+    return compact_math::dbfs(std::max(double(power),pulse*pulse));
 }
 #endif
 // Only one already-configured laboratory channel. The caller owns the

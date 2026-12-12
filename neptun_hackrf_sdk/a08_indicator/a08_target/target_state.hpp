@@ -37,6 +37,54 @@ inline Bar led_configured(Level l,const Scale& s){
 inline Bar led_fresh(Level l,const Scale& s){
     return settings_validation::scale(s)?led_configured(l,s):Bar{};
 }
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+// Prepare the bounded UI projection once after immutable settings
+// validation. Zero inverse span/step denotes exact custom fallback.
+// No stored profile, shared-memory or CORE wire layout changes.
+struct VisualScale {
+    float low{},inverse{};
+    static VisualScale prepare(const Scale& s){
+        if(s.segments!=60||s.low< -120.0||s.low>3.0||
+           s.step<1.0/60.0||s.step>2.05)return {};
+        return {float(s.low),1.0f/float(s.step)};
+    }
+    Bar project(Level l,const Scale& s)const{
+        if(!inverse)return led_configured(l,s);
+        if(!l.valid)return {};
+        const uint64_t u=compact_math::bits(l.db),m=u&0x7fffffffffffffffULL;
+        if(m>=0x7ff0000000000000ULL)
+            return u==0xfff0000000000000ULL?Bar{true,0}:Bar{};
+        if(m>=compact_math::bits(256.0))return {true,(u>>63)?0u:60u};
+        const float x=std::clamp((float(l.db)-low)*inverse,0.0f,60.0f);
+        return {true,uint32_t(x+0.5f)};
+    }
+};
+struct VisualTone {
+    float high{},inverse{},log_span{},max_hz{};
+    static VisualTone prepare(const ToneConfig& c,const compact_math::ToneEndpoints& e){
+        // Preserve arbitrary valid Settings by falling back outside
+        // this tested display/audio domain, including wire endpoints.
+        if(c.low< -120.0||c.high>120.0||c.high-c.low<20.0||
+           c.min_hz<2.0||c.max_hz>65534.0)return {};
+        const float span=float(c.high)-float(c.low);
+        const float delta=float(e.high_log-e.low_log);
+        if(!(span>0.0f&&delta>=0.0f&&delta<=16.0f))return {};
+        return {float(c.high),1.0f/span,delta,float(c.max_hz)};
+    }
+    Tone project(Level l,const ToneConfig& c,const compact_math::ToneEndpoints& e)const{
+        // Exact squelch and validity decision: not a visual tolerance.
+        if(!l.valid||!settings_validation::finite(l.db)||l.db<c.squelch)return {};
+        if(!inverse)return compact_math::tone_configured(l,c,e);
+        const uint64_t u=compact_math::bits(l.db);
+        const float x=(u&0x7fffffffffffffffULL)>=compact_math::bits(256.0)?
+            ((u>>63)?1.0f:0.0f):std::clamp((high-float(l.db))*inverse,0.0f,1.0f);
+        float factor;
+        if(!compact_math::fp32::release_exp(-x*log_span,factor))
+            return compact_math::tone_configured(l,c,e);
+        return {true,double(max_hz*factor)};
+    }
+};
+#endif
 // Finite ADC mean power is bounded by integer moment validation.
 // Use FP32 only when the full output interval lies in the same 0.1-dB
 // wire cell and, if needed, the same LED cell. General snapshot math,
@@ -98,6 +146,11 @@ private:
         if(!can_advance())return false;
         settings_=s;
         if(s.audio)tone_endpoints_=compact_math::tone_endpoints(s.tone_scale);
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+        visual_avg_=VisualScale::prepare(s.avg_scale);
+        visual_act_=VisualScale::prepare(s.act_scale);
+        visual_tone_=s.audio?VisualTone::prepare(s.tone_scale,tone_endpoints_):VisualTone{};
+#endif
         configured_=true;++epoch_;config_generation_=epoch_;
         background_.reset();reference_.reset();learning_=false;
 #if defined(NEPTUN_A09_FAST_INDICATION)
@@ -363,11 +416,22 @@ private:
             next.avg_bar=led(next.display_avg,settings_.avg_scale,previous_avg);
             next.act_bar=led(next.act,settings_.act_scale,previous_act);
         }else{
-            if(!fast_avg)next.avg_bar=led_configured(next.display_avg,settings_.avg_scale);
-            next.act_bar=led_configured(next.act,settings_.act_scale);
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+            if constexpr(Energy){
+                next.avg_bar=visual_avg_.project(next.display_avg,settings_.avg_scale);
+                next.act_bar=visual_act_.project(next.act,settings_.act_scale);
+            }else
+#endif
+            {
+                if(!fast_avg)next.avg_bar=led_configured(next.display_avg,settings_.avg_scale);
+                next.act_bar=led_configured(next.act,settings_.act_scale);
+            }
         }
         if(settings_.audio){
             if constexpr(MayBeContinuous)next.level_tone=compact_math::tone(next.display_avg,settings_.tone_scale);
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+            else if constexpr(Energy)next.level_tone=visual_tone_.project(next.display_avg,settings_.tone_scale,tone_endpoints_);
+#endif
             else next.level_tone=compact_math::tone_configured(next.display_avg,settings_.tone_scale,tone_endpoints_);
         }
         return Publish::Accepted;
@@ -417,6 +481,10 @@ private:
     void clear_observation(){sequence_=0;end_us_=0;invalidate(Quality::Waiting);}
     Settings settings_{};
     compact_math::ToneEndpoints tone_endpoints_{};
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+    VisualScale visual_avg_{},visual_act_{};
+    VisualTone visual_tone_{};
+#endif
     uint64_t epoch_{},config_generation_{},sequence_{},end_us_{};
     bool configured_{},enabled_{true},running_{},learning_{};
     double avg_{},act_{},previous_envelope_{};

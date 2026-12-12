@@ -215,16 +215,18 @@ int main(){
                     assert(std::abs(int(x.secondary_count)-int(y.secondary_count))<=3);
                     assert(std::abs(int(x.tone_hz)-int(y.tone_hz))<=1+int(x.tone_hz/100u));
 #elif defined(NEPTUN_A09_COMMON_ENERGY)
-                    // Approved functional precision is ACT-only. Preserve
-                    // every other wire field and exact pulse history.
+                    // Functional precision only in the visual and
+                    // audio projection. Keep measurement, all validity
+                    // bits, comparison and exact pulse history intact.
                     assert(x.profile==y.profile&&x.channel==y.channel&&x.sequence==y.sequence&&
                            x.end_ticks==y.end_ticks&&x.ticks_per_second==y.ticks_per_second&&
                            x.quality==y.quality&&x.unit==y.unit&&x.valid_mask==y.valid_mask&&
                            x.primary_db10==y.primary_db10&&x.absolute_db10==y.absolute_db10&&
-                           x.comparison_db10==y.comparison_db10&&x.primary_count==y.primary_count&&
-                           x.tone_hz==y.tone_hz);
+                           x.comparison_db10==y.comparison_db10);
+                    assert(std::abs(int(x.primary_count)-int(y.primary_count))<=1);
                     assert(std::abs(int(x.secondary_db10)-int(y.secondary_db10))<=1);
                     assert(std::abs(int(x.secondary_count)-int(y.secondary_count))<=1);
+                    assert(std::abs(int(x.tone_hz)-int(y.tone_hz))<=1);
 #elif defined(NEPTUN_A09_LINEAR_ACT_FP32)
                     // Only ACT display may differ. Every other field and
                     // the independent pulse history remain exact.
@@ -308,8 +310,16 @@ int main(){
                 for(double step:{1.0/60,0.1,0.25,0.5,1.0,2.0,2.05}){
                     const double lo=std::clamp(ref.db-(double(next()%60)+0.5)*step,-120.0,3.0-60*step);
                     const Scale scale{lo,step,0,60};
-                    const auto a=target_state::led_configured(ref,scale),b=target_state::led_configured(got,scale);
-                    assert(a.valid==b.valid&&std::abs(int(a.lit)-int(b.lit))<=1);++bar_checks;
+                    const auto a=target_state::led_configured(ref,scale);
+                    const auto projection=target_state::VisualScale::prepare(scale);
+                    const auto b=projection.project(got,scale);
+                    assert(a.valid==b.valid&&std::abs(int(a.lit)-int(b.lit))<=1);
+                    if(projection.inverse){
+                        const double x=std::clamp((ref.db-lo)/step,0.0,60.0);
+                        const float y=std::clamp((float(got.db)-projection.low)*projection.inverse,0.0f,60.0f);
+                        assert(std::abs(double(y)-x)<0.5);
+                    }
+                    ++bar_checks;
                 }
             }else assert(compact_math::bits(got.db)==compact_math::bits(ref.db));
             const auto fallback=bt::energy_activity(sd,pulse,power,false,0.001);
@@ -331,6 +341,48 @@ int main(){
         }
         for(double p:{0.,0x1p-70,0x1p-50,0x1p-22,1.,181.})check(0,16384,p);
         std::printf("A09_COMMON_ENERGY_HOST_PASS checks=%u bars=%u max_db=%.9g\n",checks,bar_checks,worst);
+        // Compare the actual prepared audio path against the unchanged
+        // exact implementation, including wire rounding and squelch.
+        double max_tone_error=0;
+        unsigned tone_checks=0;
+        auto tone_check=[&](const ToneConfig& c,Level level){
+            const auto e=compact_math::tone_endpoints(c);
+            const auto prepared=target_state::VisualTone::prepare(c,e);
+            const auto ref=compact_math::tone_configured(level,c,e);
+            const auto got=prepared.project(level,c,e);
+            assert(ref.audible==got.audible);
+            if(ref.audible){
+                if(!prepared.inverse)assert(compact_math::bits(got.hz)==compact_math::bits(ref.hz));
+                else{
+                    const double err=std::abs(ref.hz-got.hz);
+                    max_tone_error=std::max(max_tone_error,err);
+                    assert(err<0.25&&std::abs(int(std::round(ref.hz))-int(std::round(got.hz)))<=1);
+                    assert(got.hz>=1&&got.hz<=65535);
+                }
+            }
+            ++tone_checks;
+        };
+        for(unsigned k=0;k<1000000;++k){
+            const double lo=-120.+double(next()%10001)/100.;
+            const double hi=lo+20.+double(next()%10001)/100.;
+            const double minhz=2.+next()%32000,maxhz=minhz+next()%uint64_t(65534-minhz+1);
+            const double db=lo-5.+(hi-lo+10)*double(next()%1000001)/1000000.;
+            const ToneConfig c{lo,hi,minhz,maxhz,lo-10};
+            tone_check(c,{true,db});
+        }
+        const ToneConfig c{-120,0,2,65534,-90};
+        for(Level v: {Level{},Level{true,-INFINITY},Level{true,NAN},
+                     Level{true,std::nextafter(-90.0,-INFINITY)},Level{true,-90},
+                     Level{true,std::nextafter(-90.0,INFINITY)},Level{true,1e300}})
+            tone_check(c,v);
+        tone_check({-1,0,1,65535,-10},{true,-0.5});
+        const Scale narrow{-100,0.001,0,60};
+        for(Level v:{Level{},Level{true,-INFINITY},Level{true,-99.975},Level{true,1e300}}){
+            const auto a=target_state::led_configured(v,narrow);
+            const auto b=target_state::VisualScale::prepare(narrow).project(v,narrow);
+            assert(a.valid==b.valid&&a.lit==b.lit);
+        }
+        std::printf("A09_VISUAL_TONE_HOST_PASS checks=%u max_hz=%.9g\n",tone_checks,max_tone_error);
     }
 #endif
     // Independent scalar-domain oracles, in both the reference and fast
