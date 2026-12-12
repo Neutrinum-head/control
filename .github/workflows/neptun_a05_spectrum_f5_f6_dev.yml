@@ -657,6 +657,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F10G.json --report evidence/F10G_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F13.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F13.json --report evidence/F13_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F14.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F14.json --report evidence/F14_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -956,23 +958,34 @@ jobs:
           # F12: file navigation remains on CSV, independent from explicit compare.
           def f12_csv_browse(source):
               b=source.split("void M4LabView::browse_csv(int direction){",1)[1].split("void M4LabView::open_csv(",1)[0]
-              o=source.split("void M4LabView::open_csv(bool compare,int direction){",1)[1].split("bool M4LabView::export_cache()",1)[0]
+              o=source.split("void M4LabView::open_csv(bool compare,unsigned n){",1)[1].split("bool M4LabView::export_cache()",1)[0]
               f=source.split("void M4LabView::finish_storage(bool ok){",1)[1].split("void M4LabView::save_measurement()",1)[0]
-              return ("open_csv(false,direction);" in b and "open_csv(true,direction);" not in b
+              return ("csv_pending_.select(n,chTimeNow());" in b and "open_csv(" not in b and "csv_rpc(" not in b and "f_read(" not in b
                   and "setup_save.focus();" in b and 'if(!compare)setup_save.focus();' in o
                   and 'if(job==StorageJob::ReadView){csv_browsing_=true;setup_save.focus();}' in f
                   and 'else if(reading)setup_save.focus();' in f and 'csv_file_note(false);' in f
-                  and 'csv_direction_=0;' in f and 'open_csv(id==27);' in source
+                  and 'csv_direction_=0;' in f and 'open_csv(id==27,csv_file_no_);' in source
                   and 'csv_rpc(packet,neptun_csv_wire::Feed,packet.data,n)' in source
                   and 'if(data!=p.data)for(unsigned i=0;i<length;++i)p.data[i]=data[i];' in source)
           assert f12_csv_browse(m), "F12 CSV browser ownership/focus"
-          assert not f12_csv_browse(m.replace("open_csv(false,direction);","open_csv(true,direction);"))
+          assert not f12_csv_browse(m.replace("csv_pending_.select(n,chTimeNow());","open_csv(true,n);"))
           assert not f12_csv_browse(m.replace("if(job==StorageJob::ReadView){csv_browsing_=true;setup_save.focus();}","plot.focus();"))
           print("F12 CSV BROWSE FOCUS AND DIRECT FEED SOURCE PASS")
+          def f14_deferred(source):
+              s=source.split("void M4LabView::sample(){",1)[1].split("void initialize_app",1)[0]
+              b=source.split("void M4LabView::browse_csv(int direction){",1)[1].split("void M4LabView::open_csv(",1)[0]
+              return ("csv_pending_.due(chTimeNow(),MS2ST(2000))" in s and "csv_pending_.cancel();open_csv(false,n);return;" in s
+                  and "if(csv_direction_)" in s and s.index("if(csv_direction_)")<s.index("csv_pending_.due(")
+                  and "csv_pending_.select(n,chTimeNow());" in b and "csv_file_no_=" not in b
+                  and "f_close(&buffers_.cache_input)" in b)
+          assert f14_deferred(m)
+          assert not f14_deferred(m.replace("MS2ST(2000)","MS2ST(0)"))
+          assert not f14_deferred(m.replace("csv_pending_.cancel();open_csv(false,n);return;","open_csv(false,n);return;"))
+          print("F14 DEFERRED CSV SELECTION SOURCE PASS")
           # F13 source-level transaction and cache checks complement host
           # parser tests; no claim of actual FatFs/UI timing on host.
           def f13_csv(source):
-              o=source.split("void M4LabView::open_csv(bool compare,int direction){",1)[1].split("bool M4LabView::export_cache()",1)[0]
+              o=source.split("void M4LabView::open_csv(bool compare,unsigned n){",1)[1].split("bool M4LabView::export_cache()",1)[0]
               f=source.split("void M4LabView::finish_storage(bool ok){",1)[1].split("void M4LabView::save_measurement()",1)[0]
               order=["decode_meta(incoming,packet)","decode_page(incoming,packet,page)","csv_rpc(packet,Abort)","if(owned_&&!live_quiet_)","incoming.valid=true","saved_trace_=incoming","csv_file_no_=csv_loaded_no_=csv_open_no_"]
               return (all(f.count(x)==1 for x in order) and [f.index(x) for x in order]==sorted(f.index(x) for x in order)

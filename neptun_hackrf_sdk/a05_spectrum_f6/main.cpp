@@ -521,9 +521,10 @@ private:
     unsigned file_no_{0},csv_file_no_{0};
     uint16_t csv_open_no_{0},csv_loaded_no_{0};
     int csv_direction_{0};bool csv_browsing_{false};
+    neptun_a05::CsvDeferred csv_pending_{};
     bool view_active_{false};neptun_a05::SavedTrace saved_trace_{};
     void edit_csv(unsigned id,int d,bool select,int64_t number);
-    void open_csv(bool compare,int direction=0);
+    void open_csv(bool compare,unsigned n);
     void browse_csv(int direction);
     void csv_file_note(bool saved);
     bool csv_rpc(neptun_csv_wire::Packet& packet,unsigned op,const uint8_t* data=nullptr,unsigned length=0);
@@ -609,6 +610,11 @@ __attribute__((noipa,flatten)) void M4LabView::bind_button(Button& b){
 }
 __attribute__((noipa)) void M4LabView::button_selected(Button& b){
     if(storage_job_!=StorageJob::Idle){if(&b==&start_button)finish_storage(false);return;}
+    if(csv_pending_.active()){
+        const unsigned n=csv_pending_.number;csv_pending_.cancel();csv_direction_=0;
+        if(&b==&setup_save){open_csv(false,n);return;}
+        set_note("");
+    }
     if(&b==&setup_button){if(!setup_)setup_open();}
     else if(&b==&exit_button){if(setup_)setup_close();else if(state_!=LabState::Error)nav_.pop();}
     else if(&b==&setup_save){
@@ -1205,7 +1211,7 @@ F10E_STORAGE_ATTR void M4LabView::edit_csv(unsigned id,int d,bool select,int64_t
         csv_browsing_=false;setup_refresh();return;
     }
     if(!select)return;
-    if(id==26||id==27)open_csv(id==27);
+    if(id==26||id==27)open_csv(id==27,csv_file_no_);
     else if(id==28){plot.reference_trace(nullptr);text_literal(setup_result,"COMPARE CLEARED");}
 }
 // Invoke the existing synchronous message only while RF is disabled. A valid
@@ -1235,22 +1241,32 @@ static F10E_STORAGE_ATTR unsigned csv_neighbor(unsigned anchor,int direction,boo
 void M4LabView::browse_csv(int direction){
     if(record_open_||state_==LabState::Error){csv_status("CSV BUSY");return;}
     if(live_running_)stop_live();
-    open_csv(false,direction);
-    if(!setup_&&state_!=LabState::Error)setup_save.focus();
-}
-F10E_STORAGE_ATTR void M4LabView::open_csv(bool compare,int direction){
-    if(live_running_||rx_enabled_||record_open_||(owned_&&!live_quiet_)||state_==LabState::Error)return;
-    if(compare&&(view_active_||!captured_valid_)){csv_status("LIVE FRAME FIRST");return;}
-    // Try the unique nearest candidate before enumerating a sparse directory.
-    unsigned n=neptun_a05::csv_first_candidate(csv_file_no_,direction,csv_browsing_);
+    if(live_running_||rx_enabled_||(owned_&&!live_quiet_)||storage_job_!=StorageJob::Idle)return;
+    const bool pending=csv_pending_.active();
+    const unsigned anchor=pending?csv_pending_.number:csv_file_no_;
+    const bool browsing=pending||csv_browsing_;
+    unsigned n=neptun_a05::csv_first_candidate(anchor,direction,browsing);
+    // Filename discovery only. Do not start the M4 parser or read payloads.
     char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];csv_filename(path,n);
     auto rc=f_open(&buffers_.cache_input,reinterpret_cast<const TCHAR*>(path),FA_READ);
-    if(rc==FR_NO_FILE&&direction){
-        n=csv_neighbor(csv_file_no_,direction,!csv_browsing_);
-        if(n==neptun_a05::csv_none){csv_status("NO CSV FILES");return;}
-        csv_filename(path,n);
-        rc=f_open(&buffers_.cache_input,reinterpret_cast<const TCHAR*>(path),FA_READ);
+    if(rc==FR_NO_FILE){
+        n=csv_neighbor(anchor,direction,!browsing);
+        if(n!=neptun_a05::csv_none){
+            csv_filename(path,n);rc=f_open(&buffers_.cache_input,reinterpret_cast<const TCHAR*>(path),FA_READ);
+        }
     }
+    if(rc!=FR_OK){csv_pending_.cancel();csv_status("CSV OPEN ERROR");return;}
+    if(f_close(&buffers_.cache_input)!=FR_OK){csv_pending_.cancel();csv_status("CSV OPEN ERROR");return;}
+    csv_pending_.select(n,chTimeNow());
+    char label[]="SELECT F7_0000.csv";
+    neptun_mk::fixed_decimal(label+10,4,n);csv_status(label);
+    if(!setup_&&state_!=LabState::Error)setup_save.focus();
+}
+F10E_STORAGE_ATTR void M4LabView::open_csv(bool compare,unsigned n){
+    if(storage_job_!=StorageJob::Idle||live_running_||rx_enabled_||record_open_||(owned_&&!live_quiet_)||state_==LabState::Error)return;
+    if(compare&&(view_active_||!captured_valid_)){csv_status("LIVE FRAME FIRST");return;}
+    char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];csv_filename(path,n);
+    const auto rc=f_open(&buffers_.cache_input,reinterpret_cast<const TCHAR*>(path),FA_READ);
     if(rc!=FR_OK){csv_status("CSV OPEN ERROR");return;}
     csv_open_no_=uint16_t(n);
     // Upper bound covers all 710 possible wide tiles, every FFT2048 bin
@@ -1522,6 +1538,7 @@ void M4LabView::sample(){
         if(csv_direction_){const int direction=csv_direction_;csv_direction_=0;browse_csv(direction);return;}
         const int d=plot.take_delta();const bool edit=plot.take_edit();
         if((d||edit)&&state_!=LabState::Error){
+            if(csv_pending_.active()){csv_pending_.cancel();set_note("");}
             if(record_open_)set_note("STOP CSV FIRST");
             else if(edit){
                 resume_quick_=live_running_;
@@ -1531,6 +1548,9 @@ void M4LabView::sample(){
                 auto c=channel_;auto m=markers_;
                 if(neptun_a05::adjust_quick(c,m,plot.quick_id(),d))quick_apply(c,m,live_running_);
             }
+        }
+        if(csv_pending_.due(chTimeNow(),MS2ST(2000))){
+            const unsigned n=csv_pending_.number;csv_pending_.cancel();open_csv(false,n);return;
         }
         if(!live_running_)flush_due();
     }

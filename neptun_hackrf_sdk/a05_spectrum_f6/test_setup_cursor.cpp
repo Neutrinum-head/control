@@ -68,5 +68,16 @@ int main(){
      }
  }
  CsvChoice empty{0,1,true};assert(empty.result()==csv_none);
+ CsvDeferred pending;
+ assert(!pending.due(5000,2000));
+ pending.select(4,100);
+ assert(!pending.due(2099,2000)&&pending.due(2100,2000));
+ pending.select(5,2099);
+ assert(pending.number==5&&!pending.due(2100,2000)&&!pending.due(4098,2000)&&pending.due(4099,2000));
+ pending.cancel();assert(!pending.active()&&!pending.due(9000,2000));
+ pending.select(9999,UINT32_MAX-999u);
+ assert(!pending.due(999,2000)&&pending.due(1000,2000));
+ pending.select(0,1000);assert(pending.number==0&&!pending.due(2999,2000)&&pending.due(3000,2000));
+ std::cout<<"F14 CSV DEFERRED SELECTION / RETRIGGER / CANCEL / TICK WRAP HOST PASS\n";
  std::cout<<"F6 DIRECT SET GRID HOST PASS: 18 fields / 55680 hit points; CSV navigation 40000 cases\n";
 }

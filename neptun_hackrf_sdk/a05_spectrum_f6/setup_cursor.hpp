@@ -37,6 +37,15 @@ static_assert(sizeof(setup_labels)<=256);
 inline const char* setup_label(unsigned index){return setup_labels+setup_label_offsets[index<SetupCursor::count?index:0];}
 // CSV indices follow F7_0000.csv ... F7_9999.csv. No dependence on FAT order.
 constexpr unsigned csv_none=10000;
+// Selection is independent of the last successfully published trace.
+struct CsvDeferred {
+    uint32_t changed{0};
+    unsigned number{csv_none};
+    bool active()const{return number!=csv_none;}
+    void cancel(){number=csv_none;}
+    void select(unsigned n,uint32_t now){number=n;changed=now;}
+    bool due(uint32_t now,uint32_t delay)const{return active()&&uint32_t(now-changed)>=delay;}
+};
 // Adjacent index is the unique first candidate in circular order.
 inline unsigned csv_first_candidate(unsigned n,int direction,bool browsing){
     if(!direction||!browsing)return n;
