@@ -156,7 +156,11 @@ public:
     template<class Adjust>
     Publish accept_finite_combined(const FractionalMeasurement& m,Adjust adjust){
         if(m.contiguous)return Publish::Rejected;
-#if defined(NEPTUN_A09_FAST_INDICATION)
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+        if constexpr(std::is_invocable<Adjust,double,double,float,bool>::value)
+            return accept_impl<false,false,false,true>(m,adjust);
+        else return accept_impl<false>(m,adjust);
+#elif defined(NEPTUN_A09_FAST_INDICATION)
         return accept_impl<false,false,true>(m,adjust);
 #elif defined(NEPTUN_A09_ADAPTIVE)
         return accept_impl<false,true>(m,adjust);
@@ -165,7 +169,7 @@ public:
 #endif
     }
 private:
-    template<bool MayBeContinuous,bool Adaptive=false,bool Fast=false,class M,class Adjust=UnadjustedActivity>
+    template<bool MayBeContinuous,bool Adaptive=false,bool Fast=false,bool Energy=false,class M,class Adjust=UnadjustedActivity>
     Publish accept_impl(const M& m,Adjust adjust={}) {
         constexpr bool fractional=std::is_same<M,FractionalMeasurement>::value;
         const auto t=ticket();
@@ -206,6 +210,22 @@ private:
         // FPU-seeded exact integer remainder path. The binary64 result
         // is unchanged; the general path retains the restoring oracle.
         double sd;
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+        // UI minimum step is 1 dB / 60 cells. Finer custom scales
+        // keep exact fallback; the Settings domain is not restricted.
+        [[maybe_unused]] float visual_power=0;
+        [[maybe_unused]] bool visual_energy=false;
+        if constexpr(Energy){
+            static_assert(fractional&&!MayBeContinuous,"finite visual ACT only");
+            visual_energy=settings_.act_scale.step>=1.0/60.0;
+            if(visual_energy){
+                visual_power=compact_math::activity_power(variance,m.moments.count);
+                // Observation validity/private state uses amplitude.
+                // The final visual projection consumes power directly.
+                sd=double(std::sqrt(visual_power));
+            }else sd=compact_math::sqrt_uint(variance)/q4n;
+        }else
+#endif
 #if defined(NEPTUN_A09_LINEAR_ACT_FP32)
         // Only the combined native fractional ACT display may approximate
         // the root. The independent finite/general reference is unchanged.
@@ -290,6 +310,10 @@ private:
             }else next.avg=compact_math::dbfs(avg_);
         }
         const double amplitude=peak_.value().value;
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+        if constexpr(Energy)next.act=adjust(envelope,amplitude,visual_power,visual_energy);
+        else
+#endif
         if constexpr(Fast)next.act=adjust(envelope,amplitude);
         else {
 #if defined(NEPTUN_A09_PREPARED) || defined(NEPTUN_A09_LINEAR_ACT)

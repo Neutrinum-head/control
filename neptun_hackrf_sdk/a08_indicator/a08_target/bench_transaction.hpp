@@ -276,6 +276,18 @@ inline Level linear_activity(double activity,double pulse,double step){
 #endif
 }
 #endif
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+// ACT-only projection. AVG, threshold decisions, tone and the exact
+// PulseMemory history retain the existing independent calculations.
+inline Level energy_activity(double amplitude,double pulse,float power,bool eligible,double step){
+    if(!eligible)return linear_activity(amplitude,pulse,step);
+    const double p=std::max(double(power),pulse*pulse);
+    const uint64_t u=compact_math::bits(p);
+    if(u>=compact_math::bits(0x1p-100)&&u<=compact_math::bits(32768.0))
+        return {true,double(compact_math::indicator_dbfs_normal(u))};
+    return compact_math::dbfs(p);
+}
+#endif
 // Only one already-configured laboratory channel. The caller owns the
 // serialized IPC endpoint, applied RX configuration and the clock callback.
 // The capture callback's non-Fault returns certify physical retirement;
@@ -325,7 +337,13 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
     measurement.moments=block;
     const auto accepted=[&](){
         if constexpr(CombinedActivity){
-#if defined(NEPTUN_A09_FAST_INDICATION)
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+            return channel.accept_finite_combined(measurement,[&](double mean,double amplitude,float power,bool eligible){
+                const double peak=context.pulse?context.pulse->update_peak(mean,
+                    compact_math::sqrt_uint(block.peak_power)*0x1p-8,stamp.end_us,cfg):0.0;
+                return energy_activity(amplitude,peak,power,eligible,cfg.act_scale.step);
+            });
+#elif defined(NEPTUN_A09_FAST_INDICATION)
             return channel.accept_finite_combined(measurement,[&](double mean,double amplitude){
                 double peak=0;
                 if(context.pulse){

@@ -214,6 +214,17 @@ int main(){
                     assert(std::abs(int(x.primary_count)-int(y.primary_count))<=3);
                     assert(std::abs(int(x.secondary_count)-int(y.secondary_count))<=3);
                     assert(std::abs(int(x.tone_hz)-int(y.tone_hz))<=1+int(x.tone_hz/100u));
+#elif defined(NEPTUN_A09_COMMON_ENERGY)
+                    // Approved functional precision is ACT-only. Preserve
+                    // every other wire field and exact pulse history.
+                    assert(x.profile==y.profile&&x.channel==y.channel&&x.sequence==y.sequence&&
+                           x.end_ticks==y.end_ticks&&x.ticks_per_second==y.ticks_per_second&&
+                           x.quality==y.quality&&x.unit==y.unit&&x.valid_mask==y.valid_mask&&
+                           x.primary_db10==y.primary_db10&&x.absolute_db10==y.absolute_db10&&
+                           x.comparison_db10==y.comparison_db10&&x.primary_count==y.primary_count&&
+                           x.tone_hz==y.tone_hz);
+                    assert(std::abs(int(x.secondary_db10)-int(y.secondary_db10))<=1);
+                    assert(std::abs(int(x.secondary_count)-int(y.secondary_count))<=1);
 #elif defined(NEPTUN_A09_LINEAR_ACT_FP32)
                     // Only ACT display may differ. Every other field and
                     // the independent pulse history remain exact.
@@ -274,6 +285,52 @@ int main(){
         }
         check(0,0);check(181,181);
         std::printf("A09_LINEAR_ACT_HOST_PASS checks=%llu\n",checks);
+    }
+#endif
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+    {
+        // Actual production helpers vs independent sqrt/log and exact
+        // compact reference. Retain all original reference runs.
+        uint64_t rng=0x235aa1;unsigned checks=0,bar_checks=0;
+        double worst=0;
+        auto next=[&](){rng=rng*6364136223846793005ULL+1;return rng;};
+        auto check=[&](uint64_t v,uint32_t n,double pulse){
+            const double den=256.0*n,sd=std::sqrt(double(v))/den;
+            const auto ref=compact_math::dbfs(std::max(sd*sd,pulse*pulse));
+            const float power=compact_math::activity_power(v,n);
+            const auto got=bt::energy_activity(double(std::sqrt(power)),pulse,power,true,1.0/60);
+            assert(got.valid==ref.valid);
+            if(std::isfinite(ref.db)){
+                const double err=std::abs(got.db-ref.db);
+                worst=std::max(worst,err);assert(err<1.0/120.0);
+                assert(std::abs(int(bt::decimal_db_native(true,got.db))-
+                                int(bt::decimal_db_native(true,ref.db)))<=1);
+                for(double step:{1.0/60,0.1,0.25,0.5,1.0,2.0,2.05}){
+                    const double lo=std::clamp(ref.db-(double(next()%60)+0.5)*step,-120.0,3.0-60*step);
+                    const Scale scale{lo,step,0,60};
+                    const auto a=target_state::led_configured(ref,scale),b=target_state::led_configured(got,scale);
+                    assert(a.valid==b.valid&&std::abs(int(a.lit)-int(b.lit))<=1);++bar_checks;
+                }
+            }else assert(compact_math::bits(got.db)==compact_math::bits(ref.db));
+            const auto fallback=bt::energy_activity(sd,pulse,power,false,0.001);
+            const auto old=bt::linear_activity(sd,pulse,0.001);
+            assert(fallback.valid==old.valid&&compact_math::bits(fallback.db)==compact_math::bits(old.db));
+            ++checks;
+        };
+        for(unsigned k=0;k<1000000;++k){
+            const uint32_t n=1+next()%16384;
+            const uint64_t maxv=uint64_t(n)*n*46341u*46341u,v=next()%(maxv+1);
+            const double sd=std::sqrt(double(v))/(256.0*n);
+            const double pulse=k%5==0?0:k%5==1?sd:k%5==2?std::nextafter(sd,INFINITY):
+                k%5==3?std::nextafter(sd,0.0):double(next()%46342)/256.0;
+            check(v,n,pulse);
+        }
+        for(uint32_t n:{1u,2u,16383u,16384u})for(unsigned e=0;e<59;++e){
+            const uint64_t maxv=uint64_t(n)*n*46341u*46341u,v=uint64_t(1)<<e;
+            if(v<=maxv){check(v,n,0);check(v-1,n,0);if(v<maxv)check(v+1,n,0);}
+        }
+        for(double p:{0.,0x1p-70,0x1p-50,0x1p-22,1.,181.})check(0,16384,p);
+        std::printf("A09_COMMON_ENERGY_HOST_PASS checks=%u bars=%u max_db=%.9g\n",checks,bar_checks,worst);
     }
 #endif
     // Independent scalar-domain oracles, in both the reference and fast

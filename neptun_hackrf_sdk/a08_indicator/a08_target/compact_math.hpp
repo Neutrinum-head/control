@@ -362,6 +362,15 @@ inline float indicator_dbfs_normal(uint64_t u){
     const float m=float(uint32_t(u>>29)&0x7fffffu)*0x1p-23f;
     return 3.01029995664f*(float(e)+m+m*(1.0f-m)*(0.42f-0.14f*m));
 }
+#if defined(NEPTUN_A09_COMMON_ENERGY)
+// Validated finite fractional variance; independent Q16/Q8 moments stay exact.
+// Split uint64 conversion avoids a software uint64->float helper.
+inline float activity_power(uint64_t variance,uint32_t count){
+    const float v=float(uint32_t(variance>>32))*0x1p32f+float(uint32_t(variance));
+    const float n=float(count)*256.0f;
+    return v/(n*n);
+}
+#endif
 inline double indicator_pulse_excess(uint32_t peak,uint32_t count,uint32_t sum){
     // Caller supplies validated fractional moments. Bounds keep both
     // exact squares below 2^64. Difference of squares avoids cancellation.

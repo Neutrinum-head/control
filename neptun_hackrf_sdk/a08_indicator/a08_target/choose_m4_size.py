@@ -124,7 +124,8 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-DNEPTUN_A09_M4_COMPACT_SETUP=1","-DNEPTUN_A09_M4_SETUP_ONCE=1","-DNEPTUN_A09_HARMONY=1","-DNEPTUN_A09_HARMONY_FULL=1",
                     "-DNEPTUN_A09_LOG_PAIR=1","-DNEPTUN_A09_SPECTRAL_Q31=1",
                     "-DNEPTUN_A09_NATIVE_ENV_SQRT=1",
-                    "-DNEPTUN_A09_HOLD_COMPACT=1","-DNEPTUN_A09_HOLD_RATIO=1","-DNEPTUN_A09_HOLD_EXACT=1"}
+                    "-DNEPTUN_A09_HOLD_COMPACT=1","-DNEPTUN_A09_HOLD_RATIO=1","-DNEPTUN_A09_HOLD_EXACT=1",
+                    "-DNEPTUN_A09_COMMON_ENERGY=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -392,8 +393,16 @@ hold_compact=harmony+"_hold_compact"
 hold_ratio=harmony+"_hold_ratio"
 for name,define in ((hold_compact,"COMPACT"),(hold_ratio,"RATIO"),(harmony+"_hold_exact","EXACT")):
     variants.append((name,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_HOLD_"+define+"=1",)))
+# Functional ACT-only energy candidate; do not select it for the
+# separate RF-CAL image. Historical exact trials remain available.
+energy=harmony+"_common_energy"
+energy_hold=energy+"_hold"
+variants.append((energy,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_COMMON_ENERGY=1",)))
+variants.append((energy_hold,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_COMMON_ENERGY=1","-DNEPTUN_A09_HOLD_COMPACT=1")))
+if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal":
+    variants=[v for v in variants if v[0] not in (energy,energy_hold)]
 if os.environ.get("NEPTUN_A09_FOCUSED")=="1":
-    names=("baseline",harmony,hold_compact,hold_ratio)
+    names=("baseline",harmony) if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else ("baseline",harmony,energy,energy_hold)
     variants=[v for v in variants if v[0] in names]
     assert tuple(v[0] for v in variants)==names
 rows=[];best=None;baseline=None
