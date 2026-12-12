@@ -123,7 +123,8 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-fno-ipa-cp","-fno-ipa-sra","-falign-functions=2",
                     "-DNEPTUN_A09_M4_COMPACT_SETUP=1","-DNEPTUN_A09_M4_SETUP_ONCE=1","-DNEPTUN_A09_HARMONY=1","-DNEPTUN_A09_HARMONY_FULL=1",
                     "-DNEPTUN_A09_LOG_PAIR=1","-DNEPTUN_A09_SPECTRAL_Q31=1",
-                    "-DNEPTUN_A09_NATIVE_ENV_SQRT=1"}
+                    "-DNEPTUN_A09_NATIVE_ENV_SQRT=1",
+                    "-DNEPTUN_A09_HOLD_COMPACT=1","-DNEPTUN_A09_HOLD_RATIO=1","-DNEPTUN_A09_HOLD_EXACT=1"}
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -384,8 +385,15 @@ variants.append((q31,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_
 # native attribution on the qualified HARMONY route and the IQ hot loop.
 env_sqrt=harmony+"_env_sqrt"
 variants.append((env_sqrt,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_NATIVE_ENV_SQRT=1",)))
+# #677: HARMONY/env_sqrt both 28084 B and two VSQRT with no
+# sqrtf call edges. Keep the trial in the historical inventory; focus
+# on recovery of the +72 B HOLD overhead without changing the reserve.
+hold_compact=harmony+"_hold_compact"
+hold_ratio=harmony+"_hold_ratio"
+for name,define in ((hold_compact,"COMPACT"),(hold_ratio,"RATIO"),(harmony+"_hold_exact","EXACT")):
+    variants.append((name,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_HOLD_"+define+"=1",)))
 if os.environ.get("NEPTUN_A09_FOCUSED")=="1":
-    names=("baseline",harmony,env_sqrt)
+    names=("baseline",harmony,hold_compact,hold_ratio)
     variants=[v for v in variants if v[0] in names]
     assert tuple(v[0] for v in variants)==names
 rows=[];best=None;baseline=None

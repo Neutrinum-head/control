@@ -134,16 +134,32 @@ NEPTUN_MATH_SHARED inline double log10(double x){return compact_math::log(x)*0.4
 // Identical release law for observation peak and wall-clock pulse peak.
 // Keep multiplication and subtraction order; do not change to an FMA.
 NEPTUN_MATH_SHARED inline double decay_toward(double target,double held,double elapsed,double release){
+#if defined(NEPTUN_A09_HOLD_COMPACT)
+    // Valid positive finite release, signed zero elapsed: factor is 1.
+    // Reuse the existing classifier and one final rounded addition.
+    // Invalid release and nonzero elapsed retain the original arithmetic.
+    double delta=held-target;
+    if((bits(elapsed)<<1)!=0||!settings_validation::positive(release))
+        delta*=compact_math::exp(-elapsed/release);
+    return target+delta;
+#elif defined(NEPTUN_A09_HOLD_RATIO)
+    // Smaller candidate: skip the division, retain shared exp zero
+    // fast path and original multiply/add. No new persistent state.
+    const double x=(bits(elapsed)<<1)==0&&settings_validation::positive(release)?
+        0.0:-elapsed/release;
+    return target+(held-target)*compact_math::exp(x);
+#elif defined(NEPTUN_A09_HOLD_EXACT)
+    // Historical #677 trial: exact, but +72 B linked M4.
     const double delta=held-target;
-    // Valid finite positive release and either signed zero elapsed:
-    // exp(-elapsed/release) == 1 exactly. Keep the original rounded
-    // subtraction and addition (returning held is not bit-exact).
-    // Invalid release retains the original exceptional arithmetic.
     if((bits(elapsed)<<1)==0){
         const uint64_t u=bits(release);
         if(u&&u<0x7ff0000000000000ULL)return target+delta;
     }
     return target+delta*compact_math::exp(-elapsed/release);
+#else
+    // #671 reference. Keep available for resource and rollback admission.
+    return target+(held-target)*compact_math::exp(-elapsed/release);
+#endif
 }
 #if defined(NEPTUN_A09_NATIVE_ENV_SQRT)
 // Validated nonnegative finite binary32 only. Same instruction already used
