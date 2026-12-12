@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """NEPTUN-AMB-01 / F6-only PRALINE budget. Virtual != physical."""
 import hashlib,json,pathlib,re,sys
-VIRTUAL=41*1024
+# CI73 MAP: M0=42172; actual M4 ELF load extent=20188.
+# Rebalance only the synthetic window, still strictly below its 64 KiB stride.
+# At 42 KiB and that M4 size the combined reserve is 2336 B (minimum 2048).
+VIRTUAL=42*1024
 PHYSICAL=64*1024
 RESERVE=2*1024
 CHECKSUM=4
@@ -24,19 +27,21 @@ def evaluate(m0,m4):
 def test():
     positive=[(41300,21780,2452),(41704,21780,2048),
               (VIRTUAL,PHYSICAL-VIRTUAL-CHECKSUM-RESERVE,RESERVE),
-              (84,8,PHYSICAL-84-8-CHECKSUM)]
+              (84,8,PHYSICAL-84-8-CHECKSUM),
+              (42172,20188,3172),(VIRTUAL,20188,2336)]
     for m0,m4,free in positive:
         r=evaluate(m0,m4)
         require(r["combined_reserve"]==free and m0<=r["allowed_m0"],"positive fixture")
     negative=[(41708,21780,"adaptive reserve"),(VIRTUAL+4,8,"virtual M0 window"),
               (VIRTUAL,PHYSICAL,"physical combined overflow"),(41301,21780,"image alignment"),
+              (VIRTUAL+4,20188,"virtual M0 window"),(VIRTUAL,20480,"adaptive reserve"),
               (41300,21781,"image alignment"),(80,21780,"invalid image lengths"),
               (41300,0,"invalid image lengths"),(41300,-4,"invalid image lengths")]
     for m0,m4,why in negative:
         try: evaluate(m0,m4)
         except ValueError as exc: require(str(exc)==why,"wrong rejection: "+str(exc))
         else: raise ValueError("accepted invalid budget")
-    print("NEPTUN-AMB-01 BUDGET PASS: 4 positive / 8 negative")
+    print("NEPTUN-AMB-01 BUDGET PASS: 6 positive / 10 negative")
 def linked(map_path,image_path,report_path):
     p=pathlib.Path(map_path);q=pathlib.Path(image_path)
     matches=re.findall(r"^\.external_app_neptun_ui_lab\s*\n\s+(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)",p.read_text(),re.M)
