@@ -131,7 +131,12 @@ struct FiniteLevels {double raw,envelope;};
 inline FiniteLevels finite_levels(const fm::Block& b,double q8){
     return {double(b.sum_power)/q16_denominator(q8),double(b.sum_envelope)/q8};
 }
-class State {
+// Production finite DMA never carries DisplayPeak continuity across a
+// capture gap. Use the accepted activity scalar itself instead of writing
+// a second Peak/remaining/generation record. PulseMemory remains the
+// independent wall-clock history. The general State stays the oracle.
+template<bool NativeFiniteOnly=false>
+class StateBase {
 public:
     bool configure(const Settings& s,neptun_core::Hz lo,neptun_core::Hz hi) {
         if(!settings_validation::compact(s,lo,hi))return false;
@@ -224,6 +229,7 @@ public:
 private:
     template<bool MayBeContinuous,bool Adaptive=false,bool Fast=false,bool Energy=false,class M,class Adjust=UnadjustedActivity>
     Publish accept_impl(const M& m,Adjust adjust={}) {
+        static_assert(!NativeFiniteOnly||!MayBeContinuous,"native finite owner cannot claim continuity");
         constexpr bool fractional=std::is_same<M,FractionalMeasurement>::value;
         const auto t=ticket();
         if(!t.epoch||m.ticket.epoch!=t.epoch||m.ticket.id!=t.id||
@@ -315,7 +321,12 @@ private:
             if(settings_.mode==Mode::Guard&&learning_)reference_.learn(o);
         }else{
             usable_observation=pol::usable(o)&&!o.rail_hit;
-            peak_.update_finite_prechecked(o,settings_.peak,usable_observation);
+            if constexpr(NativeFiniteOnly){
+                // The previous finite DisplayPeak value is exactly this
+                // accepted amplitude (or +0 when unusable). The Observation
+                // above retains the original value for all policy consumers.
+                if(!usable_observation)act_=0.0;
+            }else peak_.update_finite_prechecked(o,settings_.peak,usable_observation);
             if(settings_.mode==Mode::Auto){
                 const bool changed=background_.update_configured(o,settings_.background,usable_observation);
 #if defined(NEPTUN_A09_FAST_INDICATION)
@@ -362,7 +373,7 @@ private:
                     next.avg=compact_math::dbfs(avg_);
             }else next.avg=compact_math::dbfs(avg_);
         }
-        const double amplitude=peak_.value().value;
+        const double amplitude=accepted_activity_amplitude();
 #if defined(NEPTUN_A09_COMMON_ENERGY)
         if constexpr(Energy)next.act=adjust(envelope,amplitude,visual_power,visual_energy);
         else
@@ -444,7 +455,10 @@ public:
     double accepted_envelope() const{return previous_envelope_;}
     // Same linear amplitude used to construct last_.act. Only valid with
     // a fresh snapshot of this serialized transaction.
-    double accepted_activity_amplitude() const{return peak_.value().value;}
+    double accepted_activity_amplitude() const{
+        if constexpr(NativeFiniteOnly)return act_;
+        else return peak_.value().value;
+    }
     const Snapshot* fresh_snapshot(uint64_t now_us) const {
         if(!configured_||!running_||!enabled_||!sequence_||
            now_us<end_us_||now_us-end_us_>settings_.max_age_us||
@@ -475,7 +489,9 @@ private:
         s.background_ready=background_.power()>0;s.guard_frozen=reference_.frozen();return s;
     }
     void invalidate(Quality q) {
-        avg_=0;act_=0;previous_envelope_=0;peak_.missing();reference_.missing();
+        avg_=0;act_=0;previous_envelope_=0;
+        if constexpr(!NativeFiniteOnly)peak_.missing();
+        reference_.missing();
         last_=unavailable(q);
     }
     void clear_observation(){sequence_=0;end_us_=0;invalidate(Quality::Waiting);}
@@ -493,8 +509,12 @@ private:
     Level background_level_{};
 #endif
     pol::FrozenReference reference_{};
-    pol::DisplayPeak peak_{};
+    struct NoContinuousPeak {};
+    std::conditional_t<NativeFiniteOnly,NoContinuousPeak,pol::DisplayPeak> peak_{};
     Snapshot last_{};
 };
+using State=StateBase<false>;
+using NativeState=StateBase<true>;
+static_assert(sizeof(NativeState)<sizeof(State),"finite owner removes duplicate peak storage");
 
 }

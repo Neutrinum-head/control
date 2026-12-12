@@ -104,8 +104,9 @@ inline double get_double(const uint8_t* p){
 __attribute__((noipa))
 #endif
 inline bool encode_bytes(uint8_t* p,const Identity& id,const c::Settings& s,
-                   neptun_core::Hz lo,neptun_core::Hz hi,bool force_tone_metrics=false){
-    if(!valid(id)||!settings_validation::valid(s,lo,hi))return false;
+                   neptun_core::Hz lo,neptun_core::Hz hi,bool force_tone_metrics=false,
+                   bool suppress_tone_metrics=false){
+    if((force_tone_metrics&&suppress_tone_metrics)||!valid(id)||!settings_validation::valid(s,lo,hi))return false;
 #if !defined(NEPTUN_INDICATOR_WIRE_V1)
     if(id.response_id&&s.mode!=c::Mode::Manual)return false;
 #endif
@@ -123,9 +124,10 @@ inline bool encode_bytes(uint8_t* p,const Identity& id,const c::Settings& s,
         put_double(p+64+8*i,v);
     }
 #endif
-    // Native setup may request the same tone metrics independently of
-    // physical output. SD serialization always keeps the user's flag.
-    p[60]=uint8_t(s.mode);p[61]=uint8_t(s.audio||force_tone_metrics);
+    // Native setup requests or suppresses existing tone metrics without
+    // changing the stored preference or any wire offsets. Preview/CAL
+    // never emit sound. Live sessions retain instant SND/MUT switching.
+    p[60]=uint8_t(s.mode);p[61]=uint8_t(!suppress_tone_metrics&&(s.audio||force_tone_metrics));
     private_codec::put32(p+232,s.avg_scale.segments);private_codec::put32(p+236,s.act_scale.segments);
     p[240]=id.audio_clock?1:0;p[241]=id.rf.rate;p[242]=id.rf.dc;p[243]=id.rf.average;
 #if !defined(NEPTUN_INDICATOR_WIRE_V1)

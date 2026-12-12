@@ -34,7 +34,7 @@ using NoiseScratch=sr::CompactScratch;
 // Channel-owned coefficients survive round-robin retuning. Filter delay
 // elements are still cleared on every finite block (no continuity claim).
 struct Channel {
-    neptun_indicator::target_state::State state;
+    neptun_indicator::target_state::NativeState state;
     bp::Config rf;
 #if !defined(NEPTUN_INDICATOR_WIRE_V1)
     uint32_t measured_usable_hz{};

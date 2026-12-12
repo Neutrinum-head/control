@@ -402,7 +402,10 @@ variants.append((energy_hold,base_harmony[1],base_harmony[2],base_harmony[3]+("-
 if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal":
     variants=[v for v in variants if v[0] not in (energy,energy_hold)]
 if os.environ.get("NEPTUN_A09_FOCUSED")=="1":
-    names=("baseline",harmony) if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else ("baseline",harmony,energy,energy_hold)
+    # #685 measured +1800/+1848 B for the prepared FP32 variants.
+    # Stop repeating failed resource candidates; keep their source/oracles
+    # and nonfocused inventory. Qualify the actual finite owner directly.
+    names=("baseline",harmony)
     variants=[v for v in variants if v[0] in names]
     assert tuple(v[0] for v in variants)==names
 rows=[];best=None;baseline=None

@@ -49,14 +49,14 @@ static bool native_transport_idle(){
 // True acknowledges SDK transport completion, not a valid measurement.
 // The owner must subsequently collect with independently qualified timing.
 bool setup_controlled(controller_audio::Controller& controller,
-    const profile_setup::Identity& id,const channel::Settings& settings,bool image_owned){
+    const profile_setup::Identity& id,const channel::Settings& settings,bool image_owned,bool tone_metrics){
     if(!image_owned||!controller.editable()||controller.epoch()==UINT64_MAX||
        id.epoch!=controller.epoch()+1||!native_transport_idle())return false;
     profile_setup::Window window(shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data));
     uint8_t record[profile_setup::bytes];
-    // Same packet as encoding a full Settings copy with audio=true.
-    // Only the native setup consumer opts in; the persisted flag is untouched.
-    if(!profile_setup::encode_bytes(record,id,settings,0,7000000000LL,true)||
+    // Live owner forces metrics for immediate mute/unmute; silent preview
+    // and RF-CAL suppress them. Existing NC audio byte and checksum only.
+    if(!profile_setup::encode_bytes(record,id,settings,0,7000000000LL,tone_metrics,!tone_metrics)||
        !window.publish(record,0))return false;
     baseband::spectrum_streaming_stop();
     if(!native_transport_idle()||!window.snapshot(record,profile_setup::acknowledged)||

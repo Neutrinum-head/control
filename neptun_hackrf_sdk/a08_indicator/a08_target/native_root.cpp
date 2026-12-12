@@ -309,14 +309,14 @@ private:
         if(!image_idle()||!prepare_audio()){fail_live();return;}
         for(size_t j=0;j<count;++j){
             const auto& e=rx_entry(j);
-            // Native setup encodes tone metrics without copying Settings.
-            // Only M0 enables the physically acknowledged audio command.
+            // Live setup retains metrics for immediate SND/MUT toggles.
+            // Preview and CAL are silent; no unused LOG/EXP tone work.
             ps::Identity id{controller_.epoch()+1,uint32_t(j),uint32_t(count),true,e.rf};
 #if defined(NEPTUN_RF_CAL_ROLE)
             if(calibration_){id.usable_hz=calibration_->point().usable;
                 id.response_id=calibration_->point().context.response_id;}
 #endif
-            if(!ni::setup_controlled(controller_,id,e.settings,session_.owned)){
+            if(!ni::setup_controlled(controller_,id,e.settings,session_.owned,!preview_)){
                 fail_live();return;
             }
         }

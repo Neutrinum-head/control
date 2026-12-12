@@ -124,6 +124,22 @@ int main(){
     assert(!cfg::encode_bytes(metrics,id,silent,0,7000000000LL,true));
     assert(!silent.audio);
     std::puts("A09_NATIVE_TONE_OVERRIDE_BYTE_EXACT_PASS");
+    // Same validated wire dialect, only the existing audio field changes
+    // for silent owners. Never change the stored profile or invalid inputs.
+    for(bool preference:{false,true}){
+        auto configured=s;configured.audio=preference;
+        auto expected=configured;expected.audio=false;
+        uint8_t suppressed[cfg::bytes],oracle[cfg::bytes];
+        assert(cfg::encode(oracle,id,expected,0,7000000000LL));
+        assert(cfg::encode_bytes(suppressed,id,configured,0,7000000000LL,false,true));
+        assert(!std::memcmp(suppressed,oracle,sizeof oracle)&&configured.audio==preference);
+        channel::Settings decoded_silent{};
+        assert(cfg::decode(suppressed,id,decoded_silent,0,7000000000LL)&&!decoded_silent.audio);
+        assert(!cfg::encode_bytes(suppressed,id,configured,0,7000000000LL,true,true));
+        configured.response.avg.attack=0;
+        assert(!cfg::encode_bytes(suppressed,id,configured,0,7000000000LL,false,true));
+    }
+    std::puts("A09_SILENT_OWNER_TONE_SETUP_HOST_PASS");
     std::puts("A08_WIRE_FIELD_ORDER_PASS");
     channel::Settings decoded{};
     // The staging value itself is intentionally invalid. Every wire

@@ -152,6 +152,7 @@ int main(){
     // payloads and pulse history, across all modes and failure/recovery.
     {
         namespace fm=fractional_moments;
+        auto replay=[&](auto make_state){
         unsigned checks=0;
         for(bool audio:{true,false})
         for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
@@ -160,7 +161,8 @@ int main(){
             neptun_ipc::SharedWindow ow(old_bytes,sizeof old_bytes),nw(new_bytes,sizeof new_bytes);
             neptun_ipc::IndicatorClient oc(ow),nc(nw);
             neptun_ipc::IndicatorProducer op(ow),np(nw);
-            target_state::State old_state,new_state;
+            target_state::State old_state;
+            auto new_state=make_state();
             assert(old_state.configure(config,0,7000000000LL)&&new_state.configure(config,0,7000000000LL));
             assert(old_state.set_running(true)&&new_state.set_running(true));
             if(mode==channel::Mode::Guard)assert(old_state.begin_reference()&&new_state.begin_reference());
@@ -201,6 +203,13 @@ int main(){
                 if(xs==neptun_ipc::Status::Complete){
                     uint8_t xb[68],yb[68];
                     assert(neptun_ipc::pack_result(xb,x)&&neptun_ipc::pack_result(yb,y));
+                    // Same accepted envelope in both finite owners.
+                    assert(compact_math::bits(old_state.accepted_envelope())==
+                           compact_math::bits(new_state.accepted_envelope()));
+#if !defined(NEPTUN_A09_FAST_INDICATION) && !defined(NEPTUN_A09_COMMON_ENERGY) && !defined(NEPTUN_A09_LINEAR_ACT_FP32)
+                    assert(compact_math::bits(old_state.accepted_activity_amplitude())==
+                           compact_math::bits(new_state.accepted_activity_amplitude()));
+#endif
 #if defined(NEPTUN_A09_FAST_INDICATION)
                     // The exact old route above is independent. Only the
                     // approved display quantities have a numeric tolerance.
@@ -257,6 +266,15 @@ int main(){
 #else
         std::printf("A09_COMBINED_ACT_WIRE_HOST_PASS cases=%u\n",checks);
 #endif
+        return checks;
+        };
+        // Retain the prior replay, then independently exercise the exact
+        // concrete class instantiated by native_processor.cpp.
+        const unsigned reference=replay([](){return target_state::State{};});
+        const unsigned native=replay([](){return target_state::NativeState{};});
+        assert(reference==native&&native==6u*2048u);
+        std::printf("A09_NATIVE_FINITE_STATE_HOST_PASS cases=%u state=%zu native=%zu\n",
+                    native,sizeof(target_state::State),sizeof(target_state::NativeState));
     }
 #if defined(NEPTUN_A09_LINEAR_ACT)
     {
