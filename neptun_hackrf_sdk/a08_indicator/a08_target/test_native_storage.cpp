@@ -519,6 +519,19 @@ int main(int argc,char** argv){
         assert(receiver.project(actual,9,1,0,true,32)==adaptive_noise::unavailable);
         // Session owns a stable snapshot, no SD traffic in projection.
         for(unsigned k=0;k<4096;++k)assert(project(actual)==100);
+        // Independent former hot-path oracle: complete old matches()
+        // and excess() for every int16 input, including all sentinels.
+        const ro::Observation observed{calibrated.context,9,1,0,true};
+        unsigned exact_cases=0;
+        for(int total=-32768;total<=32767;++total){
+            int16_t expected=adaptive_noise::unavailable;
+            if(ro::matches(calibrated,observed))
+                adaptive_noise::excess({adaptive_noise::Status::Ready,calibrated.density_db10},
+                    int16_t(total),observed.context.enbw_db10,expected);
+            assert(receiver.project(actual,9,1,0,true,int16_t(total))==expected);
+            ++exact_cases;
+        }
+        std::printf("A09_RECEIVER_CAL_PRECHECKED_HOST_PASS levels=%u\n",exact_cases);
         assert(files[46]==original&&files[44]==prior_cal&&!exists[45]);
         auto mutated=original;
         // Change response identity and repair all checksums: a valid but

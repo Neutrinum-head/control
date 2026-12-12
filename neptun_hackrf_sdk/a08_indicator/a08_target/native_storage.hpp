@@ -632,7 +632,6 @@ public:
     bool ready()const{return revision_!=0;}
     int16_t project(const Actual& a,uint64_t epoch,uint64_t sequence,
                     uint16_t rails,bool fresh,int16_t total)const{
-        namespace ro=rf_observation;
         namespace an=adaptive_noise;
         if(!ready()||!fresh||!epoch||!sequence||rails)return an::unavailable;
         unsigned found=plan_.count;
@@ -648,12 +647,16 @@ public:
         }
         if(found==plan_.count)return an::unavailable;
         const auto& ref=entries_[found];
-        const ro::Observation o{plan_.points[found].context,epoch,sequence,rails,fresh};
-        if(!ro::matches(ref,o))return an::unavailable;
+        // load() admits only complete, terminated, density-valid records
+        // through Store::load_calibration and exact ordered context match.
+        // Neither array can change until reset/load; the actual geometry
+        // and observation identity were checked above. Reuse this proof
+        // instead of constructing and validating the same Context again.
+        // excess() still independently validates the level and operands.
         int16_t excess=an::unavailable;
         // Receiver-noise excess only. Never assert environmental noise
         // eligibility, SNR, calibrated gain transfer or absolute dBm.
-        return an::excess({an::Status::Ready,ref.density_db10},total,o.context.enbw_db10,excess)?
+        return an::excess({an::Status::Ready,ref.density_db10},total,ref.context.enbw_db10,excess)?
             excess:an::unavailable;
     }
 private:

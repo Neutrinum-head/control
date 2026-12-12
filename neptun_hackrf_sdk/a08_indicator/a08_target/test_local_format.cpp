@@ -230,7 +230,10 @@ int main(){
                 unsigned n=6*page+i;bool edit=false;
                 if(settings&&page==0){n=i;edit=true;}
                 else if(settings&&page==1){n=i?41+i:10;edit=i<4;}
-                else if(page==8)n=i==4?127:6+i;
+                // A09 consumes the previously blank DSP DIAG row 4.
+                // The new field must be read-only, every other route
+                // and all page transitions keep their independent oracle.
+                else if(page==8)n=i==4?31:6+i;
                 else if(page==9)n=57+i;
                 else if(page==7){n=47+i;edit=true;}
                 else if(page==6){n=36+i;edit=i!=0;}
@@ -238,12 +241,22 @@ int main(){
                 else if(page==2)edit=true;
                 else if(page==5)n=i?127:30;
                 const auto code=mr::route(settings,page,i);
-                if(mr::field(code)!=n||mr::editable(code)!=edit)return EXIT_FAILURE;
+                if(mr::field(code)!=n||mr::editable(code)!=edit){
+                    std::fprintf(stderr,"MENU_ROUTE_MISMATCH settings=%u page=%u row=%u expected=%u/%u actual=%u/%u\n",
+                        unsigned(settings),page,i,n,unsigned(edit),mr::field(code),unsigned(mr::editable(code)));
+                    return EXIT_FAILURE;
+                }
             }
         }
     }
     if(mr::route(false,10,0)!=mr::blank||mr::route(true,0,6)!=mr::blank)return EXIT_FAILURE;
     std::puts("A08_MENU_ROUTE_HOST_PASS rows=66 page_transitions=11 channel_nav=11");
+    const auto excess_route=mr::describe(true,8,4);
+    if(mr::field(excess_route.code)!=31||mr::editable(excess_route.code)||
+       excess_route.kind!=mr::Kind::Info||mr::dirty_rows(excess_route,4)!=16||
+       mr::available(false,excess_route,4,0,0)||
+       !mr::available(false,excess_route,4,0,1))return EXIT_FAILURE;
+    std::puts("A09_RX_EXCESS_MENU_READ_ONLY_HOST_PASS");
     namespace cr=neptun_indicator::channel_readout;
     namespace sc=neptun_indicator::screen;
     namespace pv=neptun_indicator::presentation;
