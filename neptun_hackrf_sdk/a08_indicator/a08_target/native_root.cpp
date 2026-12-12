@@ -110,6 +110,7 @@ private:
     neptun_indicator::native_storage::Store storage_{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
     neptun_indicator::native_storage::General general_{};
+    ns::ReceiverCalibration receiver_calibration_{};
     bool dirty_{},general_dirty_{};
 #endif
     // Internal state only; preserve initialization order and exact types.
@@ -300,8 +301,18 @@ private:
         }
         if(!any){status("ENABLE CHANNEL",false);return;}
         if(watchdog_thread_){status("WATCHDOG BUSY",false);return;}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        // Missing/stale calibration must not block absolute MANUAL RX.
+        // Load a read-only snapshot before starting any RX/DMA owner.
+        receiver_calibration_.load();
+#endif
         watchdog_thread_=chThdCreateStatic(watchdog_wa_,sizeof watchdog_wa_,NORMALPRIO-1,watchdog_main,nullptr);
-        if(!watchdog_thread_){status("WATCHDOG FAILED",false);return;}
+        if(!watchdog_thread_){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            receiver_calibration_.reset();
+#endif
+            status("WATCHDOG FAILED",false);return;
+        }
         auto& rx=portapack::receiver_model;
         rfctl::save(rx,session_.saved_rf);
         baseband::run_image(portapack::spi_flash::image_tag_t{'N','I','N','1'});
@@ -365,6 +376,7 @@ private:
         stop_watchdog();
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(!preview_)save_profile();
+        receiver_calibration_.reset();
 #endif
         reset_channels(Reset::Stop);
         if(preview_){
@@ -512,6 +524,18 @@ private:
         state.rails=fresh?0:measured_rails;
         if(state.rails)state.record.end_us=timing_.capture_begin;
         state.band=fresh?state.record.row.absolute:neptun_indicator::presentation::unavailable;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        // Both RF readbacks and retired identity/coverage were checked
+        // above. Keep this diagnostic separate from AUTO/GUARD and dBFS.
+        const auto gain=applied_gain(j);
+        state.receiver_excess=receiver_calibration_.project(
+            {slice.start,slice.stop,capture.center,rate,
+             portapack::receiver_model.baseband_bandwidth(),
+             gain.lna,gain.vga,uint8_t(e.amp),e.rf.dc},
+            id.epoch,id.transaction,state.rails,
+            fresh&&rd::full_coverage(state.diag.coverage)&&state.diag.rate==rate,
+            state.band);
+#endif
         if(!image_idle()){fail_live();return false;}
         const auto& row=state.record.row;
         if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
@@ -589,6 +613,9 @@ private:
     __attribute__((noipa)) void clear_channel(size_t j){
         auto& state=rx_state(j);state.diag.rate=0;
         clear_reading(j,true);state.band=neptun_indicator::presentation::unavailable;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        state.receiver_excess=neptun_indicator::adaptive_noise::unavailable;
+#endif
     }
     // Keep last stopped diagnostics, clear all observations for a new
     // session, and reset gain policy only when the active profile changes.

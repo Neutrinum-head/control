@@ -589,11 +589,77 @@ private:
 // and must match the exact context and physical response identity.
 class SharedCalibrationReader {
 public:
+    bool load_plan(rfcal::Plan& plan){return storage_.load_response_plan(plan);}
     bool load(rfcal::Table& active,rfcal::Table& scratch){
         return storage_.load_calibration(active,scratch);
     }
 private:
     Store storage_{true};
+};
+
+// Read-only measured reference consumer. A snapshot is loaded with the
+// RX owner idle, retained unchanged for that session and discarded on
+// retirement. No SD access or allocation in project(). The plan is
+// externally measured evidence, not generated from nominal bandwidth.
+class ReceiverCalibration {
+public:
+    struct Actual {
+        uint64_t start{},stop{},center{};
+        uint32_t rate{},rf_bandwidth{};
+        uint8_t lna{},vga{},amp{},dc{};
+    };
+    void reset(){plan_={};entries_.reset();revision_=0;}
+    bool load(){
+        reset();
+        auto reader=cal_heap::object<SharedCalibrationReader>();
+        if(!reader||!reader->load_plan(plan_)){reset();return false;}
+        const auto count=plan_.count;
+        entries_=cal_heap::array<rf_observation::Calibration>(count);
+        auto scratch=cal_heap::array<rf_observation::Calibration>(count);
+        rfcal::Table active{entries_.get(),0,count,0},temp{scratch.get(),0,count,0};
+        if(!entries_||!scratch||!reader->load(active,temp)||active.count!=count){
+            reset();return false;
+        }
+        // Require the complete ordered measured context set. The guided
+        // CAL producer writes the same plan order; stale/different plans
+        // must not silently become eligible just because a subset agrees.
+        for(unsigned i=0;i<count;++i)
+            if(!rf_observation::same(plan_.points[i].context,entries_[i].context)){
+                reset();return false;
+            }
+        revision_=active.revision;return true;
+    }
+    bool ready()const{return revision_!=0;}
+    int16_t project(const Actual& a,uint64_t epoch,uint64_t sequence,
+                    uint16_t rails,bool fresh,int16_t total)const{
+        namespace ro=rf_observation;
+        namespace an=adaptive_noise;
+        if(!ready()||!fresh||!epoch||!sequence||rails)return an::unavailable;
+        unsigned found=plan_.count;
+        for(unsigned i=0;i<plan_.count;++i){
+            const auto& p=plan_.points[i];const auto& k=p.context;
+            if(a.start!=p.start||a.stop!=p.start+k.width||a.center!=k.center||
+               a.rate!=k.rate||a.rf_bandwidth!=p.rf_bandwidth||
+               a.lna!=k.lna||a.vga!=k.vga||a.amp!=k.amp||a.dc!=k.dc)continue;
+            // More than one measured response for the same applied
+            // geometry is ambiguous (e.g. different ENBW/response IDs).
+            if(found!=plan_.count)return an::unavailable;
+            found=i;
+        }
+        if(found==plan_.count)return an::unavailable;
+        const auto& ref=entries_[found];
+        const ro::Observation o{plan_.points[found].context,epoch,sequence,rails,fresh};
+        if(!ro::matches(ref,o))return an::unavailable;
+        int16_t excess=an::unavailable;
+        // Receiver-noise excess only. Never assert environmental noise
+        // eligibility, SNR, calibrated gain transfer or absolute dBm.
+        return an::excess({an::Status::Ready,ref.density_db10},total,o.context.enbw_db10,excess)?
+            excess:an::unavailable;
+    }
+private:
+    rfcal::Plan plan_{};
+    cal_heap::Array<rf_observation::Calibration> entries_{};
+    uint32_t revision_{};
 };
 
 // Shared calibration transaction coordinator. Only the serialized

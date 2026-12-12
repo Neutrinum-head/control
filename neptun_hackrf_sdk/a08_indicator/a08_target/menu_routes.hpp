@@ -19,7 +19,7 @@ static constexpr uint8_t rows[11][6]={
     {30,blank,blank,blank,blank,blank},             // GLOBAL CAL status
     {36,edit(37),edit(38),edit(39),edit(40),edit(41)}, // CHANNEL
     {edit(47),edit(48),edit(49),edit(50),edit(51),edit(52)}, // PROFILE
-    {6,7,8,9,blank,11},                              // DSP DIAG
+    {6,7,8,9,31,11},                                 // DSP DIAG: stopped receiver excess
     {57,58,59,60,61,62},                             // RX TIMING
     {edit(0),edit(1),edit(2),edit(3),edit(10),blank}   // PROFILE RF
 };

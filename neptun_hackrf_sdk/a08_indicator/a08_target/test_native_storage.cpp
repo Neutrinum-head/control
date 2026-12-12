@@ -485,6 +485,56 @@ int main(int argc,char** argv){
         close_fail=true;assert(!store.load_response_plan(plan)&&plan.points.get()==prior);
         close_fail=false;assert(files[46]==original&&!exists[44]&&!exists[45]);
         std::printf("A09_MEASURED_RF_PLAN_HOST_PASS bit_faults=%u\n",checks);
+        // Use the real read-only session owner and actual production
+        // Store/NRP1/NRC1 decoder, not a stubbed reference lookup.
+        // All files/measurements here are synthetic HOST fixtures.
+        ns::ReceiverCalibration receiver;
+        assert(!receiver.load()&&!receiver.ready());
+        reset();files[46]=original;exists[46]=true;
+        ns::Store writer(true);
+        auto calibrated=c;calibrated.density_db10=-1100;
+        ro::Calibration active_value{},scratch_value{};
+        rc::Table active{&active_value,0,1,0},scratch{&scratch_value,0,1,0};
+        assert(!writer.load_calibration(active,scratch));
+        assert(writer.save_calibration({&calibrated,1,1,1},scratch));
+        const auto prior_cal=files[44];
+        assert(receiver.load()&&receiver.ready());
+        const ns::ReceiverCalibration::Actual actual{99500000,100500000,100000000,
+                                                    20000000,12000000,16,16,0,0};
+        auto project=[&](const ns::ReceiverCalibration::Actual& a){
+            return receiver.project(a,9,1,0,true,-400);
+        };
+        assert(project(actual)==100); // -40 - (-110) - 60 = 10 dB
+        auto wrong=actual;
+        unsigned rejected=0;
+        auto reject=[&](){assert(project(wrong)==adaptive_noise::unavailable);wrong=actual;++rejected;};
+        ++wrong.start;reject();++wrong.stop;reject();++wrong.center;reject();
+        wrong.rate=10000000;reject();wrong.rf_bandwidth=10000000;reject();
+        wrong.lna=24;reject();wrong.vga=18;reject();wrong.amp=1;reject();wrong.dc=1;reject();
+        assert(receiver.project(actual,0,1,0,true,-400)==adaptive_noise::unavailable);
+        assert(receiver.project(actual,9,0,0,true,-400)==adaptive_noise::unavailable);
+        assert(receiver.project(actual,9,1,1,true,-400)==adaptive_noise::unavailable);
+        assert(receiver.project(actual,9,1,0,false,-400)==adaptive_noise::unavailable);
+        assert(receiver.project(actual,9,1,0,true,-32768)==adaptive_noise::unavailable);
+        assert(receiver.project(actual,9,1,0,true,32)==adaptive_noise::unavailable);
+        // Session owns a stable snapshot, no SD traffic in projection.
+        for(unsigned k=0;k<4096;++k)assert(project(actual)==100);
+        assert(files[46]==original&&files[44]==prior_cal&&!exists[45]);
+        auto mutated=original;
+        // Change response identity and repair all checksums: a valid but
+        // different measured plan must not match the old NRC1 table.
+        private_codec::put32(mutated.data()+24+16,2);
+        const auto sum=private_codec::checksum(mutated.data()+24,44);
+        private_codec::put32(mutated.data()+24+44,sum);
+        private_codec::put32(mutated.data()+8,profile_storage::combine(2166136261u,sum));
+        private_codec::put32(mutated.data()+20,private_codec::checksum(mutated.data(),20));
+        files[46]=mutated;
+        assert(project(actual)==100);
+        assert(!receiver.load()&&!receiver.ready()&&project(actual)==adaptive_noise::unavailable);
+        files[46]=original;assert(receiver.load()&&project(actual)==100);
+        receiver.reset();assert(!receiver.ready()&&project(actual)==adaptive_noise::unavailable);
+        assert(files[44]==prior_cal&&files[46]==original&&!exists[45]);
+        std::printf("A09_RECEIVER_CAL_CONSUMER_HOST_PASS rejected_geometry=%u projections=4096\n",rejected);
     }
     std::puts("A08_F17_TEN_BANKS_GENERAL_RECOVERY_HOST_PASS");
     std::puts("A08_PROFILE_BANKS_HOST_PASS");

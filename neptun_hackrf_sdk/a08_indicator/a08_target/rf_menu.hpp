@@ -22,6 +22,9 @@ struct ChannelRuntime {
     neptun_indicator::visual_peak::Pair peaks{};
     uint16_t rails{};
     int16_t band{};
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    int16_t receiver_excess{neptun_indicator::adaptive_noise::unavailable};
+#endif
     uint32_t timing[6]{};
     bool timing_valid{};
     __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
@@ -261,7 +264,9 @@ private:
             b.set_text(width>bp::max_width(e.rf)?"SCAN / LAST TILE":width<bp::min_width(rf)?"MIN BW":rf.rate!=e.rf.rate?"AUTO RATE":"OK");break;
         }
         case 27:b.set_text("2048");break;
-        case 28:b.set_text("LAST / NOT LIVE");break;default:b.set_text("SDK AUTO");break;
+        case 28:b.set_text("LAST / NOT LIVE");break;
+        case 31:decimal(b,runtime_[index_].receiver_excess);break;
+        default:b.set_text("SDK AUTO");break;
         }
     }
     bool has_channel()const{return index_<editor_.draft()->count;}
@@ -433,7 +438,7 @@ private:
             const bool available=general||(overview?i<draft->count:has);
             if(full){
                 b.set_focusable(mr::editable(code)&&available);
-                if(!overview)label_widget(i).set_text(n==mr::blank?"":label(n));
+                if(!overview)label_widget(i).set_text(n==mr::blank?"":n==31?"RX EXCESS dB":label(n));
             }
             if(n==mr::blank){b.set_text("");continue;}
             if(overview){manage_row(i);continue;}
