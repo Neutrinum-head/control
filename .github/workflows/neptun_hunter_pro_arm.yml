@@ -43,6 +43,9 @@ jobs:
           unzip -q ../F9_2_CI_overlay.zip -d audit_f92
           (cd audit_f92 && sha256sum -c SHA256SUMS.txt)
           python3 ../fix_f92_reject_placement.py patch audit_f92
+          echo '166aa2717fa37730ff7150fc91520806be9b64008a95d603865e45c47f6e1ad3  audit_f92/hlog/main.cpp' | sha256sum -c
+          (cd ../hlog_fix && printf '%s\n' '827740595ece9ad5cf345dda6eb86e9812abc4a46969f1d6a70078ecee820c06  main.cpp' 'bce012cb9013fe010f2800a7279335fdbd5c587f36179abb1e571874b9d05c8b  hlog_fat_source.hpp' 'e9149d61fecfb9356c6fc402e00bd304aa76d0c574ddacb2ff3ce109118c299e  test_fat.cpp' 'b527dc7e374ce6d61a2e3bed5a0992baa3e59fcf6033a904c541074e18a7420b  mock/ff.h' | sha256sum -c)
+          cp ../hlog_fix/main.cpp ../hlog_fix/hlog_fat_source.hpp audit_f92/hlog/
           cp -a audit/baseline audit_f92/hunter/baseline
           python3 audit_f92/hunter/apply_f91_audio_target.py .
           python3 test_all.py
@@ -55,6 +58,8 @@ jobs:
             /tmp/neptun_rx_plan
             g++ -std=c++17 -O2 -Wall -Wextra -Werror "${opts[@]}" -Iaudit_f92/hlog/host_reference audit_f92/hlog/test_hlog.cpp -o /tmp/neptun_hlog_test
             /tmp/neptun_hlog_test /tmp/neptun_hlog_fixture.nhj
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_fix/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference ../hlog_fix/test_fat.cpp -o /tmp/neptun_hlog_fat_test
+            /tmp/neptun_hlog_fat_test /tmp/neptun_hlog_fixture.nhj
           done
       - name: Obtain legacy qualified common ABI evidence (migration delta)
         uses: actions/download-artifact@v4
@@ -193,6 +198,8 @@ jobs:
           readelf -sW evidence/linked/application.elf > evidence/linked/m0_symbols.txt
           (cd evidence/linked && sha256sum application.elf application.map baseband_hunter_pro.elf HP08.bin compile_commands.json > SHA256SUMS.txt)
           (cd candidate && sha256sum -c SHA256SUMS.txt)
+          mkdir -p evidence/hunter_candidate
+          cp candidate/n-HUNTER.ppma candidate/TARGET.json candidate/SHA256SUMS.txt evidence/hunter_candidate/
       - name: Prepare independent read-only HLOG M0 target
         run: |
           set -euo pipefail

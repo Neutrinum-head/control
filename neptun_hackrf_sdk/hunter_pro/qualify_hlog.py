@@ -14,7 +14,7 @@ def prepare():
     req((ROOT/'evidence/HP08_report.json').is_file() and json.loads((ROOT/'evidence/HP08_report.json').read_text())['status']=='HP08_COMBINED_STATIC_PASS','HUNTER static gate')
     req(subprocess.check_output(['git','-C',str(UP),'rev-parse','HEAD'],text=True).strip()=='5a2d755e436bfb364c1058334e7387ba322cc96a','SDK pin')
     subprocess.run(['git','-C',str(UP),'restore','--','firmware/baseband/CMakeLists.txt'],check=True)
-    for name in ('main.cpp','hlog_reader.hpp'):shutil.copy2(SRC/name,APP/name)
+    for name in ('main.cpp','hlog_reader.hpp','hlog_fat_source.hpp'):shutil.copy2(SRC/name,APP/name)
     EV.mkdir(parents=True,exist_ok=True)
     print('HLOG source prepared: no M4 target registration')
 def command(root):
@@ -42,6 +42,8 @@ def preflight():
     report={'imports':sorted(im),'missing':missing,'forbidden':forbidden}
     (EV/'imports.json').write_text(json.dumps(report,indent=2)+'\n')
     req(not missing and not forbidden,'HLOG missing or RF imports: '+str(missing+forbidden))
+    req({'f_open','f_read','f_lseek','f_close','f_opendir','f_readdir','f_closedir'}<=im,'missing native read-only transport')
+    req(not (im & {'f_write','f_unlink','f_rename','f_mkdir','f_truncate','f_sync','f_chmod','f_utime','f_expand','f_mkfs','f_fdisk'}),'HLOG write import forbidden')
     print('HLOG preflight imports PASS')
 def final():
     sys.path.insert(0,str(ROOT/'migration_sdk/p04'))
