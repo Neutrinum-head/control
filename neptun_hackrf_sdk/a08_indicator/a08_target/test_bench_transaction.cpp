@@ -352,6 +352,25 @@ int main(){
     assert(bt::pulse_decay(std::numeric_limits<double>::infinity())==0);
     std::printf("A08_PULSE_DECAY_REFERENCE_PASS abs=%.9g rel=%.9g\n",max_abs,max_rel);
     namespace cm=compact_math;
+    // Reproduce the exact #674/#675 failing operands. The source contract
+    // requires two separate IEEE binary64 roundings, not fused FMA.
+    // Explicit FMA is an independent negative control, not a tolerance.
+    {
+        const double target=0x1.4eaa82ba8f8d8p-931;
+        const double held=0x1.7b8688a2b501ap-927;
+        const double elapsed=0x1.aafcbd556084ap+0;
+        const double tau=0x1.0f1ca1231f3c6p+27;
+        const double factor=cm::exp(-elapsed/tau);
+        const double delta=held-target;
+        volatile double product=delta*factor;
+        const double separate=target+product;
+        const double fused=std::fma(delta,factor,target);
+        assert(cm::bits(factor)==0x3feffffff9b3409eULL);
+        assert(cm::bits(separate)==0x0607b86885c1bb48ULL);
+        assert(cm::bits(fused)==0x0607b86885c1bb49ULL);
+        assert(cm::bits(cm::decay_toward(target,held,elapsed,tau))==cm::bits(separate));
+        std::printf("A09_HOLD_673_ROUNDING_REGRESSION_PASS separate=%a fused=%a\n",separate,fused);
+    }
     // HOLD optimization must match the previous full expression, not
     // merely return held; include both zeros and actual release intervals.
     {

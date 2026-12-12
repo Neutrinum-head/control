@@ -24,6 +24,23 @@ jobs:
         run: |
           set -euo pipefail
           g++ --version
+          # Exact FP64 transaction oracle specifies separately rounded
+          # multiplication/addition. GCC15 CI #674 reported a one-ULP
+          # discrepancy exactly reproduced by fused vs unfused arithmetic.
+          # Restrict this flag to the transaction TU; keep other HOST
+          # suites and all native compiler/linker commands unchanged.
+          a09_host_cxx() {
+            local arg
+            for arg in "$@"; do
+              case "$arg" in
+                */test_bench_transaction.cpp)
+                  g++ -ffp-contract=off "$@"
+                  return
+                  ;;
+              esac
+            done
+            g++ "$@"
+          }
           git diff --exit-code 829d5acd731e2dcf3679517c8591005a16c5cb82 -- . ':!neptun_hackrf_sdk/a08_indicator/a08_target/**' ':!.github/workflows/neptun_a08_target.yml'
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_target/PRE_CODE_PLAN.json
           if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp ]; then echo PLAN_ONLY; exit 0; fi
@@ -44,38 +61,38 @@ jobs:
           echo "fd513fbecf0ca86b4e3d479d69608474f66a89e996038d536ac1e49aaf0fc6c5  /tmp/a08-core-pin/core_audio/audio_samples.hpp" | sha256sum -c
           echo "90bfce8aab1363cb1d2a65696795f189ca3034bf6212f3c4f3cb9f4d6285b49b  /tmp/a08-core-pin/core_audio/test_audio.cpp" | sha256sum -c
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror $flags /tmp/a08-core-pin/core_audio/test_audio.cpp -o /tmp/a08_core_audio
+            a09_host_cxx -std=c++17 -Wall -Wextra -Werror $flags /tmp/a08-core-pin/core_audio/test_audio.cpp -o /tmp/a08_core_audio
             /tmp/a08_core_audio
           done
           r=neptun_hackrf_sdk/a08_indicator
           for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp" "$r/a08_5/test_presentation_adapter.cpp" "$r/a08_live/test_native_samples.cpp" "$r/a08_target/test_profile_editor.cpp" "$r/a08_target/test_profile_text.cpp" "$r/a08_target/test_audio_service.cpp" "$r/a08_target/test_ipc_display.cpp" "$r/a08_target/test_draft_input.cpp" "$r/a08_target/test_local_format.cpp" "$r/a08_target/test_spectral_reference.cpp" "$r/a08_target/test_session_gate.cpp" "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_controller_audio.cpp" "$r/a08_target/test_profile_setup_wire.cpp" "$r/a08_target/test_native_storage.cpp" "$r/a08_target/test_audio_ack.cpp" "$r/a08_target/test_band_moments.cpp" "$r/a08_target/test_rx_cycle.cpp" "$r/a08_target/test_rx_mailbox.cpp" /tmp/a08-core-pin/test_transaction.cpp; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_target
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_target
               /tmp/a08_target
             done
           done
           # Exact native exponent/mantissa candidate, same complete
           # transaction tests and independent math references.
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_EXPONENT_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_bench_transaction.cpp" -o /tmp/a08_exponent_bits
+            a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_EXPONENT_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_bench_transaction.cpp" -o /tmp/a08_exponent_bits
             /tmp/a08_exponent_bits
           done
           # Exact narrowed sqrt seed correction, finite denominator and
           # activity simplification: replay the unchanged transaction suite.
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_SQRT=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_bench_transaction.cpp" -o /tmp/a08_compact_sqrt
+            a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_SQRT=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_bench_transaction.cpp" -o /tmp/a08_compact_sqrt
             /tmp/a08_compact_sqrt
           done
           # Test the new combined exact numeric candidate before any
           # ARM selection; retain all preceding independent oracles.
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_EXPONENT_BITS=1 -DNEPTUN_A09_COMPACT_SQRT=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_bench_transaction.cpp" -o /tmp/a08_exact_combined
+            a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_EXPONENT_BITS=1 -DNEPTUN_A09_COMPACT_SQRT=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_bench_transaction.cpp" -o /tmp/a08_exact_combined
             /tmp/a08_exact_combined
           done
           # Structural source variants retain the original exact tests.
           for src in "$r/a08_target/test_profile_setup_wire.cpp" "$r/a08_target/test_audio_ack.cpp" "$r/a08_target/test_bench_transaction.cpp"; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_STRUCTURAL=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_SHARED=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_structural
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_STRUCTURAL=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_SHARED=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_structural
               /tmp/a08_structural
             done
           done
@@ -83,13 +100,13 @@ jobs:
           # candidate defines, under the same HOST and UBSan conditions.
           for src in "$r/a08_target/test_spectral_reference.cpp" "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_band_moments.cpp"; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_ADAPTIVE=1 -DNEPTUN_A09_SIMD=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_adaptive
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_ADAPTIVE=1 -DNEPTUN_A09_SIMD=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_adaptive
               /tmp/a08_adaptive
             done
           done
           # The compact text route must preserve the complete int64 domain.
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_TEXT=1 $flags "$r/a08_target/test_profile_text.cpp" -o /tmp/a08_compact_text
+            a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_TEXT=1 $flags "$r/a08_target/test_profile_text.cpp" -o /tmp/a08_compact_text
             /tmp/a08_compact_text
           done
           # Replay the exact prepared candidate and the guarded adaptive
@@ -97,7 +114,7 @@ jobs:
           for defines in "-DNEPTUN_A09_PREPARED=1" "-DNEPTUN_A09_PREPARED=1 -DNEPTUN_A09_ADAPTIVE=1"; do
             for src in "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_spectral_reference.cpp" "$r/a08_target/test_profile_setup_wire.cpp"; do
               for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-                g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 $defines -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_prepared
+                a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 $defines -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_prepared
                 /tmp/a08_prepared
               done
             done
@@ -107,7 +124,7 @@ jobs:
           # and boundary tests in test_bench_transaction.
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             for src in "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_spectral_reference.cpp" "$r/a08_target/test_profile_setup_wire.cpp"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_unified_bits
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_unified_bits
               /tmp/a08_unified_bits
             done
           done
@@ -115,15 +132,15 @@ jobs:
           # IPC transaction tests, without altering prior test oracles.
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             for define in NEPTUN_A09_DIRECT_ENTRY NEPTUN_A09_SPARSE_ENTRY; do
-              g++ -std=c++17 -Wall -Wextra -Werror -D$define=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_editor.cpp" -o /tmp/a08_entry
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -D$define=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_editor.cpp" -o /tmp/a08_entry
               /tmp/a08_entry
             done
             for define in NEPTUN_A09_DIRECT_ENTRY NEPTUN_A09_SPARSE_ENTRY NEPTUN_A09_ZERO_DECODE; do
-              g++ -std=c++17 -Wall -Wextra -Werror -D$define=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a08_zero_decode
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -D$define=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a08_zero_decode
               /tmp/a08_zero_decode
             done
             for src in "$r/a08_target/test_ipc_display.cpp" "$r/a08_target/test_controller_audio.cpp" "$r/a08_target/test_audio_ack.cpp"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_CHECKED_IPC=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_checked_ipc
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_CHECKED_IPC=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_checked_ipc
               /tmp/a08_checked_ipc
             done
           done
@@ -131,14 +148,14 @@ jobs:
           # reference, immutable IPC/quality gates and explicit display bounds.
           for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
             for src in "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_band_moments.cpp"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_FAST_INDICATION=1 -DNEPTUN_A09_SHARED_WORKSPACE=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_fast_indication
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_FAST_INDICATION=1 -DNEPTUN_A09_SHARED_WORKSPACE=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a08_fast_indication
               /tmp/a08_fast_indication
             done
           done
           # Exact M0 numeric candidate: replay the full wire/validator suite
           # as well as the independent integer conversion differential tests.
           for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_SPARSE_ENTRY=1 -DNEPTUN_A09_M0_NUMERIC=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a08_m0_numeric
+            a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_SPARSE_ENTRY=1 -DNEPTUN_A09_M0_NUMERIC=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a08_m0_numeric
             /tmp/a08_m0_numeric
           done
           # Linear ACT candidate and exact spectral/IPC projection.
@@ -147,7 +164,7 @@ jobs:
           for extra in "" "-DNEPTUN_A09_LINEAR_ACT_FP32=1"; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
               for src in "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_spectral_reference.cpp"; do
-                g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_LINEAR_ACT=1 $extra -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_linear_act
+                a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_LINEAR_ACT=1 $extra -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_linear_act
                 /tmp/a09_linear_act
               done
             done
@@ -157,7 +174,7 @@ jobs:
           # candidates and their combination with rechecksummed bad records.
           for defines in "-DNEPTUN_A09_M4_COMPACT_SETUP=1" "-DNEPTUN_A09_M4_SETUP_ONCE=1" "-DNEPTUN_A09_M4_COMPACT_SETUP=1 -DNEPTUN_A09_M4_SETUP_ONCE=1"; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
-              g++ -std=c++17 -Wall -Wextra -Werror $defines -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a09_m4_setup
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror $defines -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a09_m4_setup
               /tmp/a09_m4_setup
             done
           done
@@ -165,7 +182,7 @@ jobs:
           # original scalar/v1 oracle and rechecksummed v2 rejection.
           for define in NEPTUN_A09_SPARSE_ENTRY NEPTUN_A09_M4_COMPACT_SETUP; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_INDICATOR_WIRE_V1=1 -D$define=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a09_indicator_v1
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_INDICATOR_WIRE_V1=1 -D$define=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_profile_setup_wire.cpp" -o /tmp/a09_indicator_v1
               /tmp/a09_indicator_v1
             done
           done
@@ -173,38 +190,38 @@ jobs:
           fixture=$(mktemp -d)
           python3 "$r/a08_target/rf_plan.py" --selftest --fixture-output "$fixture/rf.synthetic.fixture"
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_native_storage.cpp" -o /tmp/a09_plan_cross
+            a09_host_cxx -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_native_storage.cpp" -o /tmp/a09_plan_cross
             /tmp/a09_plan_cross "$fixture/rf.synthetic.fixture"
           done
           # Exact HARMONY numeric candidate against the existing full
           # transaction/IPC/ACT/guard and independent spectral oracles.
           for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
             for src in "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_spectral_reference.cpp"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_harmony
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_harmony
               /tmp/a09_harmony
             done
           done
           # Consolidated HARMONY exact numerical path and storage oracles.
           for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
             for src in "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_spectral_reference.cpp" "$r/a08_target/test_profile_setup_wire.cpp" "$r/a08_target/test_native_storage.cpp"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_HARMONY_FULL=1 -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_harmony_full
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_HARMONY_FULL=1 -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_harmony_full
               /tmp/a09_harmony_full
             done
           done
           # Exact shared log and Q31 spectral candidate, all preceding oracles retained.
           for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
             for src in "$r/a08_target/test_bench_transaction.cpp" "$r/a08_target/test_spectral_reference.cpp"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_LOG_PAIR=1 -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_log_pair
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_LOG_PAIR=1 -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_log_pair
               /tmp/a09_log_pair
             done
-            g++ -std=c++17 -Wall -Wextra -Werror -ffp-contract=off -DNEPTUN_A09_SPECTRAL_Q31=1 -DNEPTUN_A09_LOG_PAIR=1 -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_spectral_reference.cpp" -o /tmp/a09_spectral_q31
+            a09_host_cxx -std=c++17 -Wall -Wextra -Werror -ffp-contract=off -DNEPTUN_A09_SPECTRAL_Q31=1 -DNEPTUN_A09_LOG_PAIR=1 -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$r/a08_target/test_spectral_reference.cpp" -o /tmp/a09_spectral_q31
             /tmp/a09_spectral_q31
           done
           # Exact moment/oracle regression for the direct FPU candidate.
           # HOST executes the same standard sqrt; actual VFP is native-only.
           for flags in "-O2" "-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; do
             for src in "$r/a08_target/test_band_moments.cpp" "$r/a08_target/test_bench_transaction.cpp"; do
-              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_NATIVE_ENV_SQRT=1 -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_env_sqrt
+              a09_host_cxx -std=c++17 -Wall -Wextra -Werror -DNEPTUN_A09_NATIVE_ENV_SQRT=1 -DNEPTUN_A09_HARMONY=1 -DNEPTUN_A09_LINEAR_ACT=1 -DNEPTUN_A09_COMPACT_SQRT=1 -DNEPTUN_A09_DIAG_ONCE=1 -DNEPTUN_A09_OUTLINE=1 -DNEPTUN_A09_UNIFIED_BITS=1 -DNEPTUN_A09_M4_COMPACT_SETUP=1 -I/tmp/a08-core-pin -I"$r/../p07a" $flags "$src" -o /tmp/a09_env_sqrt
               /tmp/a09_env_sqrt
             done
           done
