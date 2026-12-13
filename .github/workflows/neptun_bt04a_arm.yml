@@ -418,7 +418,7 @@ jobs:
       - name: BT04A source and host gates
         run: |
           set -euo pipefail
-          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/mod_view.hpp' ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml' ':!.github/workflows/neptun_bt_sdk_n261211_reference.yml' ':!neptun_hackrf_sdk/bt_indicator/sdk_n261211.py'
+          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/mod_view.hpp' ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml' ':!.github/workflows/neptun_bt_sdk_n261211_reference.yml' ':!neptun_hackrf_sdk/bt_indicator/sdk_n261211.py' ':!neptun_hackrf_sdk/bt_indicator/f12_host/RUN_F12_COMMON_QUALIFICATION.sh' ':!neptun_hackrf_sdk/bt_indicator/f12_host/f12_event_lifecycle.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/f12_audio_causal.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_time_scope.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_feature_transaction.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_finite_capture.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_ipc_payload.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_native_mailbox.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_target_bridge.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_native_rx_owner.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_event_lifecycle.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_rx_owner_gate.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_unique_owner.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_capture_native.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_display_timing.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_display_view.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_common_meters.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_audio_causal.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_time_scope.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_feature_transaction.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_finite_capture.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_capture_observer.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_ipc_payload.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_native_mailbox.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_native_codec.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_target_bridge.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_rx_owner_gate.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_native_rx_owner.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_display_timing.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_display_view.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_build/audit_placement.py' ':!neptun_hackrf_sdk/bt_indicator/f12_build/qualify_native_slot.py' ':!neptun_hackrf_sdk/bt_indicator/f12_build/native_build_orchestration.py'
           test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = 75215620d65e03d1a4e8df50b1d52fd801c96ca0
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json --report evidence/BT04A_source_audit.json
@@ -429,6 +429,10 @@ jobs:
               /tmp/bt04a | tee -a evidence/BT04A_host.log
             done
           done
+      - name: F12 common measurement and causal audio HOST qualification
+        run: |
+          set -euo pipefail
+          bash neptun_hackrf_sdk/bt_indicator/f12_host/RUN_F12_COMMON_QUALIFICATION.sh 2>&1 | tee evidence/F12_common_host.log
       - name: Obtain pinned n_261211 clean reference evidence
         uses: actions/download-artifact@v4
         with:
@@ -619,6 +623,14 @@ jobs:
           docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON' 2>&1 | tee ../evidence/F6-F2_configure.log
           test -s build/compile_commands.json
           test -s build/firmware/flashsize.h
+      - name: F12 early M4 link and generated address
+        run: |
+          set -euo pipefail
+          for n in f12_time_scope.hpp f12_feature_transaction.hpp f12_finite_capture.hpp f12_capture_observer.hpp f12_ipc_payload.hpp f12_native_mailbox.hpp f12_native_codec.hpp f12_target_bridge.hpp f12_rx_owner_gate.hpp f12_native_rx_owner.hpp f12_display_timing.hpp f12_display_view.hpp; do
+            cmp neptun_hackrf_sdk/bt_indicator/$n mayhem/firmware/application/external/neptun_ui_lab/$n
+            cmp neptun_hackrf_sdk/bt_indicator/$n mayhem/firmware/baseband/$n
+          done
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/bt_indicator/f12_build":/f12:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /f12/native_build_orchestration.py early --evidence /evidence/f12'
       - name: Verify direct M4 buffer users and isolated linker flag
         id: trace_scope
         run: |
@@ -630,6 +642,10 @@ jobs:
           python3 neptun_hackrf_sdk/bt_indicator/sdk_n261211.py ipa_verify
           mkdir -p evidence/import_audit
           docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/bt_indicator":/sdk:ro -v "$PWD/sdk261211/p06e4c2_f1":/audit:ro -v "$PWD/neptun_hackrf_sdk/p06e4c2":/old:ro -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /audit/prebuild_import_audit.py compile' 2>&1 | tee evidence/import_audit/compile.log
+      - name: F12 independent stack and machine-code probe
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/bt_indicator/f12_build":/f12:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /f12/native_build_orchestration.py stack --evidence /evidence/f12'
       - name: PRE-BUILD IMPORT AUDIT against verified P01 ELF
         run: |
           set -euo pipefail
@@ -687,6 +703,14 @@ jobs:
         run: |
           set -euo pipefail
           python3 sdk261211/p06e4c2/validate_candidate.py | tee evidence/E4C2_gate.log
+      - name: F12 final mailbox and image-budget admission
+        run: |
+          set -euo pipefail
+          for n in f12_time_scope.hpp f12_feature_transaction.hpp f12_finite_capture.hpp f12_capture_observer.hpp f12_ipc_payload.hpp f12_native_mailbox.hpp f12_native_codec.hpp f12_target_bridge.hpp f12_rx_owner_gate.hpp f12_native_rx_owner.hpp f12_display_timing.hpp f12_display_view.hpp; do
+            cmp neptun_hackrf_sdk/bt_indicator/$n mayhem/firmware/application/external/neptun_ui_lab/$n
+            cmp neptun_hackrf_sdk/bt_indicator/$n mayhem/firmware/baseband/$n
+          done
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/bt_indicator/f12_build":/f12:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /f12/native_build_orchestration.py final --evidence /evidence/f12 --combined /evidence/E4C2_report.json'
       - name: Final immutable source guard
         run: |
           git diff --exit-code 13c5562028bf037c209e4b584f1b2e1bbe8b181d -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p06e4c1 neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06a_f3 neptun_hackrf_sdk/p06d_f2
@@ -722,7 +746,7 @@ jobs:
           for n in proc_neptun_memory.cpp bt_wire.hpp capture_bt.hpp ble_sync.hpp iq_energy.hpp mod_view.hpp; do
             cmp neptun_hackrf_sdk/bt_indicator/$n mayhem/firmware/baseband/$n
           done
-          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/mod_view.hpp' ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml' ':!.github/workflows/neptun_bt_sdk_n261211_reference.yml' ':!neptun_hackrf_sdk/bt_indicator/sdk_n261211.py'
+          git diff --exit-code ff4b8446173e66b72714d8d0b11fca0297868131 -- . ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp' ':!neptun_hackrf_sdk/bt_indicator/capture_bt.hpp' ':!neptun_hackrf_sdk/bt_indicator/mod_view.hpp' ':!neptun_hackrf_sdk/bt_indicator/ble_sync.hpp' ':!neptun_hackrf_sdk/bt_indicator/bt_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/test_capture_bt.cpp' ':!neptun_hackrf_sdk/bt_indicator/prepare.py' ':!.github/workflows/neptun_bt04a_plan.yml' ':!.github/workflows/neptun_bt04a_arm.yml' ':!.github/workflows/neptun_bt_sdk_n261211_reference.yml' ':!neptun_hackrf_sdk/bt_indicator/sdk_n261211.py' ':!neptun_hackrf_sdk/bt_indicator/f12_host/RUN_F12_COMMON_QUALIFICATION.sh' ':!neptun_hackrf_sdk/bt_indicator/f12_host/f12_event_lifecycle.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/f12_audio_causal.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_time_scope.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_feature_transaction.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_finite_capture.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_ipc_payload.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_native_mailbox.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_target_bridge.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_native_rx_owner.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_event_lifecycle.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_rx_owner_gate.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_unique_owner.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_capture_native.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_display_timing.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_display_view.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_common_meters.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_audio_causal.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_time_scope.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_feature_transaction.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_finite_capture.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_capture_observer.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_ipc_payload.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_native_mailbox.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_native_codec.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_target_bridge.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_rx_owner_gate.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_native_rx_owner.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_display_timing.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_display_view.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_build/audit_placement.py' ':!neptun_hackrf_sdk/bt_indicator/f12_build/qualify_native_slot.py' ':!neptun_hackrf_sdk/bt_indicator/f12_build/native_build_orchestration.py'
           cmp neptun_hackrf_sdk/spectrum_module/spectrum_module.hpp mayhem/firmware/application/external/neptun_ui_lab/spectrum_module.hpp
           for n in measurement.hpp config_wire.hpp calibration.hpp range_export.hpp; do
             cmp neptun_hackrf_sdk/a04_f7_target/$n mayhem/firmware/application/external/neptun_ui_lab/$n
@@ -768,6 +792,7 @@ jobs:
           printf '%s\n' VERSION=n_261211 SDK=5a2d755e436bfb364c1058334e7387ba322cc96a HACKRF=3088846ec851347982610c6255da45f237a17b83 BOARD=PRALINE GCC=9.2.1 VERSION_MD5=0xF30ECCF7 "NEPTUN_COMMIT=$(git rev-parse HEAD)" > release/SDK_TARGET.txt
           (cd release && sha256sum neptun_bt.ppma > SHA256SUMS.txt)
       - name: Upload static-qualified BT BLE lab candidate
+        if: ${{ false }} # F12 development only; no operator PPMA
         uses: actions/upload-artifact@v4
         with:
           name: NEPTUN_BT04A_n_261211_BLE_LAB_STATIC_ONLY

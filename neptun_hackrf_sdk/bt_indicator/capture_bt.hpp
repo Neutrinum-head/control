@@ -43,17 +43,25 @@ inline int32_t round_q15(int32_t x) noexcept {
     return x>=0?(x+16384)/32768:-((-x+16384)/32768);
 }
 // Shared bounded measurement state. Window boundaries remain a filter-path policy.
-struct CaptureAccumulator {
+// Optional laboratory observer; no changes to legacy measurement semantics.
+struct NoCaptureObserver {
+    void sample(uint16_t) noexcept {}
+    void window(unsigned,uint32_t,uint32_t) noexcept {}
+};
+template<class Observer=NoCaptureObserver>
+struct CaptureAccumulatorT {
     BleSync& detector;
+    Observer* observer;
     CaptureLevel out{};
     uint32_t total=0,env_sum=0,env2_sum=0,rf_sum=0;
     unsigned count=0,window_count=0,rf_count=0;
-    explicit CaptureAccumulator(BleSync& d) noexcept:detector(d){detector.configure(4000000u,4u);}
+    explicit CaptureAccumulatorT(BleSync& d,Observer* o=nullptr) noexcept:detector(d),observer(o){detector.configure(4000000u,4u);}
     bool push(int32_t i,int32_t q) noexcept {
         if(i<=-128||i>=127||q<=-128||q>=127)return false;
         const uint32_t power=static_cast<uint32_t>(i*i+q*q);
         const uint32_t env=envelope_q4(power);
         ++count;++window_count;total+=power;env_sum+=env;env2_sum+=env*env;
+        if(observer)observer->sample(uint16_t(env));
         rf_sum+=power;
         if(++rf_count==16u){
             const uint32_t mean=(rf_sum+8u)/16u;
@@ -73,6 +81,8 @@ struct CaptureAccumulator {
         const uint64_t var=uint64_t(window_count)*env2_sum-uint64_t(env_sum)*env_sum;
         const auto act=static_cast<uint32_t>((var+denom/2u)/denom);
         if(act>out.act_q8)out.act_q8=act;
+        // The observer receives the already calculated moments before reset.
+        if(observer)observer->window(window_count,env_sum,env2_sum);
         window_count=0;env_sum=0;env2_sum=0;
     }
     CaptureLevel finish() noexcept {
@@ -82,6 +92,7 @@ struct CaptureAccumulator {
         return out;
     }
 };
+using CaptureAccumulator=CaptureAccumulatorT<>;
 static_assert(uint64_t(398u)*2896u*2896u<=UINT32_MAX,"moment bounds");
 static_assert(uint64_t(raw_samples)*32768u<=UINT32_MAX,"total power bounds");
 inline CaptureLevel clipped_capture(unsigned rails=0) noexcept {
@@ -113,9 +124,9 @@ unsigned raw_scan(Sample sample,neptun_mod::Accumulator* mod,unsigned mode) noex
     return rails;
 }
 // Keep the qualified 20 MS/s filter and its exact window geometry.
-template<class Sample>
-CaptureLevel capture_level(BleSync& detector, Sample sample,neptun_mod::Accumulator* mod=nullptr,unsigned scale_mode=0) noexcept {
-    CaptureAccumulator a{detector};
+template<class Sample,class Observer=NoCaptureObserver>
+CaptureLevel capture_level(BleSync& detector, Sample sample,neptun_mod::Accumulator* mod=nullptr,unsigned scale_mode=0,Observer* observer=nullptr) noexcept {
+    CaptureAccumulatorT<Observer> a{detector,observer};
     const unsigned rails=raw_scan(sample,mod,scale_mode);if(rails)return clipped_capture(rails);
     constexpr unsigned filtered_count=(raw_samples-taps)/5u+1u;
     static_assert(filtered_count==398u,"legacy geometry");
@@ -133,12 +144,12 @@ CaptureLevel capture_level(BleSync& detector, Sample sample,neptun_mod::Accumula
     return a.finish();
 }
 // Native 4 MS/s input, same F8 filter and six ACT windows.
-template<class Sample>
-CaptureLevel capture_level_fpga(BleSync& detector,Sample sample,neptun_mod::Accumulator* mod=nullptr,unsigned scale_mode=0) noexcept {
+template<class Sample,class Observer=NoCaptureObserver>
+CaptureLevel capture_level_fpga(BleSync& detector,Sample sample,neptun_mod::Accumulator* mod=nullptr,unsigned scale_mode=0,Observer* observer=nullptr) noexcept {
     constexpr int16_t half[8]={110,-154,-202,1138,-852,-3041,9172,20426};
     constexpr unsigned width=339,blocks=6;
     static_assert(width*blocks==raw_samples-14,"native geometry");
-    CaptureAccumulator a{detector};
+    CaptureAccumulatorT<Observer> a{detector,observer};
     const unsigned rails=raw_scan(sample,mod,scale_mode);if(rails)return clipped_capture(rails);
     for(unsigned block=0;block<blocks;++block){
         for(unsigned j=0;j<width;++j){

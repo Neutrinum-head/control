@@ -12,4 +12,12 @@ for name in ("main.cpp","bt_wire.hpp","mod_view.hpp"):
     shutil.copyfile(sdk/name,m0/name)
 for name in ("proc_neptun_memory.cpp","bt_wire.hpp","capture_bt.hpp","ble_sync.hpp","iq_energy.hpp","mod_view.hpp"):
     shutil.copyfile(sdk/name,m4/name)
-print("BT04A NATIVE M0/M4 PREPARED; OWNED FINITE RX")
+# F12 source-local headers; generated address is emitted after early M4 link.
+for name in ("f12_time_scope.hpp","f12_feature_transaction.hpp","f12_finite_capture.hpp",
+             "f12_capture_observer.hpp","f12_ipc_payload.hpp","f12_native_mailbox.hpp",
+             "f12_native_codec.hpp","f12_target_bridge.hpp",
+             "f12_rx_owner_gate.hpp","f12_native_rx_owner.hpp",
+             "f12_display_timing.hpp","f12_display_view.hpp"):
+    shutil.copyfile(sdk/name,m0/name)
+    shutil.copyfile(sdk/name,m4/name)
+print("F12 TARGET SOURCE PREPARED; ADDRESS GENERATION REQUIRED")

@@ -15,6 +15,10 @@
 #include "windowed_spectrum.hpp"
 #include "capture_bt.hpp"
 #include "bt_wire.hpp"
+#include "f12_target_bridge.hpp"
+extern "C" {
+neptun::f12::native::Mailbox f12_native_slot{};
+}
 #include <memory>
 namespace {
 static_assert(!CH_NO_IDLE_THREAD&&CH_DBG_THREADS_PROFILING,"idle profiling");
@@ -34,6 +38,7 @@ bool wire_owned=false;
 neptun::bt::BleSync bt_workspace{};
 neptun_mod::Accumulator mod_workspace{};
 neptun_mod::View mod_result{};
+neptun::f12::target::CaptureSide f12_capture{f12_native_slot};
 
 }
 extern "C" void __real_update_performance_counters();
@@ -66,6 +71,7 @@ public:
                wire_owned && shared_memory.request_m4_performance_counter==0){
                 physical_attempted=true;
                 active=false; // Never publish a synthetic frame in a physical session.
+                const bool previous_quiet=physical_lifecycle.exit_allowed();
                 const uint32_t id=physical_lifecycle.session()+1u;
                 if(!physical_lifecycle.start(id)){
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
@@ -83,11 +89,17 @@ public:
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
+                if(!f12_capture.begin(id,previous_quiet)){
+                    physical_lifecycle.fault(id);
+                    neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+                    return;
+                }
                 const auto capture_at=chTimeNow();
                 auto result=neptun_rx::capture();
                 const uint32_t capture_ticks=uint32_t(chTimeNow()-capture_at);
                 uint32_t dsp_ticks=0;
                 if(result==neptun_rx::CaptureStatus::OwnershipFault){
+                    f12_capture.fault();
                     physical_lifecycle.fault(id);
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
@@ -99,8 +111,13 @@ public:
                         return neptun::bt::IQ8{v.real(),v.imag()};
                     };
                     const auto dsp_at=chTimeNow();
+                    if(!f12_capture.observe(id,r.shift!=0,result==neptun_rx::CaptureStatus::Complete)){
+                        physical_lifecycle.fault(id);
+                        neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+                        return;
+                    }
                     mod_workspace.reset();
-                    const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample,&mod_workspace,scale_mode):neptun::bt::capture_level(bt_workspace,sample,&mod_workspace,scale_mode);
+                    const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample,&mod_workspace,scale_mode,&f12_capture.observer()):neptun::bt::capture_level(bt_workspace,sample,&mod_workspace,scale_mode,&f12_capture.observer());
                     mod_result={};
                     if(!measurement.clipped)mod_workspace.finish(mod_result);
                     mod_result.rails=measurement.rail_pairs;
@@ -113,6 +130,17 @@ public:
                         neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                         return;
                     }
+                    // Final legacy completion remains the publication gate on M0.
+                    if(!f12_capture.finish(id,measurement.clipped,measurement.valid_samples,
+                                           result==neptun_rx::CaptureStatus::Complete)){
+                        physical_lifecycle.fault(id);
+                        neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+                        return;
+                    }
+                }else if(!f12_capture.no_data(id,result==neptun_rx::CaptureStatus::NoData||result==neptun_rx::CaptureStatus::DmaError)){
+                    physical_lifecycle.fault(id);
+                    neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+                    return;
                 }
                 // capture() returns a non-fault result only after disarming and
                 // retiring callbacks. No worker or subsequent publisher exists.
@@ -147,6 +175,7 @@ public:
 };
 int main(){
     wire_owned=neptun_spectrum::empty(shared_memory.bb_data.data);
+    if(wire_owned&&!f12_capture.initialize(wire_owned))return 1;
     active=wire_owned;
     neptun_spectrum::barrier();
     {
@@ -154,7 +183,7 @@ int main(){
         dispatcher.run();
         active=false;neptun_spectrum::barrier();
     }
-    if(wire_owned&&physical_lifecycle.exit_allowed()){
+    if(wire_owned&&physical_lifecycle.exit_allowed()&&f12_capture.close(physical_lifecycle.exit_allowed())){
         neptun_rx_result::clear_owned(shared_memory.bb_data.data);
         shared_memory.clear_baseband_ready();
         neptun_spectrum::barrier();

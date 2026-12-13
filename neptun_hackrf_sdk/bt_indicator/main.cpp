@@ -27,6 +27,15 @@ namespace ui::external_app::neptun_ui_lab {
 #include "rx_result.hpp"
 #include "config_wire.hpp"
 #include "bt_wire.hpp"
+#include "f12_target_bridge.hpp"
+#include "f12_native_rx_owner.hpp"
+#include "f12_display_view.hpp"
+#include "f12_native_address.generated.hpp"
+static_assert(F12_FIXED_ADDRESS%8u==0u&&F12_FIXED_ADDRESS>=0x10000000u&&
+              F12_FIXED_ADDRESS<=0x10020000u-sizeof(neptun::f12::native::Mailbox),"F12 address range");
+extern "C" {
+extern const uint32_t f12_native_slot_address __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f12_address"),used))=F12_FIXED_ADDRESS;
+}
 enum class LabState { Cold, Live, Error, Stopped };
 // A dirty ancestor forces all child pixels to be restored by native Painter.
 static bool ancestor_dirty(const Widget& w){
@@ -212,7 +221,7 @@ private:
 // One display context at a time. Scanning never merges different centers.
 class ModPlot final:public LocalWidget {
 public:
-    ModPlot():LocalWidget(Rect{4,112,232,96}){}
+    ModPlot():LocalWidget(Rect{4,96,232,96}){}
     void clear(){
         std::memset(density_,0,sizeof(density_));std::memset(shown_,0,sizeof(shown_));
         active_=false;remainder_=0;pending_=true;set_dirty();
@@ -285,10 +294,27 @@ private:
     uint32_t context_at_=0,decay_=0,remainder_=0;
     bool active_=false,painted_=false,pending_=false;
 };
+// Present only the private snapshot copied and acknowledged by the owner.
+class F12ScopePlot final:public LocalWidget {
+public:
+    F12ScopePlot():LocalWidget(Rect{4,224,232,32}){}
+    void present(const neptun::f12::Snapshot* s){if(view_.update(s))set_dirty();}
+    void on_show() override {set_dirty();}
+    void paint(Painter& p) override {
+        const auto r=screen_rect();p.fill_rectangle(r,Color::black());
+        if(!view_.bins)return;
+        for(unsigned k=0;k<view_.bins;++k){
+            const int x0=int(k)*r.width()/int(view_.bins),x1=int(k+1u)*r.width()/int(view_.bins);
+            p.fill_rectangle(Rect{Coord(r.left()+x0),Coord(r.top()+31-view_.hi[k]),Coord(x1-x0),Coord(1+view_.hi[k]-view_.lo[k])},Color::green());
+        }
+    }
+private:
+    neptun::f12::display::ScopeView view_{};
+};
 enum class Identification:uint8_t {Stopped,Missing,Unknown,Match,Recent,Clip};
 class IdentificationPanel final:public LocalWidget {
 public:
-    IdentificationPanel():LocalWidget(Rect{4,224,232,16}){}
+    IdentificationPanel():LocalWidget(Rect{4,256,232,16}){}
     void present(Identification v){
         wanted_=v;
         const auto now=chTimeNow();
@@ -380,6 +406,8 @@ private:
     bool owned_=false,live_running_=false,live_quiet_=false,rx_enabled_=false;
     bool settling_=false,setup_=false;
     uint32_t live_request_=0,last_=0,last_hit_=0,rf_tick_=0,display_tick_=0;
+    // Address generated from exact linked M4 ELF. No wire-supplied pointer.
+    neptun::f12::target::DisplaySide f12_display_{*reinterpret_cast<volatile neptun::f12::native::Mailbox*>(uintptr_t(*static_cast<const volatile uint32_t*>(&f12_native_slot_address)))};
     unsigned index_=0,mode_=0,observed_=0,peak_=0,captures_=0;
     bool has_hit_=false,rf_valid_=false;
     uint16_t rf_hold_=0;
@@ -402,21 +430,26 @@ private:
     bool frame_seen_=false;
     uint32_t phosphor_ticks()const{return MS2ST(phosphor_ms[ph_index_]);}
     uint32_t message_ticks()const{return MS2ST(message_ms[msg_index_]);}
-    QuietText frame_line{{4,0,232,16},"RX 000000 / SYNC 000000",250u,0x7e01f8u};
-    QuietText frequency{{4,16,232,16},"AUTO / ALL 40 CENTERS",100u,0xfffffff8u};
-    QuietText status{{4,32,232,16},"RF OFF",100u,0xffffffffu,true};
-    QuietText level{{4,48,232,16},"AVG / NO DATA",125u,0xfffffff0u};
-    BarMeter meter{{4,64,232,8},false};
-    QuietText act_level{{4,72,232,16},"ACT / NO DATA",125u,0xfffffff0u};
-    BarMeter act_meter{{4,88,232,8},true};
-    QuietText mod_title{{4,96,232,16},"IQ/PH TOP22  --",100u,0xffffe000u};
+    QuietText frame_line{{4,192,232,16},"RX 000000 / SYNC 000000",250u,0x7e01f8u};
+    QuietText frequency{{4,0,232,16},"AUTO / ALL 40 CENTERS",100u,0xfffffff8u};
+    QuietText status{{4,16,232,16},"RF OFF",100u,0xffffffffu,true};
+    QuietText level{{4,32,232,16},"DC / NO DATA",125u,0xfffffff0u};
+    BarMeter meter{{4,48,232,8},false};
+    QuietText act_level{{4,56,232,16},"AC / NO DATA",125u,0xfffffff0u};
+    BarMeter act_meter{{4,72,232,8},true};
+    QuietText mod_title{{4,80,232,16},"IQ / PH",100u,0xffffe000u};
     ModPlot mod_plot{};
+    QuietText time_titles{{4,192,232,16},"PULSE     PERIOD    RATE",0u,0u};
+    QuietText time_values{{4,208,232,16},"-         -         -",100u};
+    F12ScopePlot scope_plot{};
+    uint32_t displayed_timing_seq_=0;
+    QuietText sync_stats{{4,224,232,16},"SYNC -- / PK --",125u};
     QuietText mod_stats{{4,208,232,16},"CV2 -- K -- R2 --",100u,0x7878f0u};
     IdentificationPanel identification{};
     uint32_t last_mod_=0;
     bool mod_valid_=false;
-    QuietText rf_peak_text{{4,240,232,16},"RF PK --",125u,0xffffffc0u};
-    EncoderField mode_field{{4,256,86,22},"AUTO40",&mode_delta_};
+    QuietText rf_peak_text{{4,224,232,16},"RF PK --",125u,0xffffffc0u};
+    EncoderField mode_field{{78,278,66,26},"AUTO40",&mode_delta_};
     EncoderField lna_field{{92,256,70,22},"LNA 24",&lna_delta_};
     EncoderField vga_field{{164,256,72,22},"VGA 20",&vga_delta_};
     Button start_button{{4,278,72,26},"START"};
@@ -433,6 +466,11 @@ private:
     EncoderField scale_field{{4,256,120,22},"SCALE AUTO",&scale_delta_};
     QuietText perf_line{{4,256,232,22},"UI 0000000000/0000000000ms",250u};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
+    neptun::f12::rx_owner::NativeOwner f12_owner_{};
+    neptun::f12::rx_owner::LegacyProof f12_proof() const {
+        return {owned_,live_quiet_,shared_memory.baseband_ready&&
+            shared_memory.baseband_message==nullptr&&!shared_memory.m4_panic_msg[0]};
+    }
     bool channel_empty() const {return neptun_spectrum::empty(shared_memory.bb_data.data);}
     const char* live_block_reason() const;
     void start();
@@ -459,7 +497,7 @@ private:
     void service_ui(bool force=false);
     void clear_mod(){
         mod_valid_=false;plot_live_=false;mod_plot.clear();
-        mod_title.set("IQ/PH TOP22  --");mod_stats.set("CV2 -- K -- R2 --");
+        mod_title.set(settings_page_?"IQ/PH TOP22  --":"IQ / PH");mod_stats.set("CV2 -- K -- R2 --");
         const auto now=chTimeNow();mod_title.flush(now,true);mod_stats.flush(now,true);
     }
     void show_mod(const neptun_mod::View& v,bool clipped){
@@ -477,11 +515,12 @@ private:
         return int64_t(2402000000u+index_*2000000u);
     }
     void clear_rf(bool clear_graph=true){
+        f12_display_.invalidate();f12_owner_.invalidate();
         rf_valid_=false;rf_hold_=0;avg_display_=0;act_display_=0;
         avg_peak_.reset();act_peak_.reset();act_flash_.reset();
-        level.set("AVG / NO DATA");
-        act_level.set("ACT / NO DATA");meter.present(false,0);act_meter.present(false,0);
-        rf_peak_text.set("RF PK --");if(clear_graph)clear_mod();
+        level.set("DC / NO DATA");
+        act_level.set("AC / NO DATA");meter.present(false,0);act_meter.present(false,0);
+        rf_peak_text.set("RF PK --");sync_stats.set("SYNC -- / PK --");if(clear_graph)clear_mod();
     }
     static unsigned power_loss_q8(uint32_t p){
         // Same 128^2 reference as INDICATOR; 3 dB/octave display only.
@@ -517,10 +556,10 @@ private:
         display_tick_=now;rf_valid_=true;
         const unsigned al=power_loss_q8(avg_display_),xl=power_loss_q8(act_display_);
         const unsigned pl=power_loss(rf_hold_);
-        char av[]="AVG ~-00 dBFS";
+        char av[]="DC  ~-00 dBFS";
         av[6]=char('0'+al/10u);av[7]=char('0'+al%10u);
         level.set(std::string_view{av,sizeof(av)-1});
-        char ac[]="ACT ~-00 dBFS";
+        char ac[]="AC  ~-00 dBFS";
         ac[6]=char('0'+xl/10u);ac[7]=char('0'+xl%10u);
         act_level.set(std::string_view{ac,sizeof(ac)-1});
         avg_peak_.observe(bar_segments(power_loss_q8(avg)),now);
@@ -538,12 +577,12 @@ private:
         char value[]="SYNC -00 / PK -00 dBFS";
         value[6]=char('0'+loss/10u);value[7]=char('0'+loss%10u);
         value[15]=char('0'+peak_/10u);value[16]=char('0'+peak_%10u);
-        status.set(std::string_view{value,sizeof(value)-1});
+        sync_stats.set(std::string_view{value,sizeof(value)-1});status.set("SIGNAL PRESENT");
     }
 };
 M4LabView::M4LabView(NavigationView& nav){
     add_children({&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&mod_title,&mod_plot,&mod_stats,&identification,&rf_peak_text,
-                  &mode_field,&lna_field,&vga_field,&start_button,&stop_button,&rate_field,&settings_button,&exit_button,
+                  &time_titles,&time_values,&scope_plot,&sync_stats,&mode_field,&lna_field,&vga_field,&start_button,&stop_button,&rate_field,&settings_button,&exit_button,
                   &ph_field,&msg_field,&hold_field,&clear_button,&quality_line,&rail_line,&scale_field,&perf_line});
     start_button.on_select=[this](Button&){start();};
     stop_button.on_select=[this](Button&){stop();};
@@ -572,7 +611,7 @@ void M4LabView::sync_run_button(){
     rate_field.set_editable(!live_running_);
 }
 void M4LabView::next_settings(){
-    settings_page_=(settings_page_+1u)%7u;graphics_refresh();settings_button.focus();
+    settings_page_=(settings_page_+1u)%8u;graphics_refresh();settings_button.focus();
 }
 void M4LabView::graphics_action(){
     if(settings_page_==1u)clear_mod();
@@ -583,10 +622,15 @@ void M4LabView::graphics_action(){
     }
 }
 void M4LabView::graphics_refresh(){
-    const bool normal=settings_page_==0,graphics=settings_page_==1,advanced=settings_page_==2,perf=settings_page_>=3;
-    mode_field.hidden(!normal);lna_field.hidden(!normal);vga_field.hidden(!normal);rate_field.hidden(!normal);
-    ph_field.hidden(!graphics);msg_field.hidden(!graphics);hold_field.hidden(!graphics);clear_button.hidden(normal||perf);
-    rf_peak_text.hidden(!normal);quality_line.hidden(!graphics);rail_line.hidden(!(advanced||perf));scale_field.hidden(!advanced);perf_line.hidden(!perf);
+    const bool normal=settings_page_==0,graphics=settings_page_==1,advanced=settings_page_==2,radio_page=settings_page_==7u,perf=settings_page_>=3u&&!radio_page;
+    mode_field.hidden(!normal);lna_field.hidden(!radio_page);vga_field.hidden(!radio_page);rate_field.hidden(!radio_page);
+    frame_line.hidden(normal);mod_stats.hidden(normal);identification.hidden(!normal);
+    time_titles.hidden(!normal);time_values.hidden(!normal);scope_plot.hidden(!normal);
+    if(normal){mod_title.set("IQ / PH");mod_title.flush(chTimeNow(),true);
+        displayed_timing_seq_=0;scope_plot.present(nullptr);time_values.set("-         -         -");time_values.flush(chTimeNow(),true);}
+    else if(mod_valid_)render_plot_title(chTimeNow());
+    ph_field.hidden(!graphics);msg_field.hidden(!graphics);hold_field.hidden(!graphics);clear_button.hidden(!(graphics||advanced));
+    rf_peak_text.hidden(normal||advanced);sync_stats.hidden(!advanced);quality_line.hidden(!graphics);rail_line.hidden(!(advanced||perf));scale_field.hidden(!advanced);perf_line.hidden(!perf);
     clear_button.set_text(advanced?"APPLY":"CLEAR");
     char ph[]="PH 00s",msg[]="MSG 00s";
     const unsigned p=phosphor_ms[ph_index_]/1000u,m=message_ms[msg_index_]/1000u;
@@ -672,6 +716,7 @@ void M4LabView::render_quality(){
     quality_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::render_plot_title(uint32_t now){
+    if(!settings_page_){mod_title.set("IQ / PH");return;}
     if(!mod_valid_)return;
     char title[]="IQ/PH TOP22 @0000 A00s OK X1";
     unsigned mhz=2402u+plot_context_*2u;
@@ -709,6 +754,7 @@ void M4LabView::apply_encoder(){
     setup_refresh();
 }
 void M4LabView::tune(){
+    clear_rf(false);
     auto& rx=portapack::receiver_model;
     const auto tune_at=chTimeNow();
     rx.set_target_frequency(center());
@@ -734,10 +780,12 @@ void M4LabView::start(){
     if(!owned_){
         baseband::run_image(portapack::spi_flash::image_tag_t{'N','M','E','2'});
         owned_=true;live_quiet_=true;
+        if(!f12_owner_.open(f12_proof())){live_fault();return;}
     }
     rx.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
     rx.set_sampling_rate(live_fs());rx.set_baseband_bandwidth(12000000u);
     rx.set_rf_amp(false);rx.set_lna(lna_);rx.set_vga(vga_);rx.set_hidden_offset(0);
+    if(!f12_owner_.resume(f12_proof())){live_fault();return;}
     rx.enable();rx_enabled_=true;live_running_=true;state_=LabState::Live;
     has_hit_=false;peak_=99;observed_=0;captures_=0;valid_blocks_=invalid_blocks_=gap_blocks_=0;rail_pairs_=rail_total_=0;plot_hold_=false;render_counts();render_quality();graphics_refresh();
     clear_rf();identification.present(Identification::Missing);
@@ -756,12 +804,14 @@ void M4LabView::disable_live_radio(){
     rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
 }
 void M4LabView::live_fault(){
+    f12_owner_.fault();
     disable_live_radio();live_quiet_=false;state_=LabState::Error;
     clear_rf();identification.present(Identification::Missing);status.set("RX FAULT / POWER OFF");service_ui(true);
     chDbgPanic("NEPTUN RX OWNERSHIP");
 }
 void M4LabView::stop(){
     if(state_==LabState::Error)return;
+    if(owned_&&!f12_owner_.pause(f12_proof())){live_fault();return;}
     disable_live_radio();state_=LabState::Stopped;
     status.set("STOPPED / NOT LIVE");clear_rf();identification.present(Identification::Stopped);setup_refresh();start_button.focus();service_ui(true);
 }
@@ -781,13 +831,11 @@ void M4LabView::sample(){
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs()){live_fault();return;}
     const auto batch_started=chTimeNow();
     uint32_t hits=0,sum=0,batch_peak=0;
-    bool clip=false,gap=false,rf_seen=false,plot_seen=false;
+    bool clip=false,gap=false,plot_seen=false;
     plot_live_=false;
     uint16_t rf_peak=0;
     neptun_mod::View mod_latest; // assigned by each valid read before rf_seen is consumed
-    uint32_t power_sum=0,act_peak=0,valid_samples=0;
     unsigned rails=0,raw_total=0;
-    static_assert(uint64_t(8u)*2034u*32768u<=UINT32_MAX,"batch power bounds");
     for(unsigned k=0;k<8u;++k){
         if(k&&chTimeNow()-batch_started>=MS2ST(12))break;
         if(live_request_==UINT32_MAX){live_fault();return;}
@@ -796,6 +844,8 @@ void M4LabView::sample(){
         const neptun_config_wire::Request r{0,uint8_t(fpga_rate_?1u:0u),1,0};
         if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)||
            !neptun_bt_wire::publish_display(shared_memory.bb_data.data,live_request_,scale_mode_)){live_fault();return;}
+        f12_display_.invalidate();
+        if(!f12_owner_.begin(live_request_,f12_proof())){live_fault();return;}
         live_quiet_=false;
         baseband::spectrum_streaming_start();
         const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
@@ -803,6 +853,8 @@ void M4LabView::sample(){
             !shared_memory.m4_panic_msg[0]&&neptun_rx_result::quiescent(result);
         if(!live_quiet_){live_fault();return;}
         if(result!=neptun_rx_result::Status::Complete){
+            if(!f12_display_.absent(live_request_,live_quiet_)||
+               !f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Gap,false,chTimeNow())){live_fault();return;}
             tx_perf_.observe(tx_at,chTimeNow());rx_perf_.valid=false;dsp_perf_.valid=false;
             neptun_mod::bump(gap_blocks_);gap=true;break;
         }
@@ -817,18 +869,25 @@ void M4LabView::sample(){
         }else{rx_perf_.valid=false;dsp_perf_.valid=false;}
         tx_perf_.observe(tx_at,chTimeNow());
         rails+=mv.rails;raw_total+=2048u;
-        if(m.clipped){neptun_mod::bump(invalid_blocks_);clip=true;continue;}
+        if(m.clipped){
+            if(!f12_display_.absent(live_request_,live_quiet_)||
+               !f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Clipped,false,chTimeNow())){live_fault();return;}
+            neptun_mod::bump(invalid_blocks_);clip=true;continue;
+        }
         neptun_mod::bump(valid_blocks_);
         if(mod_plot.accumulate(mv,index_*4u+mv.zoom,chTimeNow(),phosphor_ticks(),plot_hold_,ph_index_==7u?neptun_mod::energy_weight(m.avg_q8):4u)){mod_latest=mv;plot_seen=true;}
-        rf_seen=true;if(m.rf_peak>rf_peak)rf_peak=m.rf_peak;
+        if(m.rf_peak>rf_peak)rf_peak=m.rf_peak;
         if(m.valid_samples!=(fpga_rate_?2034u:398u)){live_fault();return;}
-        power_sum+=m.power_sum;valid_samples+=m.valid_samples;
-        if(m.act_q8>act_peak)act_peak=m.act_q8;
+        if(!f12_display_.accept(live_request_,fpga_rate_,m.valid_samples,live_quiet_)||
+           !f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Valid,true,chTimeNow())){live_fault();return;}
         hits+=m.hits;sum+=m.sum;if(m.peak>batch_peak)batch_peak=m.peak;
     }
     rail_pairs_=rails;rail_total_=raw_total;
-    if(gap)clear_rf(false);
-    else if(rf_seen&&valid_samples)render_rf(static_cast<uint32_t>((uint64_t(power_sum)*256u+valid_samples/2u)/valid_samples),act_peak,rf_peak);
+    // Same admitted immutable finite snapshot as the scope. No cross-gap
+    // moments and no second M0 power aggregation. RF peak is diagnostic only.
+    const auto* feature=!gap&&f12_owner_.readable(live_request_,chTimeNow(),MS2ST(250))
+        ?f12_display_.read(live_request_):nullptr;
+    if(feature)render_rf(feature->components.dc_q8,feature->components.ac_q8,rf_peak);
     else clear_rf(false);
     if(gap){
         status.set("CAPTURE GAP");identification.present(Identification::Missing);
@@ -865,15 +924,28 @@ void M4LabView::service_ui(bool force){
         if(!plot_hold_&&phosphor_ticks()&&now-plot_sample_at_>=phosphor_ticks())clear_mod();
         else{mod_plot.present();render_plot_title(now);mod_title.flush(now,true);mod_stats.flush(now,true);}
     }
-    if(settings_page_&&(force||now-quality_at_>=MS2ST(250))){quality_at_=now;if(settings_page_==1u)render_quality();else if(settings_page_==2u)render_rail();else render_perf();}
+    // Freshness is a UI policy, not proof of sample continuity. A finite
+    // snapshot may show its min/max trace; its timing remains unavailable.
+    if(!settings_page_){
+        const auto* f=f12_owner_.readable(live_request_,now,MS2ST(250))?f12_display_.read(live_request_):nullptr;
+        const auto* s=f?&f->scope:nullptr;
+        const uint32_t seq=f?f->sequence:0u;
+        if(seq!=displayed_timing_seq_){
+            displayed_timing_seq_=seq;scope_plot.present(s);
+            char line[neptun::f12::display::columns+1];neptun::f12::display::timing_line(s,line);
+            time_values.set(std::string_view{line,neptun::f12::display::columns});
+        }
+        time_values.flush(now,force||!s);
+    }
+    if(settings_page_&&settings_page_!=7u&&(force||now-quality_at_>=MS2ST(250))){quality_at_=now;if(settings_page_==1u)render_quality();else if(settings_page_==2u)render_rail();else render_perf();}
     if(rf_valid_){
         meter.present(true,bar_segments(power_loss_q8(avg_display_)),avg_peak_.value(now));
         act_meter.present(true,act_flash_.value(now),act_peak_.value(now));
     }
     frame_line.flush(now,force);frequency.flush(now,force);status.flush(now,force);
-    level.flush(now,force);act_level.flush(now,force);rf_peak_text.flush(now,force);
+    level.flush(now,force);act_level.flush(now,force);rf_peak_text.flush(now,force);sync_stats.flush(now,force);
     quality_line.flush(now,force);rail_line.flush(now,force);identification.flush(now,message_ticks(),force);
-    if(settings_page_>=3u)perf_line.flush(now,force);
+    if(settings_page_>=3u&&settings_page_!=7u)perf_line.flush(now,force);
     // Measure this service call, not the later Painter/LCD transfer.
     ui_perf_.observe(now,chTimeNow());
 }
@@ -888,6 +960,7 @@ void M4LabView::shutdown_owned(){
     disable_live_radio();
     if(!owned_)return;
     if(!live_quiet_){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
+    if(!f12_owner_.begin_exit(f12_proof())){chDbgPanic("NEPTUN RX OWNER EXIT");return;}
     shared_memory.request_m4_performance_counter=0;
     baseband::shutdown();
     neptun_spectrum::barrier();
@@ -895,6 +968,7 @@ void M4LabView::shutdown_owned(){
         shared_memory.m4_panic_msg[0]!=0||!channel_empty()){
         chDbgPanic("NEPTUN RX EXIT");return;
     }
+    if(!f12_owner_.finish_exit(true)){chDbgPanic("NEPTUN RX OWNER RETIRE");return;}
     owned_=false;
 }
 void initialize_app(NavigationView& nav){nav.push<M4LabView>();}
