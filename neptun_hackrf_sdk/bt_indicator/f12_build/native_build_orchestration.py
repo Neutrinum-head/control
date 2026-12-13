@@ -55,7 +55,7 @@ def inventory(root):
         names=[p for p in headers if p.name!=HEADER]
         require({p.name for p in names}==EXPECTED_HEADERS,'wrong target-local F12 header inventory '+role)
         sources={p.name:sha(p) for p in names+[source]}
-        for name in ('bt_wire.hpp','mod_view.hpp')+ (('capture_bt.hpp','ble_sync.hpp','iq_energy.hpp','rx_m4_adapter.hpp') if role=='M4' else ()):
+        for name in ('bt_wire.hpp','mod_view.hpp')+ (('capture_bt.hpp','ble_sync.hpp','iq_energy.hpp','rx_m4_adapter.hpp','rx_bt_adapter.hpp') if role=='M4' else ()):
             sources[name]=sha(source.parent/name)
         out[role]={'args':args,'cwd':str(cwd),'src':str(source),'sources':sources,'object':str(obj)}
     for name in sorted(EXPECTED_HEADERS):

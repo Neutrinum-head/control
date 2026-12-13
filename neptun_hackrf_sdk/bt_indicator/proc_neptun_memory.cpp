@@ -10,7 +10,7 @@
 #include "spectrum_wire.hpp"
 #include "rx_result.hpp"
 #include "rx_lifecycle.hpp"
-#include "rx_m4_adapter.hpp"
+#include "rx_bt_adapter.hpp"
 #include "config_wire.hpp"
 #include "windowed_spectrum.hpp"
 #include "capture_bt.hpp"
