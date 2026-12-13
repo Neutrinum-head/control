@@ -1,4 +1,5 @@
 #include "f12_audio_causal.hpp"
+#include "f12_pcm_blocks.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -9,13 +10,19 @@ using namespace neptun::f12::audio;
 constexpr double pi=3.14159265358979323846;
 static std::vector<int16_t> wave(double hz,unsigned chunk,unsigned count=800000){
     CausalPcm a; FeatureTransaction f;std::vector<int16_t> v;
+    PcmBlocks blocks;assert(blocks.open(1,true));size_t checked=0;int16_t pcm[32];
     Context ctx{1,4000000,400,2200,10};unsigned pos=0,seq=0;
     while(pos<count){unsigned n=std::min(chunk,count-pos);BlockKey k{++seq,ctx,pos,uint16_t(n)};
         assert(a.begin(k,pos!=0)&&f.begin(k,pos!=0));
         for(unsigned j=0;j<n;++j){uint16_t env=uint16_t(std::lround(1448.0+579.2*std::sin(2*pi*hz*(pos+j)/4000000.0)));assert(a.push(env)&&f.push(env));}
         BlockEvidence e{seq,1,true,true,true,true};assert(f.finish(e)&&a.finish(e));
-        Features feat{};assert(f.read(seq,1,feat)&&feat.scope.count==n);unsigned m=0;const auto* out=a.read(seq,1,m);assert(out&&m<=16);v.insert(v.end(),out,out+m);pos+=n;
-    }return v;
+        Features feat{};assert(f.read(seq,1,feat)&&feat.scope.count==n);unsigned m=0;const auto* out=a.read(seq,1,m);assert(out&&m<=16);assert(blocks.append(1,v.size(),out,m,true));v.insert(v.end(),out,out+m);
+        while(blocks.pending()>=PcmBlocks::block_frames){
+            assert(blocks.read(1,pcm,32,true)==PcmBlocks::Read::Audio);
+            for(unsigned i=0;i<32;++i)assert(pcm[i]==v[checked++]);
+        }
+        pos+=n;
+    }assert(checked+blocks.pending()==v.size()&&blocks.pending()<32);assert(blocks.close(1,true,true));return v;
 }
 static double amplitude(const std::vector<int16_t>& a,double f){double re=0,im=0;unsigned n=0;for(unsigned j=1200;j+600<a.size();++j){double z=a[j]/32768.0;re+=z*std::cos(2*pi*f*j/24000);im+=z*std::sin(2*pi*f*j/24000);++n;}return 2*std::hypot(re,im)/n;}
 static double rms(const std::vector<int16_t>& a){double s=0;unsigned n=0;for(unsigned j=1200;j+600<a.size();++j){double z=a[j]/32768.0;s+=z*z;++n;}return std::sqrt(s/n);}

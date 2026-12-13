@@ -11,7 +11,7 @@ count=0
 for v in host ubsan; do
     flags=(-std=c++17 -Wall -Wextra -Werror)
     if [[ $v == host ]]; then flags+=(-O2); else flags+=(-O1 -g -fsanitize=undefined -fno-sanitize-recover=all); fi
-    for n in time_scope feature_transaction finite_capture ipc_payload native_mailbox target_bridge native_rx_owner event_lifecycle rx_owner_gate unique_owner capture_native display_timing display_view common_meters audio_causal; do
+    for n in time_scope feature_transaction finite_capture ipc_payload native_mailbox target_bridge native_rx_owner event_lifecycle rx_owner_gate unique_owner capture_native display_timing display_view common_meters audio_causal pcm_blocks; do
         echo "[TEST] $v $n"
         extra=(); [[ $n != capture_native ]] || extra+=(-DF12_CANDIDATE)
         "$cxx" "${flags[@]}" "${extra[@]}" -I "$src" -I "$src/candidate59" "$here/test_f12_$n.cpp" -o "$work/test"
