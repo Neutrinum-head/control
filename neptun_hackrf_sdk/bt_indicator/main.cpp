@@ -34,7 +34,7 @@ namespace ui::external_app::neptun_ui_lab {
 static_assert(F12_FIXED_ADDRESS%8u==0u&&F12_FIXED_ADDRESS>=0x10000000u&&
               F12_FIXED_ADDRESS<=0x10020000u-sizeof(neptun::f12::native::Mailbox),"F12 address range");
 extern "C" {
-extern const uint32_t f12_native_slot_address __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f12_address"),used))=F12_FIXED_ADDRESS;
+extern const uint32_t f12_native_slot_address;
 }
 enum class LabState { Cold, Live, Error, Stopped };
 // A dirty ancestor forces all child pixels to be restored by native Painter.
@@ -972,6 +972,8 @@ void M4LabView::shutdown_owned(){
     owned_=false;
 }
 void initialize_app(NavigationView& nav){nav.push<M4LabView>();}
+// Keep the address object definition after the existing application entry functions.
+extern const uint32_t f12_native_slot_address __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f12_address"),used))=F12_FIXED_ADDRESS;
 }
 extern "C" {
 __attribute__((section(".external_app.app_neptun_ui_lab.application_information"),used))
