@@ -926,8 +926,10 @@ void M4LabView::service_ui(bool force){
     }
     // Freshness is a UI policy, not proof of sample continuity. A finite
     // snapshot may show its min/max trace; its timing remains unavailable.
+    const auto* f=f12_owner_.readable(live_request_,now,MS2ST(250))?f12_display_.read(live_request_):nullptr;
+    // All live measurements expire with the same private snapshot, including on SET pages.
+    if(rf_valid_&&!f){clear_rf(false);force=true;}
     if(!settings_page_){
-        const auto* f=f12_owner_.readable(live_request_,now,MS2ST(250))?f12_display_.read(live_request_):nullptr;
         const auto* s=f?&f->scope:nullptr;
         const uint32_t seq=f?f->sequence:0u;
         if(seq!=displayed_timing_seq_){
@@ -943,7 +945,9 @@ void M4LabView::service_ui(bool force){
         act_meter.present(true,act_flash_.value(now),act_peak_.value(now));
     }
     frame_line.flush(now,force);frequency.flush(now,force);status.flush(now,force);
-    level.flush(now,force);act_level.flush(now,force);rf_peak_text.flush(now,force);sync_stats.flush(now,force);
+    // Invalidation must not leave a throttled old numeric reading on screen.
+    const bool rf_force=force||!rf_valid_;
+    level.flush(now,rf_force);act_level.flush(now,rf_force);rf_peak_text.flush(now,rf_force);sync_stats.flush(now,rf_force);
     quality_line.flush(now,force);rail_line.flush(now,force);identification.flush(now,message_ticks(),force);
     if(settings_page_>=3u&&settings_page_!=7u)perf_line.flush(now,force);
     // Measure this service call, not the later Painter/LCD transfer.
