@@ -23,6 +23,9 @@ int main(){
     {P p;expect(p.open(1,true));expect(p.append(1,0,in,64,true));expect(!p.append(1,64,in,1,true));expect(p.pending()==0);expect(p.read(1,out,32,true)==P::Read::Silence);}
     {P p;expect(p.open(1,true));expect(p.append(1,0,in,16,true));expect(!p.append(1,17,in,32,true));expect(p.pending()==0);expect(p.read(1,out,32,true)==P::Read::Silence);}
     {P p;expect(p.open(1,true));expect(p.append(1,0,in,32,true));expect(p.gap(1));expect(p.read(1,out,32,true)==P::Read::Silence);for(auto v:out)expect(v==0);}
+    // A discarded incoming range also advances the replay boundary.
+    {P p;expect(p.open(1,true));expect(p.append(1,0,in,64,true));expect(!p.append(1,64,in,16,true));expect(!p.append(1,64,in,16,true));expect(p.state()==P::State::Fault);}
+    {P p;expect(p.open(1,true));expect(p.append(1,0,in,16,true));expect(!p.append(1,32,in,16,true));expect(!p.append(1,32,in,16,true));expect(p.state()==P::State::Fault);}
     // Neither explicit gaps nor underflows permit replay within a generation.
     for(unsigned k=0;k<3;++k){P p;expect(p.open(1,true));expect(p.append(1,100,in,16,true));
         if(k==0)expect(p.gap(1));else if(k==1)expect(p.read(1,out,32,true)==P::Read::Silence);else expect(!p.append(1,200,in,16,true));

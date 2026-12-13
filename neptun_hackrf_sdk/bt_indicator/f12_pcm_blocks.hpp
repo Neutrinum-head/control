@@ -40,8 +40,11 @@ public:
         if(state_!=State::Ready||generation!=generation_||!valid||(!pcm&&n)||n>capacity||first>UINT64_MAX-n)return reject();
         if(!n)return true;
         if(have_index_&&first<next_)return reject();
-        if(have_index_&&!reanchor_&&first!=next_){discard();return false;}
-        if(n>capacity-count_){discard();return false;}
+        // A dropped, otherwise valid range is consumed from the input timeline.
+        // A retry of that range is a replay, not a newly acquired block.
+        if((have_index_&&!reanchor_&&first!=next_)||n>capacity-count_){
+            next_=first+n;have_index_=true;discard();return false;
+        }
         for(unsigned i=0;i<n;++i)ring_[(head_+count_+i)&(capacity-1u)]=pcm[i];
         count_+=n;next_=first+n;have_index_=true;reanchor_=false;return true;
     }
