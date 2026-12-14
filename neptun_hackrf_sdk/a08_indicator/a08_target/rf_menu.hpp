@@ -62,35 +62,35 @@ void show_owned(NavigationView&,View*);
 // Explicit app-owned bytes, not a compiler-generated pointer table.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_labels"),used))
 static constexpr char rf_labels[]=
-    "LNA (dB)\0"
-    "VGA (dB)\0"
+    "LNA dB\0"
+    "VGA dB\0"
     "RF AMP\0"
-    "RATE (MS/s)\0"
+    "RATE MS/s\0"
     "APP DC OFFSET\0"
-    "SETTLE (ms)\0"
-    "CAPTURE SAMPLES\0"
+    "SETTLE ms\0"
+    "CAPT SAMPLES\0"
     "DSP FILTER\0"
     "RF FILTER\0"
     "REQ DECIM x\0"
-    "AVERAGE BLOCKS\0"
+    "AVG BLOCKS\0"
     "BAND FIT\0"
-    "AVG LOW (dB)\0"
-    "AVG HIGH (dB)\0"
-    "ACT LOW (dB)\0"
-    "ACT HIGH (dB)\0"
+    "AVG LO dB\0"
+    "AVG HI dB\0"
+    "ACT LO dB\0"
+    "ACT HI dB\0"
     "TONE SQUELCH\0"
     "SOUND\0"
-    "MEAN I (ADC)\0"
-    "MEAN Q (ADC)\0"
-    "RMS IQ (ADC)\0"
-    "MAX IQ (ADC) \0"
-    "RAILS / 2048\0"
-    "BAND (dBFS)\0"
-    "LAST RATE Hz\0"
-    "CAPTURE (ms)\0"
-    "DSP (ms)\0"
+    "MEAN I ADC\0"
+    "MEAN Q ADC\0"
+    "RMS IQ ADC\0"
+    "MAX IQ ADC\0"
+    "RAILS/2048\0"
+    "BAND dBFS\0"
+    "LAST Fs Hz\0"
+    "CAPT ms\0"
+    "DSP ms\0"
     "ADC SAMPLES\0"
-    "BLOCK SNAPSHOT\0"
+    "LAST BLOCK\0"
     "LPF POLICY\0"
     "CAL STATUS\0"
     "RX EXCESS dB\0"
@@ -98,14 +98,14 @@ static constexpr char rf_labels[]=
     "\0"
     "\0"
     "\0"
-    "CHANNEL NO\0"
-    "CHANNEL NAME\0"
-    "START (Hz)\0"
-    "STOP (Hz)\0"
+    "CH NO\0"
+    "CH NAME\0"
+    "START Hz\0"
+    "STOP Hz\0"
     "MODE\0"
     "CHANNEL\0"
-    "EXTERNAL ATT dB\0"
-    "CAL REFERENCE\0"
+    "EXT ATT dB\0"
+    "CAL REF\0"
     "VOLUME\0"
     "LEVEL UNITS\0"
     "VERSION\0"
@@ -118,7 +118,7 @@ static constexpr char rf_labels[]=
     "CHANNEL >\0"
     "PROFILE >\0"
     "DSP DIAG >\0"
-    "RF / DSP >\0"
+    "RF/DSP >\0"
     "ISSUE ms\0"
     "WAIT ms\0"
     "COL/AUD ms\0"
@@ -127,18 +127,18 @@ static constexpr char rf_labels[]=
     "RECOVERED\0"
     "RX TIMING >\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
-static constexpr uint16_t rf_label_offsets[]={0,90,190,287,384,433,517,593};
-static_assert(sizeof(rf_labels)==672&&sizeof(rf_label_offsets)==16,"label pool compact index");
-// Independent previous 64-entry offsets are compile-time only. Prove
-// every label offset, with the formerly empty slot 31 now explicit.
+static constexpr uint16_t rf_label_offsets[]={0,79,161,245,329,364,437,513};
+static_assert(sizeof(rf_labels)==590&&sizeof(rf_label_offsets)==16,"label pool compact index");
+// Independent compact 64-entry offsets are compile-time only. Prove
+// every label offset including all empty slots and invalid fallbacks.
 constexpr bool label_offsets_match(){
-    constexpr uint16_t previous[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,371,384,385,386,387,388,399,412,423,433,438,446,462,476,483,495,503,517,527,535,547,556,562,572,582,593,604,613,621,632,639,649,659};
+    constexpr uint16_t previous[]={0,7,14,21,31,45,55,68,79,89,101,112,121,131,141,151,161,174,180,191,202,213,224,235,245,256,264,271,283,294,305,316,329,330,331,332,333,339,347,356,364,369,377,388,396,403,415,423,437,447,455,467,476,482,492,502,513,522,531,539,550,557,567,577};
     for(unsigned i=0;i<64;++i)
         if(mr::label_at(rf_labels,rf_label_offsets,i)!=rf_labels+previous[i])return false;
     return mr::label_at(rf_labels,rf_label_offsets,64)==rf_labels+previous[35]&&
            mr::label_at(rf_labels,rf_label_offsets,UINT32_MAX)==rf_labels+previous[35];
 }
-static_assert(label_offsets_match(),"all previous RF label offsets preserved");
+static_assert(label_offsets_match(),"all 64 RF label routes preserved");
 class ConfigMenu final:public LocalRoot {
 public:
     ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
