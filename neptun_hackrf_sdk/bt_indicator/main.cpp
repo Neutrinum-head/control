@@ -924,8 +924,20 @@ bool M4LabView::acquire_stream_audio(){
 bool M4LabView::release_stream_audio(){
     if(!audio_lease_)return true;
     if(stream_active_||!live_quiet_||!audio_dma_quiet())return false;
+    // DMA TC/retirement does not prove the I2S transmit FIFO is empty.
+    // Keep the clock running and the output muted while the FIFO drains.
+    ::audio::output::mute();
+    const auto drain_at=chTimeNow();
+    while(LPC_I2S0->STATE&(15u<<16)){
+        if(!audio_dma_quiet()||(LPC_I2S0->DAO&0x8008u)!=0x8000u||
+           chTimeNow()-drain_at>=MS2ST(20))return false;
+        chThdSleepMilliseconds(1);
+    }
+    if(!audio_dma_quiet()||(LPC_I2S0->DAO&0x8008u)!=0x8000u)return false;
     ::audio::output::stop();::audio::set_rate(prior_audio_rate_);
-    if(!(LPC_I2S0->DAO&8u)||(LPC_CGU->IDIVD_CTRL.word&audio_div_mask)!=audio_div_word(unsigned(prior_audio_rate_)))return false;
+    if((LPC_I2S0->DAO&0x8008u)!=0x8008u||!audio_dma_quiet()||
+       (LPC_I2S0->STATE&(15u<<16))||
+       (LPC_CGU->IDIVD_CTRL.word&audio_div_mask)!=audio_div_word(unsigned(prior_audio_rate_)))return false;
     audio_lease_=false;return true;
 }
 bool M4LabView::stop_stream(){
