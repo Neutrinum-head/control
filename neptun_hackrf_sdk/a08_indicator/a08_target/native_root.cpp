@@ -483,6 +483,11 @@ private:
         const auto g=applied_gain(session_.capture.index);
         const auto& cap=session_.capture;
 #if defined(NEPTUN_RF_CAL_ROLE)
+        // Bench is a fixed conducted context, not a measured response plan.
+        // Recheck bias, analog bandwidth and fixed gain before/after DMA.
+        if(bench_running_&&(portapack::get_antenna_bias()||
+            rx.baseband_bandwidth()!=12000000u||g.lna!=16||g.vga!=16||
+            e.amp||rx_state(cap.index).range.automatic))return false;
         if(calibration_){
             const auto& p=calibration_->point();const auto& k=p.context;
             // All plan geometry and gain must match the immutable entry.
@@ -773,7 +778,8 @@ private:
         if(bench_request_.op==rb::End){
             bench_reply(rb::Ended);disarm_bench();return;
         }
-        if(session_.owned||preview_||calibration_||portapack::get_antenna_bias()){
+        if(session_.owned||preview_||calibration_||portapack::get_antenna_bias()||
+           portapack::receiver_model.rf_amp()){
             bench_reply(rb::Invalid);return;
         }
         // One fixed, documented reference geometry, no NRP1 response claim.

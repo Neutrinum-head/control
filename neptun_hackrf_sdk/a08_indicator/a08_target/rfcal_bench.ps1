@@ -98,7 +98,7 @@ Write-Host '[PLAN] 100 MHz fixed conducted RX bench; raw dBFS only; no SD/calibr
 Write-Host '[PLAN] 50 ohm shielded cable + verified 20 dB attenuator. Bias tee OFF; RF AMP OFF.' -ForegroundColor Cyan
 Write-Host '[PLAN] source OFF, -50 dBm then -30 dBm nominal; return RF OFF.' -ForegroundColor Cyan
 if(!$Apply){Write-Host '[PASS] DryRun: no ports opened' -ForegroundColor Green;return}
-if(!$ConfirmBench -or $GeneratorPort -notmatch '^COM[1-9][0-9]*$' -or
+if(!$ConfirmBench -or $ConfirmLink -or $GeneratorPort -notmatch '^COM[1-9][0-9]*$' -or
    $ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or $GeneratorPort -eq $ReceiverPort){
     throw 'Apply requires distinct COM ports and explicit ConfirmBench'
 }
@@ -137,7 +137,7 @@ function Invoke-Receiver([byte]$Op,[byte]$Status){
     if($n -ne 48){throw 'Receiver response timeout'}
     return (Read-Reply $r $script:seq $Op $Status)
 }
-$gen=$null;$rx=$null;$sourceIdentified=$false;$script:seq=[uint32](Get-Random -Minimum 1000 -Maximum 2000000000)
+$gen=$null;$rx=$null;$sourceIdentified=$false;$offConfirmed=$false;$script:seq=[uint32](Get-Random -Minimum 1000 -Maximum 2000000000)
 try{
     if($LinkOnly){
         $rx=Open-Port $ReceiverPort
@@ -176,23 +176,30 @@ try{
         if($o.Epoch -le $lastEpoch){throw 'Stale RX epoch'}
         $lastEpoch=$o.Epoch
         $null=Invoke-Generator 'output off'
-        $observations += [pscustomobject]@{
+        $observation = [pscustomobject]@{
             SourceNominal=$label;RawDBFS=$o.DB10/10.0;DB10=$o.DB10
             Epoch=$o.Epoch;Transaction=$o.Transaction;Coverage=$o.Coverage
             Rails=$o.Rails;ADCsum=$o.Sum;ADCpeak=$o.Peak
         }
+        $observations += $observation
+        Write-Host ("[RAW] Source={0} dBFS={1} epoch={2} rails={3}" -f $label,$observation.RawDBFS,$o.Epoch,$o.Rails) -ForegroundColor Cyan
     }
     $null=Invoke-Receiver 3 3
     $observations|Format-Table -AutoSize
-    Write-Host '[PASS] coordinated raw observations; physical calibration NOT QUALIFIED' -ForegroundColor Green
+    Write-Host ("[INFO] Nominal 20 dB source step; observed integrated dBFS step {0:F1} dB" -f (($observations[2].DB10-$observations[1].DB10)/10.0)) -ForegroundColor Yellow
+    Write-Host '[INFO] Raw observations only; not an amplitude or noise calibration PASS.' -ForegroundColor Yellow
 }
 finally{
     if($gen -and $gen.IsOpen -and $sourceIdentified){
-        try{$null=Invoke-Generator 'output off';Write-Host '[INFO] RF OFF command acknowledged' -ForegroundColor Yellow}
+        try{$null=Invoke-Generator 'output off';$offConfirmed=$true;Write-Host '[INFO] RF OFF command acknowledged' -ForegroundColor Yellow}
         catch{Write-Host '[ERROR] RF OFF not confirmed; switch output OFF manually' -ForegroundColor Red}
     }
     if($rx){if($rx.IsOpen){$rx.Close()};$rx.Dispose()}
     if($gen){if($gen.IsOpen){$gen.Close()};$gen.Dispose()}
     if($LinkOnly){Write-Host '[CHECK] Receiver USB LINK OFF; EXIT manually.' -ForegroundColor Yellow}
     else{Write-Host '[CHECK] Verify source RF OFF and receiver USB BENCH OFF manually.' -ForegroundColor Yellow}
+}
+if(!$LinkOnly){
+    if(!$offConfirmed){throw 'Final source RF OFF acknowledgment missing'}
+    Write-Host '[PASS] coordinated raw observations; RF OFF ACK; physical calibration NOT QUALIFIED' -ForegroundColor Green
 }
