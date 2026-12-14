@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "rfcal_bench_protocol.hpp"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+namespace b=neptun_indicator::rfcal_bench;
+namespace c=neptun_indicator::private_codec;
+static void request(uint8_t (&p)[16],uint32_t seq,uint8_t op){
+    std::memset(p,0,sizeof p);c::put32(p,b::request_magic);
+    c::put32(p+4,seq);p[8]=op;c::put32(p+12,c::checksum(p,12));
+}
+int main(){
+    uint8_t p[16];b::Request r{};request(p,0x12345678,b::Hello);
+    const uint8_t golden[]={0x4e,0x43,0x42,0x31,0x78,0x56,0x34,0x12,1,0,0,0,0xf6,0x29,0x16,0xac};
+    assert(std::memcmp(p,golden,16)==0);
+    assert(b::decode(p,r)&&r.sequence==0x12345678&&r.op==b::Hello);
+    for(unsigned i=0;i<128;++i){
+        p[i/8]^=uint8_t(1u<<(i%8));assert(!b::decode(p,r));p[i/8]^=uint8_t(1u<<(i%8));
+    }
+    for(unsigned cut=0;cut<16;++cut){
+        b::Input in;assert(!in.byte('x',r));assert(!in.byte('N',r));
+        for(unsigned i=0;i<cut;++i)assert(!in.byte(p[i],r));
+        for(unsigned i=cut;i<16;++i)assert(in.byte(p[i],r)==(i==15));
+        assert(r.sequence==0x12345678);
+    }
+    b::Input in;
+    for(unsigned n=0;n<2;++n)for(unsigned i=0;i<16;++i)assert(in.byte(p[i],r)==(i==15));
+    b::Gate g;assert(!g.admit({1,b::Measure}));assert(!g.admit({0,b::Hello}));
+    assert(g.admit({10,b::Hello}));assert(!g.admit({11,b::Hello}));
+    assert(!g.admit({10,b::Measure}));assert(g.admit({11,b::Measure}));
+    assert(!g.admit({11,b::Measure}));assert(g.admit({12,b::End}));
+    assert(!g.admit({13,b::Measure}));g.reset();assert(g.admit({1,b::Hello}));
+    uint8_t q[48];b::Observation v{7,3,b::rate_hz,2048,10,0x808,0,-500};
+    assert(b::valid(v));b::encode_reply(q,{11,b::Measure},b::Raw,v);
+    assert(c::get32(q)==b::reply_magic&&c::get32(q+4)==11&&q[8]==b::Raw&&q[9]==b::Measure);
+    assert(q[10]==0x0c&&q[11]==0xfe&&c::get64(q+12)==7&&c::get32(q+20)==3);
+    assert(c::get32(q+44)==c::checksum(q,44));
+    v.rails=1;b::encode_reply(q,{12,b::Measure},b::Raw,v);assert(q[8]==b::Invalid);
+    assert(q[10]==0&&q[11]==0x80&&c::get64(q+12)==0&&c::get32(q+36)==0);
+    v.rails=0;v.coverage=0x708;assert(!b::valid(v));v.coverage=0x808;
+    v.epoch=0;assert(!b::valid(v));v.epoch=7;v.db10=b::unavailable;assert(!b::valid(v));
+    v.db10=-500;v.peak=1;v.sum=2049;assert(!b::valid(v));
+    std::puts("RFCAL BENCH HOST PASS 128 bit corruptions, framing, replay, validity");
+}

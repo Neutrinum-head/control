@@ -1,7 +1,7 @@
 name: NEPTUN A08 integrated native UI qualification
 on:
   push:
-    branches: [work/neptun-indicator-a08-integration]
+    branches: [work/neptun-indicator-a08-integration, work/neptun-rf-cal]
     paths: ['neptun_hackrf_sdk/a08_indicator/a08_target/**', '.github/workflows/neptun_a08_target.yml']
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -240,21 +240,43 @@ jobs:
               /tmp/a09_common_energy
             done
           done
+      - name: RF-CAL private USB bench framing HOST and UBSan
+        run: |
+          set -euo pipefail
+          r=neptun_hackrf_sdk/a08_indicator/a08_target
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin $flags "$r/test_rfcal_bench_protocol.cpp" -o /tmp/rfcal_bench
+            /tmp/rfcal_bench
+          done
+  rfcal_host:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Windows PowerShell 5.1 bench protocol
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Windows PowerShell required' }
+          & ./neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_bench.ps1 -SelfTest
+          & ./neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_bench.ps1
   native:
-    needs: source
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration'
+    needs: [source, rfcal_host]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/work/neptun-rf-cal') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration')
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
-        role: [indicator, rf_cal]
+        role: ${{ fromJSON(github.ref == 'refs/heads/work/neptun-rf-cal' && '["rf_cal"]' || '["indicator","rf_cal"]') }}
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/cache/restore@v4

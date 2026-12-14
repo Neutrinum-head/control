@@ -40,6 +40,7 @@ public:
 #if defined(NEPTUN_RF_CAL_ROLE)
     Meter& cal_meter(){return rows_[0].meter;}
     LocalButton& cal_control(){return footer_[0];}
+    LocalButton& cal_usb_control(){return footer_[1];}
     LocalButton& cal_status(){return profile_;}
     void cal_context(std::string_view text){rows_[0].name.set_text(text);}
 #endif

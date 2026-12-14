@@ -22,6 +22,10 @@
 #include <limits>
 #include <cmath>
 #include <algorithm>
+#if defined(NEPTUN_RF_CAL_ROLE)
+#include <optional>
+#include "usb_serial_host_to_device.hpp"
+#endif
 #include "local_button.cpp"
 #include "native_view.cpp"
 #include "/sdk/a08_indicator/a08_target/native_profile.hpp"
@@ -38,6 +42,10 @@ namespace ui::external_app::neptun_indicator {
 #include "/sdk/a08_indicator/a08_target/native_storage.hpp"
 #include "/sdk/a08_indicator/a08_target/rx_cycle.hpp"
 #include "/sdk/a08_indicator/a08_target/rf_lifecycle.hpp"
+#if defined(NEPTUN_RF_CAL_ROLE)
+#include "/sdk/a08_indicator/a08_target/rfcal_bench_protocol.hpp"
+namespace rb=neptun_indicator::rfcal_bench;
+#endif
 #include "/core_pin/core_audio/audio_client.hpp"
 namespace ctl=neptun_indicator::controller_audio;
 namespace gate=neptun_indicator::session_gate;
@@ -81,7 +89,12 @@ public:
         refresh();
 #endif
     }
-    ~ControllerView() {stop_live();stop_watchdog();}
+    ~ControllerView() {
+#if defined(NEPTUN_RF_CAL_ROLE)
+        disarm_bench();
+#endif
+        stop_live();stop_watchdog();
+    }
     void focus() override {
         // Returning from editor by system Back cancels uncommitted draft.
         // Retire a preview before freeing/reusing its borrowed draft.
@@ -162,8 +175,17 @@ private:
     };
     ns::cal_heap::Object<CalState> calibration_{};
     bool cal_transition_{};
+    // Locally armed diagnostic bridge. No persistent calibration writes.
+    inline static ControllerView* bench_owner_{};
+    std::optional<UsbSerialInputHandler> bench_usb_{};
+    rb::Input bench_input_{};
+    rb::Gate bench_gate_{};
+    rb::Request bench_request_{};
+    pe::Entry bench_entry_{};
+    systime_t bench_tick_{};
+    bool bench_pending_{},bench_running_{},bench_connected_{};
     size_t rx_count()const{return preview_?1:0;}
-    bool source_ready()const{return preview_&&calibration_&&rx_entries_;}
+    bool source_ready()const{return preview_&&(calibration_||bench_running_)&&rx_entries_;}
 #else
     static_assert(capacity>neptun_indicator::native_storage::channel_slots,"preview runtime slot");
     size_t rx_count()const{return preview_?1:active_.count;}
@@ -335,7 +357,14 @@ private:
            !controller_.observe({controller_.epoch(),resources,resources,0,0})){
             fail_live();return;
         }
-        rfctl::start(rx,session_.saved_rf);session_.rx_enabled=true;
+#if defined(NEPTUN_RF_CAL_ROLE)
+        auto initial=session_.saved_rf;
+        if(bench_running_)initial.gain={0,0,false};
+        rfctl::start(rx,initial);
+#else
+        rfctl::start(rx,session_.saved_rf);
+#endif
+        session_.rx_enabled=true;
         session_.running=true;session_.tuned=false;session_.next=0;reset_pending_=0;timing_.have_finish=false;
         reset_channels(Reset::Start);
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -571,6 +600,7 @@ private:
 #endif
         if(!finish_capture(session_.running,recovered)){fail_live();return;}
 #if defined(NEPTUN_RF_CAL_ROLE)
+        if(session_.running&&bench_running_){bench_complete(id);return;}
         if(session_.running&&calibration_&&cal_step(id))return;
 #endif
         // One retired transaction may issue exactly one next request.
@@ -585,6 +615,9 @@ private:
         if(uint32_t(chTimeNow()-timing_.issue_end_tick)>=MS2ST(2000))stop_live();
     }
     void sample(){
+#if defined(NEPTUN_RF_CAL_ROLE)
+        service_bench();
+#endif
         if(!session_.running)return;
         uint64_t now=0;
         if(!clock_now(now)){fail_live();return;}
@@ -663,6 +696,103 @@ private:
         return true;
     }
 #if defined(NEPTUN_RF_CAL_ROLE)
+    static void bench_rx(const uint8_t* data,size_t n){
+        auto* self=bench_owner_;
+        if(!self||!self->bench_usb_)return;
+        for(size_t i=0;i<n;++i){
+            rb::Request r{};
+            if(self->bench_input_.byte(data[i],r)&&!self->bench_pending_&&!self->bench_running_&&
+               self->bench_gate_.admit(r)){
+                self->bench_request_=r;self->bench_pending_=true;
+            }
+        }
+    }
+    void bench_reply(rb::Status status,rb::Observation v={}){
+        if(!bench_usb_)return;
+        uint8_t response[rb::reply_bytes];
+        rb::encode_reply(response,bench_request_,status,v);
+        // TIME_IMMEDIATE: no blocking in the USB/UI event loop.
+        // An incomplete or dropped reply fails host CRC/timeout.
+        bench_usb_->write(response,sizeof response);
+    }
+    void disarm_bench(){
+        if(!bench_usb_)return;
+        if(bench_running_&&session_.owned)stop_live();
+        bench_running_=bench_pending_=bench_connected_=false;
+        bench_usb_.reset();bench_owner_=nullptr;
+        bench_input_.reset();bench_gate_.reset();
+        cal_usb_control().set_text("USB BENCH");
+        cal_control().set_text("START CAL");
+        cal_status().set_text("USB BENCH OFF");
+        cal_context("GLOBAL RECEIVER NOISE");
+    }
+    void arm_bench(){
+        if(bench_usb_){disarm_bench();return;}
+        if(session_.owned||preview_||calibration_||usb_serial_active_input_handler||
+           portapack::get_antenna_bias()){
+            cal_status().set_text("USB BENCH BLOCKED");return;
+        }
+        cal_confirmed_=false;bench_input_.reset();bench_gate_.reset();
+        bench_pending_=bench_running_=false;
+        bench_connected_=portapack::usb_serial.serial_connected();
+        bench_tick_=chTimeNow();bench_owner_=this;
+        bench_usb_.emplace(bench_rx);
+        cal_usb_control().set_text("USB STOP");
+        cal_context("100 MHz / RAW DBFS");
+        cal_status().set_text("USB BENCH READY");
+    }
+    void service_bench(){
+        if(!bench_usb_)return;
+        const bool connected=portapack::usb_serial.serial_connected();
+        if((bench_connected_&&!connected)||uint32_t(chTimeNow()-bench_tick_)>=MS2ST(60000)){
+            disarm_bench();return;
+        }
+        bench_connected_=connected;
+        if(bench_running_&&!session_.owned){
+            bench_running_=false;bench_reply(rb::Invalid);
+            cal_status().set_text("USB RX FAILED");
+        }
+        if(!bench_pending_||bench_running_)return;
+        bench_pending_=false;bench_tick_=chTimeNow();
+        if(bench_request_.op==rb::Hello){bench_reply(rb::Ready);return;}
+        if(bench_request_.op==rb::End){
+            bench_reply(rb::Ended);disarm_bench();return;
+        }
+        if(session_.owned||preview_||calibration_||portapack::get_antenna_bias()){
+            bench_reply(rb::Invalid);return;
+        }
+        // One fixed, documented reference geometry, no NRP1 response claim.
+        auto& e=bench_entry_;e=pe::Entry{};
+        e.settings.profile_generation=1;e.settings.id=1;
+        e.settings.range={int64_t(rb::reference_hz-rb::width_hz/2),
+                          int64_t(rb::reference_hz+rb::width_hz/2)};
+        e.settings.max_age_us=1000000;e.settings.mode=pe::c::Mode::Manual;
+        e.settings.audio=false;e.enabled=true;
+        e.lna=16;e.vga=16;e.amp=false;e.rf={0,2,3};e.settle_ms=200;
+        if(!pe::valid_gain(e)||!neptun_indicator::settings_validation::valid(e.settings,lo,hi)){
+            bench_reply(rb::Invalid);return;
+        }
+        bench_running_=true;cal_status().set_text("USB RX MEASURE");
+        if(!start_preview(e,&cal_port_)){
+            bench_running_=false;bench_reply(rb::Invalid);
+            if(session_.owned)stop_live();
+        }
+    }
+    void bench_complete(neptun_ipc::Identity id){
+        // Consume the same accepted finite RX result, then retire owner.
+        // No second FFT, no noise-plan synthesis, no unqualified dBm.
+        const auto& s=rx_state(0);const auto& d=s.diag;
+        rb::Observation v{id.epoch,id.transaction,d.rate,d.sum_power,d.peak_power,
+                          d.coverage,uint16_t(d.rails),s.band};
+        const bool good=s.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&
+            !s.rails&&session_.capture.center==rb::tuned_hz&&
+            session_.capture.slice.start==rb::reference_hz-rb::width_hz/2&&
+            session_.capture.slice.stop==rb::reference_hz+rb::width_hz/2&&rb::valid(v);
+        stop_live();bench_running_=false;
+        bench_reply(good&&!session_.owned?rb::Raw:rb::Invalid,v);
+        cal_status().set_text(good&&!session_.owned?"USB RAW READY":"USB RAW INVALID");
+        cal_context("100 MHz / RAW DBFS");
+    }
     bool start_cal_context(PreviewPort* port){
         if(!calibration_||!calibration_->run.active()||session_.owned||preview_)return false;
         auto& c=*calibration_;
@@ -863,7 +993,9 @@ private:
     }
 #else
     void dispatch_request(Command command,unsigned){
+        if(command==Command::Settings){arm_bench();return;}
         if(command!=Command::Run)return;
+        if(bench_usb_){disarm_bench();return;}
         if(session_.owned){cal_confirmed_=false;stop_live();return;}
         if(!cal_confirmed_){
             cal_confirmed_=true;cal_status().set_text("CONNECT 50 OHM");
