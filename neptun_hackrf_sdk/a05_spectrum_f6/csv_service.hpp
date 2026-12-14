@@ -50,7 +50,9 @@ __attribute__((noipa)) inline bool decode_page(neptun_a05::SavedTrace& t,const P
 #ifndef NEPTUN_CSV_CLIENT
 class Service {
 public:
-    Service():decoder_(trace_){}
+    Service(uint8_t* cache=nullptr,unsigned capacity=0):decoder_(trace_),cache_(cache),capacity_(cache?capacity:0){}
+    // Called only at the already-qualified RF ownership transition.
+    bool release_cache(){const bool used=dirty_;dirty_=false;cached_=0;if(state_!=2)state_=0;return used;}
     // Every request consumes one separate monotonically increasing service ID.
     // Never changes the physical acquisition sequence or DMA lifecycle.
     bool execute(const Packet& q,Packet& r){
@@ -59,15 +61,17 @@ public:
         switch(q.op){
         case Begin:
             if(q.n!=0&&q.n!=8)return true;
-            decoder_.restart();state_=0;
+            decoder_.restart();state_=0;written_=cached_=cache_first_=0;
             if(q.n&&!trace_.set_view(neptun_spectrum::get32(q.data),neptun_spectrum::get32(q.data+4)))return true;
             state_=1;r.data[0]=1;break;
         case Feed:
-            if(state_==1&&q.n&&decoder_.feed(reinterpret_cast<const char*>(q.data),q.n))r.data[0]=1;
-            else state_=0;
+            if(state_==1&&q.n&&decoder_.feed(reinterpret_cast<const char*>(q.data),q.n,r.data+1,capacity-1)){
+                const unsigned n=decoder_.emitted();r.n=uint8_t(n+1);r.data[0]=1;
+                remember(written_,r.data+1,n);written_+=n;
+            }else state_=0;
             break;
         case Finish:
-            if(state_==1&&!q.n&&decoder_.finish()){state_=2;r.data[0]=1;}else state_=0;
+            if(state_==1&&!q.n&&decoder_.finish()&&rows_.setup(trace_.grid)&&written_==rows_.total){state_=2;r.data[0]=1;}else state_=0;
             break;
         case Meta:
             if(state_==2&&!q.n)encode_meta(trace_,r);
@@ -82,16 +86,56 @@ public:
             }
             break;
         case Abort:
-            if(!q.n){state_=0;r.data[0]=1;}
+            if(!q.n){state_=0;cached_=0;r.data[0]=1;}
+            break;
+        case View:
+            if(state_==2&&q.n==8&&trace_.set_view(neptun_spectrum::get32(q.data),neptun_spectrum::get32(q.data+4))){
+                trace_.clear_levels();
+                const auto first=rows_.lower(trace_.grid,trace_.low()),end=rows_.lower(trace_.grid,trace_.high());
+                if(first==end||(first>=cache_first_&&end-cache_first_<=cached_)){
+                    if(first==end||rows_.project(trace_,first,cache_+first-cache_first_,end-first))r.data[0]=1;
+                }else{
+                    const unsigned block=neptun_a05::archive_block_size;
+                    next_=first&~(block-1u);end_=(end+block-1u)&~(block-1u);
+                    if(end_>rows_.total)end_=rows_.total;
+                    // Prefetch both sides, at most the existing DSP workspace.
+                    const unsigned limit=capacity_&~(block-1u);
+                    if(end_-next_<limit){
+                        const unsigned extra=((limit-(end_-next_))/2u)&~(block-1u);
+                        next_=next_>extra?next_-extra:0;
+                        const unsigned wanted=next_+limit;
+                        if(wanted>end_)end_=wanted<rows_.total?wanted:rows_.total;
+                    }
+                    cache_first_=next_;cached_=0;state_=3;r.n=9;r.data[0]=1;
+                    neptun_spectrum::put32(r.data+1,next_);neptun_spectrum::put32(r.data+5,end_);
+                }
+            }
+            break;
+        case Load:
+            if(state_==3&&q.n>4&&neptun_spectrum::get32(q.data)==next_&&q.n-4u<=end_-next_&&
+               rows_.project(trace_,next_,q.data+4,q.n-4u)){
+                remember(next_,q.data+4,q.n-4u);next_+=q.n-4u;
+                if(next_==end_)state_=2;
+                r.data[0]=1;
+            }else state_=0;
             break;
         default:break;
         }
         return true;
     }
 private:
+    void remember(uint32_t offset,const uint8_t* data,unsigned n){
+        if(!cache_||offset<cache_first_||offset-cache_first_!=cached_||cached_>=capacity_)return;
+        const unsigned count=n<capacity_-cached_?n:capacity_-cached_;
+        for(unsigned i=0;i<count;++i)cache_[cached_+i]=data[i];
+        cached_+=count;if(count)dirty_=true;
+    }
     neptun_a05::SavedTrace trace_{};
     neptun_a05::CsvDecoder decoder_;
-    uint32_t last_{0};uint8_t state_{0};
+    neptun_a05::ArchiveRows rows_{};
+    uint8_t* cache_;unsigned capacity_,cached_{0};
+    uint32_t cache_first_{0},written_{0},next_{0},end_{0};
+    uint32_t last_{0};uint8_t state_{0};bool dirty_{false};
 };
 #endif
 }

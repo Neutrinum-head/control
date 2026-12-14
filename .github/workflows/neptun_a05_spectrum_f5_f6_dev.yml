@@ -667,6 +667,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F16.json --report evidence/F16_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F16_1.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F16_1.json --report evidence/F16_1_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17.json --report evidence/F17_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -983,21 +985,21 @@ jobs:
           def f16_transaction(source):
               o=source.split("void M4LabView::open_csv(unsigned n){",1)[1].split("bool M4LabView::publish_hold()",1)[0]
               f=source.split("void M4LabView::finish_storage(bool ok){",1)[1].split("void M4LabView::save_measurement()",1)[0]
-              order=["decode_meta(incoming,packet)","decode_page(incoming,packet,page)","csv_rpc(packet,Abort)","if(owned_&&!live_quiet_)","incoming.valid=true","incoming.view_matches(channel_)","saved_trace_=incoming","csv_loaded_no_=csv_open_no_","plot.reference_trace(&saved_trace_,csv_loaded_no_)"]
+              order=["decode_meta(incoming,packet)","decode_page(incoming,packet,page)","csv_rpc(packet,Abort)","if(owned_&&!live_quiet_)","incoming.valid=true","incoming.view_matches(projecting?target_view_:channel_)","saved_trace_=incoming","csv_loaded_no_=csv_open_no_","plot.reference_trace(&saved_trace_,csv_loaded_no_)"]
               return (all(f.count(x)==1 for x in order) and [f.index(x) for x in order]==sorted(f.index(x) for x in order)
                   and "csv_file_no_=" not in o and "csv_file_no_=" not in f
                   and "csv_open_no_=uint16_t(n);" in o and "if(live_running_)stop_live(false);" in o
                   and "if(!storage_idle())" in o and "neptun_csv_wire::Begin,packet.data,8" in o
-                  and f.count("if(!reading){plot.clear_quick();csv_direction_=0;}sync_run_button();")==1
-                  and f.count("if(resume&&ok)measure_live(!reading,reading);")==1
-                  and f.index("if(!reading){plot.clear_quick();csv_direction_=0;}sync_run_button();")<f.index("if(resume&&ok)measure_live(!reading,reading);")
+                  and f.count("if(!reading&&!projecting){plot.clear_quick();csv_direction_=0;}sync_run_button();")==1
+                  and f.count("if(resume&&ok)measure_live(!reading&&!projecting,reading);")==1
+                  and f.index("if(!reading&&!projecting){plot.clear_quick();csv_direction_=0;}sync_run_button();")<f.index("if(resume&&ok)measure_live(!reading&&!projecting,reading);")
                   and "csv_rpc(packet,neptun_csv_wire::Feed,packet.data,n)" in source
                   and "if(data!=p.data)for(unsigned i=0;i<length;++i)p.data[i]=data[i];" in source)
           assert f16_transaction(m)
           assert not f16_transaction(m.replace("saved_trace_=incoming;","saved_trace_.reset();"))
-          assert not f16_transaction(m.replace("incoming.view_matches(channel_)","true"))
+          assert not f16_transaction(m.replace("incoming.view_matches(projecting?target_view_:channel_)","true"))
           assert not f16_transaction(m.replace("csv_open_no_=uint16_t(n);","csv_file_no_=n;csv_open_no_=uint16_t(n);"))
-          assert not f16_transaction(m.replace("if(resume&&ok)measure_live(!reading,reading);","measure_live();"))
+          assert not f16_transaction(m.replace("if(resume&&ok)measure_live(!reading&&!projecting,reading);","measure_live();"))
           assert not f16_transaction(m.replace("if(live_running_)stop_live(false);\n    if(!storage_idle())","if(!storage_idle())"))
           assert "void live_changed(){spectrum_dirty_=true;peak_state_=0;set_dirty();}" in m
           assert "if(full||spectrum_dirty_){neptun_a05::raster_columns(" in m
@@ -1038,9 +1040,9 @@ jobs:
                   and "unsigned(h),redraw_graph||last_horizontal2_!=horizontal2" in source
                   and "if(live_running_)stop_live(false);" in o
                   and "if(setup_){setup_=false;visibility();}else sync_run_button();" in b
-                  and "if(storage_job_!=StorageJob::ReadCompare&&storage_job_!=StorageJob::ProjectHold)start_button.focus();" in b
-                  and "if(resume&&ok)measure_live(!reading,reading);" in f
-                  and "else if(!reading)start_button.focus();" in f and "setup_save.focus()" not in f
+                  and "if(storage_job_!=StorageJob::ReadCompare&&storage_job_!=StorageJob::ProjectHold&&storage_job_!=StorageJob::ProjectRef)start_button.focus();" in b
+                  and "if(resume&&ok)measure_live(!reading&&!projecting,reading);" in f
+                  and "else if(!reading&&!projecting)start_button.focus();" in f and "setup_save.focus()" not in f
                   and ".focus()" not in h
                   and "if(focus_run)start_button.focus();" in source
                   and "captured_valid_=false;if(!retain)plot.clear();" in source
@@ -1050,10 +1052,30 @@ jobs:
           assert not f161_ui(m.replace("reference_dirty_=true;set_dirty();","invalidate();"))
           assert not f161_ui(m.replace("if(layout_changed)p.fill_rectangle","if(full)p.fill_rectangle"))
           assert not f161_ui(m.replace("if(live_running_)stop_live(false);","if(live_running_)stop_live();"))
-          assert not f161_ui(m.replace("else if(!reading)start_button.focus();","else setup_save.focus();"))
+          assert not f161_ui(m.replace("else if(!reading&&!projecting)start_button.focus();","else setup_save.focus();"))
           assert not f161_ui(m.replace("captured_valid_=false;if(!retain)plot.clear();","captured_valid_=false;plot.clear();"))
           assert not f161_ui(m.replace("else if(!plot.has_reference())plot.reference_trace(&saved_trace_,csv_loaded_no_);",""))
           print("F16.1 GRAPH INVALIDATION / INTERNAL FOCUS SOURCE PASS")
+          def f17_cache(source):
+              r=source.split("void M4LabView::refresh_reference(){",1)[1].split("void M4LabView::open_csv(",1)[0]
+              f=source.split("void M4LabView::finish_storage(bool ok){",1)[1].split("void M4LabView::save_measurement()",1)[0]
+              a=source.split("bool M4LabView::make_archive(",1)[1].split("bool M4LabView::cache_rows(",1)[0]
+              v=source.split("void M4LabView::project_reference(",1)[1].split("bool M4LabView::publish_hold()",1)[0]
+              return ("csv_pending_.select" not in r and "project_reference(channel_,markers_,live_running_)" in r
+                  and "FA_WRITE|FA_CREATE_NEW" in a and "FA_CREATE_ALWAYS" not in a
+                  and "block.digest!=block.hash(archive_pos_/size)" in source
+                  and "archive_end_>archive_rows_" in v and "neptun_csv_wire::View,packet.data,8" in v
+                  and "neptun_csv_wire::Load,packet.data,n+4" in source
+                  and "if(!ok)discard_archive();" in f
+                  and "staged_ref_=incoming;" in f and "if(staged_ref_.valid){saved_trace_=staged_ref_;" in source
+                  and "if(csv_service.release_cache())" in p and "||pending_id||!physical_lifecycle.exit_allowed()" in p
+                  and p.index("if(csv_service.release_cache())")<p.index("pending_request=r;pending_id=id;"))
+          assert f17_cache(m)
+          assert not f17_cache(m.replace("block.digest!=block.hash(archive_pos_/size)","false"))
+          assert not f17_cache(m.replace("FA_WRITE|FA_CREATE_NEW","FA_WRITE|FA_CREATE_ALWAYS"))
+          assert not f17_cache(m.replace("staged_ref_=incoming;","saved_trace_=incoming;"))
+          assert not f17_cache(m.replace("archive_end_>archive_rows_","false"))
+          print("F17 SESSION CACHE / DIRECT SEEK / ATOMIC HOLD / RF RELEASE SOURCE PASS")
           assert 'neptun_rx::capture_pending()' in p and 'neptun_rx::capture_end()' in p and 'neptun_rx::capture_begin()' in p
           assert 'neptun_rx::ring::' not in p and 'neptun_rx4ring' not in symbols
           assert "neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true};" in m

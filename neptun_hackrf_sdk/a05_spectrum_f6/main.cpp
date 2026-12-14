@@ -493,7 +493,7 @@ private:
     neptun_module::Grid grid_{};
     uint64_t tile_index_{0};
     bool tile_ready_{false},settling_{false};
-    enum class StorageJob:uint8_t { Idle, Wide, Narrow, ReadCompare, ProjectHold };
+    enum class StorageJob:uint8_t { Idle, Wide, Narrow, ReadCompare, ProjectHold, ProjectRef };
     StorageJob storage_job_{StorageJob::Idle};
     unsigned export_index_{0};
     // One value-initialized owner for all storage and capture work buffers.
@@ -501,6 +501,7 @@ private:
     struct StorageBuffers {
         FIL record_file,cache_input;
         neptun_export::CacheTile export_tile;
+        neptun_a05::ArchiveBlock archive_block;
         uint8_t captured_bins[2048];
         union Scratch {
             char output[512];
@@ -532,7 +533,13 @@ private:
     uint32_t project_seq_{0};
     neptun_config::Channel target_view_{};
     neptun_a05::Markers target_markers_{};
-    neptun_a05::SavedTrace saved_trace_{};
+    neptun_a05::SavedTrace saved_trace_{},staged_ref_{};
+    unsigned archive_no_{neptun_a05::csv_none},archive_rows_{0},archive_pos_{0},archive_end_{0};
+    bool archive_write_{false},archive_read_{false},archive_ready_{false};
+    bool make_archive(unsigned n);
+    void discard_archive();
+    bool cache_rows(const uint8_t* data,unsigned n,bool last=false);
+    void project_reference(const neptun_config::Channel& c,const neptun_a05::Markers& m,bool resume);
     void project_hold(const neptun_config::Channel& c,const neptun_a05::Markers& m);
     bool publish_hold();
     void refresh_reference();
@@ -1117,7 +1124,7 @@ F10E_UI_ATTR void M4LabView::invalidate_measurement(const neptun_config::Channel
 F10E_UI_ATTR void M4LabView::start_storage(const char* status){
     if(setup_){setup_=false;visibility();}else sync_run_button();
     set_messages(status,"");
-    if(storage_job_!=StorageJob::ReadCompare&&storage_job_!=StorageJob::ProjectHold)start_button.focus();
+    if(storage_job_!=StorageJob::ReadCompare&&storage_job_!=StorageJob::ProjectHold&&storage_job_!=StorageJob::ProjectRef)start_button.focus();
 }
 F10E_UI_ATTR void M4LabView::setup_refresh(){
     plot.set_quick_channel(channel_);plot.set_markers(markers_);setup_grid.set_dirty();
@@ -1148,6 +1155,50 @@ static F10E_STORAGE_ATTR void csv_filename(char16_t* path,unsigned n,bool raw=fa
     char digits[4];neptun_mk::fixed_decimal(digits,4,n);
     for(unsigned i=0;i<4;++i)path[24+i]=char16_t(digits[i]);
     if(raw){path[29]=u'r';path[30]=u'a';path[31]=u'w';}
+}
+// Session-owned scratch only. Never overwrite a CSV, RAW or prior cache.
+static F10E_STORAGE_ATTR void archive_filename(char16_t* path,unsigned n){
+    csv_filename(path,n);path[29]=u't';path[30]=u'm';path[31]=u'p';
+}
+F10E_STORAGE_ATTR void M4LabView::discard_archive(){
+    archive_ready_=false;
+    if(archive_write_){f_close(&buffers_.record_file);archive_write_=false;}
+    if(archive_no_<neptun_a05::csv_none){
+        char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];archive_filename(path,archive_no_);
+        f_unlink(reinterpret_cast<const TCHAR*>(path));archive_no_=neptun_a05::csv_none;
+    }
+}
+F10E_STORAGE_ATTR bool M4LabView::make_archive(unsigned n){
+    discard_archive();archive_rows_=0;
+    char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];
+    for(unsigned i=0;i<128;++i){
+        const unsigned candidate=(n+i)%10000u;archive_filename(path,candidate);
+        const auto rc=f_open(&buffers_.record_file,reinterpret_cast<const TCHAR*>(path),FA_WRITE|FA_CREATE_NEW);
+        if(rc==FR_OK){archive_no_=candidate;archive_write_=true;return true;}
+        if(rc!=FR_EXIST)return false;
+    }
+    return false;
+}
+F10E_STORAGE_ATTR bool M4LabView::cache_rows(const uint8_t* data,unsigned n,bool last){
+    auto& block=buffers_.archive_block;
+    constexpr unsigned size=neptun_a05::archive_block_size;
+    if(!archive_write_)return false;
+    while(n){
+        const unsigned offset=archive_rows_%size,room=size-offset,take=n<room?n:room;
+        std::memcpy(block.bins+offset,data,take);
+        archive_rows_+=take;data+=take;n-=take;
+        if(!(archive_rows_%size)){
+            block.digest=block.hash(archive_rows_/size-1u);
+            if(!write_exact(&buffers_.record_file,&block,sizeof(block)))return false;
+        }
+    }
+    if(last&&archive_rows_%size){
+        const unsigned offset=archive_rows_%size;
+        std::memset(block.bins+offset,0,size-offset);
+        block.digest=block.hash(archive_rows_/size);
+        if(!write_exact(&buffers_.record_file,&block,sizeof(block)))return false;
+    }
+    return true;
 }
 // Invoke the existing synchronous message only while RF is disabled. A valid
 // response acknowledges quiescence even when the parser rejects its input.
@@ -1201,13 +1252,13 @@ void M4LabView::browse_csv(int direction){
 void M4LabView::refresh_reference(){
     if(!saved_trace_.valid)return;
     if(!saved_trace_.view_matches(channel_)){
-        plot.reference_trace(nullptr);
-        csv_pending_.select(csv_loaded_no_,chTimeNow());
+        if(archive_ready_)project_reference(channel_,markers_,live_running_);
+        else set_note("RESELECT CSV");
     }else if(!plot.has_reference())plot.reference_trace(&saved_trace_,csv_loaded_no_);
 }
 F10E_STORAGE_ATTR void M4LabView::open_csv(unsigned n){
     if(storage_job_!=StorageJob::Idle||record_open_||state_==LabState::Error)return;
-    if(n==neptun_a05::csv_off){saved_trace_.reset();plot.reference_trace(nullptr);csv_status("REF NONE");return;}
+    if(n==neptun_a05::csv_off){archive_ready_=false;if(storage_idle())discard_archive();saved_trace_.reset();plot.reference_trace(nullptr);csv_status("REF NONE");return;}
     if(n>=neptun_a05::csv_none)return;
     // Keep LIVE running throughout name selection. Only the selected payload
     // needs the existing exclusive, physically retired M4 parser.
@@ -1221,6 +1272,9 @@ F10E_STORAGE_ATTR void M4LabView::open_csv(unsigned n){
     if(!f_size(&buffers_.cache_input)||f_size(&buffers_.cache_input)>710u*2048u*96u+8192u||live_block_reason()){
         f_close(&buffers_.cache_input);if(resume_after_storage_){resume_after_storage_=false;measure_live(false,true);}csv_status("CSV INVALID / SIZE");return;
     }
+    if(!make_archive(n)){
+        f_close(&buffers_.cache_input);if(resume_after_storage_){resume_after_storage_=false;measure_live(false,true);}csv_status("CACHE CREATE ERROR");return;
+    }
     ensure_image();
     auto& incoming=*::new(static_cast<void*>(&buffers_.scratch.incoming)) neptun_a05::SavedTrace{};
     incoming.set_view(channel_.start_khz,channel_.stop_khz);
@@ -1231,16 +1285,42 @@ F10E_STORAGE_ATTR void M4LabView::open_csv(unsigned n){
     if(!csv_rpc(packet,neptun_csv_wire::Begin,packet.data,8)){finish_storage(false);return;}
     start_storage("CSV READ / RF OFF");
 }
+F10E_STORAGE_ATTR void M4LabView::project_reference(const neptun_config::Channel& c,const neptun_a05::Markers& m,bool resume){
+    if(!archive_ready_||storage_job_!=StorageJob::Idle||record_open_||state_==LabState::Error)return;
+    if(hold_&&(c.start_khz<captured_config_.start_khz||c.stop_khz>captured_config_.stop_khz)){set_note("HOLD OUTSIDE CAPTURE");return;}
+    resume_after_storage_=resume||live_running_;
+    if(live_running_)stop_live(false);
+    if(!storage_idle()){resume_after_storage_=false;return;}
+    target_view_=c;target_markers_=m;staged_ref_.valid=false;
+    auto& incoming=*::new(static_cast<void*>(&buffers_.scratch.incoming)) neptun_a05::SavedTrace{};
+    incoming.set_view(c.start_khz,c.stop_khz);
+    storage_job_=StorageJob::ProjectRef;
+    neptun_csv_wire::Packet packet{};
+    neptun_spectrum::put32(packet.data,c.start_khz);neptun_spectrum::put32(packet.data+4,c.stop_khz);
+    if(!csv_rpc(packet,neptun_csv_wire::View,packet.data,8)){finish_storage(false);return;}
+    if(packet.n==1){finish_storage(true);return;}
+    if(packet.n!=9){finish_storage(false);return;}
+    archive_pos_=neptun_spectrum::get32(packet.data+1);archive_end_=neptun_spectrum::get32(packet.data+5);
+    constexpr unsigned size=neptun_a05::archive_block_size;
+    if(archive_pos_%size||archive_pos_>=archive_end_||archive_end_>archive_rows_){finish_storage(false);return;}
+    char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];archive_filename(path,archive_no_);
+    auto& file=buffers_.cache_input;
+    archive_read_=f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_READ)==FR_OK;
+    if(!archive_read_||f_size(&file)!=(archive_rows_+size-1u)/size*sizeof(neptun_a05::ArchiveBlock)||
+       f_lseek(&file,archive_pos_/size*sizeof(neptun_a05::ArchiveBlock))!=FR_OK){finish_storage(false);return;}
+    start_storage("ARCHIVE VIEW / RF OFF");
+}
 bool M4LabView::publish_hold(){
     auto& incoming=buffers_.scratch.incoming;incoming.valid=true;
     if(!plot.restore_hold(incoming,target_view_))return false;
     channel_=target_view_;markers_=target_markers_;plot.set_markers(markers_);
-    refresh_reference();set_messages("HOLD / RF OFF","");return true;
+    if(staged_ref_.valid){saved_trace_=staged_ref_;staged_ref_.valid=false;plot.reference_trace(&saved_trace_,csv_loaded_no_);}
+    set_messages("HOLD / RF OFF","");return true;
 }
 F10E_STORAGE_ATTR void M4LabView::project_hold(const neptun_config::Channel& c,const neptun_a05::Markers& m){
-    if(!hold_||!captured_valid_||!storage_idle())return;
+    if(!hold_||!captured_valid_||!storage_idle()){staged_ref_.valid=false;return;}
     if(c.start_khz<captured_config_.start_khz||c.stop_khz>captured_config_.stop_khz||!neptun_config::valid_request(c)){
-        set_note("HOLD OUTSIDE CAPTURE");return;
+        staged_ref_.valid=false;set_note("HOLD OUTSIDE CAPTURE");return;
     }
     target_view_=c;target_markers_=m;
     auto& incoming=*::new(static_cast<void*>(&buffers_.scratch.incoming)) neptun_a05::SavedTrace{};
@@ -1248,12 +1328,12 @@ F10E_STORAGE_ATTR void M4LabView::project_hold(const neptun_config::Channel& c,c
     incoming.rate=neptun_config::sample_rate(captured_config_);incoming.set_view(c.start_khz,c.stop_khz);
     if(!neptun_config::wide(captured_config_)){
         const bool ok=incoming.project_tile(0,buffers_.captured_bins,grid_.fft())&&publish_hold();
-        buffers_.scratch.output[0]=0;if(!ok)set_note("HOLD INVALID");return;
+        buffers_.scratch.output[0]=0;if(!ok){staged_ref_.valid=false;set_note("HOLD INVALID");}return;
     }
-    if(hold_raw_no_>=neptun_a05::csv_none){buffers_.scratch.output[0]=0;set_note("HOLD NO CACHE");return;}
+    if(hold_raw_no_>=neptun_a05::csv_none){staged_ref_.valid=false;buffers_.scratch.output[0]=0;set_note("HOLD NO CACHE");return;}
     char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];csv_filename(path,hold_raw_no_,true);
     auto& file=buffers_.cache_input;
-    if(f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK){buffers_.scratch.output[0]=0;set_note("HOLD CACHE ERROR");return;}
+    if(f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_READ)!=FR_OK){staged_ref_.valid=false;buffers_.scratch.output[0]=0;set_note("HOLD CACHE ERROR");return;}
     neptun_export::CacheHeader got,want;want.set(captured_config_,unsigned(grid_.count()));
     const unsigned stride=sizeof(neptun_export::CacheTile)+grid_.fft();
     bool ok=f_size(&file)==sizeof(got)+grid_.count()*stride&&read_exact(file,&got,sizeof(got))&&got.matches(want);
@@ -1263,7 +1343,7 @@ F10E_STORAGE_ATTR void M4LabView::project_hold(const neptun_config::Channel& c,c
     while(ok&&export_index_<project_end_&&grid_.tile(export_index_,tile)&&tile.high_hz<=lo)++export_index_;
     while(ok&&project_end_>export_index_&&grid_.tile(project_end_-1u,tile)&&tile.low_hz>=hi)--project_end_;
     ok=ok&&export_index_<project_end_&&f_lseek(&file,sizeof(got)+export_index_*stride)==FR_OK;
-    if(!ok){f_close(&file);buffers_.scratch.output[0]=0;set_note("HOLD CACHE INVALID");return;}
+    if(!ok){f_close(&file);staged_ref_.valid=false;buffers_.scratch.output[0]=0;set_note("HOLD CACHE INVALID");return;}
     project_seq_=0;storage_job_=StorageJob::ProjectHold;start_storage("HOLD VIEW / RF OFF");
 }
 
@@ -1301,11 +1381,20 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
                 (project_seq_&&(project_seq_==UINT32_MAX||tile.seq!=project_seq_+1u))||
                 !buffers_.scratch.incoming.project_tile(export_index_,buffers_.captured_bins,n)){finish_storage(false);return;}
             project_seq_=tile.seq;if(++export_index_==project_end_){finish_storage(true);return;}
+        }else if(job==StorageJob::ProjectRef){
+            constexpr unsigned size=neptun_a05::archive_block_size;
+            auto& block=buffers_.archive_block;
+            if(!read_exact(buffers_.cache_input,&block,sizeof(block))||block.digest!=block.hash(archive_pos_/size)){finish_storage(false);return;}
+            neptun_csv_wire::Packet packet{};neptun_spectrum::put32(packet.data,archive_pos_);
+            const unsigned n=archive_end_-archive_pos_<size?archive_end_-archive_pos_:size;
+            std::memcpy(packet.data+4,block.bins,n);
+            if(!csv_rpc(packet,neptun_csv_wire::Load,packet.data,n+4)){finish_storage(false);return;}
+            archive_pos_+=n;if(archive_pos_==archive_end_){finish_storage(true);return;}
         }else if(reading){
             neptun_csv_wire::Packet packet{};UINT n=0;
             if(f_read(&buffers_.cache_input,packet.data,sizeof packet.data,&n)!=FR_OK){finish_storage(false);return;}
             if(!n){finish_storage(true);return;}
-            if(!csv_rpc(packet,neptun_csv_wire::Feed,packet.data,n)){finish_storage(false);return;}
+            if(!csv_rpc(packet,neptun_csv_wire::Feed,packet.data,n)||!cache_rows(packet.data+1,packet.n-1u)){finish_storage(false);return;}
         }else{
             FileSink sink{&buffers_.record_file,buffers_.scratch.output};
             bool ok;
@@ -1327,7 +1416,7 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
         }
         if(chTimeNow()-started>=MS2ST(8))break;
     }
-    if(job==StorageJob::ProjectHold)return;
+    if(job==StorageJob::ProjectHold||job==StorageJob::ProjectRef)return;
     const unsigned pct=reading?unsigned(f_tell(&buffers_.cache_input))/(unsigned(f_size(&buffers_.cache_input))/100u+1u):
         export_index_*100u/unsigned(job==StorageJob::Wide?grid_.count():neptun_config::fft_size(captured_config_));
     neptun_export::Line l;l.str("CSV ");l.u32(pct);l.ch('%');plot.message(1,std::string_view{l.data,l.len});
@@ -1335,33 +1424,50 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
 F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
     const auto job=storage_job_;
     if(job==StorageJob::Idle)return;
-    const bool reading=job==StorageJob::ReadCompare;
-    if(job!=StorageJob::Narrow){const auto closed=f_close(&buffers_.cache_input);ok=ok&&closed==FR_OK;}
+    const bool reading=job==StorageJob::ReadCompare,projecting=job==StorageJob::ProjectRef;
+    if(job!=StorageJob::Narrow&&(!projecting||archive_read_)){const auto closed=f_close(&buffers_.cache_input);ok=ok&&closed==FR_OK;}
+    archive_read_=false;
     if(job==StorageJob::ProjectHold){
         storage_job_=StorageJob::Idle;
         if(ok)ok=publish_hold();
         buffers_.scratch.output[0]=0;sync_run_button();
-        if(!ok)set_note("HOLD CACHE INVALID");
+        if(!ok){staged_ref_.valid=false;set_note("HOLD CACHE INVALID");}
         return;
     }
-    if(reading){
+    if(reading||projecting){
         using namespace neptun_csv_wire;
         Packet packet{};
         auto& incoming=buffers_.scratch.incoming;
         if(ok){
-            ok=csv_rpc(packet,Finish)&&csv_rpc(packet,Meta)&&decode_meta(incoming,packet);
+            ok=(!reading||csv_rpc(packet,Finish))&&csv_rpc(packet,Meta)&&decode_meta(incoming,packet);
             for(uint8_t page=0;ok&&page_size(page);++page)
                 ok=csv_rpc(packet,Page,&page,1)&&decode_page(incoming,packet,page);
         }
-        if(owned_&&live_quiet_&&csv_request_&&!csv_rpc(packet,Abort))ok=false;
-        if(owned_&&!live_quiet_){buffers_.scratch.output[0]=0;storage_job_=StorageJob::Idle;live_fault();return;}
+        if(reading){
+            if(ok)ok=cache_rows(nullptr,0,true);
+            if(archive_write_){const bool closed=sync_close(&buffers_.record_file);archive_write_=false;ok=ok&&closed;}
+            if(ok){neptun_a05::ArchiveRows rows;ok=rows.setup(incoming.grid)&&rows.total==archive_rows_;}
+            archive_ready_=ok;
+        }
+        if(!ok&&owned_&&live_quiet_&&csv_request_&&!csv_rpc(packet,Abort))ok=false;
+        if(owned_&&!live_quiet_){archive_ready_=false;buffers_.scratch.output[0]=0;storage_job_=StorageJob::Idle;live_fault();return;}
+        if(!ok)discard_archive();
         if(ok){
             incoming.valid=true;
-            if(incoming.view_matches(channel_)){
+            if(incoming.view_matches(projecting?target_view_:channel_)){
+                if(projecting&&hold_&&(channel_.start_khz!=target_view_.start_khz||channel_.stop_khz!=target_view_.stop_khz)){
+                    staged_ref_=incoming;
+                    buffers_.scratch.output[0]=0;storage_job_=StorageJob::Idle;
+                    resume_after_storage_=false;sync_run_button();project_hold(target_view_,target_markers_);return;
+                }
+                if(projecting&&!hold_&&!neptun_config::same_settings(channel_,target_view_)){
+                    channel_=target_view_;markers_=target_markers_;invalidate_measurement(channel_);plot.set_markers(markers_);
+                    settings_pending_=true;settings_changed_=chTimeNow();
+                }
                 saved_trace_=incoming;
-                csv_loaded_no_=csv_open_no_;
+                if(reading)csv_loaded_no_=csv_open_no_;
                 plot.reference_trace(&saved_trace_,csv_loaded_no_);
-            }else ok=false;
+            }else{ok=false;discard_archive();}
         }
         // Read-stage object is trivially destructible. Array assignment
         // activates the output scratch before another write operation.
@@ -1374,14 +1480,15 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
         const bool closed=close_record();ok=ok&&closed;
     }
     storage_job_=StorageJob::Idle;
-    if(!reading){plot.clear_quick();csv_direction_=0;}sync_run_button();
+    if(!reading&&!projecting){plot.clear_quick();csv_direction_=0;}sync_run_button();
     const bool resume=resume_after_storage_;resume_after_storage_=false;
-    if(resume&&ok)measure_live(!reading,reading);
-    if(!ok)set_messages(reading?"CSV READ STOP / INVALID":"CSV INCOMPLETE","");
-    else if(reading)set_messages("","");
+    if(resume&&ok)measure_live(!reading&&!projecting,reading);
+    else if(resume&&!ok&&(reading||projecting)&&state_!=LabState::Error)measure_live(false,true);
+    if(!ok)set_messages(reading||projecting?"CSV READ STOP / INVALID":"CSV INCOMPLETE","");
+    else if(reading||projecting)set_messages("","");
     else csv_file_note(true);
     if(setup_)setup_grid.focus();
-    else if(!reading)start_button.focus();
+    else if(!reading&&!projecting)start_button.focus();
 }
 F10E_STORAGE_ATTR void M4LabView::save_measurement(){
     const bool wide=neptun_config::wide(hold_?captured_config_:channel_);
@@ -1454,6 +1561,7 @@ void M4LabView::shutdown_owned(){
     resume_after_storage_=false;hold_capture_=false;
     if(storage_job_!=StorageJob::Idle)finish_storage(false);
     disable_live_radio();
+    if(!owned_||live_quiet_)discard_archive();
     if(!owned_)return;
     if(!live_quiet_){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
     shared_memory.request_m4_performance_counter=0;
@@ -1489,7 +1597,11 @@ F10E_UI_ATTR void M4LabView::quick_apply(const neptun_config::Channel& c,const n
     if(hold_){
         if(c.lna!=captured_config_.lna||c.vga!=captured_config_.vga||c.amp!=captured_config_.amp||
            c.hann!=captured_config_.hann||c.fft_shift!=captured_config_.fft_shift||c.average!=captured_config_.average){set_note("START LIVE TO EDIT RF");return;}
-        if(c.start_khz!=channel_.start_khz||c.stop_khz!=channel_.stop_khz){project_hold(c,m);return;}
+        if(c.start_khz!=channel_.start_khz||c.stop_khz!=channel_.stop_khz){
+            if(saved_trace_.valid){if(archive_ready_)project_reference(c,m,false);else set_note("RESELECT CSV");}
+            else project_hold(c,m);
+            return;
+        }
         channel_=c;markers_=m;plot.set_quick_channel(c);plot.set_markers(m);plot.focus();return;
     }
     if(!neptun_config::valid_live_request(c)){
@@ -1504,6 +1616,9 @@ F10E_UI_ATTR void M4LabView::quick_apply(const neptun_config::Channel& c,const n
         plot.focus();return;
     }
     const bool changed=!neptun_config::same_settings(channel_,c);
+    if(saved_trace_.valid&&(c.start_khz!=channel_.start_khz||c.stop_khz!=channel_.stop_khz)){
+        if(archive_ready_)project_reference(c,m,resume);else set_note("RESELECT CSV");return;
+    }
     if(changed&&live_running_){disable_live_radio();state_=LabState::Stopped;}
     channel_=c;markers_=m;reference_=ref;plot.set_markers(m);
     if(changed)invalidate_measurement(c);

@@ -34,7 +34,9 @@ neptun_target::Workspace target_work{};
 alignas(4) uint8_t target_bins[2048]{};
 neptun_config_wire::Request pending_request{};
 uint32_t pending_id{0};
-neptun_csv_wire::Service csv_service{};
+// Only the trivially destructible FFT/POWER union is lent to the archive.
+// Window weights and sine tables retain their independent lifetime.
+neptun_csv_wire::Service csv_service{reinterpret_cast<uint8_t*>(&target_work.storage),sizeof(target_work.storage)};
 // EventDispatcher owns both packets for the entire synchronous transaction.
 // No ISR or DMA callback accesses this workspace. Fixed BSS, not stack/heap.
 neptun_csv_wire::Packet csv_request_packet{},csv_response_packet{};
@@ -59,7 +61,7 @@ public:
                 using namespace neptun_csv_wire;
                 // Refuse malformed/stale commands without falling through into RF.
                 if(request->mode!=SpectrumStreamingConfigMessage::Mode::Running||!wire_owned||
-                   shared_memory.request_m4_performance_counter!=0||!physical_lifecycle.exit_allowed())return;
+                   shared_memory.request_m4_performance_counter!=0||pending_id||!physical_lifecycle.exit_allowed())return;
                 active=false;
                 if(!read(shared_memory.bb_data.data,csv_request_packet,false)||
                    !csv_service.execute(csv_request_packet,csv_response_packet))return;
@@ -88,6 +90,10 @@ public:
                     physical_lifecycle.fault(id);
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
+                }
+                if(csv_service.release_cache()){
+                    ::new(static_cast<void*>(&target_work.storage.general)) neptun_target::Workspace::General;
+                    target_work.legacy_active=false;
                 }
                 pending_request=r;pending_id=id;
                 EventDispatcher::events_flag(EVT_MASK_SPECTRUM);

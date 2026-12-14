@@ -21,7 +21,7 @@ int main(){
  uint8_t bins[2048]{};for(unsigned i=0;i<2048;++i)bins[i]=30;bins[1024]=70;
  std::string data;auto sink=[&](const char* p,unsigned n){data.append(p,n);return true;};
  assert(neptun_export::encode(sink,c,f,bins));
- uint8_t mem[512]{};Service service;uint32_t seq=0;Packet q{},r{},rx{};
+ uint8_t mem[512]{},archive[512]{};Service service(archive,sizeof archive);uint32_t seq=0;Packet q{},r{},rx{};
  auto rpc=[&](Op op,const uint8_t* bytes=nullptr,unsigned n=0){
     q.seq=++seq;q.op=op;q.n=n;for(unsigned i=0;i<n;++i)q.data[i]=bytes[i];
     assert(write(mem,q,false)&&mem[tag]==discriminator);
@@ -33,9 +33,11 @@ int main(){
  auto check_trace=[&](uint32_t lo=0,uint32_t hi=0){
     uint8_t view[8];neptun_spectrum::put32(view,lo);neptun_spectrum::put32(view+4,hi);
     assert(hi?rpc(Begin,view,8):rpc(Begin));
+    std::string packed;
     for(unsigned i=0;i<data.size();i+=capacity){
         const unsigned n=unsigned(data.size()-i)<capacity?unsigned(data.size()-i):capacity;
         assert(rpc(Feed,reinterpret_cast<const uint8_t*>(data.data()+i),n));
+        packed.append(reinterpret_cast<const char*>(rx.data+1),rx.n-1u);
     }
     assert(rpc(Finish)&&rpc(Meta));
     neptun_a05::SavedTrace actual;actual.reset();if(hi)assert(actual.set_view(lo,hi));assert(decode_meta(actual,rx));
@@ -53,6 +55,36 @@ int main(){
         if(c.stop_khz==400&&lo==200&&hi==300)assert(present&&peak);
         if(lo>=c.stop_khz||hi<=c.start_khz)assert(!present);
     }
+    neptun_a05::ArchiveRows layout;assert(layout.setup(expect.grid)&&packed.size()==layout.total);
+    auto verify_view=[&](uint32_t a,uint32_t b){
+        neptun_spectrum::put32(view,a);neptun_spectrum::put32(view+4,b);
+        assert(rpc(View,view,8));
+        if(rx.n==9){
+            unsigned first=neptun_spectrum::get32(rx.data+1),end=neptun_spectrum::get32(rx.data+5);
+            assert(first<end&&end<=packed.size()&&first%neptun_a05::archive_block_size==0);
+            assert(!rpc(Meta));
+            while(first<end){
+                uint8_t load[132];neptun_spectrum::put32(load,first);
+                const unsigned n=end-first<128u?end-first:128u;
+                for(unsigned j=0;j<n;++j)load[4+j]=uint8_t(packed[first+j]);
+                assert(rpc(Load,load,n+4));first+=n;
+            }
+        }else assert(rx.n==1);
+        assert(rpc(Meta));
+        neptun_a05::SavedTrace got,oracle;got.reset();assert(got.set_view(a,b)&&decode_meta(got,rx));
+        for(uint8_t page=0;page_size(page);++page){assert(rpc(Page,&page,1)&&decode_page(got,rx,page));}
+        neptun_a05::CsvDecoder dec(oracle);assert(oracle.set_view(a,b));
+        assert(dec.feed(data.data(),data.size())&&dec.finish());
+        for(unsigned x=0;x<neptun_a05::plot_width;++x){
+            assert(got.level[x]==oracle.level[x]);if(got.level[x]!=255)assert(got.key[x]==oracle.key[x]);
+        }
+    };
+    verify_view(c.start_khz,c.start_khz+(c.stop_khz-c.start_khz)/2);
+    verify_view(c.stop_khz-1,c.stop_khz);
+    service.release_cache();verify_view(c.start_khz,c.stop_khz);
+    service.release_cache();neptun_spectrum::put32(view,c.start_khz);neptun_spectrum::put32(view+4,c.stop_khz);
+    assert(rpc(View,view,8)&&rx.n==9);uint8_t bad[5]{};neptun_spectrum::put32(bad,neptun_spectrum::get32(rx.data+1)+1u);
+    assert(!rpc(Load,bad,5)&&!rpc(Meta));
     assert(rpc(Abort));assert(!rpc(Meta));
  };
  check_trace();check_trace(200,300);check_trace(500,600);
@@ -80,6 +112,8 @@ int main(){
  for(unsigned i=0;i<g.count();++i)assert(s.append(sink,i,bins,256,2*i+1,2*i+2,1));
  assert(s.finish(sink));check_trace();check_trace(302000,305000);check_trace(599000,601000);
  uint8_t invalid_view[8]{};assert(!rpc(Begin,invalid_view,8));assert(!rpc(Meta));
+ {neptun_a05::ArchiveBlock b{};b.digest=b.hash(3);assert(b.digest==b.hash(3)&&b.digest!=b.hash(4));b.bins[127]^=1;assert(b.digest!=b.hash(3));}
+ std::cout<<"F17 VALIDATED ROW STREAM / RAM / CACHE MISS / RX RELEASE / CHECKSUM PASS\n";
  std::cout<<"F16 ORIGINAL BIN VIEWPORT / NARROW / WIDE / EMPTY / CORRUPT TILE PASS\n";
  assert(rpc(Begin));assert(!rpc(Finish));assert(!rpc(Meta));
  q.seq=++seq;q.op=Begin;q.n=0;assert(write(mem,q,false));

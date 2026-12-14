@@ -15,6 +15,7 @@ struct SavedTrace {
         neptun_module::Tile t{};
         return grid.tile(key[x]>>11,t)?grid.bin(t,key[x]&2047u):0;
     }
+    void clear_levels(){for(auto& x:level)x=255;}
     bool set_view(uint32_t lo,uint32_t hi){if(hi<=lo||hi>neptun_config::max_khz)return false;view_lo=lo;view_hi=hi;return true;}
     neptun_module::Frequency low()const{return view_hi?neptun_mk::khz_hz(view_lo)*neptun_module::units:grid.low();}
     neptun_module::Frequency high()const{return view_hi?neptun_mk::khz_hz(view_hi)*neptun_module::units:grid.high();}
@@ -40,6 +41,63 @@ struct SavedTrace {
         return true;
     }
 };
+// Session cache: only genuine included bins, no synthetic padding in the
+// logical row stream. The first/last tiles may be cropped. Interior tiles
+// have the same number of bins because Grid validates an integral stride.
+struct ArchiveRows {
+    uint32_t first_count{},stride{},total{};
+    neptun_module::Frequency first_frequency{};
+    bool setup(const neptun_module::Grid& g){
+        neptun_module::Tile a{},b{},z{};
+        if(!g.count()||!g.tile(0,a)||!g.tile(g.count()-1,z))return false;
+        first_count=a.end-a.first;stride=0;total=first_count;
+        first_frequency=g.bin(a,a.first);
+        if(g.count()>1){
+            if(!first_count||!g.tile(1,b))return false;
+            stride=b.end-b.first;
+            if(!stride||z.end<=z.first)return false;
+            total+=uint32_t(g.count()-2)*stride+z.end-z.first;
+            if(!total||g.bin(b,b.first)!=first_frequency+first_count*g.step()||
+               g.bin(z,z.end-1)!=first_frequency+(total-1u)*g.step())return false;
+        }
+        return true;
+    }
+    uint32_t lower(const neptun_module::Grid& g,neptun_module::Frequency f)const{
+        uint32_t a=0,b=total;
+        while(a<b){const auto m=a+(b-a)/2;if(first_frequency+m*g.step()<f)a=m+1;else b=m;}
+        return a;
+    }
+    // Block can begin anywhere, including across an original tile boundary.
+    // Keep the existing max/tie policy and measured-frequency keys.
+    bool project(SavedTrace& t,uint32_t offset,const uint8_t* data,unsigned n)const{
+        if(!data||offset>total||n>total-offset)return false;
+        for(unsigned i=0;i<n;++i)if(data[i]>80)return false;
+        const auto step=t.grid.step(),lo=t.low(),hi=t.high();
+        auto f=first_frequency+offset*step;
+        while(n){
+            const unsigned index=offset<first_count?0u:1u+(offset-first_count)/stride;
+            const unsigned within=index?(offset-first_count)%stride:offset;
+            neptun_module::Tile tile{};
+            if(!t.grid.tile(index,tile)||within>=tile.end-tile.first)return false;
+            const unsigned available=tile.end-tile.first-within,run=n<available?n:available;
+            for(unsigned j=0;j<run;++j,f+=step)if(f>=lo&&f<hi)t.add(index,tile.first+within+j,f,data[j]);
+            offset+=run;data+=run;n-=run;
+        }
+        return true;
+    }
+};
+constexpr unsigned archive_block_size=128;
+struct ArchiveBlock {
+    uint32_t digest;
+    uint8_t bins[archive_block_size];
+    uint32_t hash(uint32_t index)const{
+        uint32_t h=2166136261u;
+        for(unsigned i=0;i<4;++i){h=(h^uint8_t(index))*16777619u;index>>=8;}
+        for(auto v:bins)h=(h^v)*16777619u;
+        return h;
+    }
+};
+static_assert(sizeof(ArchiveBlock)==132,"F17 checked binary block extent");
 #ifndef NEPTUN_CSV_CLIENT
 __attribute__((noipa)) inline bool csv_equal(const char* a,const char* b){while(*a&&*a==*b){++a;++b;}return *a==*b;}
 __attribute__((noipa)) inline bool csv_int(const char* p,int64_t& out){
@@ -59,7 +117,9 @@ class CsvDecoder {
 public:
     explicit CsvDecoder(SavedTrace& t):trace_(t){restart();}
     void restart(){trace_.reset();tile_={};first_seq_=last_seq_=tick_=rows_=0;len_=version_=fields_=headers_=tiles_=tile_id_=bin_=footer_=0;peak_hz_=0;peak_level_=0;data_=done_=failed_=false;}
-    bool feed(const char* p,unsigned n){
+    unsigned emitted()const{return emitted_count_;}
+    bool feed(const char* p,unsigned n,uint8_t* out=nullptr,unsigned capacity=0){
+        emitted_=out;emitted_capacity_=capacity;emitted_count_=0;
         for(unsigned i=0;i<n;++i){
             if(done_||failed_)return fail();
             const char c=p[i];
@@ -142,7 +202,10 @@ private:
         if(wide&&!included)return false;
         const uint8_t level=uint8_t(v[power]+80);
         if(!csv_equal(part[n-1],level==0?"FLOOR":level==80?"CEILING":"NONE"))return false;
-        if(included)trace_.add(tile_id_,bin_,f,level);
+        if(included){
+            if(emitted_){if(emitted_count_>=emitted_capacity_)return false;emitted_[emitted_count_++]=level;}
+            trace_.add(tile_id_,bin_,f,level);
+        }
         if(wide&&(!rows_||level>peak_level_)){peak_level_=level;peak_hz_=hz;}
         ++rows_;++bin_;
         if(bin_==(wide?tile_.end:trace_.grid.fft())){
@@ -191,6 +254,7 @@ private:
     unsigned len_{0},version_{0},fields_{0},headers_{0},tiles_{0},tile_id_{0},bin_{0},footer_{0};
     int64_t peak_hz_{0};uint8_t peak_level_{0};
     bool data_{false},done_{false},failed_{false};
+    uint8_t* emitted_{nullptr};unsigned emitted_capacity_{0},emitted_count_{0};
     char line_[128]{};
 };
 #endif
