@@ -948,7 +948,8 @@ void M4LabView::sample_stream(){
     if(!stream_active_){
         if(!live_quiet_||live_request_==UINT32_MAX){live_fault();return;}
         ++live_request_;
-        const neptun_config_wire::Request r{0,1,1,1};
+        // Keep the immutable four-byte command in application-owned rodata.
+        static const neptun_config_wire::Request r __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.f12_stream_request"),used))={0,1,1,1};
         if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
         stream_active_=true;live_quiet_=false;
     }
