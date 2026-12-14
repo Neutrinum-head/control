@@ -144,7 +144,7 @@ __attribute__((noipa)) void fill_span(Pixel* out,const Pixel& value,unsigned lo,
 template<class Pixel>
 __attribute__((noipa)) void paint_column(Pixel* out,const Pixel* ink,const ColumnRun& dirty,
     const ColumnRun& live,const ColumnRun* ref,unsigned h,bool vgrid,unsigned vertical,
-    unsigned horizontal,unsigned horizontal2,unsigned tick){
+    unsigned horizontal,unsigned horizontal2,unsigned tick,bool archived=false,bool reference_top=false){
     if(dirty.lo==no_row||dirty.hi>=h)return;
     if(vertical){fill_span(out,ink[vertical==3?PeakInk:vertical==1?M1Ink:M2Ink],dirty.lo,dirty.hi,dirty);return;}
     fill_span(out,ink[vgrid?GridInk:Background],dirty.lo,dirty.hi,dirty);
@@ -152,7 +152,8 @@ __attribute__((noipa)) void paint_column(Pixel* out,const Pixel* ink,const Colum
         const unsigned y=q*(h-1)/4u;fill_span(out,ink[GridInk],y,y,dirty);
     }
     if(ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
-    if(live.lo!=no_row)fill_span(out,ink[LiveInk],live.lo,live.hi,dirty);
+    if(live.lo!=no_row)fill_span(out,ink[archived?ReferenceInk:LiveInk],live.lo,live.hi,dirty);
+    if(reference_top&&ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
     if(tick!=no_row)fill_span(out,ink[PeakInk],tick,tick+5,dirty);
     if(horizontal2<h)fill_span(out,ink[H2Ink],horizontal2,horizontal2,dirty);
     if(horizontal<h)fill_span(out,ink[H1Ink],horizontal,horizontal,dirty);

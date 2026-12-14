@@ -1,26 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace neptun_a05 {
-static constexpr uint8_t setup_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_fields"),used))={4,5,6,10,16,20,21,22,23,11,12,13,14,29,25,26,27,28};
-static constexpr uint8_t setup_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_geometry"),used))={0,1,2,3,4,21,53,22,54,7,8,9,26,58,11,12,13,14};
-// 18 directly selectable fields, 15 text rows, no scrolling or page state.
-// Two marker pairs and the calibration action pair share rows.
+static constexpr uint8_t setup_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_fields"),used))={4,5,6,10,16,20,21,22,23,11,25,26,27,28};
+static constexpr uint8_t setup_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_geometry"),used))={0,1,2,3,4,21,53,22,54,7,8,9,10,11};
+// 14 directly selectable fields, 12 text rows. RF CAL is read-only status.
+// Two marker pairs share rows.
 struct SetupCursor {
-    static constexpr unsigned count=18, rows=15, width=232, height=rows*16;
+    static constexpr unsigned count=14, rows=12, width=232, height=rows*16;
     unsigned index{0};
     static constexpr unsigned field_at(unsigned i){
         return i<count?setup_fields[i]:30u;
     }
     unsigned field()const{return field_at(index);}
     static constexpr unsigned row(unsigned i){
-        return i<count?setup_geometry[i]&15u:i-3;
+        return i<count?setup_geometry[i]&15u:i-2;
     }
     static constexpr bool pair(unsigned i){return i<count&&(setup_geometry[i]&16u);}
     static constexpr bool right(unsigned i){return i<count&&(setup_geometry[i]&32u);}
     static constexpr unsigned hit(int x,int y){
         if(x<0||x>=int(width)||y<0||y>=int(height))return count;
         const unsigned r=unsigned(y)/16,side=x>=int(width/2);
-        return r<5?r:r<7?5+2*(r-5)+side:r<10?r+2:r==10?12+side:r+3;
+        return r<5?r:r<7?5+2*(r-5)+side:r+2;
     }
     void reset(){index=0;}
     bool select(unsigned i){if(i>=count||i==index)return false;index=i;return true;}
@@ -30,8 +30,8 @@ struct SetupCursor {
 // Fixed packed labels and byte offsets, in the application-owned namespace.
 // No switch-to-pointer table, anonymous string section or pointer relocations.
 static constexpr char setup_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_labels"),used))=
-    "RF AMP\0" "WINDOW\0" "AVERAGE\0" "FFT SIZE\0" "AUTO PEAK\0" "M1\0" "M2\0" "H1\0" "H2\0" "CAL MODE\0" "REF MHz\0" "INPUT dBm\0" "ADD CAL\0" "CLEAR\0" "CSV FILE\0" "VIEW SAVED\0" "COMPARE\0" "CLEAR COMPARE\0";
-static constexpr uint8_t setup_label_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_label_offsets"),used))={0,7,14,22,31,41,44,47,50,53,62,70,80,88,94,103,114,122};
+    "RF AMP\0" "WINDOW\0" "AVERAGE\0" "FFT SIZE\0" "AUTO PEAK\0" "M1\0" "M2\0" "H1\0" "H2\0" "RF CAL\0" "CSV FILE\0" "VIEW SAVED\0" "COMPARE\0" "CLEAR COMPARE\0";
+static constexpr uint8_t setup_label_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_label_offsets"),used))={0,7,14,22,31,41,44,47,50,53,60,69,80,88};
 static_assert(sizeof(setup_label_offsets)==SetupCursor::count);
 static_assert(sizeof(setup_labels)<=256);
 inline const char* setup_label(unsigned index){return setup_labels+setup_label_offsets[index<SetupCursor::count?index:0];}

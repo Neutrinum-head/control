@@ -38,6 +38,20 @@ int main(){
         assert(out[y]==expected);
     }
  }
+ // Archive-only trace is white. At an identical live/reference coordinate,
+ // alternating columns expose both colors without changing marker precedence.
+ {ColumnRun live,ref,dirty;live.reset();ref.reset();dirty.reset();
+  live.add(6,9);ref.add(8,12);dirty.add(0,15);unsigned out[16]{};
+  paint_column(out,palette,dirty,live,nullptr,16,false,0,no_row,no_row,no_row,true,false);
+  assert(out[6]==ReferenceInk&&out[9]==ReferenceInk);
+  paint_column(out,palette,dirty,live,&ref,16,false,0,no_row,no_row,no_row,false,false);
+  assert(out[6]==LiveInk&&out[8]==LiveInk&&out[12]==ReferenceInk);
+  paint_column(out,palette,dirty,live,&ref,16,false,0,no_row,no_row,no_row,false,true);
+  assert(out[6]==LiveInk&&out[8]==ReferenceInk&&out[12]==ReferenceInk);
+  paint_column(out,palette,dirty,live,&ref,16,false,0,8,no_row,no_row,false,true);
+  assert(out[8]==H1Ink);
+ }
+ std::cout<<"F15 ARCHIVE WHITE / COMPARE OVERLAP PASS\n";
  // Header cache uses the same padded output, color/full invalidation and
  // equality rule, including empty and truncated messages.
  char cache[29]{},expected[29]{};

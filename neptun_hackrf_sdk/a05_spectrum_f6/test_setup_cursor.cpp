@@ -7,16 +7,16 @@
 int main(){
  using neptun_a05::SetupCursor;
  using neptun_a05::setup_label;
- constexpr unsigned ids[]={4,5,6,10,16,20,21,22,23,11,12,13,14,29,25,26,27,28};
- constexpr const char* labels[]={"RF AMP","WINDOW","AVERAGE","FFT SIZE","AUTO PEAK","M1","M2","H1","H2","CAL MODE","REF MHz","INPUT dBm","ADD CAL","CLEAR","CSV FILE","VIEW SAVED","COMPARE","CLEAR COMPARE"};
+ constexpr unsigned ids[]={4,5,6,10,16,20,21,22,23,11,25,26,27,28};
+ constexpr const char* labels[]={"RF AMP","WINDOW","AVERAGE","FFT SIZE","AUTO PEAK","M1","M2","H1","H2","RF CAL","CSV FILE","VIEW SAVED","COMPARE","CLEAR COMPARE"};
  static_assert(sizeof(ids)/sizeof(ids[0])==SetupCursor::count);
  static_assert(sizeof(labels)/sizeof(labels[0])==SetupCursor::count);
  for(unsigned i=0;i<64;++i){
-    const unsigned oldrow=i<5?i:i<9?5+(i-5)/2:i<13?i-2:i==13?10:i-3;
+    const unsigned oldrow=i<5?i:i<9?5+(i-5)/2:i-2;
     assert(SetupCursor::row(i)==oldrow);
-    assert(SetupCursor::pair(i)==((i>=5&&i<=8)||i==12||i==13));
-    assert(SetupCursor::right(i)==(i==6||i==8||i==13));
-    assert(SetupCursor::field_at(i)==(i<18?ids[i]:30u));
+    assert(SetupCursor::pair(i)==(i>=5&&i<=8));
+    assert(SetupCursor::right(i)==(i==6||i==8));
+    assert(SetupCursor::field_at(i)==(i<SetupCursor::count?ids[i]:30u));
  }
  SetupCursor c;
  unsigned hits[SetupCursor::count]={};
@@ -28,7 +28,7 @@ int main(){
      assert(SetupCursor::hit(x+(SetupCursor::pair(i)?115:231),y+15)==i);
      c.select(c.next(1));
  }
- assert(c.index==0);c.select(c.next(-1));assert(c.index==17);
+ assert(c.index==0);c.select(c.next(-1));assert(c.index==SetupCursor::count-1);
  assert(c.vertical(1)==SetupCursor::count);
  c.reset();assert(c.vertical(-1)==SetupCursor::count);
  for(int y=0;y<int(SetupCursor::height);++y)for(int x=0;x<int(SetupCursor::width);++x){
@@ -43,8 +43,8 @@ int main(){
  assert(SetupCursor::hit(-1,0)==SetupCursor::count);
  assert(SetupCursor::hit(232,0)==SetupCursor::count);
  assert(SetupCursor::hit(0,-1)==SetupCursor::count);
- assert(SetupCursor::hit(0,240)==SetupCursor::count);
- assert(!c.select(SetupCursor::count)&&c.index==17);
+ assert(SetupCursor::hit(0,SetupCursor::height)==SetupCursor::count);
+ assert(!c.select(SetupCursor::count)&&c.index==SetupCursor::count-1);
  using namespace neptun_a05;
  assert(csv_index(u"F7_0000.csv")==0&&csv_index(u"f7_9999.CSV")==9999);
  for(auto name:{u"",u"F7_",u"F7_012.csv",u"F7_01234.csv",u"F7_012x.csv",u"F7_1234.txt",u"F7_1234.csvx"})assert(csv_index(name)==csv_none);
@@ -79,5 +79,5 @@ int main(){
  assert(!pending.due(999,2000)&&pending.due(1000,2000));
  pending.select(0,1000);assert(pending.number==0&&!pending.due(2999,2000)&&pending.due(3000,2000));
  std::cout<<"F14 CSV DEFERRED SELECTION / RETRIGGER / CANCEL / TICK WRAP HOST PASS\n";
- std::cout<<"F6 DIRECT SET GRID HOST PASS: 18 fields / 55680 hit points; CSV navigation 40000 cases\n";
+ std::cout<<"F6 DIRECT SET GRID HOST PASS: 14 fields / 44544 hit points; CSV navigation 40000 cases\n";
 }

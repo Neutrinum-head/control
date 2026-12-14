@@ -53,7 +53,6 @@ namespace ui::external_app::neptun_ui_lab {
 #include "spectrum_controls.hpp"
 #include "native_number.hpp"
 #include "settings_codec.hpp"
-#include "calibration_record.hpp"
 #include "setup_controls.hpp"
 #include "setup_cursor.hpp"
 #include "plot_columns.hpp"
@@ -270,7 +269,7 @@ public:
                 prior_vertical,vertical,last_horizontal_,horizontal,prior_tick,tick);
             if(dirty.lo==neptun_a05::no_row)continue;
             neptun_a05::paint_column(render_.column_buf,ink,dirty,render_.next_runs[col],ref_trace_?&render_.ref_runs[col]:nullptr,
-                unsigned(h),col==51||col==102||col==153,vertical,horizontal,horizontal2,tick);
+                unsigned(h),col==51||col==102||col==153,vertical,horizontal,horizontal2,tick,view_rate_!=0,(col&1u)!=0);
             const unsigned count=unsigned(dirty.hi)-dirty.lo+1u;
             portapack::display.start_pixels(Rect{x+int(col),top+int(dirty.lo),1,int(count)});
             portapack::display.stream_pixels(render_.column_buf+dirty.lo,count);
@@ -376,7 +375,7 @@ public:
                 prior_vertical,vertical,last_horizontal_,horizontal,prior_tick,tick);
             if(dirty.lo==neptun_a05::no_row)continue;
             neptun_a05::paint_column(render_.column_buf,ink,dirty,render_.next_runs[col],ref_trace_?&render_.ref_runs[col]:nullptr,
-                unsigned(h),col==51||col==102||col==153,vertical,horizontal,horizontal2,tick);
+                unsigned(h),col==51||col==102||col==153,vertical,horizontal,horizontal2,tick,view_rate_!=0,(col&1u)!=0);
             const unsigned count=unsigned(dirty.hi)-dirty.lo+1u;
             portapack::display.start_pixels(Rect{x+int(col),top+int(dirty.lo),1,int(count)});
             portapack::display.stream_pixels(render_.column_buf+dirty.lo,count);
@@ -515,10 +514,10 @@ private:
     bool tune_checked(int64_t center);
     neptun_cal::Reference reference_{};
     neptun_cal::Diagnostic captured_diag_{};
-    neptun_cal::Calibration calibration_{};
     uint32_t applied_rate_{0};
     bool captured_valid_{false},setup_{false};
     unsigned file_no_{0},csv_file_no_{0};
+    unsigned csv_selected_no_{neptun_a05::csv_none};
     uint16_t csv_open_no_{0},csv_loaded_no_{0};
     int csv_direction_{0};bool csv_browsing_{false};
     neptun_a05::CsvDeferred csv_pending_{};
@@ -528,8 +527,6 @@ private:
     void browse_csv(int direction);
     void csv_file_note(bool saved);
     bool csv_rpc(neptun_csv_wire::Packet& packet,unsigned op,const uint8_t* data=nullptr,unsigned length=0);
-    bool cal_clear_{false},cal_auto_{false};
-    void add_cal_point();
     neptun_a05::SetupCursor setup_cursor_{};
     int setup_delta_{0};bool setup_select_{false};
     void setup_queue(int d);
@@ -586,9 +583,7 @@ private:
     void button_selected(Button& b);
     neptun_a05::SettingsRecord saved_settings_{};
     unsigned settings_slot_{1};
-    unsigned cal_slot_{1};uint32_t cal_generation_{0};
     bool storage_idle()const;
-    void load_calibration();bool save_calibration();
     void load_settings();
     bool save_settings();
 };
@@ -599,7 +594,7 @@ M4LabView::M4LabView(NavigationView& nav):nav_{nav}{
     bind_button(setup_save);
     bind_button(start_button);
     bind_button(exit_button);
-    load_settings();load_calibration();
+    load_settings();
     neptun_a05::keep_markers_visible(channel_,markers_);
     plot.set_channel(channel_);plot.set_markers(markers_);
     if(const auto* why=live_block_reason())set_status(why);
@@ -676,26 +671,8 @@ static F10E_STORAGE_ATTR bool write_record(unsigned slot,unsigned kind,const voi
     const bool closed=sync_close(file);
     return complete&&closed&&read_record(file,path,check,size)==1&&std::memcmp(data,check,size)==0;
 }
-F10E_STORAGE_ATTR void M4LabView::load_calibration(){
-    FIL file{};neptun_a05::CalibrationRecord r;bool found=false,bad=false;
-    for(unsigned slot=0;slot<2;++slot){
-        const unsigned code=read_slot(file,slot,1,r.bytes,r.size);
-        if(!code)continue;
-        neptun_cal::Calibration candidate;
-        if(code!=1||!neptun_a05::decode_calibration(r,candidate)){bad=true;continue;}
-        const auto gen=neptun_a05::get32(r.bytes+4);
-        if(!found||neptun_a05::newer_generation(gen,cal_generation_)){found=true;cal_generation_=gen;cal_slot_=slot;calibration_=candidate;}
-    }
-    if(!found&&bad)set_note("CAL FILE INVALID");
-}
 F10E_STORAGE_ATTR bool M4LabView::storage_idle()const{
     return storage_job_==StorageJob::Idle&&state_!=LabState::Error&&!live_running_&&!rx_enabled_&&!record_open_&&(!owned_||live_quiet_);
-}
-F10E_STORAGE_ATTR bool M4LabView::save_calibration(){
-    if(!storage_idle())return false;
-    neptun_a05::CalibrationRecord r,check;const unsigned slot=cal_slot_^1u;
-    if(!neptun_a05::encode_calibration(r,cal_generation_+1u,calibration_)||!write_record(slot,1,r.bytes,r.size,check.bytes))return false;
-    cal_slot_=slot;++cal_generation_;return true;
 }
 F10E_STORAGE_ATTR void M4LabView::load_settings(){
     neptun_a05::encode_settings(saved_settings_,0,channel_,reference_,markers_);
@@ -710,7 +687,7 @@ F10E_STORAGE_ATTR void M4LabView::load_settings(){
         neptun_config::Channel c;neptun_cal::Reference ref;neptun_a05::Markers m;
         if(!neptun_a05::decode_settings(candidate,c,ref,m)){bad=true;continue;}
         if(!found||neptun_a05::newer_generation(neptun_a05::get32(candidate.bytes+4),neptun_a05::get32(saved_settings_.bytes+4))){
-            found=true;settings_slot_=slot;saved_settings_=candidate;channel_=c;reference_=ref;markers_=m;
+            found=true;settings_slot_=slot;saved_settings_=candidate;channel_=c;reference_=ref;reference_.enabled=false;markers_=m;
         }
     }
     if(!found&&bad)set_status("SETTINGS DEFAULT / RF OFF");
@@ -794,10 +771,9 @@ void M4LabView::measure_live(){
     }
     if(view_active_){view_active_=false;plot.set_channel(channel_);}
     captured_valid_=false;plot.clear();
-    const bool wide=neptun_config::wide(channel_);
     neptun_module::Tile first_tile{};
-    if((wide&&reference_.enabled)||!prepare_grid()||!grid_.tile(0,first_tile)){
-        set_messages("RANGE SETUP ERROR","REF OFF / RETRY");return;
+    if(!prepare_grid()||!grid_.tile(0,first_tile)){
+        set_messages("RANGE SETUP ERROR","RETRY");return;
     }
     if(record_open_){
         neptun_export::CacheHeader header;header.set(channel_,unsigned(grid_.count()));
@@ -829,7 +805,7 @@ void M4LabView::measure_live(){
     sync_run_button();start_button.focus();capture_live();
 }
 void M4LabView::disable_live_radio(){
-    live_running_=false;cal_auto_=false;
+    live_running_=false;
     if(pending_&&!retire_capture(true)){live_fault();return;}
     // F9 finite-only: every terminal result proves physical retirement.
     if(owned_&&!live_quiet_){live_fault();return;}
@@ -983,19 +959,8 @@ void M4LabView::finish_live(){
         if(wide){
             if(!record_open_){profile_.finish(plot.take_paint_ticks());show_speed();}
         }else{
-            if(cal_auto_){
-                disable_live_radio();state_=LabState::Stopped;
-                setup_=true;setup_grid.reset();setup_cursor_.select(11);
-                setup_return();add_cal_point();return;
-            }
             set_status("");
-            int dbm10=0;
-            if(calibration_.estimate10(channel_,captured_diag_,dbm10)){
-                char line[]="CAL -000.0 dBm";
-                neptun_cal::format_dbm10(dbm10,line);set_note(line);
-            }else if(reference_.enabled){
-                set_note(neptun_cal::near_reference(channel_,captured_diag_)?"REF MATCH / UNCAL":"REF FREQ/LEVEL ERROR");
-            }else set_note("");
+            set_note("");
             show_speed();
         }
     }
@@ -1038,11 +1003,11 @@ __attribute__((noipa,flatten)) void M4LabView::open_keypad(int64_t value){
 // deferred to the existing display-event transaction boundary.
 void SetupGrid::reset(){
     owner_.setup_cursor_.reset();owner_.setup_delta_=0;owner_.setup_select_=false;
-    owner_.cal_clear_=false;pressed_=neptun_a05::SetupCursor::count;armed_=false;set_dirty();
+    pressed_=neptun_a05::SetupCursor::count;armed_=false;set_dirty();
 }
 void SetupGrid::choose(unsigned i){
     if(owner_.setup_cursor_.select(i)){
-        owner_.setup_delta_=0;owner_.setup_select_=false;owner_.cal_clear_=false;
+        owner_.setup_delta_=0;owner_.setup_select_=false;
         set_dirty();
     }
 }
@@ -1095,13 +1060,14 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
         l.len=0;
         const char* literal=nullptr;
         const unsigned bit=neptun_a05::marker_bit(id);
-        if(id==4||id==11||bit)literal=(id==4?c.amp:id==11?o.reference_.enabled:bool(o.markers_.mode&bit))?"ON":"OFF";
+        if(id==4||bit)literal=(id==4?c.amp:bool(o.markers_.mode&bit))?"ON":"OFF";
         else if(id==5)literal=c.hann==0?"RECT":c.hann==1?"HANN":"FLAT TOP";
-        else if(id==6||id==10||id==25)l.u32(id==6?c.average:id==10?neptun_config::fft_size(c):o.csv_file_no_);
-        else if(id==12){l.len=format_number(neptun_mk::khz_hz(o.reference_.khz),l.data);}
-        else if(id==13)l.s64(o.reference_.input_dbm);
-        else if(id==14){l.u32(o.calibration_.count);literal="/2";}
-        else if(id==29)literal=o.cal_clear_?"YES?":"--";
+        else if(id==6||id==10)l.u32(id==6?c.average:neptun_config::fft_size(c));
+        else if(id==11)literal="UNCAL";
+        else if(id==25){
+            if(o.csv_selected_no_>=neptun_a05::csv_none)literal="NO FILE";
+            else{l.str("F7_0000.csv");neptun_mk::fixed_decimal(l.data+3,4,o.csv_selected_no_);}
+        }
         else literal=id==28?"CLEAR":"OPEN";
         if(literal)l.str(literal);
         const bool selected=i==o.setup_cursor_.index&&has_focus();
@@ -1114,12 +1080,13 @@ void M4LabView::setup_queue(int d){
     d=d>32?32:d< -32?-32:d;setup_delta_+=d;
     if(setup_delta_>32)setup_delta_=32;else if(setup_delta_< -32)setup_delta_=-32;
 }
+static F10E_STORAGE_ATTR unsigned csv_neighbor(unsigned anchor,int direction,bool include);
 void M4LabView::setup_open(){
     if(state_==LabState::Error)return;
-    stop_live();if(live_running_)return;
+    stop_live();if(!storage_idle())return;
     flush_settings();setup_=true;csv_direction_=0;plot.clear_quick();setup_grid.reset();
-    if(reference_.enabled)text_literal(setup_result,calibration_.count==2?"CAL READY / CLEAR TO REDO":captured_valid_?"ADD CAL / USE FRAME":"SET LEVEL / ADD CAL");
-    else if(profile_.valid){
+    csv_selected_no_=csv_neighbor(csv_selected_no_<neptun_a05::csv_none?csv_selected_no_:csv_file_no_,1,true);
+    if(profile_.valid){
         char label[]="T000 S000 C000 D000 I000 U000";
         for(unsigned i=0;i<6;++i)neptun_mk::fixed_decimal(label+5*i+1,3,profile_.latest[i]);
         setup_result.set(std::string_view{label,sizeof(label)-1});
@@ -1147,52 +1114,16 @@ F10E_UI_ATTR void M4LabView::edit_setup(int d,bool select,int64_t number){
     if(!setup_||live_running_||record_open_||state_==LabState::Error)return;
     const unsigned id=setup_cursor_.field();
     if(id>=25&&id<=28){edit_csv(id,d,select,number);return;}
-    if(view_active_&&id!=14&&id!=29&&!neptun_a05::marker_bit(id)){text_literal(setup_result,"START LIVE TO EDIT RF");return;}
-    if(id==11&&!reference_.enabled&&neptun_config::wide(channel_)){text_literal(setup_result,"CAL SPAN <=20MHz");return;}
-    if(id==11&&!reference_.enabled&&!neptun_cal::valid(reference_,channel_)){text_literal(setup_result,"SET REF INSIDE SPAN");return;}
-    if(id==29){
-        if(!select)return;
-        if(!cal_clear_){cal_clear_=true;text_literal(setup_result,"SELECT AGAIN TO CLEAR");}
-        else{calibration_.clear();cal_clear_=false;text_literal(setup_result,save_calibration()?"CAL CLEARED / SAVED":"CAL CLEAR SD ERROR");}
-        setup_refresh();return;
-    }
-    if(id==14){
-        if(!select)return;
-        if(neptun_config::wide(channel_))text_literal(setup_result,"CAL SPAN <=20MHz");
-        else if(!reference_.enabled)text_literal(setup_result,"SET REF / CAL MODE ON");
-        else if(calibration_.count==2)text_literal(setup_result,"CAL FULL / CLEAR");
-        else if(captured_valid_)add_cal_point();
-        else{
-            setup_=false;cal_auto_=true;visibility();measure_live();
-            if(!live_running_){cal_auto_=false;setup_=true;visibility();setup_grid.focus();text_literal(setup_result,"CAL CAPTURE ERROR");}
-            return;
-        }
-        setup_refresh();return;
-    }
-    if(select&&(id==12||id==13)){
-        open_keypad(neptun_a05::setup_value(channel_,reference_,markers_,id));return;
-    }
+    if(id==11){if(select)text_literal(setup_result,"RF CAL / USE n-RF-CAL");return;}
+    if(view_active_&&!neptun_a05::marker_bit(id)){text_literal(setup_result,"START LIVE TO EDIT RF");return;}
     auto c=channel_;auto ref=reference_;auto m=markers_;
-    if(!neptun_a05::edit_setup_value(c,ref,m,id,d,select,number)){text_literal(setup_result,id==11?"CAL: NARROW / REF IN BAND":"INVALID / REF RANGE");return;}
+    if(!neptun_a05::edit_setup_value(c,ref,m,id,d,select,number)){text_literal(setup_result,"INVALID / REF RANGE");return;}
     if(!neptun_config::same_settings(c,channel_)||!neptun_cal::same(ref,reference_)){
         invalidate_measurement(c);text_literal(frame_line,"NO CURRENT FRAME");
     }
     channel_=c;reference_=ref;markers_=m;
     settings_pending_=true;settings_changed_=chTimeNow();
-    text_literal(setup_result,(id==11||id==12||id==13)?(reference_.enabled?"SET LEVEL / ADD CAL":"SET REF / CAL MODE ON"):"RF OFF / EDIT");setup_refresh();
-}
-F10E_UI_ATTR void M4LabView::add_cal_point(){
-    char line[]="CAL -000.0 dB SAVED";
-    const char* status;
-    if(!neptun_cal::near_reference(captured_config_,captured_diag_))status="CAL REF FREQ/LEVEL ERROR";
-    else if(!calibration_.add(captured_config_,captured_diag_))status="CAL CHECK 10dB / SAME BIN";
-    else if(calibration_.count<2)status="NEW LEVEL / ADD CAL 2";
-    else if(!save_calibration())status="CAL VALID / SD ERROR";
-    else{
-        neptun_cal::format_dbm10((calibration_.a.correction10()+calibration_.b.correction10())/2,line);
-        status=line;
-    }
-    text_literal(setup_result,status);setup_refresh();
+    text_literal(setup_result,"RF OFF / EDIT");setup_refresh();
 }
 // Share the exact filename template and formatting between save and browse.
 static constexpr char16_t csv_path_template[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv_path"),used))=u"/NEPTUN/MEASUREMENTS/F7_0000.csv";
@@ -1203,15 +1134,20 @@ static F10E_STORAGE_ATTR void csv_filename(char16_t* path,unsigned n,bool raw=fa
     if(raw){path[29]=u'r';path[30]=u'a';path[31]=u'w';}
 }
 F10E_STORAGE_ATTR void M4LabView::edit_csv(unsigned id,int d,bool select,int64_t number){
+    (void)number;
     if(id==25){
-        if(select){open_keypad(int64_t(uint64_t(csv_file_no_*125000u)<<3));return;}
-        if(number>=0){
-            if(!neptun_mk::exact_million(number,csv_file_no_)){text_literal(setup_result,"FILE NUMBER 0..9999");return;}
-        }else if(d)csv_file_no_=neptun_config::adjust(csv_file_no_,d,1,0,9999);
-        csv_browsing_=false;setup_refresh();return;
+        if(d||select){
+            const bool have=csv_selected_no_<neptun_a05::csv_none;
+            csv_selected_no_=csv_neighbor(have?csv_selected_no_:csv_file_no_,d<0?-1:1,!have);
+            setup_refresh();
+        }
+        return;
     }
     if(!select)return;
-    if(id==26||id==27)open_csv(id==27,csv_file_no_);
+    if(id==26||id==27){
+        if(csv_selected_no_>=neptun_a05::csv_none){csv_status("NO CSV FILES");return;}
+        open_csv(id==27,csv_selected_no_);
+    }
     else if(id==28){plot.reference_trace(nullptr);text_literal(setup_result,"COMPARE CLEARED");}
 }
 // Invoke the existing synchronous message only while RF is disabled. A valid
@@ -1264,7 +1200,6 @@ void M4LabView::browse_csv(int direction){
 }
 F10E_STORAGE_ATTR void M4LabView::open_csv(bool compare,unsigned n){
     if(storage_job_!=StorageJob::Idle||live_running_||rx_enabled_||record_open_||(owned_&&!live_quiet_)||state_==LabState::Error)return;
-    if(compare&&(view_active_||!captured_valid_)){csv_status("LIVE FRAME FIRST");return;}
     char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];csv_filename(path,n);
     const auto rc=f_open(&buffers_.cache_input,reinterpret_cast<const TCHAR*>(path),FA_READ);
     if(rc!=FR_OK){csv_status("CSV OPEN ERROR");return;}
@@ -1325,7 +1260,7 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
                     buffers_.export_tile.seq,buffers_.export_tile.seq,buffers_.export_tile.tick,64);
                 if(ok&&!recording_.partial())++export_index_;
             }else{
-                ok=neptun_export::encode(sink,captured_config_,captured_,buffers_.captured_bins,&captured_diag_,&calibration_,export_index_,64);
+                ok=neptun_export::encode(sink,captured_config_,captured_,buffers_.captured_bins,&captured_diag_,nullptr,export_index_,64);
                 export_index_+=64;
             }
             if(!ok||!sink.flush()){finish_storage(false);return;}
@@ -1343,6 +1278,7 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
     const auto job=storage_job_;
     if(job==StorageJob::Idle)return;
     const bool reading=job==StorageJob::ReadView||job==StorageJob::ReadCompare;
+    bool compare_mismatch=false;
     if(job!=StorageJob::Narrow){const auto closed=f_close(&buffers_.cache_input);ok=ok&&closed==FR_OK;}
     if(reading){
         using namespace neptun_csv_wire;
@@ -1357,7 +1293,7 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
         if(owned_&&!live_quiet_){buffers_.scratch.output[0]=0;storage_job_=StorageJob::Idle;live_fault();return;}
         if(ok){
             incoming.valid=true;
-            if(job==StorageJob::ReadCompare)ok=incoming.compatible(channel_,live_fs());
+            if(job==StorageJob::ReadCompare){ok=incoming.compatible(channel_,live_fs());compare_mismatch=!ok;}
             else ok=plot.restore_trace(incoming);
             if(ok){
                 saved_trace_=incoming;
@@ -1381,9 +1317,8 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
     }
     storage_job_=StorageJob::Idle;plot.clear_quick();csv_direction_=0;sync_run_button();
     if(!ok||!reading){
-        set_messages(ok?"CSV COMPLETE / RF OFF":reading?"CSV READ STOP / INVALID":"CSV INCOMPLETE","");
+        set_messages(ok?"CSV COMPLETE / RF OFF":reading?(compare_mismatch?"COMPARE RF MISMATCH":"CSV READ STOP / INVALID"):"CSV INCOMPLETE","");
         if(ok)csv_file_note(true);
-        else if(reading&&view_active_&&!setup_)csv_file_note(false);
         if(setup_)setup_grid.focus();
         else if(reading)setup_save.focus();
         else start_button.focus();
@@ -1394,7 +1329,7 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
         set_messages(job==StorageJob::ReadCompare?"CSV COMPARE / WHITE REF":"CSV VIEW / RF OFF","");
         csv_file_note(false);
         if(job==StorageJob::ReadView){csv_browsing_=true;setup_save.focus();}
-        else plot.focus();
+        else{measure_live();if(live_running_)plot.focus();}
     }
 }
 F10E_STORAGE_ATTR void M4LabView::save_measurement(){
