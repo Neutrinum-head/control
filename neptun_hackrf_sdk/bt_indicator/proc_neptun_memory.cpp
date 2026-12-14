@@ -63,7 +63,7 @@ extern "C" void __wrap_update_performance_counters(){
 class NeptunSpectrumProcessor final:public BasebandProcessor {
     neptun_config_wire::Request pending_request_{};
     unsigned pending_scale_=0;
-    uint32_t pending_id_=0;
+    uint32_t pending_id_=0,pending_capture_at_=0;
     // Sole serialized dispatcher owns both the command and its completion.
     // The queued event and the explicit completion barrier are interchangeable:
     // whichever runs first consumes the pending ID exactly once.
@@ -73,9 +73,8 @@ class NeptunSpectrumProcessor final:public BasebandProcessor {
         const auto r=pending_request_;
         const auto scale_mode=pending_scale_;
         pending_id_=0;
-        const auto capture_at=chTimeNow();
-        auto result=neptun_rx::capture();
-        const uint32_t capture_ticks=uint32_t(chTimeNow()-capture_at);
+        auto result=neptun_rx::capture_end();
+        const uint32_t capture_ticks=uint32_t(chTimeNow()-pending_capture_at_);
         uint32_t dsp_ticks=0;
         if(result==neptun_rx::CaptureStatus::OwnershipFault){
             f12_capture.fault();
@@ -121,7 +120,7 @@ class NeptunSpectrumProcessor final:public BasebandProcessor {
             neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
             return;
         }
-        // capture() returns a non-fault result only after disarming and
+        // capture_end() returns a non-fault result only after disarming and
         // retiring callbacks. No worker or subsequent publisher exists.
         if(!physical_lifecycle.stop(id)||
            !physical_lifecycle.confirm(id,{true,true,true,true})||
@@ -181,8 +180,18 @@ public:
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
-                // Copy the validated command before returning its IPC acknowledgement.
-                pending_request_=r;pending_scale_=scale_mode;pending_id_=id;
+                // Copy the validated command and arm before IPC acknowledgement.
+                pending_request_=r;pending_scale_=scale_mode;
+                pending_capture_at_=chTimeNow();
+                if(neptun_rx::capture_begin()!=neptun_rx::CaptureStatus::Complete){
+                    f12_capture.fault();
+                    physical_lifecycle.fault(id);
+                    neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+                    return;
+                }
+                pending_id_=id;
+                // Queue bounded retirement independently of the M0 display.
+                // Even a missing DMA IRQ reaches the existing timeout path.
                 EventDispatcher::events_flag(EVT_MASK_SPECTRUM);
             }
             return;
@@ -209,6 +218,13 @@ int main(){
     {
         EventDispatcher dispatcher{std::make_unique<NeptunSpectrumProcessor>()};
         dispatcher.run();
+        // Unexpected dispatcher exit cannot abandon an armed finite DMA.
+        // Retire without publishing; no normal ready/lease clear on this fault.
+        if(neptun_rx::capture_pending()){
+            neptun_rx::capture_end();
+            f12_capture.fault();
+            physical_lifecycle.fault(physical_lifecycle.session());
+        }
         active=false;neptun_spectrum::barrier();
     }
     if(wire_owned&&physical_lifecycle.exit_allowed()&&f12_capture.close(physical_lifecycle.exit_allowed())){

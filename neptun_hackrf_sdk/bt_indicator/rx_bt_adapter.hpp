@@ -5,6 +5,7 @@
 // Based on the pinned Mayhem SGPIO/GPDMA RX transfer conventions (GPL-2.0-or-later).
 #pragma once
 #include "ch.h"
+#include "event_m4.hpp"
 #include "baseband.hpp"
 #include "baseband_sgpio.hpp"
 #include "gpdma.hpp"
@@ -28,6 +29,13 @@ static volatile bool complete_irq = false;
 static volatile bool error_irq = false;
 static bool initialized = false;
 static bool ownership_fault = false;
+static bool capture_pending_flag = false;
+static systime_t capture_started_at = 0;
+// One dispatcher thread; private wake bit distinct from its two stock events.
+static constexpr eventmask_t capture_event = EVENT_MASK(2);
+static_assert((capture_event & (EVT_MASK_BASEBAND | EVT_MASK_SPECTRUM)) == 0, "private RX event");
+static Thread* capture_waiter = nullptr;
+static bool capture_pending(){return capture_pending_flag;}
 
 // PRALINE SGPIO10 is active-low stream enable. Upstream Mayhem #3405
 // restores GPIO_OUT (4), GPIO_OE (0) on this pin. The pinned driver
@@ -67,15 +75,18 @@ static void tc_handler() {
     if (dma_inactive()) sgpio.streaming_disable();
     asm volatile("dsb" ::: "memory");
     complete_irq = true;
+    if (capture_waiter) chEvtSignalI(capture_waiter, capture_event);
 }
 static void err_handler() {
     if (dma_inactive()) sgpio.streaming_disable();
     asm volatile("dsb" ::: "memory");
     error_irq = true;
+    if (capture_waiter) chEvtSignalI(capture_waiter, capture_event);
 }
 
-static CaptureStatus capture() {
-    if (ownership_fault || !dma_inactive()) {
+// Complete from begin means armed, never a readable sample buffer.
+static CaptureStatus capture_begin() {
+    if (capture_pending_flag || ownership_fault || !dma_inactive()) {
         ownership_fault = true;
         return CaptureStatus::OwnershipFault;
     }
@@ -86,7 +97,7 @@ static CaptureStatus capture() {
     // Route and assert DISABLE before configure() enables any slice counters.
     if (!prepare_disabled_gate()) return gate_fault();
     // No artificial settling sleep. DISABLE readback/DSB remain mandatory.
-    // The two bounded DMA polling sleeps below serve a different purpose.
+    // Retirement retains the bounded HALT drain check.
     sgpio.configure(baseband::Direction::Receive);
     sgpio.streaming_disable();
     asm volatile("dsb" ::: "memory");
@@ -106,24 +117,38 @@ static CaptureStatus capture() {
         reinterpret_cast<uint32_t>(samples), 0, control
     };
 
+    // Prior DMA is inactive, so the previous private wake can be discarded.
+    chEvtGetAndClearEvents(capture_event);
     chSysLock();
     complete_irq = false;
     error_irq = false;
+    capture_waiter = chThdSelf();
     channel.configure(descriptor, config);
     channel.set_handlers(tc_handler, err_handler);
 #if defined(PORTAPACK_BASEBAND_DMA_NO_SYNC)
     LPC_GPDMA->SYNC |= 1u;
 #endif
     asm volatile("dmb" ::: "memory");
+    capture_pending_flag = true;
+    capture_started_at = chTimeNow();
     channel.enable();
     sgpio.streaming_enable();
     chSysUnlock();
-
-    // IRQ completion is latched, so an IRQ before the first poll is not lost.
-    // No worker, indefinite wait, linked ring, or buffer reuse.
-    const auto start = chTimeNow();
-    while (!complete_irq && !error_irq && chTimeNow() - start < MS2ST(100))
-        chThdSleepMilliseconds(1);
+    return CaptureStatus::Complete;
+}
+static CaptureStatus capture_end() {
+    if (!capture_pending_flag || capture_waiter != chThdSelf()) {
+        ownership_fault = true;
+        return CaptureStatus::OwnershipFault;
+    }
+    // The SDK event is latched; TC/error before the wait is also observed
+    // through the IRQ flags. Wait only on our bit, never consume IPC events.
+    // Recheck the original arm deadline after every wake, including stale wakes.
+    while (!complete_irq && !error_irq) {
+        const auto elapsed = systime_t(chTimeNow() - capture_started_at);
+        if (elapsed >= MS2ST(100)) break;
+        chEvtWaitAnyTimeout(capture_event, systime_t(MS2ST(100) - elapsed));
+    }
 
     chSysLock();
     // HALT first, retaining the SGPIO clock until the active DMA drains.
@@ -151,8 +176,13 @@ static CaptureStatus capture() {
         channel.set_handlers(nullptr, nullptr);
         channel.clear_interrupts();
     }
+    // Even on ownership fault, no IRQ may retain a thread pointer. Static
+    // DMA storage/callbacks stay quarantined until physical retirement.
+    capture_waiter = nullptr;
+    capture_pending_flag = false;
     asm volatile("dsb" ::: "memory");
     chSysUnlock();
+    chEvtGetAndClearEvents(capture_event);
 
     if (!quiet) {
         ownership_fault = true;
