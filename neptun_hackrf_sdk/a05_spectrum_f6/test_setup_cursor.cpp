@@ -8,7 +8,7 @@ int main(){
  using neptun_a05::SetupCursor;
  using neptun_a05::setup_label;
  constexpr unsigned ids[]={4,5,6,10,16,20,21,22,23,11,25,26,27,28};
- constexpr const char* labels[]={"RF AMP","WINDOW","AVERAGE","FFT SIZE","AUTO PEAK","M1","M2","H1","H2","RF CAL","CSV FILE","VIEW SAVED","COMPARE","CLEAR COMPARE"};
+ constexpr char labels[][14]={"RF AMP","WINDOW","AVERAGE","FFT SIZE","AUTO PEAK","M1","M2","H1","H2","RF CAL","CSV FILE","VIEW SAVED","COMPARE","CLEAR COMPARE"};
  static_assert(sizeof(ids)/sizeof(ids[0])==SetupCursor::count);
  static_assert(sizeof(labels)/sizeof(labels[0])==SetupCursor::count);
  for(unsigned i=0;i<64;++i){
