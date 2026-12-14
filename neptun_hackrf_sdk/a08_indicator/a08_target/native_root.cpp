@@ -69,9 +69,6 @@ class ControllerView final:public NativeView {
 public:
     __attribute__((noipa)) explicit ControllerView(NavigationView& nav)
         :NativeView(Actions{this,request}),nav_(nav)
-#if defined(NEPTUN_RF_CAL_ROLE)
-        ,storage_(true)
-#endif
         {
 #if defined(NEPTUN_RF_CAL_ROLE)
         cal_port_={&cal_meter(),&cal_control(),false,false,&cal_status(),true};
@@ -120,7 +117,13 @@ private:
     pe::Profile active_{};
     pe::Editor editor_;
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
+    // No FatFs directory operations on launch or USB LINK. Construct
+    // the existing store only after confirmed local calibration start.
+    std::optional<neptun_indicator::native_storage::Store> storage_{};
+#else
     neptun_indicator::native_storage::Store storage_{};
+#endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
     neptun_indicator::native_storage::General general_{};
     ns::ReceiverCalibration receiver_calibration_{};
@@ -824,15 +827,16 @@ private:
     }
     bool begin_cal(PreviewPort* port){
         if(!port->status||session_.owned||preview_||calibration_||controller_.epoch()==UINT64_MAX)return false;
+        if(!storage_)storage_.emplace(true);
         auto c=ns::cal_heap::object<CalState>();
-        if(!c||!storage_.load_response_plan(c->plan)){port->status->set_text("CAL PLAN FAIL");return false;}
+        if(!c||!storage_->load_response_plan(c->plan)){port->status->set_text("CAL PLAN FAIL");return false;}
         const unsigned n=c->plan.count;
         c->storage=ns::cal_heap::array<CalValue>(3u*n);
         if(!c->storage){port->status->set_text("CAL NO MEMORY");return false;}
         auto* data=c->storage.get();
         c->active={data,0,n,0};c->staged={data+n,0,n,0};c->readback={data+2u*n,0,n,0};
-        storage_.load_calibration(c->active,c->readback);
-        if(!c->run.begin_from(storage_,c->active,c->staged,c->readback,c->plan.points.get(),n,
+        storage_->load_calibration(c->active,c->readback);
+        if(!c->run.begin_from(*storage_,c->active,c->staged,c->readback,c->plan.points.get(),n,
                               controller_.epoch()+1,true,30,true)){
             port->status->set_text("CAL STORAGE FAIL");return false;
         }
