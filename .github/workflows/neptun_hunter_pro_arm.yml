@@ -148,28 +148,51 @@ jobs:
           test ! -e mayhem/build
           python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8/prepare_target.py
           python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py prepare-f2
+      - name: Verify reproducible reference timestamp with qualified ARM GCC
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import datetime, hashlib, json
+          b=Path('reference/mayhem/build/firmware/portapack-mayhem-firmware.bin').read_bytes()
+          if hashlib.sha256(b).hexdigest()!='48a5990a3572fb4c8fcb46e065102bcce2370d0139ce8f599aa529d98a41a9e6':
+              raise ValueError('wrong stock reference')
+          date=b[0xbbb0f:0xbbb1a].decode('ascii')
+          time=b[0xbbb36:0xbbb3e].decode('ascii')
+          epoch=int(datetime.datetime.strptime(date+' '+time,'%b %d %Y %H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp())
+          if (date,time,epoch)!=('Dec 11 2026','16:12:39',1797005559):
+              raise ValueError('unexpected qualified reference stamp')
+          Path('evidence/hlog_reference_epoch.json').write_text(json.dumps({'reference_date':date,'reference_time_utc':time,'source_date_epoch':epoch,'reason':'reproduce pinned stock image without timestamp-dependent string merging; actual CI date recorded separately by GitHub'},indent=2)+'\n')
+          PY
+          printf '__DATE__\n__TIME__\n' | docker run --rm -i --network none -e SOURCE_DATE_EPOCH=1797005559 -e TZ=UTC --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'arm-none-eabi-gcc -E -P -x c -' > /tmp/neptun_hlog_stamp.txt
+          printf '"Dec 11 2026"\n"16:12:39"\n' | cmp - /tmp/neptun_hlog_stamp.txt
+          echo 'Exact qualified reference timestamp PASS'
       - name: Configure HLOG target
         working-directory: mayhem
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON'
+          docker run --rm --network none -e SOURCE_DATE_EPOCH=1797005559 -e TZ=UTC -e VERSION_STRING=n_261211 -v "$PWD":/havoc --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON'
       - name: HLOG M0 preflight imports and placement
         run: |
           set -euo pipefail
           python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py verify-ipa
           mkdir -p evidence/hlog
-          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro":/sdk:ro -v "$PWD/evidence/hlog":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/qualify_hlog.py compile'
+          docker run --rm --network none -e SOURCE_DATE_EPOCH=1797005559 -e TZ=UTC -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro":/sdk:ro -v "$PWD/evidence/hlog":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/qualify_hlog.py compile'
           python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py preflight
           python3 neptun_hackrf_sdk/a04_f7_f3/placement.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/hlog/candidate.o evidence/hlog/placement.json
       - name: Full independent HLOG ARM build
         working-directory: mayhem
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/hlog/build.log
+          docker run --rm --network none -e SOURCE_DATE_EPOCH=1797005559 -e TZ=UTC -e VERSION_STRING=n_261211 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../evidence/hlog/build.log
       - name: Independent HLOG ELF PPMA and stock firmware qualification
         run: |
           set -euo pipefail
           python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py verify-ipa
+          # CI38: varying __TIME__ can redirect merged stock string literals.
+          # Require exact complete firmware equality, then keep all existing gates.
+          cmp reference/mayhem/build/firmware/portapack-mayhem-firmware.bin mayhem/build/firmware/portapack-mayhem-firmware.bin
+          echo 'Exact stock firmware byte-for-byte PASS'
           python3 migration_sdk/p05/firmware_qa.py HLOG_firmware_qa.json
           python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py final
           (cd candidate && sha256sum n-HUNTER.ppma n-HLOG.ppma > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
