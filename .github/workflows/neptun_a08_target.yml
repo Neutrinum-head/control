@@ -1,7 +1,7 @@
 name: NEPTUN A08 integrated native UI qualification
 on:
   push:
-    branches: [work/neptun-indicator-a08-integration, work/neptun-rf-cal]
+    branches: [work/neptun-indicator-a08-integration]
     paths: ['neptun_hackrf_sdk/a08_indicator/a08_target/**', '.github/workflows/neptun_a08_target.yml']
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -12,7 +12,7 @@ permissions:
   actions: read
 jobs:
   source:
-    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration')
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["work/neptun-indicator-a08-integration","work/neptun-rf-cal"]'), github.event.pull_request.head.ref))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -249,6 +249,7 @@ jobs:
             /tmp/rfcal_bench
           done
   rfcal_host:
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["work/neptun-indicator-a08-integration","work/neptun-rf-cal"]'), github.event.pull_request.head.ref))
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -264,13 +265,15 @@ jobs:
           & ./neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_bench.ps1
   native:
     needs: [source, rfcal_host]
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/work/neptun-rf-cal') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-integration')
+    # Restore the already qualified toolchain from the trusted PR base scope.
+    # No rebuild, cache save, pull_request_target or relaxed digest gates.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["work/neptun-indicator-a08-integration","work/neptun-rf-cal"]'), github.event.pull_request.head.ref)
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
-        role: ${{ fromJSON(github.ref == 'refs/heads/work/neptun-rf-cal' && '["rf_cal"]' || '["indicator","rf_cal"]') }}
+        role: ${{ fromJSON(github.event.pull_request.head.ref == 'work/neptun-rf-cal' && '["rf_cal"]' || '["indicator","rf_cal"]') }}
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
     steps:
