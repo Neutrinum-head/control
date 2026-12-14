@@ -25,7 +25,7 @@ struct ChannelRuntime {
 #if !defined(NEPTUN_RF_CAL_ROLE)
     int16_t receiver_excess{neptun_indicator::adaptive_noise::unavailable};
 #endif
-    uint32_t timing[6]{};
+    uint32_t timing[7]{};
     bool timing_valid{};
     __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
 };
@@ -74,7 +74,7 @@ static constexpr char rf_labels[]=
     "CAPTURE SAMPLES\0"
     "DSP FILTER\0"
     "RF FILTER\0"
-    "FPGA DECIM*\0"
+    "REQ DECIM x\0"
     "AVERAGE BLOCKS\0"
     "BAND FIT\0"
     "AVG LOW (dB)\0"
@@ -124,7 +124,7 @@ static constexpr char rf_labels[]=
     "RF / DSP >\0"
     "ISSUE ms\0"
     "WAIT ms\0"
-    "COLLECT ms\0"
+    "COL/AUD ms\0"
     "GAP ms\0"
     "SETTLE ms\0"
     "RECOVERED\0"
@@ -153,8 +153,10 @@ public:
         set_style(&normal_);
         bind(edge(0),{4,4,232,16},11,true);edge(0).set_focusable(!settings_);
         for(unsigned i=0;i<6;++i){
-            auto& l=label_widget(i);l.as_label();place(l,{4,Coord(26+34*i),116,30},normal_);
-            bind(value_widget(i),{122,Coord(26+34*i),114,30},int16_t(i),true);
+            const Coord y=Coord(neptun_indicator::widget_layout::editor_y(false,i));
+            const Dim h=Dim(neptun_indicator::widget_layout::editor_h(false));
+            auto& l=label_widget(i);l.as_label();place(l,{4,y,116,h},normal_);
+            bind(value_widget(i),{122,y,114,h},int16_t(i),true);
         }
         for(unsigned i=0;i<5;++i){
             auto& b=i<4?edge(i+1):cancel_widget();
@@ -172,7 +174,7 @@ public:
     std::string title() const override {
         return app_title();
     }
-    void focus() override {finish_input();refresh();cancel_widget().focus();}
+    void focus() override {finish_input();refresh();set_dirty();cancel_widget().focus();}
 private:
     NavigationView& nav_;pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
     size_t index_{};unsigned page_index_{};
@@ -257,6 +259,7 @@ private:
         const auto& e=item();const auto& s=e.settings;
         switch(n){
         case 6:b.set_text("2048");break;case 7:b.set_text("IIR LP4");break;
+        // Nominal decimation for the requested rate, not FPGA register readback.
         case 8:b.set_text("AUTO SDK");break;case 9:number(b,2u<<e.rf.rate);break;
         case 11:{
             const uint64_t width=s.range.stop-s.range.start;
@@ -287,11 +290,13 @@ private:
         preview_meter_.hidden(!show);
         edge(0).set_parent_rect({4,4,Dim(show?156:232),16});
         for(unsigned i=0;i<6;++i){
-            const Coord y=Coord(show?56+28*i:26+34*i);
-            const Dim h=show?26:30;
+            const Coord y=Coord(neptun_indicator::widget_layout::editor_y(show,i));
+            const Dim h=Dim(neptun_indicator::widget_layout::editor_h(show));
             label_widget(i).set_parent_rect({4,y,116,h});
             value_widget(i).set_parent_rect({122,y,114,h});
         }
+        // The SDK only dirties the new child rectangle; clear old pixels once.
+        set_dirty();
     }
     void resume_preview(bool allowed){
         if(!allowed){if(!pause_preview(false))chDbgPanic("NEPTUN PREVIEW OWNER");return;}
@@ -421,6 +426,7 @@ private:
         const bool show_preview=preview_allowed();
         if(full){
             edge(3).set_text(label(page_index_==9?63:page_index_==0&&!settings_?56:47+page_index_));
+            if(edge(1).hidden()==channel_nav||edge(2).hidden()==channel_nav)set_dirty();
             edge(1).set_focusable(channel_nav);edge(2).set_focusable(channel_nav);
             edge(1).hidden(!channel_nav);edge(2).hidden(!channel_nav);
             preview_layout(show_preview);
@@ -446,7 +452,11 @@ private:
             if(attr&mr::Cal){b.set_text("RUN n-RF-CAL");continue;}
             if(!available){b.set_text("---");continue;}
             if(attr&mr::Timing){
-                if(runtime_[index_].timing_valid)number(b,runtime_[index_].timing[i]);else b.set_text("---");
+                if(!runtime_[index_].timing_valid)b.set_text("---");
+                else if(i==2){
+                    char pair[10];const auto& t=runtime_[index_].timing;
+                    neptun_indicator::local_format::timing_pair(t[2],t[6],pair);b.set_text(pair);
+                }else number(b,runtime_[index_].timing[i]);
             }else if(!field_io(n,&b,0))show_info(n,b,diag_valid);
         }
         resume_preview(show_preview);
@@ -458,6 +468,12 @@ private:
             if(preview_.requested||preview_.active){if(!pause_preview(false))return;}
             else preview_.requested=true;
             refresh();return;
+        }
+        // Page-only navigation cannot mutate the borrowed entry. Keep the
+        // active preview only when the destination also permits preview.
+        if(id==8&&preview_.active&&pending_==255&&editor_.draft()&&preview_allowed()){
+            const auto page=mr::next(settings_,page_index_);
+            if(page!=7){page_index_=page;refresh();return;}
         }
         if(!pause_preview(id!=9&&id!=10))return;
         const bool had_input=pending_!=255;

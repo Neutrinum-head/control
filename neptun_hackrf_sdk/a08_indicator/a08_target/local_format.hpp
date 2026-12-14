@@ -3,6 +3,22 @@
 #include "../a08_4c_f1/compact_numeric.hpp"
 namespace neptun_indicator::local_format {
 namespace pv=neptun_indicator::presentation;
+// Measured COLLECT total and synchronous AUDIO subset, both in ms.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline void timing_pair(uint32_t total,uint32_t audio,char (&out)[10]){
+    if(total>9999u||audio>total){out[0]='-';out[1]='-';out[2]='-';out[3]=0;return;}
+    unsigned at=0;
+    for(unsigned i=0;i<2;++i){
+        uint32_t n=i?audio:total;
+        char reversed[4];unsigned digits=0;
+        do{const auto q=n/10u;reversed[digits++]=char('0'+n-q*10u);n=q;}while(n);
+        while(digits)out[at++]=reversed[--digits];
+        if(!i)out[at++]='/';
+    }
+    out[at]=0;
+}
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif

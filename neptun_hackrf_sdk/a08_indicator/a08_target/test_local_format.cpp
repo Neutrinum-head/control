@@ -43,6 +43,25 @@ struct RfMock {
     void disable(){note('D');enabled=false;}
 };
 int main(){
+    unsigned timing_cases=0;
+    for(uint32_t total=0;total<=9999;++total){
+        for(uint32_t audio:{0u,total/2,total}){
+            char actual[10],expected[24];
+            neptun_indicator::local_format::timing_pair(total,audio,actual);
+            std::snprintf(expected,sizeof expected,"%u/%u",total,audio);
+            if(std::strcmp(actual,expected))return EXIT_FAILURE;
+            ++timing_cases;
+        }
+    }
+    char invalid_timing[10];
+    for(uint32_t total:{10000u,UINT32_MAX}){
+        neptun_indicator::local_format::timing_pair(total,0,invalid_timing);
+        if(std::strcmp(invalid_timing,"---"))return EXIT_FAILURE;
+        ++timing_cases;
+    }
+    neptun_indicator::local_format::timing_pair(4,5,invalid_timing);
+    if(std::strcmp(invalid_timing,"---"))return EXIT_FAILURE;
+    std::printf("A09_TIMING_PAIR_HOST_PASS cases=%u\n",timing_cases+1);
     namespace rfctl=neptun_indicator::rf_lifecycle;
     RfMock rx;rfctl::Snapshot<RfMock::Mode> saved{};
     rfctl::save(rx,saved);

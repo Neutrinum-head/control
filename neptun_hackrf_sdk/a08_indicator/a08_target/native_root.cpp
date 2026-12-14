@@ -110,7 +110,6 @@ private:
     neptun_indicator::native_storage::Store storage_{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
     neptun_indicator::native_storage::General general_{};
-    ns::ReceiverCalibration receiver_calibration_{};
     bool dirty_{},general_dirty_{};
 #endif
     // Internal state only; preserve initialization order and exact types.
@@ -190,7 +189,7 @@ private:
     Thread* watchdog_thread_{};
     struct CaptureTiming {
         uint64_t capture_begin{};
-        uint32_t issue_end_tick{},last_finish_tick{},issue_start_tick{},issue_delay{};
+        uint32_t issue_end_tick{},last_finish_tick{},issue_start_tick{},issue_delay{},audio_ticks{};
         bool next_queued{},have_finish{};
     } timing_;
     // Keep the three exact SDK registrations and their lifetime/order,
@@ -216,10 +215,12 @@ private:
     static bool audio_command(void* p,uint16_t hz){
         auto& self=*static_cast<ControllerView*>(p);
         if(!hz)return self.session_.audio_ready; // previous finite burst must already be drained
+        const auto began=chTimeNow();
         if(!self.session_.audio_ready||!self.audio_.tone(hz)||
            !aa::collect(shared_memory.bb_data.data,512,self.controller_.transaction_identity(),hz)){
             self.audio_.mute_fault();return false;
         }
+        self.timing_.audio_ticks=chTimeNow()-began;
         return true;
     }
     __attribute__((noipa)) bool clock_now(uint64_t& value){
@@ -301,18 +302,8 @@ private:
         }
         if(!any){status("ENABLE CHANNEL",false);return;}
         if(watchdog_thread_){status("WATCHDOG BUSY",false);return;}
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        // Missing/stale calibration must not block absolute MANUAL RX.
-        // Load a read-only snapshot before starting any RX/DMA owner.
-        receiver_calibration_.load();
-#endif
         watchdog_thread_=chThdCreateStatic(watchdog_wa_,sizeof watchdog_wa_,NORMALPRIO-1,watchdog_main,nullptr);
-        if(!watchdog_thread_){
-#if !defined(NEPTUN_RF_CAL_ROLE)
-            receiver_calibration_.reset();
-#endif
-            status("WATCHDOG FAILED",false);return;
-        }
+        if(!watchdog_thread_){status("WATCHDOG FAILED",false);return;}
         auto& rx=portapack::receiver_model;
         rfctl::save(rx,session_.saved_rf);
         baseband::run_image(portapack::spi_flash::image_tag_t{'N','I','N','1'});
@@ -376,7 +367,6 @@ private:
         stop_watchdog();
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(!preview_)save_profile();
-        receiver_calibration_.reset();
 #endif
         reset_channels(Reset::Stop);
         if(preview_){
@@ -514,6 +504,7 @@ private:
         if(!controller_.pending_sound(publish&&!preview_&&s.audio)){fail_live();return false;}
         // Submission is an oldest bound on capture time, including any
         // deferred settling. No subtraction of unrelated M4/M0 clocks.
+        timing_.audio_ticks=0;
         const bool fresh=controller_.collect(true,{true,timing_.capture_begin},now,s.max_age_us);
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
         if(controller_.pending()){fail_live();return false;}
@@ -524,18 +515,6 @@ private:
         state.rails=fresh?0:measured_rails;
         if(state.rails)state.record.end_us=timing_.capture_begin;
         state.band=fresh?state.record.row.absolute:neptun_indicator::presentation::unavailable;
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        // Both RF readbacks and retired identity/coverage were checked
-        // above. Keep this diagnostic separate from AUTO/GUARD and dBFS.
-        const auto gain=applied_gain(j);
-        state.receiver_excess=receiver_calibration_.project(
-            {slice.start,slice.stop,capture.center,rate,
-             portapack::receiver_model.baseband_bandwidth(),
-             gain.lna,gain.vga,uint8_t(e.amp),e.rf.dc},
-            id.epoch,id.transaction,state.rails,
-            fresh&&rd::full_coverage(state.diag.coverage)&&state.diag.rate==rate,
-            state.band);
-#endif
         if(!image_idle()){fail_live();return false;}
         const auto& row=state.record.row;
         if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
@@ -556,6 +535,7 @@ private:
         state.timing[1]=started-timing_.issue_end_tick;
         state.timing[2]=timing_.last_finish_tick-started;
         state.timing[5]=recovered?1:0;
+        state.timing[6]=timing_.audio_ticks;
         state.timing_valid=true;
         return true;
     }

@@ -23,4 +23,20 @@ constexpr bool valid(const Control* p,unsigned n){
     return true;
 }
 static_assert(valid(footer,3)&&valid(menu,5),"native control layout");
+// Both editor modes use one geometry definition; no runtime tables.
+constexpr unsigned editor_y(bool preview,unsigned i){return preview?56+26*i:26+34*i;}
+constexpr unsigned editor_h(bool preview){return preview?24:30;}
+constexpr bool editor_fits(bool preview){
+    const layout::Region meter{0,24,240,30};
+    for(unsigned i=0;i<6;++i){
+        const auto y=uint16_t(editor_y(preview,i)),h=uint16_t(editor_h(preview));
+        const layout::Region label{4,y,116,h},value{122,y,114,h};
+        if(!layout::fits(label)||!layout::fits(value)||!layout::disjoint(label,value))return false;
+        if(preview&&(!layout::disjoint(label,meter)||!layout::disjoint(value,meter)))return false;
+        for(const auto& c:menu)if(!layout::disjoint(label,c.region())||!layout::disjoint(value,c.region()))return false;
+        if(i&&editor_y(preview,i-1)+h>y)return false;
+    }
+    return true;
+}
+static_assert(editor_fits(false)&&editor_fits(true),"editor rows and controls");
 }
