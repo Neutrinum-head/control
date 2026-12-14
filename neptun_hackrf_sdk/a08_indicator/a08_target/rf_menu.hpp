@@ -265,8 +265,8 @@ private:
         case 9:number(b,2u<<e.rf.rate);return;
         case 11:{
             const uint64_t width=s.range.stop-s.range.start;
-            const auto rf=bp::effective(width,e.rf);
-            text=width>bp::max_width(e.rf)?"SCAN / LAST TILE":width<bp::min_width(rf)?"MIN BW":rf.rate!=e.rf.rate?"AUTO RATE":"OK";break;
+            const auto fit=bp::fit(width,e.rf);
+            text=fit==bp::Fit::Scan?"SCAN / LAST TILE":fit==bp::Fit::Minimum?"MIN BW":fit==bp::Fit::AutoRate?"AUTO RATE":"OK";break;
         }
         case 28:text="LAST / NOT LIVE";break;
         case 31:text="----";break; // Universal RF-CAL client not yet admitted.
@@ -357,47 +357,57 @@ private:
     // A nonnull destination means read; nullptr means authorized edit.
     // Only the serialized menu owner may invoke the edit path.
     __attribute__((noipa)) bool field_io(unsigned n,LocalButton* b,int delta){
+        const char* text;
         if(n<=5||n==10){
             const unsigned v=rf_value(n,b?0:delta);
-            if(b){
-                if(n==2)b->set_text(v?"ON":"OFF");
-                else if(n==4)b->set_text(v==0?"AUTO":v==1?"OFF":"OFFSET");
-                else number(*b,n==3?20u>>v:n==10?1u<<v:v);
+            if(!b)return true;
+            if(n==2)text=v?"ON":"OFF";
+            else if(n==4)text=v==0?"AUTO":v==1?"OFF":"OFFSET";
+            else {number(*b,n==3?20u>>v:n==10?1u<<v:v);return true;}
+        }else if(n>=42&&n<=46){
+            if(n==42){
+                auto& v=general_.external_att_tenths;
+                if(b)decimal(*b,int16_t(v));else v=uint16_t(mr::bounded(v,delta,0,1000));
+                return true;
+            }else if(n==43){
+                auto& v=general_.reference;
+                if(!b){v^=1;return true;}
+                text=v?"ATT INPUT":"RX INPUT";
+            }else if(n==44){
+                auto& v=general_.volume;
+                if(b)number(*b,v);else v=uint8_t(mr::bounded(v,delta,0,99));
+                return true;
+            }else{if(!b)return false;text=n==45?"dBFS / RAW":"A09 DEV";}
+        }else{
+            if(!((n>=12&&n<=17)||(n>=37&&n<=41)))return false;
+            auto& e=item();auto& s=e.settings;
+            if(n<=16){
+                if(b){
+                    const auto& scale=n<14?s.avg_scale:s.act_scale;
+                    const double value=n==16?s.tone_scale.squelch:(n&1)?cal::high(scale):scale.low;
+                    int16_t q;
+                    if(cal::display_db10(value,n!=16,q))decimal(*b,q);else b->set_text("---");
+                }else if(n==16)cal::edit_squelch(s.tone_scale.squelch,delta);
+                else cal::edit_endpoint(n<14?s.avg_scale:s.act_scale,(n&1)!=0,delta);
+                return true;
             }
-            return true;
+            if(n>=37&&n<=39){
+                if(!b){prompt(n-36);return false;}
+                if(n==37)b->set_text(e.name.text());
+                else b->set_text(pe::format_rf_hz(n==38?s.range.start:s.range.stop).data);
+                return true;
+            }
+            if(n==40){
+                if(!b){s.mode=static_cast<pe::c::Mode>(mr::wrap(int(s.mode),delta,3));return true;}
+                text=s.mode==pe::c::Mode::Manual?"MANUAL":s.mode==pe::c::Mode::Auto?"AUTO":"GUARD";
+            }else{
+                auto& on=n==17?s.audio:e.enabled;
+                if(!b){on=!on;return true;}
+                text=on?"ON":"OFF";
+            }
         }
-        if(n>=42&&n<=46){
-            if(n==42){auto& v=general_.external_att_tenths;if(b)decimal(*b,int16_t(v));else v=uint16_t(mr::bounded(v,delta,0,1000));}
-            else if(n==43){auto& v=general_.reference;if(b)b->set_text(v?"ATT INPUT":"RX INPUT");else v^=1;}
-            else if(n==44){auto& v=general_.volume;if(b)number(*b,v);else v=uint8_t(mr::bounded(v,delta,0,99));}
-            else {if(!b)return false;b->set_text(n==45?"dBFS / RAW":"A09 DEV");}
-            return true;
-        }
-        if(!((n>=12&&n<=17)||(n>=37&&n<=41)))return false;
-        auto& e=item();auto& s=e.settings;
-        if(n<=16){
-            if(b){
-                const auto& scale=n<14?s.avg_scale:s.act_scale;
-                const double value=n==16?s.tone_scale.squelch:(n&1)?cal::high(scale):scale.low;
-                int16_t q;
-                if(cal::display_db10(value,n!=16,q))decimal(*b,q);else b->set_text("---");
-            }else if(n==16)cal::edit_squelch(s.tone_scale.squelch,delta);
-            else cal::edit_endpoint(n<14?s.avg_scale:s.act_scale,(n&1)!=0,delta);
-            return true;
-        }
-        if(n>=37&&n<=39){
-            if(!b){prompt(n-36);return false;}
-            if(n==37)b->set_text(e.name.text());
-            else b->set_text(pe::format_rf_hz(n==38?s.range.start:s.range.stop).data);
-            return true;
-        }
-        if(n==40){
-            if(b)b->set_text(s.mode==pe::c::Mode::Manual?"MANUAL":s.mode==pe::c::Mode::Auto?"AUTO":"GUARD");
-            else s.mode=static_cast<pe::c::Mode>(mr::wrap(int(s.mode),delta,3));
-            return true;
-        }
-        auto& on=n==17?s.audio:e.enabled;
-        if(b)b->set_text(on?"ON":"OFF");else on=!on;
+        // All paths here are read-only and have a non-null destination.
+        b->set_text(text);
         return true;
     }
     void change_profile(int delta){
@@ -423,7 +433,8 @@ private:
                 line[0]='C';line[1]='H';line[2]=char('1'+index_);line[3]=' ';
             }else bank_prefix(line,config_.current?config_.current(actions_.context):0);
             const auto name=settings_?draft->entries[index_].name.text():draft->name.text();
-            const size_t n=std::min(name.size(),sizeof line-5);
+            // Name::text() validates length < 32; line has 35 payload bytes.
+            const size_t n=name.size();
             if(n)std::memcpy(line+4,name.data(),n);
             line[4+n]=0;title_text=line;
         }
@@ -441,7 +452,7 @@ private:
         }
         const bool general=attr&mr::General;
         const bool overview=attr&mr::Overview;
-        const bool has=has_channel();
+        const bool has=index_<draft->count;
         // Same stopped diagnostic snapshot for the entire refresh.
         const bool diag_valid=(attr&mr::Diagnostic)&&has&&rd::valid(runtime_[index_].diag);
         for(unsigned i=0;i<6;++i){
@@ -454,18 +465,24 @@ private:
                 b.set_focusable(mr::editable(code)&&available);
                 if(!overview)label_widget(i).set_text(n==mr::blank?"":label(n));
             }
-            if(n==mr::blank){b.set_text("");continue;}
-            if(overview){manage_row(i);continue;}
-            if(n==36){number(b,unsigned(index_+1));continue;}
-            if(attr&mr::Cal){b.set_text("RUN n-RF-CAL");continue;}
-            if(!available){b.set_text("---");continue;}
-            if(attr&mr::Timing){
-                if(!runtime_[index_].timing_valid)b.set_text("---");
-                else if(i==2){
-                    char pair[10];const auto& t=runtime_[index_].timing;
-                    neptun_indicator::local_format::timing_pair(t[2],t[6],pair);b.set_text(pair);
-                }else number(b,runtime_[index_].timing[i]);
-            }else if(!field_io(n,&b,0))show_info(n,b,diag_valid);
+            const char* text;
+            if(n==mr::blank)text="";
+            else if(overview){manage_row(i);continue;}
+            else if(n==36){number(b,unsigned(index_+1));continue;}
+            else if(attr&mr::Cal)text="RUN n-RF-CAL";
+            else if(!available)text="---";
+            else if(attr&mr::Timing){
+                if(!runtime_[index_].timing_valid)text="---";
+                else{
+                    const auto& t=runtime_[index_].timing;
+                    if(i==2){
+                        char pair[10];
+                        neptun_indicator::local_format::timing_pair(t[2],t[6],pair);b.set_text(pair);
+                    }else number(b,t[i]);
+                    continue;
+                }
+            }else{if(!field_io(n,&b,0))show_info(n,b,diag_valid);continue;}
+            b.set_text(text);
         }
         resume_preview(show_preview);
     }

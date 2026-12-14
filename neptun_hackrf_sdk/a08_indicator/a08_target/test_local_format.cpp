@@ -188,6 +188,28 @@ int main(){
         }
     }
     namespace bp=neptun_indicator::band_plan;
+    // Exact old BAND FIT policy is independent of the compact threshold path.
+    unsigned fit_checks=0;
+    const auto verify_fit=[&](uint64_t width,bp::Config c){
+        const auto effective=bp::effective(width,c);
+        const auto expected=width>bp::max_width(c)?bp::Fit::Scan:
+            width<bp::min_width(effective)?bp::Fit::Minimum:
+            effective.rate!=c.rate?bp::Fit::AutoRate:bp::Fit::Ok;
+        ++fit_checks;return bp::fit(width,c)==expected;
+    };
+    uint64_t fit_seed=123456789;
+    for(unsigned rate=0;rate<3;++rate)for(unsigned dc=0;dc<3;++dc)for(unsigned avg=0;avg<4;++avg){
+        const bp::Config c{uint8_t(rate),uint8_t(dc),uint8_t(avg)};
+        for(uint64_t width=0;width<=100000;++width)if(!verify_fit(width,c))return EXIT_FAILURE;
+        for(uint64_t center:{uint64_t(bp::max_width(c)),uint64_t(bp::min_width(c)),uint64_t(UINT32_MAX),uint64_t(7000000000ULL)})
+            for(int d=-64;d<=64;++d)if(!verify_fit(center+d,c))return EXIT_FAILURE;
+        for(unsigned i=0;i<65536;++i){
+            fit_seed=fit_seed*6364136223846793005ULL+1;
+            if(!verify_fit(fit_seed%7000000001ULL,c)||!verify_fit(fit_seed,c))return EXIT_FAILURE;
+        }
+        if(!verify_fit(UINT64_MAX,c))return EXIT_FAILURE;
+    }
+    std::printf("A09_BAND_FIT_EQUIVALENCE_PASS checks=%u\n",fit_checks);
     const auto compare_band=[](uint64_t lo,uint64_t hi,uint64_t cursor,bp::Config c){
         const uint64_t start=cursor?cursor:lo,left=hi-start;
         const uint32_t cap=bp::max_width(c);

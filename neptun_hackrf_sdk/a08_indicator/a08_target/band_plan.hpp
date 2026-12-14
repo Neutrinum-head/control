@@ -18,6 +18,19 @@ inline Config effective(uint64_t width,Config c){
     while(c.rate<2&&width<min_width(c))++c.rate;
     return c;
 }
+#if !defined(NEPTUN_RF_CAL_ROLE) && !defined(__ARM_ARCH_7EM__)
+// UI-only classification for validated preferred RF configurations.
+// Once the span fits the preferred rate cap, the width fits uint32.
+// The lowest supported rate is 5 MHz; no need to run effective() here.
+enum class Fit:uint8_t {Ok,Scan,Minimum,AutoRate};
+constexpr uint32_t minimum_supported_width=(5000000u+255u)/256u;
+inline Fit fit(uint64_t width,Config c){
+    if(width>max_width(c))return Fit::Scan;
+    const auto w=uint32_t(width);
+    if(w<minimum_supported_width)return Fit::Minimum;
+    return w<min_width(c)?Fit::AutoRate:Fit::Ok;
+}
+#endif
 inline uint32_t filter_width(uint64_t width,Config c){
     return width<min_width(c)?min_width(c):uint32_t(width);
 }
