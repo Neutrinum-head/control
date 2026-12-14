@@ -10,6 +10,7 @@ struct HzText {char data[20];};
 #else
 #define NEPTUN_TEXT_SHARED
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
 // Common exact uint32 decimal kernel. Caller supplies room for at most
 // ten digits; returns the next byte without writing a terminator.
 NEPTUN_TEXT_SHARED inline char* append_u32(char* out,uint32_t value){
@@ -18,6 +19,7 @@ NEPTUN_TEXT_SHARED inline char* append_u32(char* out,uint32_t value){
     while(n)*out++=reverse[--n];
     return out;
 }
+#endif
 NEPTUN_TEXT_SHARED inline bool parse_hz(std::string_view text,int64_t& out){
     if(text.empty())return false;
     int64_t x=0;
@@ -70,17 +72,39 @@ NEPTUN_TEXT_SHARED inline HzText format_hz(int64_t hz){
 // at most one. 2^32 = 10*429496729 + 6, so the first quotient fits
 // uint32_t without a software wide-divide call. The generic full-domain
 // formatter above remains the host oracle; invalid native inputs reject.
+#if defined(NEPTUN_RF_CAL_ROLE)
+// Keep the previously qualified RF-CAL numeric implementation isolated.
 NEPTUN_TEXT_SHARED inline HzText format_rf_hz(int64_t hz){
     HzText out{};
+    if(hz<0||uint64_t(hz)>7000000000ULL)return out;
+    uint32_t u=uint32_t(hz);
+    char reverse[10];unsigned n=0;
+    if(uint64_t(hz)>>32){
+        uint32_t q=u/10u,r=u-q*10u+6u;
+        q+=429496729u;
+        if(r>=10u){r-=10u;++q;}
+        reverse[n++]=char('0'+r);u=q;
+    }
+    do{const uint32_t q=u/10u;reverse[n++]=char('0'+u-q*10u);u=q;}while(u);
+    for(unsigned i=0;i<n;++i)out.data[i]=reverse[n-1-i];
+    return out;
+}
+#else
+// Caller supplies space for ten digits; invalid input writes nothing.
+NEPTUN_TEXT_SHARED inline char* append_rf_hz(char* out,int64_t hz){
     if(hz<0||uint64_t(hz)>7000000000ULL)return out;
     const uint32_t u=uint32_t(hz);
     if(uint64_t(hz)>>32){
         uint32_t q=u/10u,r=u-q*10u+6u;
         q+=429496729u;
         if(r>=10u){r-=10u;++q;}
-        *append_u32(out.data,q)=char('0'+r);
-    }else append_u32(out.data,u);
-    return out;
+        out=append_u32(out,q);*out++=char('0'+r);return out;
+    }
+    return append_u32(out,u);
 }
+NEPTUN_TEXT_SHARED inline HzText format_rf_hz(int64_t hz){
+    HzText out{};append_rf_hz(out.data,hz);return out;
+}
+#endif
 #undef NEPTUN_TEXT_SHARED
 }

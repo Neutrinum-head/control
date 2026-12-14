@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "../a08_4c_f1/compact_numeric.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
 #include "profile_text.hpp"
+#endif
 namespace neptun_indicator::local_format {
 namespace pv=neptun_indicator::presentation;
 // Measured COLLECT total and synchronous AUDIO subset, both in ms.
@@ -9,9 +11,22 @@ namespace pv=neptun_indicator::presentation;
 __attribute__((noipa))
 #endif
 inline void timing_pair(uint32_t total,uint32_t audio,char (&out)[10]){
+#if defined(NEPTUN_RF_CAL_ROLE)
+    if(total>9999u||audio>total){out[0]='-';out[1]='-';out[2]='-';out[3]=0;return;}
+    unsigned at=0;
+    for(unsigned i=0;i<2;++i){
+        uint32_t n=i?audio:total;
+        char reversed[4];unsigned digits=0;
+        do{const auto q=n/10u;reversed[digits++]=char('0'+n-q*10u);n=q;}while(n);
+        while(digits)out[at++]=reversed[--digits];
+        if(!i)out[at++]='/';
+    }
+    out[at]=0;
+#else
     if(total>9999u||audio>total){out[0]='-';out[1]='-';out[2]='-';out[3]=0;return;}
     char* end=profiles::append_u32(out,total);*end++='/';
     *profiles::append_u32(end,audio)=0;
+#endif
 }
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
@@ -46,10 +61,20 @@ inline void decimal(pv::Db10 code,char (&out)[8]){
         for(unsigned i=0;s[i];++i)out[i]=s[i];
         return;
     }
+#if defined(NEPTUN_RF_CAL_ROLE)
+    int32_t n=code;unsigned k=0;
+    if(n<0){out[k++]='-';n=-n;}
+    uint32_t whole=uint32_t(n)/10u;
+    char reversed[4];unsigned digits=0;
+    do {reversed[digits++]=char('0'+whole%10u);whole/=10u;}while(whole);
+    while(digits)out[k++]=reversed[--digits];
+    out[k++]='.';out[k++]=char('0'+uint32_t(n)%10u);
+#else
     int32_t n=code;char* end=out;
     if(n<0){*end++='-';n=-n;}
     const uint32_t u=uint32_t(n),whole=u/10u;
     end=profiles::append_u32(end,whole);
     *end++='.';*end=char('0'+u-whole*10u);
+#endif
 }
 }

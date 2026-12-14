@@ -199,7 +199,9 @@ private:
         if(b.id==11&&!self.settings_){self.change_profile(delta);return;}
         if(self.settings_||self.page_index_==0||self.page_index_==2||(self.page_index_==6&&b.id>=4))self.action(b.id,delta);
     }
-    static __attribute__((noipa)) void number(LocalButton& b,uint32_t n){b.set_text(pe::format_rf_hz(n).data);}
+    static __attribute__((noipa)) void number(LocalButton& b,uint32_t n){
+        char text[11];*pe::append_u32(text,n)=0;b.set_text(text);
+    }
     static __attribute__((noipa)) void decimal(LocalButton& b,int16_t x){
         char s[8];neptun_indicator::local_format::decimal(x,s);b.set_text(s);
     }
@@ -289,9 +291,10 @@ private:
         preview_button_.hidden(!show);preview_button_.set_focusable(show);
         preview_meter_.hidden(!show);
         edge(0).set_parent_rect({4,4,Dim(show?156:232),16});
-        for(unsigned i=0;i<6;++i){
-            const Coord y=Coord(neptun_indicator::widget_layout::editor_y(show,i));
-            const Dim h=Dim(neptun_indicator::widget_layout::editor_h(show));
+        const Dim h=Dim(neptun_indicator::widget_layout::editor_h(show));
+        const Coord step=Coord(neptun_indicator::widget_layout::editor_y(show,1)-neptun_indicator::widget_layout::editor_y(show,0));
+        Coord y=Coord(neptun_indicator::widget_layout::editor_y(show,0));
+        for(unsigned i=0;i<6;++i,y+=step){
             label_widget(i).set_parent_rect({4,y,116,h});
             value_widget(i).set_parent_rect({122,y,114,h});
         }
@@ -416,13 +419,13 @@ private:
         else if(settings_&&!channel_nav)title_text=page_index_==5?"GLOBAL RF CAL":"SET / DEFAULTS";
         else if(draft->count!=ns::channel_slots)title_text="LEGACY >6 / F16";
         else {
-            size_t n=4;
             if(settings_){
                 line[0]='C';line[1]='H';line[2]=char('1'+index_);line[3]=' ';
             }else bank_prefix(line,config_.current?config_.current(actions_.context):0);
             const auto name=settings_?draft->entries[index_].name.text():draft->name.text();
-            for(char c:name)if(n<sizeof line-1)line[n++]=c;
-            line[n]=0;title_text=line;
+            const size_t n=std::min(name.size(),sizeof line-5);
+            if(n)std::memcpy(line+4,name.data(),n);
+            line[4+n]=0;title_text=line;
         }
         edge(0).set_text(title_text);
         input_error_=false;
@@ -430,8 +433,10 @@ private:
         if(full){
             edge(3).set_text(label(page_index_==9?63:page_index_==0&&!settings_?56:47+page_index_));
             if(edge(1).hidden()==channel_nav||edge(2).hidden()==channel_nav)set_dirty();
-            edge(1).set_focusable(channel_nav);edge(2).set_focusable(channel_nav);
-            edge(1).hidden(!channel_nav);edge(2).hidden(!channel_nav);
+            for(unsigned i=1;i<=2;++i){
+                auto& control=edge(i);
+                control.set_focusable(channel_nav);control.hidden(!channel_nav);
+            }
             preview_layout(show_preview);
         }
         const bool general=attr&mr::General;
@@ -480,19 +485,20 @@ private:
         const bool had_input=pending_!=255;
         finish_input();
         const auto* draft=editor_.draft();if(!draft)return;
-        if(id==10){editor_.cancel();if(actions_.finished)actions_.finished(actions_.context,false);return;}
-        if(id==11){if(!settings_)prompt(0);return;}
-        if(id==9){
-            if(!actions_.stopped||!actions_.stopped(actions_.context)){edge(0).set_text("STOP REQUIRED");return;}
-            if(draft->count!=ns::channel_slots){edge(0).set_text("LEGACY >6 / F16");return;}
-            if(settings_&&general_changed_&&(!config_.save||!config_.save(actions_.context,general_))){edge(0).set_text("SET SAVE FAILED");return;}
-            const bool applied=!settings_&&changed_;
-            if(applied){
-                if(editor_.commit(active_,true)!=pe::Result::Ok){edge(0).set_text("INVALID SETTINGS");return;}
-            }else editor_.cancel();
+        if(id==9||id==10){
+            bool applied=false;
+            if(id==9){
+                if(!actions_.stopped||!actions_.stopped(actions_.context)){edge(0).set_text("STOP REQUIRED");return;}
+                if(draft->count!=ns::channel_slots){edge(0).set_text("LEGACY >6 / F16");return;}
+                if(settings_&&general_changed_&&(!config_.save||!config_.save(actions_.context,general_))){edge(0).set_text("SET SAVE FAILED");return;}
+                applied=!settings_&&changed_;
+                if(applied&&editor_.commit(active_,true)!=pe::Result::Ok){edge(0).set_text("INVALID SETTINGS");return;}
+            }
+            if(!applied)editor_.cancel();
             if(actions_.finished)actions_.finished(actions_.context,applied);
             return;
         }
+        if(id==11){if(!settings_)prompt(0);return;}
         if(id==6||id==7){
             if(draft->count&&mr::channel_nav(settings_,page_index_)){
                 // Normal refresh keeps index in range; retain the original

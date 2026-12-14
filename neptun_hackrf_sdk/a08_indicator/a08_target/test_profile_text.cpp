@@ -47,8 +47,20 @@ int main(){
         char guarded[12];for(auto& c:guarded)c='!';
         char* end=p::append_u32(guarded+1,u);
         check(std::string(guarded+1,end)==std::to_string(u)&&guarded[0]=='!'&&*end=='!');
+        char range[24];for(auto& c:range)c='!';
+        char* pos=range+1;
+        *pos++='~';
+        pos=p::append_rf_hz(pos,v);*pos++='-';
+        const int64_t other=int64_t((x>>1)%7000000001ULL);
+        pos=p::append_rf_hz(pos,other);
+        check(std::string(range+1,pos)=="~"+expected+"-"+std::to_string(other)&&range[0]=='!'&&*pos=='!');
     }
     check(p::format_rf_hz(INT64_MAX).data[0]==0);
+    for(int64_t v:{INT64_MIN,int64_t(-1),int64_t(7000000001LL),INT64_MAX}){
+        char guard[12];for(auto& c:guard)c='!';
+        check(p::append_rf_hz(guard+1,v)==guard+1);
+        for(char c:guard)check(c=='!');
+    }
     int64_t n=42;
     for(auto s:{"","-1","+1","1.5","1 MHz"," 1","1 ","9223372036854775808","999999999999999999999999999999"})
         check(!p::parse_hz(s,n)&&n==42);

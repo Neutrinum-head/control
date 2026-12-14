@@ -83,10 +83,7 @@ def choose_m0(root,rows,row,args):
     assert not any(flags in variants for flags in fresh)
     focused=os.environ.get("NEPTUN_A09_FOCUSED")=="1"
     if focused:
-        # #695 changed production M0 and missed the reserve by 320 B.
-        # Remeasure only two existing scoped inlining alternatives; the
-        # default object remains the placement/import control.
-        variants=[(),prior,fresh[0],fresh[1]]
+        variants=[(),prior]
     else:
         variants+=fresh
     reports=[];best=None;baseline=None
@@ -233,13 +230,11 @@ def select_linked():
         candidates.append(selected)
     if trial.get("focused"):
         prior=("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts")
-        # The M0 source changed after #695. Compare actual linked sizes
-        # of the prior and two already supported source-local alternatives.
-        focused_flags=[(),prior,prior+("-fno-inline-functions-called-once",),
-                       prior+("-fno-inline-small-functions",)]
-        assert [tuple(x["flags"]) for x in trial["trials"]]==focused_flags
-        candidates=[x for x in trial["trials"] if tuple(x["flags"]) in focused_flags[1:] and x.get("scope_eligible")]
-        assert any(tuple(x["flags"])==prior for x in candidates),"measured #641 baseline not reproducible"
+        # #643 proved no improvement over #641. Do not repeat the
+        # same compiler/link trials while only the M4 source changes.
+        assert [tuple(x["flags"]) for x in trial["trials"]]==[(),prior]
+        candidates=[x for x in trial["trials"] if tuple(x["flags"])==prior and x.get("scope_eligible")]
+        assert len(candidates)==1,"measured #641 baseline not reproducible"
     results=[]
     result_path=ev/"m0_linked_trials.json"
     winner=None

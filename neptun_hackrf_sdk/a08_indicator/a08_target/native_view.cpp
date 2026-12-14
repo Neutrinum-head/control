@@ -11,7 +11,7 @@ static __attribute__((noipa)) const cr::Record& empty_record(){return cr::empty(
 static Rect rect(geom::Region r){return {Coord(r.x),Coord(r.y),Dim(r.w),Dim(r.h)};}
 static void label(char* out,size_t cap,std::string_view s){
     if(!cap)return;
-    std::memset(out,0,cap);
+    // Only the initialized, NUL-terminated prefix reaches LocalButton.
     const size_t n=s.size()<cap-1?s.size():cap-1;
     for(size_t i=0;i<n;++i){const unsigned c=static_cast<unsigned char>(s[i]);out[i]=c>=32&&c<=126?char(c):'?';}
     if(s.size()>n&&n>=3){out[n-3]='.';out[n-2]='.';out[n-1]='.';}

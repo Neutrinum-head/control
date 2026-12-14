@@ -774,16 +774,15 @@ private:
     }
     __attribute__((noipa)) void refresh_metadata(unsigned i,size_t j){
         const auto& e=banks_.active()[j];
-        const auto a=pe::format_rf_hz(e.settings.range.start);
-        const auto b=pe::format_rf_hz(e.settings.range.stop);
-        // Only the initialized prefix is passed to the length-aware widget.
-        char range[42];size_t n=0;
-        if(uint64_t(e.settings.range.stop-e.settings.range.start)>bp::max_width(e.rf))range[n++]='~';
-        for(const char* x=a.data;*x&&n<19;++x)range[n++]=*x;
-        range[n++]='-';
-        for(const char* x=b.data;*x&&n<39;++x)range[n++]=*x;
+        // Write the final range once, without two padded temporary strings.
+        // Marker + ten digits + delimiter + ten digits fits in 42 bytes.
+        char range[42];char* end=range;
+        if(uint64_t(e.settings.range.stop-e.settings.range.start)>bp::max_width(e.rf))*end++='~';
+        end=pe::append_rf_hz(end,e.settings.range.start);
+        *end++='-';
+        end=pe::append_rf_hz(end,e.settings.range.stop);
         const auto& state=runtime_[j];
-        present_metadata(i,e.name.text(),std::string_view(range,n),e.enabled,e.settings.audio,state.range.automatic);
+        present_metadata(i,e.name.text(),std::string_view(range,size_t(end-range)),e.enabled,e.settings.audio,state.range.automatic);
     }
     __attribute__((noipa)) void refresh(){
         if(session_.page>=active_.count)session_.page=0;
