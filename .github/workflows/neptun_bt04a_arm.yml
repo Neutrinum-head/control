@@ -808,8 +808,17 @@ jobs:
           test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/f12_build/static_audit_gate.py)" = "b816d7186d6db56742c6b83a36818d5c23e2fa1d"
           python3 neptun_hackrf_sdk/bt_indicator/f12_build/static_audit_gate.py
           (cd release && sha256sum -c SHA256SUMS.txt)
+      - name: Verify CI78 binary identity for controlled bench audit only
+        id: ci78_bench_identity
+        run: |
+          set -euo pipefail
+          # Exact CI78 source and binary only. Not a general release or operator admission.
+          git diff --exit-code 6037e5360735421e368fe4f282f4de330fa4890b -- neptun_hackrf_sdk/bt_indicator
+          echo '74993e510f18dd422ed8aaf924acaf8030a91251d62cf606e6ca9ba94c75cab8  release/neptun_bt.ppma' | sha256sum -c -
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          printf '%s\n' 'CI78 exact binary: controlled bench diagnostic only.' 'Prior runtime failures not yet hardware-requalified. No operational or production admission.' 'Use owned laboratory signal source; stop audit on DMA fault, Guru, unexpected audio or loss of control.' 'Keep prior hardware-qualified app for rollback; no changes to firmware, FPGA or bootloader.' >> release/STATUS.txt
       - name: Upload F12 controlled hardware audit candidate (not final release)
-        if: ${{ false }} # CI74 hardware FAIL; no operator candidate until runtime defect resolved
+        if: ${{ success() && steps.hw_audit_admission.outcome == 'success' && steps.ci78_bench_identity.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: NEPTUN_BT_F12_n_261211_HW_AUDIT_STATIC_PASS
