@@ -34,5 +34,24 @@ int main(){
     }
     ck(read+s.pcm().pending()==expected.size());ck(s.gap());ck(!s.latest()&&s.pcm().pending()==0);
     ck(s.process(128,false,true,[](unsigned){return stream::Iq{127,0};})==stream::Core::Result::Gap);ck(s.clips()==1&&!s.latest());ck(s.stop(true,true));
+    // Every diagnostic combination is transported intact. Faults are never
+    // valid Running/Stopped reports, and a fault report never carries data.
+    for(unsigned flags=0;flags<256;++flags){
+        for(auto state:{stream_wire::State::Running,stream_wire::State::Stopped,stream_wire::State::Fault}){
+            stream_wire::Report report;report.session=19;report.state=state;report.faults=uint8_t(flags);
+            native::Frame frame;stream_wire::Report copy;
+            const bool allowed=(state==stream_wire::State::Fault)==(flags!=0);
+            ck(stream_wire::encode(report,frame)==allowed);
+            if(!allowed)continue;
+            ck(stream_wire::decode(frame,19,copy));ck(copy.faults==flags&&copy.state==state);
+            ck(!stream_wire::decode(frame,20,copy));
+            auto old=frame;old.descriptor[2]=1;old.payload[2]=1;
+            ipc::put32(old.descriptor+12,ipc::digest(old.payload,native::body_bytes));
+            ipc::put32(old.descriptor+20,ipc::digest(old.descriptor,20));ck(!stream_wire::decode(old,19,copy));
+            if(flags==stream_wire::CoreService&&state==stream_wire::State::Fault){
+                for(unsigned i=0;i<sizeof(frame)*8;++i){auto bad=frame;reinterpret_cast<uint8_t*>(&bad)[i/8]^=uint8_t(1u<<(i%8));ck(!stream_wire::decode(bad,19,copy));}
+            }
+        }
+    }
     std::printf("F12_CONTINUOUS_CORE_HOST_PASS checks=%u core_bytes=%zu; actual DMA/clock not tested\n",checks,sizeof(stream::Core));
 }

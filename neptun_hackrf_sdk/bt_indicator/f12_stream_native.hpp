@@ -158,43 +158,53 @@ class Runtime {
     native::Frame frame_{};
     uint32_t id_=0,snapshot_tick_=0;
     bool session_=false,fault_=false,seen_=false;
+    uint8_t faults_=0;
     bool gap(){native_audio::drop_prepared();return core_.gap();}
-    void fail(){fault_=true;native_rx::stop();native_audio::stop();}
+    void fail(uint8_t cause){
+        faults_|=cause;fault_=true;
+        if(!native_rx::stop())faults_|=stream_wire::RxRetire;
+        if(!native_audio::stop())faults_|=stream_wire::AudioRetire;
+    }
 public:
     bool session()const{return session_;}
     bool start(uint32_t id){
         if(session_||fault_||!id||id<=id_)return false;
         id_=id;session_=true;seen_=false;snapshot_tick_=0;
-        if(!native_audio::start()||!native_rx::start()||!core_.start(id,true,true)){fail();return false;}
+        if(!native_audio::start()){fail(stream_wire::AudioStart);return false;}
+        if(!native_rx::start()){fail(stream_wire::RxStart);return false;}
+        if(!core_.start(id,true,true)){fail(stream_wire::CoreStart);return false;}
         return true;
     }
     void service(){
         if(!session_||fault_)return;
-        if(!native_audio::service(core_.pcm())){fail();return;}
+        if(!native_audio::service(core_.pcm())){fail(stream_wire::AudioService);return;}
         bool contiguous=false;uint32_t tick=0;const auto read=native_rx::take(contiguous,tick);
-        if(read==native_rx::Read::Fault){fail();return;}
+        if(read==native_rx::Read::Fault){fail(stream_wire::RxService);return;}
         if(read==native_rx::Read::None)return;
-        if(read==native_rx::Read::Gap){if(!gap())fail();seen_=false;return;}
-        if(seen_&&!contiguous&&!gap()){fail();return;}
+        if(read==native_rx::Read::Gap){if(!gap())fail(stream_wire::CoreService);seen_=false;return;}
+        if(seen_&&!contiguous&&!gap()){fail(stream_wire::CoreService);return;}
         seen_=true;
         for(unsigned half=0;half<2;++half){
             const auto* prev=core_.latest();const uint32_t previous=prev?prev->sequence:0;
             const auto result=core_.process(chunk_count,half||contiguous,true,[half](unsigned n){return native_rx::sample(half*chunk_count+n);});
-            if(result==Core::Result::Fault){fail();return;}
+            if(result==Core::Result::Fault){fail(stream_wire::CoreService);return;}
             if(result==Core::Result::Gap){native_audio::drop_prepared();seen_=false;return;}
             const auto* latest=core_.latest();if(latest&&latest->sequence!=previous)snapshot_tick_=tick;
-            if(!native_audio::service(core_.pcm())){fail();return;}
+            if(!native_audio::service(core_.pcm())){fail(stream_wire::AudioService);return;}
         }
     }
     bool stop(){
         if(!session_)return false;
         const bool rx=native_rx::stop(),tx=native_audio::stop();
-        if(!rx||!tx||fault_||!core_.stop(rx,tx)){fault_=true;return false;}
+        if(!rx)faults_|=stream_wire::RxRetire;
+        if(!tx)faults_|=stream_wire::AudioRetire;
+        if(!rx||!tx||fault_){fault_=true;return false;}
+        if(!core_.stop(rx,tx)){faults_|=stream_wire::CoreService;fault_=true;return false;}
         session_=false;return true;
     }
     bool publish(volatile native::Mailbox& slot){
         report_.state=fault_?stream_wire::State::Fault:session_?stream_wire::State::Running:stream_wire::State::Stopped;
-        report_.session=id_;report_.sequence=0;report_.feature.scope.count=0;report_.peak=0;report_.age=0;
+        report_.faults=faults_;report_.session=id_;report_.sequence=0;report_.feature.scope.count=0;report_.peak=0;report_.age=0;
         report_.gaps=core_.gaps();report_.clips=core_.clips();report_.blocks=core_.blocks();
         native_audio::stats(report_.underruns,report_.audio_blocks);
         if(!fault_&&session_){const auto* f=core_.latest();if(f){report_.feature=*f;report_.sequence=f->sequence;report_.peak=core_.peak();report_.age=chTimeNow()-snapshot_tick_;}core_.request_snapshot();}

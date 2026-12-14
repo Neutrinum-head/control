@@ -423,6 +423,7 @@ private:
     bool stream_requested_=false,stream_active_=false,audio_lease_=false;
     ::audio::Rate prior_audio_rate_=::audio::Rate::Hz_48000;
     neptun::f12::stream_wire::Report stream_report_{};
+    uint8_t stream_fault_flags_=0,stream_stop_stage_=0;
     uint32_t stream_data_at_=0;
     uint32_t live_fs()const{return fpga_rate_?4000000u:20000000u;}
     LabState state_{LabState::Cold};
@@ -512,6 +513,7 @@ private:
     void shutdown_owned();
     void disable_live_radio();
     void live_fault();
+    void stream_panic();
     void sync_run_button();
     void setup_refresh();
     void apply_encoder();
@@ -861,13 +863,31 @@ void M4LabView::disable_live_radio(){
     rx.set_baseband_bandwidth(saved_bandwidth_);rx.set_rf_amp(saved_amp_);
     rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
 }
+void M4LabView::stream_panic(){
+    // Diagnostic only. Never substitute a fault record for a quiet proof.
+    using namespace neptun::f12::stream_wire;
+    if(stream_fault_flags_&RxRetire){chDbgPanic("STREAM RX RETIRE");return;}
+    if(stream_fault_flags_&AudioRetire){chDbgPanic("STREAM TX RETIRE");return;}
+    if(stream_fault_flags_&RxStart){chDbgPanic("STREAM RX START");return;}
+    if(stream_fault_flags_&AudioStart){chDbgPanic("STREAM TX START");return;}
+    if(stream_fault_flags_&CoreStart){chDbgPanic("STREAM CORE START");return;}
+    if(stream_fault_flags_&RxService){chDbgPanic("STREAM RX SERVICE");return;}
+    if(stream_fault_flags_&AudioService){chDbgPanic("STREAM TX SERVICE");return;}
+    if(stream_fault_flags_&CoreService){chDbgPanic("STREAM CORE FAULT");return;}
+    if(!stream_active_&&audio_lease_){chDbgPanic("STREAM AUDIO RESTORE");return;}
+    if(stream_stop_stage_==1u){chDbgPanic("STREAM STOP PRECHECK");return;}
+    if(stream_stop_stage_==2u){chDbgPanic("STREAM STOP RECORD");return;}
+    if(stream_stop_stage_==3u){chDbgPanic("STREAM STOP STATE");return;}
+    if(stream_stop_stage_==4u){chDbgPanic("STREAM STOP RESULT");return;}
+    chDbgPanic("STREAM STOP PROOF");
+}
 void M4LabView::live_fault(){
     // Mute without stopping the clock while native TX retirement is unknown.
     if(audio_lease_)::audio::output::mute();
     if(stream_active_&&owned_&&shared_memory.baseband_ready&&
        !shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0])stop_stream();
     if(!stream_active_&&audio_lease_&&live_quiet_)release_stream_audio();
-    if(stream_active_||audio_lease_){chDbgPanic("NEPTUN STREAM OWNERSHIP");return;}
+    if(stream_active_||audio_lease_){stream_panic();return;}
     // Do not change the source clocks under an unretired DMA operation.
     if(capture_pending_&&owned_&&shared_memory.baseband_ready&&
        !shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0])drain_capture();
@@ -978,22 +998,29 @@ bool M4LabView::release_stream_audio(){
 }
 bool M4LabView::stop_stream(){
     if(!stream_active_)return true;
+    stream_stop_stage_=1;
     if(!owned_||!audio_lease_||shared_memory.baseband_message||shared_memory.m4_panic_msg[0])return false;
     ::audio::output::mute();
     baseband::spectrum_streaming_stop();
     const bool record=neptun::f12::stream_wire::read(stream_slot(),live_request_,stream_report_);
+    if(record)stream_fault_flags_|=stream_report_.faults;
     const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
     live_quiet_=record&&stream_report_.state==neptun::f12::stream_wire::State::Stopped&&
         result==neptun_rx_result::Status::Complete&&shared_memory.baseband_ready&&
         !shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0]&&audio_dma_quiet();
-    if(!live_quiet_)return false;
-    stream_active_=false;return true;
+    if(!live_quiet_){
+        stream_stop_stage_=!record?2u:stream_report_.state!=neptun::f12::stream_wire::State::Stopped?3u:
+            result!=neptun_rx_result::Status::Complete?4u:5u;
+        return false;
+    }
+    stream_stop_stage_=0;stream_active_=false;return true;
 }
 void M4LabView::sample_stream(){
     if(!owned_||!audio_lease_||mode_<2||!fpga_rate_||live_block_reason()||
        portapack::receiver_model.target_frequency()!=center()||
        portapack::receiver_model.sampling_rate()!=4000000u){live_fault();return;}
     if(!stream_active_){
+        stream_fault_flags_=stream_stop_stage_=0;
         if(!live_quiet_||live_request_==UINT32_MAX){live_fault();return;}
         ++live_request_;
         // Keep the immutable four-byte command in application-owned rodata.
@@ -1006,8 +1033,9 @@ void M4LabView::sample_stream(){
     // It does not start another DMA or gate the continuous M4 service.
     baseband::spectrum_streaming_start();
     if(!shared_memory.baseband_ready||shared_memory.baseband_message||shared_memory.m4_panic_msg[0]||
-       !neptun::f12::stream_wire::read(stream_slot(),live_request_,stream_report_)||
-       stream_report_.state!=neptun::f12::stream_wire::State::Running){live_fault();return;}
+       !neptun::f12::stream_wire::read(stream_slot(),live_request_,stream_report_)){live_fault();return;}
+    stream_fault_flags_|=stream_report_.faults;
+    if(stream_report_.state!=neptun::f12::stream_wire::State::Running){live_fault();return;}
     tx_perf_.observe(before,chTimeNow());
     captures_=stream_report_.blocks;observed_=stream_report_.audio_blocks;
     valid_blocks_=stream_report_.blocks;invalid_blocks_=stream_report_.clips;gap_blocks_=stream_report_.gaps;
@@ -1152,8 +1180,8 @@ void M4LabView::render_counts(){
     frame_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::shutdown_owned(){
-    if(stream_active_&&!stop_stream()){chDbgPanic("NEPTUN STREAM EXIT");return;}
-    if(audio_lease_&&!release_stream_audio()){chDbgPanic("NEPTUN AUDIO EXIT");return;}
+    if(stream_active_&&!stop_stream()){stream_panic();return;}
+    if(audio_lease_&&!release_stream_audio()){stream_panic();return;}
     if(capture_pending_&&!drain_capture()){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
     if(owned_&&!live_quiet_){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
     disable_live_radio();
