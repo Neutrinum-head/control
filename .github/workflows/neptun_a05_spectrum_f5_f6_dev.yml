@@ -1006,6 +1006,8 @@ jobs:
               o=source.split("void M4LabView::open_csv(bool compare,unsigned n){",1)[1].split("bool M4LabView::export_cache()",1)[0]
               f=source.split("void M4LabView::finish_storage(bool ok){",1)[1].split("void M4LabView::save_measurement()",1)[0]
               return ("LIVE FRAME FIRST" not in o and "incoming.compatible(channel_,live_fs())" in f
+                  and f.count("storage_job_=StorageJob::Idle;plot.clear_quick()")==1
+                  and f.count("else{measure_live();if(live_running_)plot.focus();}")==1
                   and f.index("storage_job_=StorageJob::Idle;plot.clear_quick()")<f.index("else{measure_live();if(live_running_)plot.focus();}")
                   and "csv_neighbor(have?csv_selected_no_:csv_file_no_" in source
                   and "open_csv(id==27,csv_selected_no_);" in source
@@ -1015,6 +1017,8 @@ jobs:
           assert f15_compare(m)
           assert not f15_compare(m.replace("incoming.compatible(channel_,live_fs())","true"))
           assert not f15_compare(m.replace("else{measure_live();if(live_running_)plot.focus();}","else plot.focus();"))
+          assert not f15_compare(m.replace("storage_job_=StorageJob::Idle;plot.clear_quick()","plot.clear_quick()",1))
+          assert not f15_compare(m.replace("else{measure_live();if(live_running_)plot.focus();}","else{measure_live();if(live_running_)plot.focus();}else{measure_live();if(live_running_)plot.focus();}",1))
           print("F15 COMPARE / CSV FILENAME / NO LOCAL CAL WRITER SOURCE PASS")
           assert 'neptun_rx::capture_pending()' in p and 'neptun_rx::capture_end()' in p and 'neptun_rx::capture_begin()' in p
           assert 'neptun_rx::ring::' not in p and 'neptun_rx4ring' not in symbols
