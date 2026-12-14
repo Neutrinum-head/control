@@ -404,7 +404,8 @@ private:
     uint32_t live_fs()const{return fpga_rate_?4000000u:20000000u;}
     LabState state_{LabState::Cold};
     bool owned_=false,live_running_=false,live_quiet_=false,rx_enabled_=false;
-    bool settling_=false,setup_=false;
+    bool settling_=false,setup_=false,capture_pending_=false;
+    uint32_t capture_requested_at_=0;
     uint32_t live_request_=0,last_=0,last_hit_=0,rf_tick_=0,display_tick_=0;
     // Address generated from exact linked M4 ELF. No wire-supplied pointer.
     neptun::f12::target::DisplaySide f12_display_{*reinterpret_cast<volatile neptun::f12::native::Mailbox*>(uintptr_t(*static_cast<const volatile uint32_t*>(&f12_native_slot_address)))};
@@ -476,6 +477,9 @@ private:
     void start();
     void stop();
     void sample();
+    bool arm_capture();
+    bool collect_capture(neptun_rx_result::Status& result,neptun_bt_wire::Result& m,neptun_mod::View& mv);
+    bool drain_capture();
     void shutdown_owned();
     void disable_live_radio();
     void live_fault();
@@ -515,7 +519,7 @@ private:
         return int64_t(2402000000u+index_*2000000u);
     }
     void clear_rf(bool clear_graph=true){
-        f12_display_.invalidate();f12_owner_.invalidate();
+        f12_display_.invalidate();if(!capture_pending_)f12_owner_.invalidate();
         rf_valid_=false;rf_hold_=0;avg_display_=0;act_display_=0;
         avg_peak_.reset();act_peak_.reset();act_flash_.reset();
         level.set("DC / NO DATA");
@@ -652,7 +656,7 @@ void M4LabView::apply_graphics(){
 }
 void M4LabView::render_perf(){
     // All rows are LAST/MAX elapsed ms; UI excludes Painter/LCD.
-    // TX includes the complete M0 transaction, RX and DP are measured on M4.
+    // TX includes the complete M0 transaction (including pending dwell); RX and DP are measured on M4.
     const PerfMeter* a=&ui_perf_,*b=&tx_perf_;
     const char* labels="UITX";
     if(settings_page_==4u){a=&rx_perf_;b=&dsp_perf_;labels="RXDP";}
@@ -754,6 +758,7 @@ void M4LabView::apply_encoder(){
     setup_refresh();
 }
 void M4LabView::tune(){
+    if(capture_pending_){live_fault();return;}
     clear_rf(false);
     auto& rx=portapack::receiver_model;
     const auto tune_at=chTimeNow();
@@ -804,20 +809,76 @@ void M4LabView::disable_live_radio(){
     rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
 }
 void M4LabView::live_fault(){
+    // Do not change the source clocks under an unretired DMA operation.
+    if(capture_pending_&&owned_&&shared_memory.baseband_ready&&
+       !shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0])drain_capture();
     f12_owner_.fault();
+    if(owned_&&!live_quiet_){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
     disable_live_radio();live_quiet_=false;state_=LabState::Error;
     clear_rf();identification.present(Identification::Missing);status.set("RX FAULT / POWER OFF");service_ui(true);
     chDbgPanic("NEPTUN RX OWNERSHIP");
 }
 void M4LabView::stop(){
     if(state_==LabState::Error)return;
+    if(capture_pending_&&!drain_capture()){live_fault();return;}
     if(owned_&&!f12_owner_.pause(f12_proof())){live_fault();return;}
     disable_live_radio();state_=LabState::Stopped;
     status.set("STOPPED / NOT LIVE");clear_rf();identification.present(Identification::Stopped);setup_refresh();start_button.focus();service_ui(true);
 }
+// Running accepts one request; Stopped is its serialized completion barrier.
+// Only the M0 dispatcher sends IPC. No read of the result while M4 owns it.
+bool M4LabView::arm_capture(){
+    if(capture_pending_||!owned_||!live_quiet_||live_request_==UINT32_MAX||live_block_reason())return false;
+    ++live_request_;
+    capture_requested_at_=chTimeNow();
+    const neptun_config_wire::Request r{0,uint8_t(fpga_rate_?1u:0u),1,0};
+    if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)||
+       !neptun_bt_wire::publish_display(shared_memory.bb_data.data,live_request_,scale_mode_))return false;
+    f12_display_.invalidate();
+    if(!f12_owner_.begin(live_request_,f12_proof()))return false;
+    live_quiet_=false;capture_pending_=true;
+    baseband::spectrum_streaming_start();
+    return true;
+}
+bool M4LabView::collect_capture(neptun_rx_result::Status& result,neptun_bt_wire::Result& m,neptun_mod::View& mv){
+    if(!capture_pending_||!owned_||live_block_reason())return false;
+    // The M4 event may already have completed; the barrier also drains a
+    // command whose event has not run. No concurrent shared frame reads.
+    baseband::spectrum_streaming_stop();
+    capture_pending_=false;
+    result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+    live_quiet_=shared_memory.baseband_ready&&shared_memory.baseband_message==nullptr&&
+        !shared_memory.m4_panic_msg[0]&&neptun_rx_result::quiescent(result);
+    if(!live_quiet_)return false;
+    tx_perf_.observe(capture_requested_at_,chTimeNow());
+    if(result!=neptun_rx_result::Status::Complete){
+        rx_perf_.valid=false;dsp_perf_.valid=false;
+        return f12_display_.absent(live_request_,live_quiet_)&&
+            f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Gap,false,chTimeNow());
+    }
+    if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)||
+       !neptun_bt_wire::read_mod(shared_memory.bb_data.data,live_request_,mv)||
+       (m.clipped&&mv.count)||(!m.clipped&&mv.rails))return false;
+    neptun_bt_wire::PerfTicks timing{};
+    if(neptun_bt_wire::read_perf(shared_memory.bb_data.data,live_request_,timing)){
+        rx_perf_.ticks(timing.rx);dsp_perf_.ticks(timing.dsp);
+    }else{rx_perf_.valid=false;dsp_perf_.valid=false;}
+    if(m.clipped)return f12_display_.absent(live_request_,live_quiet_)&&
+        f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Clipped,false,chTimeNow());
+    if(m.valid_samples!=(fpga_rate_?2034u:398u))return false;
+    return f12_display_.accept(live_request_,fpga_rate_,m.valid_samples,live_quiet_)&&
+        f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Valid,true,chTimeNow());
+}
+bool M4LabView::drain_capture(){
+    if(!capture_pending_)return true;
+    neptun_rx_result::Status result=neptun_rx_result::Status::Invalid;
+    neptun_bt_wire::Result m{};
+    neptun_mod::View mv;
+    return collect_capture(result,m,mv);
+}
 void M4LabView::sample(){
     const auto frame_now=chTimeNow();
-    apply_graphics();
+    if(!capture_pending_)apply_graphics();
     if(!live_running_){apply_encoder();service_ui();return;}
     if(frame_seen_)frame_perf_.observe(frame_at_,frame_now);
     frame_at_=frame_now;frame_seen_=true;
@@ -826,7 +887,7 @@ void M4LabView::sample(){
         if(settled-last_<MS2ST(20)){service_ui();return;}
         settle_perf_.observe(last_,settled);settling_=false;
     }
-    if(!owned_||!live_quiet_||live_request_==UINT32_MAX||live_block_reason()){live_fault();return;}
+    if(!owned_||(!capture_pending_&&!live_quiet_)||live_block_reason()){live_fault();return;}
     const auto& rx=portapack::receiver_model;
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs()){live_fault();return;}
     const auto batch_started=chTimeNow();
@@ -838,48 +899,20 @@ void M4LabView::sample(){
     unsigned rails=0,raw_total=0;
     for(unsigned k=0;k<8u;++k){
         if(k&&chTimeNow()-batch_started>=MS2ST(12))break;
-        if(live_request_==UINT32_MAX){live_fault();return;}
-        ++live_request_;
-        const auto tx_at=chTimeNow();
-        const neptun_config_wire::Request r{0,uint8_t(fpga_rate_?1u:0u),1,0};
-        if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)||
-           !neptun_bt_wire::publish_display(shared_memory.bb_data.data,live_request_,scale_mode_)){live_fault();return;}
-        f12_display_.invalidate();
-        if(!f12_owner_.begin(live_request_,f12_proof())){live_fault();return;}
-        live_quiet_=false;
-        baseband::spectrum_streaming_start();
-        const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
-        live_quiet_=shared_memory.baseband_ready&&shared_memory.baseband_message==nullptr&&
-            !shared_memory.m4_panic_msg[0]&&neptun_rx_result::quiescent(result);
-        if(!live_quiet_){live_fault();return;}
+        if(!capture_pending_&&!arm_capture()){live_fault();return;}
+        neptun_rx_result::Status result=neptun_rx_result::Status::Invalid;
+        neptun_bt_wire::Result m{};
+        neptun_mod::View mv;
+        if(!collect_capture(result,m,mv)){live_fault();return;}
         if(result!=neptun_rx_result::Status::Complete){
-            if(!f12_display_.absent(live_request_,live_quiet_)||
-               !f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Gap,false,chTimeNow())){live_fault();return;}
-            tx_perf_.observe(tx_at,chTimeNow());rx_perf_.valid=false;dsp_perf_.valid=false;
             neptun_mod::bump(gap_blocks_);gap=true;break;
         }
-        neptun_bt_wire::Result m{};
-        if(!neptun_bt_wire::read(shared_memory.bb_data.data,live_request_,m)){live_fault();return;}
         if(captures_<999999u)++captures_;
-        neptun_mod::View mv; // read_mod initializes all fields on success
-        if(!neptun_bt_wire::read_mod(shared_memory.bb_data.data,live_request_,mv)||(m.clipped&&mv.count)||(!m.clipped&&mv.rails)){live_fault();return;}
-        neptun_bt_wire::PerfTicks timing{};
-        if(neptun_bt_wire::read_perf(shared_memory.bb_data.data,live_request_,timing)){
-            rx_perf_.ticks(timing.rx);dsp_perf_.ticks(timing.dsp);
-        }else{rx_perf_.valid=false;dsp_perf_.valid=false;}
-        tx_perf_.observe(tx_at,chTimeNow());
         rails+=mv.rails;raw_total+=2048u;
-        if(m.clipped){
-            if(!f12_display_.absent(live_request_,live_quiet_)||
-               !f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Clipped,false,chTimeNow())){live_fault();return;}
-            neptun_mod::bump(invalid_blocks_);clip=true;continue;
-        }
+        if(m.clipped){neptun_mod::bump(invalid_blocks_);clip=true;continue;}
         neptun_mod::bump(valid_blocks_);
         if(mod_plot.accumulate(mv,index_*4u+mv.zoom,chTimeNow(),phosphor_ticks(),plot_hold_,ph_index_==7u?neptun_mod::energy_weight(m.avg_q8):4u)){mod_latest=mv;plot_seen=true;}
         if(m.rf_peak>rf_peak)rf_peak=m.rf_peak;
-        if(m.valid_samples!=(fpga_rate_?2034u:398u)){live_fault();return;}
-        if(!f12_display_.accept(live_request_,fpga_rate_,m.valid_samples,live_quiet_)||
-           !f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Valid,true,chTimeNow())){live_fault();return;}
         hits+=m.hits;sum+=m.sum;if(m.peak>batch_peak)batch_peak=m.peak;
     }
     rail_pairs_=rails;rail_total_=raw_total;
@@ -915,7 +948,12 @@ void M4LabView::sample(){
         index_=index_==0?12u:index_==12?39u:0u;tune();
         if(!index_){sweep_perf_.observe(sweep_at_,last_);sweep_at_=last_;}
     }
+    apply_graphics();
     service_ui(gap||clip);
+    // One request may run during the following UI paint/idle interval.
+    // It is collected as the first member of the next existing batch.
+    // Never arm across a tune/settling boundary or after a data gap.
+    if(live_running_&&!settling_&&!gap&&live_request_!=UINT32_MAX&& !arm_capture())live_fault();
 }
 void M4LabView::service_ui(bool force){
     const auto now=chTimeNow();
@@ -961,9 +999,10 @@ void M4LabView::render_counts(){
     frame_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::shutdown_owned(){
+    if(capture_pending_&&!drain_capture()){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
+    if(owned_&&!live_quiet_){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
     disable_live_radio();
     if(!owned_)return;
-    if(!live_quiet_){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
     if(!f12_owner_.begin_exit(f12_proof())){chDbgPanic("NEPTUN RX OWNER EXIT");return;}
     shared_memory.request_m4_performance_counter=0;
     baseband::shutdown();

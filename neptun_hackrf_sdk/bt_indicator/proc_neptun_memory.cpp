@@ -61,14 +61,101 @@ extern "C" void __wrap_update_performance_counters(){
     shared_memory.m4_heap_usage=chCoreStatus();
 }
 class NeptunSpectrumProcessor final:public BasebandProcessor {
+    neptun_config_wire::Request pending_request_{};
+    unsigned pending_scale_=0;
+    uint32_t pending_id_=0;
+    // Sole serialized dispatcher owns both the command and its completion.
+    // The queued event and the explicit completion barrier are interchangeable:
+    // whichever runs first consumes the pending ID exactly once.
+    void complete_request(){
+        if(!pending_id_)return;
+        const auto id=pending_id_;
+        const auto r=pending_request_;
+        const auto scale_mode=pending_scale_;
+        pending_id_=0;
+        const auto capture_at=chTimeNow();
+        auto result=neptun_rx::capture();
+        const uint32_t capture_ticks=uint32_t(chTimeNow()-capture_at);
+        uint32_t dsp_ticks=0;
+        if(result==neptun_rx::CaptureStatus::OwnershipFault){
+            f12_capture.fault();
+            physical_lifecycle.fault(id);
+            neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+            return;
+        }
+        if(result==neptun_rx::CaptureStatus::Complete){
+            static_assert(neptun_rx::capture_samples==neptun::bt::raw_samples,"capture extent");
+            const auto sample=[](unsigned n){
+                const auto v=neptun_rx::samples[n];
+                return neptun::bt::IQ8{v.real(),v.imag()};
+            };
+            const auto dsp_at=chTimeNow();
+            if(!f12_capture.observe(id,r.shift!=0,result==neptun_rx::CaptureStatus::Complete)){
+                physical_lifecycle.fault(id);
+                neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+                return;
+            }
+            mod_workspace.reset();
+            const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample,&mod_workspace,scale_mode,&f12_capture.observer()):neptun::bt::capture_level(bt_workspace,sample,&mod_workspace,scale_mode,&f12_capture.observer());
+            mod_result={};
+            if(!measurement.clipped)mod_workspace.finish(mod_result);
+            mod_result.rails=measurement.rail_pairs;
+            dsp_ticks=uint32_t(chTimeNow()-dsp_at);
+            if(!physical_lifecycle.ready(id)||
+               !neptun_bt_wire::publish_mod(shared_memory.bb_data.data,id,mod_result)||
+               !neptun_bt_wire::publish(shared_memory.bb_data.data,
+                   {id,measurement.hits,measurement.sum,measurement.peak,measurement.clipped,measurement.rf_peak,measurement.avg_q8,measurement.act_q8,measurement.valid_samples,measurement.power_sum})){
+                physical_lifecycle.fault(id);
+                neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+                return;
+            }
+            // Final legacy completion remains the publication gate on M0.
+            if(!f12_capture.finish(id,measurement.clipped,measurement.valid_samples,
+                                   result==neptun_rx::CaptureStatus::Complete)){
+                physical_lifecycle.fault(id);
+                neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+                return;
+            }
+        }else if(!f12_capture.no_data(id,result==neptun_rx::CaptureStatus::NoData||result==neptun_rx::CaptureStatus::DmaError)){
+            physical_lifecycle.fault(id);
+            neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+            return;
+        }
+        // capture() returns a non-fault result only after disarming and
+        // retiring callbacks. No worker or subsequent publisher exists.
+        if(!physical_lifecycle.stop(id)||
+           !physical_lifecycle.confirm(id,{true,true,true,true})||
+           !physical_lifecycle.release_allowed()){
+            physical_lifecycle.fault(id);
+            neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+            return;
+        }
+        const auto status=result==neptun_rx::CaptureStatus::Complete?neptun_rx_result::Status::Complete:
+            (result==neptun_rx::CaptureStatus::NoData?neptun_rx_result::Status::NoData:
+            neptun_rx_result::Status::DmaError);
+        // Optional telemetry is sequenced before the existing final result.
+        if(status==neptun_rx_result::Status::Complete)
+            neptun_bt_wire::publish_perf(shared_memory.bb_data.data,id,{capture_ticks,dsp_ticks});
+        // The committed result follows the frame and quiescence evidence.
+        neptun_rx_result::publish(shared_memory.bb_data.data,id,status);
+    }
 public:
     void execute(const buffer_c8_t&) override {}
     void on_message(const Message* const msg) override {
-        // All capture and FFT work is serialized by EventDispatcher (not ISR).
+        // All capture and DSP work is serialized by EventDispatcher (not ISR).
         if(msg->id==Message::ID::SpectrumStreamingConfig){
             const auto* request=static_cast<const SpectrumStreamingConfigMessage*>(msg);
+            if(request->mode==SpectrumStreamingConfigMessage::Mode::Stopped){
+                complete_request();
+                return;
+            }
             if(request->mode==SpectrumStreamingConfigMessage::Mode::Running &&
                wire_owned && shared_memory.request_m4_performance_counter==0){
+                if(pending_id_){
+                    complete_request();
+                    neptun_rx_result::publish(shared_memory.bb_data.data,physical_lifecycle.session(),neptun_rx_result::Status::Fault);
+                    return;
+                }
                 physical_attempted=true;
                 active=false; // Never publish a synthetic frame in a physical session.
                 const bool previous_quiet=physical_lifecycle.exit_allowed();
@@ -94,75 +181,16 @@ public:
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
-                const auto capture_at=chTimeNow();
-                auto result=neptun_rx::capture();
-                const uint32_t capture_ticks=uint32_t(chTimeNow()-capture_at);
-                uint32_t dsp_ticks=0;
-                if(result==neptun_rx::CaptureStatus::OwnershipFault){
-                    f12_capture.fault();
-                    physical_lifecycle.fault(id);
-                    neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
-                    return;
-                }
-                if(result==neptun_rx::CaptureStatus::Complete){
-                    static_assert(neptun_rx::capture_samples==neptun::bt::raw_samples,"capture extent");
-                    const auto sample=[](unsigned n){
-                        const auto v=neptun_rx::samples[n];
-                        return neptun::bt::IQ8{v.real(),v.imag()};
-                    };
-                    const auto dsp_at=chTimeNow();
-                    if(!f12_capture.observe(id,r.shift!=0,result==neptun_rx::CaptureStatus::Complete)){
-                        physical_lifecycle.fault(id);
-                        neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
-                        return;
-                    }
-                    mod_workspace.reset();
-                    const auto measurement=r.shift?neptun::bt::capture_level_fpga(bt_workspace,sample,&mod_workspace,scale_mode,&f12_capture.observer()):neptun::bt::capture_level(bt_workspace,sample,&mod_workspace,scale_mode,&f12_capture.observer());
-                    mod_result={};
-                    if(!measurement.clipped)mod_workspace.finish(mod_result);
-                    mod_result.rails=measurement.rail_pairs;
-                    dsp_ticks=uint32_t(chTimeNow()-dsp_at);
-                    if(!physical_lifecycle.ready(id)||
-                       !neptun_bt_wire::publish_mod(shared_memory.bb_data.data,id,mod_result)||
-                       !neptun_bt_wire::publish(shared_memory.bb_data.data,
-                           {id,measurement.hits,measurement.sum,measurement.peak,measurement.clipped,measurement.rf_peak,measurement.avg_q8,measurement.act_q8,measurement.valid_samples,measurement.power_sum})){
-                        physical_lifecycle.fault(id);
-                        neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
-                        return;
-                    }
-                    // Final legacy completion remains the publication gate on M0.
-                    if(!f12_capture.finish(id,measurement.clipped,measurement.valid_samples,
-                                           result==neptun_rx::CaptureStatus::Complete)){
-                        physical_lifecycle.fault(id);
-                        neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
-                        return;
-                    }
-                }else if(!f12_capture.no_data(id,result==neptun_rx::CaptureStatus::NoData||result==neptun_rx::CaptureStatus::DmaError)){
-                    physical_lifecycle.fault(id);
-                    neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
-                    return;
-                }
-                // capture() returns a non-fault result only after disarming and
-                // retiring callbacks. No worker or subsequent publisher exists.
-                if(!physical_lifecycle.stop(id)||
-                   !physical_lifecycle.confirm(id,{true,true,true,true})||
-                   !physical_lifecycle.release_allowed()){
-                    physical_lifecycle.fault(id);
-                    neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
-                    return;
-                }
-                const auto status=result==neptun_rx::CaptureStatus::Complete?neptun_rx_result::Status::Complete:
-                    (result==neptun_rx::CaptureStatus::NoData?neptun_rx_result::Status::NoData:
-                    neptun_rx_result::Status::DmaError);
-                // Optional telemetry is sequenced before the existing final result.
-                if(status==neptun_rx_result::Status::Complete)
-                    neptun_bt_wire::publish_perf(shared_memory.bb_data.data,id,{capture_ticks,dsp_ticks});
-                // The committed result follows the frame and quiescence evidence.
-                neptun_rx_result::publish(shared_memory.bb_data.data,id,status);
+                // Copy the validated command before returning its IPC acknowledgement.
+                pending_request_=r;pending_scale_=scale_mode;pending_id_=id;
+                EventDispatcher::events_flag(EVT_MASK_SPECTRUM);
             }
             return;
         }
-        if(physical_attempted)return;
+        if(physical_attempted){
+            if(msg->id==Message::ID::UpdateSpectrum)complete_request();
+            return;
+        }
         if(msg->id!=Message::ID::UpdateSpectrum||!active||shared_memory.request_m4_performance_counter!=1)return;
         if(++seq==0)++seq;
         const auto before=chTimeNow();
