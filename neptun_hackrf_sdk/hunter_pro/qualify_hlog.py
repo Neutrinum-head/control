@@ -23,8 +23,15 @@ def prepare():
     for name in ('main.cpp','hlog_reader.hpp','hlog_fat_source.hpp'):
         shutil.copyfile(SRC/name,APP/name)
         req(sha(SRC/name)==sha(APP/name),'HLOG source copy mismatch: '+name)
-    obj.unlink()
-    req(not obj.exists(),'HUNTER object invalidation')
+    # Docker uses root-owned generated directories (CI36 EACCES).
+    # Only this exact, previously validated generated object may be removed.
+    req(obj.resolve()==expected and obj.is_file() and not obj.is_symlink(),'unsafe object path')
+    print('Generated object owner uid=',obj.stat().st_uid,'parent uid=',obj.parent.stat().st_uid)
+    try:
+        obj.unlink()
+    except PermissionError:
+        subprocess.run(['/usr/bin/sudo','-n','--','/usr/bin/rm','--',str(obj)],check=True)
+    req(not obj.exists() and not obj.is_symlink(),'HUNTER object invalidation')
     print('HLOG target object invalidated; required fresh compile')
     EV.mkdir(parents=True,exist_ok=True)
     print('HLOG source prepared: no M4 target registration')
