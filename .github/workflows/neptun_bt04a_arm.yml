@@ -799,12 +799,12 @@ jobs:
           set -euo pipefail
           # Pin the reviewed code; a later source change needs a new admission review.
           git diff --exit-code 02f2848d4f3bbe1ada726a774297000d8759c39d -- neptun_hackrf_sdk/bt_indicator/ ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/f12_build/static_audit_gate.py'
-          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/main.cpp)" = "78dd1158f0c44f25f1215a1007c04116fcf78da9"
+          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/main.cpp)" = "aa7cbee6246b4f7e512b21a1d06a0f2dc770e428"
           test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/f12_build/static_audit_gate.py)" = "b816d7186d6db56742c6b83a36818d5c23e2fa1d"
           python3 neptun_hackrf_sdk/bt_indicator/f12_build/static_audit_gate.py
           (cd release && sha256sum -c SHA256SUMS.txt)
       - name: Upload F12 controlled hardware audit candidate (not final release)
-        if: ${{ success() && steps.hw_audit_admission.outcome == 'success' }}
+        if: ${{ false }} # CI74 hardware FAIL; no operator candidate until runtime defect resolved
         uses: actions/upload-artifact@v4
         with:
           name: NEPTUN_BT_F12_n_261211_HW_AUDIT_STATIC_PASS

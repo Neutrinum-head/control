@@ -216,7 +216,7 @@ public:
     void on_hide() override {tracking_=false;}
 private:
     int* direction_;
-    char label_[8]{};
+    char label_[12]{};
     unsigned length_=0;
     bool tracking_=false,editable_=true;
 };
@@ -300,19 +300,34 @@ private:
 // Present only the private snapshot copied and acknowledged by the owner.
 class F12ScopePlot final:public LocalWidget {
 public:
-    F12ScopePlot():LocalWidget(Rect{4,224,232,32}){}
-    void present(const neptun::f12::Snapshot* s){if(view_.update(s))set_dirty();}
+    F12ScopePlot():LocalWidget(Rect{4,96,232,96}){}
+    void present(const neptun::f12::Snapshot* s){
+        if(!neptun::f12::display::trace_valid(s)){if(bins_){bins_=0;set_dirty();}return;}
+        unsigned low=neptun::f12::max_envelope,high=0;
+        for(unsigned k=0;k<s->bins;++k){const auto b=s->trace[k];if(b.lo<low)low=b.lo;if(b.hi>high)high=b.hi;}
+        // Relative presentation only, no modification of the measured values.
+        const unsigned span=high-low<16u?16u:high-low;
+        bool changed=bins_!=s->bins;
+        for(unsigned k=0;k<s->bins;++k){
+            const auto b=s->trace[k];
+            const uint8_t a=uint8_t((unsigned(b.lo)-low)*87u/span),z=uint8_t((unsigned(b.hi)-low)*87u/span);
+            changed|=a!=lo_[k]||z!=hi_[k];lo_[k]=a;hi_[k]=z;
+        }
+        bins_=s->bins;if(changed)set_dirty();
+    }
     void on_show() override {set_dirty();}
     void paint(Painter& p) override {
         const auto r=screen_rect();p.fill_rectangle(r,Color::black());
-        if(!view_.bins)return;
-        for(unsigned k=0;k<view_.bins;++k){
-            const int x0=int(k)*r.width()/int(view_.bins),x1=int(k+1u)*r.width()/int(view_.bins);
-            p.fill_rectangle(Rect{Coord(r.left()+x0),Coord(r.top()+31-view_.hi[k]),Coord(x1-x0),Coord(1+view_.hi[k]-view_.lo[k])},Color::green());
+        for(unsigned k=1;k<4;++k)p.fill_rectangle(Rect{Coord(r.left()),Coord(r.top()+k*24),Coord(r.width()),1},Color::dark_grey());
+        if(!bins_)return;
+        for(unsigned k=0;k<bins_;++k){
+            const int x0=int(k)*r.width()/int(bins_),x1=int(k+1u)*r.width()/int(bins_);
+            p.fill_rectangle(Rect{Coord(r.left()+x0),Coord(r.top()+91-hi_[k]),Coord(x1-x0),Coord(1+hi_[k]-lo_[k])},Color::green());
         }
     }
 private:
-    neptun::f12::display::ScopeView view_{};
+    uint8_t lo_[neptun::f12::scope_bins]{},hi_[neptun::f12::scope_bins]{};
+    unsigned bins_=0;
 };
 enum class Identification:uint8_t {Stopped,Missing,Unknown,Match,Recent,Clip};
 class IdentificationPanel final:public LocalWidget {
@@ -346,9 +361,9 @@ public:
         const bool match=value_==Identification::Match||value_==Identification::Recent;
         const Style result{style().font,bg,value_==Identification::Clip?(age_?Color::yellow():Color::red()):match?Color::yellow():Color::white()};
         const char* word="RF OFF";
-        if(value_==Identification::Missing)word="NO DATA";
-        else if(value_==Identification::Unknown)word="UNCLASSIFIED";
-        else if(value_==Identification::Match)word="BLE SYNC MATCH";
+        if(value_==Identification::Missing)word="NO VALID DATA";
+        else if(value_==Identification::Unknown)word="TYPE UNCONFIRMED";
+        else if(value_==Identification::Match)word="SYNC CANDIDATE";
         else if(value_==Identification::Clip&&!age_)word="RAIL / INVALID BLOCK";
         else if(age_){
             char line[]="SYNC HOLD 00s";
@@ -448,8 +463,8 @@ private:
     BarMeter act_meter{{4,72,232,8},true};
     QuietText mod_title{{4,80,232,16},"IQ / PH",100u,0xffffe000u};
     ModPlot mod_plot{};
-    QuietText time_titles{{4,192,232,16},"PULSE     PERIOD    RATE",0u,0u};
-    QuietText time_values{{4,208,232,16},"-         -         -",100u};
+    QuietText time_titles{{4,192,232,16},"ENVELOPE / AUTO SCALE",0u,0u};
+    QuietText time_values{{4,208,232,16},"WAITING FOR VALID DATA",100u};
     F12ScopePlot scope_plot{};
     uint32_t displayed_timing_seq_=0;
     QuietText sync_stats{{4,224,232,16},"SYNC -- / PK --",125u};
@@ -458,21 +473,22 @@ private:
     uint32_t last_mod_=0;
     bool mod_valid_=false;
     QuietText rf_peak_text{{4,224,232,16},"RF PK --",125u,0xffffffc0u};
-    EncoderField mode_field{{78,278,66,26},"AUTO40",&mode_delta_};
-    EncoderField lna_field{{92,256,70,22},"LNA 24",&lna_delta_};
-    EncoderField vga_field{{164,256,72,22},"VGA 20",&vga_delta_};
+    EncoderField mode_field{{4,96,112,24},"AUTO40",&mode_delta_};
+    EncoderField lna_field{{4,124,112,24},"LNA 24",&lna_delta_};
+    EncoderField vga_field{{124,124,112,24},"VGA 20",&vga_delta_};
     Button start_button{{4,278,72,26},"START"};
     Button stop_button{{4,278,72,26},"STOP"};
-    EncoderField rate_field{{78,278,66,26},"20M",&rate_delta_};
+    EncoderField rate_field{{124,96,112,24},"20M",&rate_delta_};
     Button settings_button{{146,278,42,26},"SET"};
     Button exit_button{{190,278,46,26},"EXIT"};
-    EncoderField ph_field{{4,256,86,22},"PH 5s",&ph_delta_};
-    EncoderField msg_field{{92,256,70,22},"MSG 5s",&msg_delta_};
-    EncoderField hold_field{{164,256,72,22},"LIVE",&hold_delta_};
-    Button clear_button{{78,278,66,26},"CLEAR"};
+    EncoderField ph_field{{4,152,112,24},"PH 5s",&ph_delta_};
+    EncoderField msg_field{{124,152,112,24},"MSG 5s",&msg_delta_};
+    EncoderField hold_field{{4,180,112,24},"LIVE",&hold_delta_};
+    Button clear_button{{78,278,66,26},"DETAIL"};
+    Button clear_plot_button{{4,256,80,22},"CLEAR"};
     QuietText quality_line{{4,240,232,16},"V 000000 X 000000 G 000000",250u,0x3f9fcfcu};
     QuietText rail_line{{4,240,232,16},"RAIL -- / NO DATA",250u};
-    EncoderField scale_field{{4,256,120,22},"SCALE AUTO",&scale_delta_};
+    EncoderField scale_field{{124,180,112,24},"SCALE AUTO",&scale_delta_};
     QuietText perf_line{{4,256,232,22},"UI 0000000000/0000000000ms",250u};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
     neptun::f12::rx_owner::NativeOwner f12_owner_{};
@@ -514,7 +530,8 @@ private:
     void service_ui(bool force=false);
     void clear_mod(){
         mod_valid_=false;plot_live_=false;mod_plot.clear();
-        mod_title.set(settings_page_?"IQ/PH TOP22  --":"IQ / PH");mod_stats.set("CV2 -- K -- R2 --");
+        if(settings_page_>=2u)mod_title.set(stream_requested_?"IQ/PH NOT IN STREAM":"IQ / PH / NO DATA");
+        mod_stats.set("CV2 -- K -- R2 --");
         const auto now=chTimeNow();mod_title.flush(now,true);mod_stats.flush(now,true);
     }
     void show_mod(const neptun_mod::View& v,bool clipped,uint32_t requested_at){
@@ -601,12 +618,13 @@ private:
 M4LabView::M4LabView(NavigationView& nav){
     add_children({&frame_line,&frequency,&status,&level,&meter,&act_level,&act_meter,&mod_title,&mod_plot,&mod_stats,&identification,&rf_peak_text,
                   &time_titles,&time_values,&scope_plot,&sync_stats,&mode_field,&lna_field,&vga_field,&start_button,&stop_button,&rate_field,&settings_button,&exit_button,
-                  &ph_field,&msg_field,&hold_field,&clear_button,&quality_line,&rail_line,&scale_field,&perf_line});
+                  &ph_field,&msg_field,&hold_field,&clear_button,&quality_line,&rail_line,&scale_field,&perf_line,&clear_plot_button});
     start_button.on_select=[this](Button&){start();};
     stop_button.on_select=[this](Button&){stop();};
     exit_button.on_select=[this,&nav](Button&){if(state_!=LabState::Error)nav.pop();};
     settings_button.on_select=[this](Button&){next_settings();};
     clear_button.on_select=[this](Button&){graphics_action();};
+    clear_plot_button.on_select=[this](Button&){clear_mod();set_dirty();};
     load_settings();sync_run_button();setup_refresh();graphics_refresh();service_ui(true);
 }
 const char* M4LabView::live_block_reason() const {
@@ -627,38 +645,55 @@ void M4LabView::sync_run_button(){
     lna_field.set_editable(!live_running_);
     vga_field.set_editable(!live_running_);
     rate_field.set_editable(!live_running_);
+    if(settings_page_==1u)quality_line.set(live_running_?"STOP TO EDIT RF / SAVE":"EDIT / ENCODER / SAVE");
+    set_dirty();
 }
 void M4LabView::next_settings(){
-    settings_page_=(settings_page_+1u)%8u;graphics_refresh();settings_button.focus();
+    settings_page_=settings_page_==1u?0u:1u;
+    graphics_refresh();set_dirty();settings_button.focus();service_ui(true);
 }
 void M4LabView::graphics_action(){
-    if(settings_page_==1u)clear_mod();
-    else if(settings_page_==2u){
-        if(live_running_)status.set("STOP BEFORE APPLY");
+    if(settings_page_==1u){
+        if(live_running_)status.set("STOP BEFORE SAVE");
         else {apply_encoder();apply_graphics();status.set(save_settings()?"SET SAVED":"SET SD ERROR");}
-        service_ui(true);
+    }else{
+        settings_page_=settings_page_==0u?2u:settings_page_==7u?0u:settings_page_+1u;
+        graphics_refresh();set_dirty();clear_button.focus();
     }
+    service_ui(true);
 }
 void M4LabView::graphics_refresh(){
-    const bool normal=settings_page_==0,graphics=settings_page_==1,advanced=settings_page_==2,radio_page=settings_page_==7u,perf=settings_page_>=3u&&!radio_page;
-    mode_field.hidden(!normal);lna_field.hidden(!radio_page);vga_field.hidden(!radio_page);rate_field.hidden(!radio_page);
-    frame_line.hidden(normal);mod_stats.hidden(normal);identification.hidden(!normal);
-    time_titles.hidden(!normal);time_values.hidden(!normal);scope_plot.hidden(!normal);
-    if(normal){mod_title.set("IQ / PH");mod_title.flush(chTimeNow(),true);
-        displayed_timing_seq_=0;scope_plot.present(nullptr);time_values.set("-         -         -");time_values.flush(chTimeNow(),true);}
-    else if(mod_valid_)render_plot_title(chTimeNow());
-    ph_field.hidden(!graphics);msg_field.hidden(!graphics);hold_field.hidden(!graphics);clear_button.hidden(!(graphics||advanced));
-    rf_peak_text.hidden(normal||advanced);sync_stats.hidden(!advanced);quality_line.hidden(!graphics);rail_line.hidden(!(advanced||perf));scale_field.hidden(!advanced);perf_line.hidden(!perf);
-    clear_button.set_text(advanced?"APPLY":"CLEAR");
+    const bool normal=settings_page_==0u,setup=settings_page_==1u,detail=settings_page_>=2u;
+    const bool iq=settings_page_==2u,quality=settings_page_==7u,perf=settings_page_>=3u&&!quality;
+    mode_field.hidden(!setup);lna_field.hidden(!setup);vga_field.hidden(!setup);rate_field.hidden(!setup);
+    ph_field.hidden(!setup);msg_field.hidden(!setup);hold_field.hidden(!setup);scale_field.hidden(!setup);
+    frame_line.hidden(!detail);mod_stats.hidden(!detail);identification.hidden(!normal);
+    mod_plot.hidden(!detail);scope_plot.hidden(!normal);time_titles.hidden(!normal);time_values.hidden(!normal);
+    rf_peak_text.hidden(!detail||quality);sync_stats.hidden(!quality);
+    quality_line.hidden(!(setup||iq));rail_line.hidden(!(quality||perf));perf_line.hidden(!perf);
+    clear_plot_button.hidden(!iq);
+    settings_button.set_text(setup?"HOME":"SET");
+    clear_button.set_text(setup?"SAVE":normal?"DETAIL":settings_page_==7u?"HOME":"NEXT");
+    if(normal){
+        mod_title.set("ENVELOPE / AUTO SCALE");displayed_timing_seq_=0;scope_plot.present(nullptr);
+        time_values.set("WAITING FOR VALID DATA");
+    }else if(setup){
+        mod_title.set("SETTINGS / TURN ENCODER");
+        quality_line.set(live_running_?"STOP TO EDIT RF / SAVE":"EDIT / ENCODER / SAVE");
+    }else if(mod_valid_)render_plot_title(chTimeNow());
+    else mod_title.set(stream_requested_?"IQ/PH NOT IN STREAM":"IQ / PH / NO DATA");
+    mod_title.flush(chTimeNow(),true);
     char ph[]="PH 00s",msg[]="MSG 00s";
     const unsigned p=phosphor_ms[ph_index_]/1000u,m=message_ms[msg_index_]/1000u;
     ph[3]=char('0'+p/10u);ph[4]=char('0'+p%10u);msg[4]=char('0'+m/10u);msg[5]=char('0'+m%10u);
     ph_field.set_text(ph_index_==7u?"PH ENG":ph_index_==6u?"PH INF":ph_index_==0u?"PH 0.5":ph);
     msg_field.set_text(msg);hold_field.set_text(plot_hold_?"HOLD":"LIVE");
     scale_field.set_text(scale_mode_==0?"SCALE X1":scale_mode_==1?"SCALE AUTO":scale_mode_==2?"SCALE X2":scale_mode_==3?"SCALE X4":"SCALE X8");
-    if(graphics){render_quality();quality_line.flush(chTimeNow(),true);}
-    if(advanced){render_rail();rail_line.flush(chTimeNow(),true);}
+    if(iq)render_quality();
+    if(quality)render_rail();
+    if(setup||iq)quality_line.flush(chTimeNow(),true);
     if(perf){render_perf();const auto now=chTimeNow();rail_line.flush(now,true);perf_line.flush(now,true);}
+    if(quality)rail_line.flush(chTimeNow(),true);
 }
 void M4LabView::apply_graphics(){
     if(!ph_delta_&&!msg_delta_&&!hold_delta_&&!scale_delta_)return;
@@ -735,7 +770,7 @@ void M4LabView::render_quality(){
     quality_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::render_plot_title(uint32_t now){
-    if(!settings_page_){mod_title.set("IQ / PH");return;}
+    if(settings_page_<2u)return;
     if(!mod_valid_)return;
     char title[]="IQ/PH TOP22 @0000 A00s OK X1";
     unsigned mhz=2402u+plot_context_*2u;
@@ -780,7 +815,8 @@ void M4LabView::tune(){
     rx.set_target_frequency(center());
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs()){live_fault();return;}
     retune_perf_.observe(tune_at,chTimeNow());
-    char freq[]="RF 0000 MHz / SCAN";
+    char freq[]="RF 0000 MHz / SCAN ";
+    if(mode_>=2u)std::memcpy(freq+14,"FIXED",5);
     unsigned mhz=2402u+index_*2u;
     for(int k=6;k>=3;--k){freq[k]=char('0'+mhz%10u);mhz/=10u;}
     frequency.set(std::string_view{freq,sizeof(freq)-1});
@@ -979,7 +1015,7 @@ void M4LabView::sample_stream(){
     if(stream_report_.sequence&&stream_report_.age<MS2ST(250)&&
        neptun::f12::rx_owner::fresh(stream_data_at_,chTimeNow(),MS2ST(250))){
         if(stream_report_.sequence!=previous||!rf_valid_)render_rf(stream_report_.feature.components.dc_q8,stream_report_.feature.components.ac_q8,stream_report_.peak);
-        status.set(stream_report_.gaps||stream_report_.underruns?"LAB STREAM / GAPS":"LAB ENERGY / PCM");
+        status.set(!stream_report_.audio_blocks?"STREAM / PCM NO DATA":stream_report_.gaps||stream_report_.underruns?"STREAM / GAPS":"STREAM / DATA VALID");
         identification.present(Identification::Unknown);
     }else{clear_rf(false);status.set("LAB STREAM / NO DATA");identification.present(Identification::Missing);}
     render_counts();service_ui();
@@ -1052,9 +1088,9 @@ void M4LabView::sample(){
         status.set("RAIL HIT / REDUCE GAIN");identification.present(Identification::Clip);
         has_hit_=false;
     }else if(!has_hit_||chTimeNow()-last_hit_>MS2ST(2000)){
-        has_hit_=false;status.set("NO SYNC IN SNAPSHOTS");
+        has_hit_=false;status.set(feature?"VALID RF SNAPSHOT":"WAIT / NO VALID DATA");
         identification.present(Identification::Unknown);
-    }else{status.set("NO SYNC IN SNAPSHOTS");identification.present(Identification::Recent);}
+    }else{status.set(feature?"VALID RF SNAPSHOT":"WAIT / NO VALID DATA");identification.present(Identification::Recent);}
     if(plot_seen)show_mod(mod_latest,clip||gap,plot_requested_at);
     render_counts();
     if(!mode_&&chTimeNow()-last_>=MS2ST(100)){
@@ -1089,12 +1125,11 @@ void M4LabView::service_ui(bool force){
         const uint32_t seq=f?f->sequence:0u;
         if(seq!=displayed_timing_seq_){
             displayed_timing_seq_=seq;scope_plot.present(s);
-            char line[neptun::f12::display::columns+1];neptun::f12::display::timing_line(s,line);
-            time_values.set(std::string_view{line,neptun::f12::display::columns});
+            time_values.set(!s?"NO VALID WAVEFORM":s->count==398u?"WINDOW 99.5 us":s->count==2034u?"WINDOW 508.5 us":s->count==1536u?"WINDOW 384 us":"WINDOW / UNKNOWN");
         }
         time_values.flush(now,force||!s);
     }
-    if(settings_page_&&settings_page_!=7u&&(force||now-quality_at_>=MS2ST(250))){quality_at_=now;if(settings_page_==1u)render_quality();else if(settings_page_==2u)render_rail();else render_perf();}
+    if(settings_page_>=2u&&(force||now-quality_at_>=MS2ST(250))){quality_at_=now;if(settings_page_==2u)render_quality();else if(settings_page_==7u)render_rail();else render_perf();}
     if(rf_valid_){
         meter.present(true,bar_segments(power_loss_q8(avg_display_)),avg_peak_.value(now));
         act_meter.present(true,act_flash_.value(now),act_peak_.value(now));
