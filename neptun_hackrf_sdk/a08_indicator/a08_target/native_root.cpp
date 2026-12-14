@@ -741,6 +741,11 @@ private:
         cal_context("100 MHz / RAW DBFS");
         cal_status().set_text("USB BENCH READY");
     }
+    // Match the previously qualified NativeProfile::set_range pattern.
+    // Keep constant endpoint pairs out of anonymous global .rodata.
+    static __attribute__((noipa)) void assign_cal_range(pe::Entry& e,int64_t start,int64_t stop){
+        e.settings.range.start=start;e.settings.range.stop=stop;
+    }
     void service_bench(){
         if(!bench_usb_)return;
         const bool connected=portapack::usb_serial.serial_connected();
@@ -764,8 +769,8 @@ private:
         // One fixed, documented reference geometry, no NRP1 response claim.
         auto& e=bench_entry_;e=pe::Entry{};
         e.settings.profile_generation=1;e.settings.id=1;
-        e.settings.range={int64_t(rb::reference_hz-rb::width_hz/2),
-                          int64_t(rb::reference_hz+rb::width_hz/2)};
+        assign_cal_range(e,int64_t(rb::reference_hz-rb::width_hz/2),
+                         int64_t(rb::reference_hz+rb::width_hz/2));
         e.settings.max_age_us=1000000;e.settings.mode=pe::c::Mode::Manual;
         e.settings.audio=false;e.enabled=true;
         e.lna=16;e.vga=16;e.amp=false;e.rf={0,2,3};e.settle_ms=200;
@@ -800,7 +805,7 @@ private:
         if(!c.run.next()||!neptun_indicator::rf_observation::same(k,*c.run.next()))return false;
         auto& e=c.entry;
         e.settings.profile_generation=1;e.settings.id=1;
-        e.settings.range={int64_t(point.start),int64_t(point.start+k.width)};
+        assign_cal_range(e,int64_t(point.start),int64_t(point.start+k.width));
         e.settings.max_age_us=1000000;e.settings.mode=pe::c::Mode::Manual;e.settings.audio=false;
         e.enabled=true;e.lna=k.lna;e.vga=k.vga;e.amp=k.amp!=0;e.rf=point.rf();
         e.settle_ms=200;c.attempts=0;
