@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace neptun_a05 {
-static constexpr uint8_t setup_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_fields"),used))={4,5,6,10,16,20,21,22,23,11,25,26,27,28};
-static constexpr uint8_t setup_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_geometry"),used))={0,1,2,3,4,21,53,22,54,7,8,9,10,11};
-// 14 directly selectable fields, 12 text rows. RF CAL is read-only status.
+static constexpr uint8_t setup_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_fields"),used))={4,5,6,10,16,20,21,22,23,11};
+static constexpr uint8_t setup_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_geometry"),used))={0,1,2,3,4,21,53,22,54,7};
+// 10 directly selectable fields, 8 text rows. RF CAL is read-only status.
 // Two marker pairs share rows.
 struct SetupCursor {
-    static constexpr unsigned count=14, rows=12, width=232, height=rows*16;
+    static constexpr unsigned count=10, rows=8, width=232, height=rows*16;
     unsigned index{0};
     static constexpr unsigned field_at(unsigned i){
         return i<count?setup_fields[i]:30u;
@@ -30,13 +30,13 @@ struct SetupCursor {
 // Fixed packed labels and byte offsets, in the application-owned namespace.
 // No switch-to-pointer table, anonymous string section or pointer relocations.
 static constexpr char setup_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_labels"),used))=
-    "RF AMP\0" "WINDOW\0" "AVERAGE\0" "FFT SIZE\0" "AUTO PEAK\0" "M1\0" "M2\0" "H1\0" "H2\0" "RF CAL\0" "CSV FILE\0" "VIEW SAVED\0" "COMPARE\0" "CLEAR COMPARE\0";
-static constexpr uint8_t setup_label_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_label_offsets"),used))={0,7,14,22,31,41,44,47,50,53,60,69,80,88};
+    "RF AMP\0" "WINDOW\0" "AVERAGE\0" "FFT SIZE\0" "AUTO PEAK\0" "M1\0" "M2\0" "H1\0" "H2\0" "RF CAL\0";
+static constexpr uint8_t setup_label_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_label_offsets"),used))={0,7,14,22,31,41,44,47,50,53};
 static_assert(sizeof(setup_label_offsets)==SetupCursor::count);
 static_assert(sizeof(setup_labels)<=256);
 inline const char* setup_label(unsigned index){return setup_labels+setup_label_offsets[index<SetupCursor::count?index:0];}
 // CSV indices follow F7_0000.csv ... F7_9999.csv. No dependence on FAT order.
-constexpr unsigned csv_none=10000;
+constexpr unsigned csv_none=10000,csv_off=10001;
 // Selection is independent of the last successfully published trace.
 struct CsvDeferred {
     uint32_t changed{0};
@@ -57,6 +57,11 @@ template<class C> unsigned csv_index(const C* p){
     for(unsigned i=3;i<7;++i){if(p[i]<'0'||p[i]>'9')return csv_none;n=n*10+unsigned(p[i]-'0');}
     if(p[7]!='.'||(p[8]|32)!='c'||(p[9]|32)!='s'||(p[10]|32)!='v'||p[11])return csv_none;
     return n;
+}
+inline unsigned csv_with_off(unsigned anchor,int direction,unsigned next){
+    if(next>=csv_none)return csv_off;
+    if(anchor<csv_none&&(direction<0?next>=anchor:next<=anchor))return csv_off;
+    return next;
 }
 struct CsvChoice {
     unsigned anchor;

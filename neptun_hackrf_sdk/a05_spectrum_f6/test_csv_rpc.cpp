@@ -30,25 +30,39 @@ int main(){
     mem[tag]=0;assert(write(mem,r,true));assert(read(mem,rx,true)&&rx.seq==seq&&rx.op==op);
     return rx.data[0]==1;
  };
- auto check_trace=[&](){
-    assert(rpc(Begin));
+ auto check_trace=[&](uint32_t lo=0,uint32_t hi=0){
+    uint8_t view[8];neptun_spectrum::put32(view,lo);neptun_spectrum::put32(view+4,hi);
+    assert(hi?rpc(Begin,view,8):rpc(Begin));
     for(unsigned i=0;i<data.size();i+=capacity){
         const unsigned n=unsigned(data.size()-i)<capacity?unsigned(data.size()-i):capacity;
         assert(rpc(Feed,reinterpret_cast<const uint8_t*>(data.data()+i),n));
     }
     assert(rpc(Finish)&&rpc(Meta));
-    neptun_a05::SavedTrace actual;actual.reset();assert(decode_meta(actual,rx));
+    neptun_a05::SavedTrace actual;actual.reset();if(hi)assert(actual.set_view(lo,hi));assert(decode_meta(actual,rx));
     for(uint8_t page=0;page_size(page);++page){assert(rpc(Page,&page,1));assert(decode_page(actual,rx,page));}
     actual.valid=true;
-    neptun_a05::SavedTrace expect;neptun_a05::CsvDecoder d(expect);
+    neptun_a05::SavedTrace expect;neptun_a05::CsvDecoder d(expect);if(hi)assert(expect.set_view(lo,hi));
     assert(d.feed(data.data(),data.size())&&d.finish());
     assert(actual.compatible(expect.config,expect.rate));
     for(unsigned x=0;x<neptun_a05::plot_width;++x){
         assert(actual.level[x]==expect.level[x]);if(actual.level[x]!=255)assert(actual.frequency(x)==expect.frequency(x));
     }
+    if(hi){
+        assert(actual.view_lo==lo&&actual.view_hi==hi);unsigned present=0;bool peak=false;
+        for(unsigned x=0;x<neptun_a05::plot_width;++x)if(actual.level[x]!=255){++present;assert(actual.frequency(x)>=actual.low()&&actual.frequency(x)<actual.high());if(actual.level[x]==70&&actual.frequency(x)==250000LL*neptun_module::units)peak=true;}
+        if(c.stop_khz==400&&lo==200&&hi==300)assert(present&&peak);
+        if(lo>=c.stop_khz||hi<=c.start_khz)assert(!present);
+    }
     assert(rpc(Abort));assert(!rpc(Meta));
  };
- check_trace();
+ check_trace();check_trace(200,300);check_trace(500,600);
+ {neptun_a05::SavedTrace a,b;a.reset();b.reset();a.config=b.config=c;a.rate=b.rate=neptun_config::sample_rate(c);
+  assert(neptun_config::configure_grid(a.grid,c.start_khz,c.stop_khz,a.rate,2048,a.rate,0));b.grid=a.grid;
+  assert(a.set_view(200,300)&&b.set_view(200,300));neptun_module::Tile tile{};assert(a.grid.tile(0,tile));
+  for(unsigned k=tile.first;k<tile.end;++k)b.add(0,k,b.grid.bin(tile,k),bins[k]);
+  assert(a.project_tile(0,bins,2048));for(unsigned x=0;x<neptun_a05::plot_width;++x){assert(a.level[x]==b.level[x]);if(a.level[x]!=255)assert(a.key[x]==b.key[x]);}
+  bins[0]=81;assert(!a.project_tile(0,bins,2048));bins[0]=30;assert(!a.project_tile(1,bins,2048));
+ }
  // Max payload ends immediately before the RF result and is checksummed.
  uint8_t guard[16];for(unsigned i=0;i<16;++i)guard[i]=mem[neptun_rx_result::offset+i]=uint8_t(0xa0+i);
  q.seq=++seq;q.op=Feed;q.n=capacity;
@@ -64,7 +78,9 @@ int main(){
  neptun_module::Grid g;assert(g.configure(200000000,600000000,7100000000LL,20000000,256,10000000));
  data.clear();neptun_export::StreamCapture s;assert(s.begin(sink,g,c));
  for(unsigned i=0;i<g.count();++i)assert(s.append(sink,i,bins,256,2*i+1,2*i+2,1));
- assert(s.finish(sink));check_trace();
+ assert(s.finish(sink));check_trace();check_trace(302000,305000);check_trace(599000,601000);
+ uint8_t invalid_view[8]{};assert(!rpc(Begin,invalid_view,8));assert(!rpc(Meta));
+ std::cout<<"F16 ORIGINAL BIN VIEWPORT / NARROW / WIDE / EMPTY / CORRUPT TILE PASS\n";
  assert(rpc(Begin));assert(!rpc(Finish));assert(!rpc(Meta));
  q.seq=++seq;q.op=Begin;q.n=0;assert(write(mem,q,false));
  mem[off+4]^=1;assert(!read(mem,rx,false));mem[off+4]^=1;

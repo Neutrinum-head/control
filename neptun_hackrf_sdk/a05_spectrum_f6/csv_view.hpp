@@ -6,24 +6,38 @@ namespace neptun_a05 {
 struct SavedTrace {
     neptun_config::Channel config{};
     neptun_module::Grid grid{};
-    uint32_t rate{0};
+    uint32_t rate{0},view_lo{0},view_hi{0};
     uint32_t key[plot_width]{};
     uint8_t level[plot_width]{};
     bool valid{false};
-    __attribute__((noipa)) void reset(){valid=false;rate=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
+    __attribute__((noipa)) void reset(){valid=false;rate=0;view_lo=view_hi=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
     __attribute__((noipa)) neptun_module::Frequency frequency(unsigned x)const{
         neptun_module::Tile t{};
         return grid.tile(key[x]>>11,t)?grid.bin(t,key[x]&2047u):0;
     }
+    bool set_view(uint32_t lo,uint32_t hi){if(hi<=lo||hi>neptun_config::max_khz)return false;view_lo=lo;view_hi=hi;return true;}
+    neptun_module::Frequency low()const{return view_hi?neptun_mk::khz_hz(view_lo)*neptun_module::units:grid.low();}
+    neptun_module::Frequency high()const{return view_hi?neptun_mk::khz_hz(view_hi)*neptun_module::units:grid.high();}
+    bool view_matches(const neptun_config::Channel& c)const{return low()==neptun_mk::khz_hz(c.start_khz)*neptun_module::units&&high()==neptun_mk::khz_hz(c.stop_khz)*neptun_module::units;}
+    bool same_rf(const neptun_config::Channel& c,uint32_t fs)const{return rate==fs&&config.lna==c.lna&&config.vga==c.vga&&config.amp==c.amp&&config.hann==c.hann&&config.fft_shift==c.fft_shift&&config.average==c.average;}
     __attribute__((noipa)) bool compatible(const neptun_config::Channel& c,uint32_t fs)const{
         const auto& a=config;
         return valid&&rate==fs&&a.start_khz==c.start_khz&&a.stop_khz==c.stop_khz&&a.lna==c.lna&&a.vga==c.vga&&
             a.amp==c.amp&&a.hann==c.hann&&a.fft_shift==c.fft_shift&&a.average==c.average;
     }
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
-        const unsigned x=marker_column(grid.low(),grid.high(),f);
+        const unsigned x=marker_column(low(),high(),f);
         if(x>=plot_width)return;
         if(level[x]==255||v>level[x]){level[x]=v;key[x]=tile*2048u+bin;}
+    }
+    // Shared projection of genuine stored bins. Validate before publishing any tile.
+    bool project_tile(unsigned index,const uint8_t* bins,unsigned n){
+        neptun_module::Tile t{};
+        if(!bins||n!=grid.fft()||!grid.tile(index,t))return false;
+        for(unsigned k=0;k<n;++k)if(bins[k]>80)return false;
+        auto f=grid.bin(t,t.first);const auto step=grid.step(),lo=low(),hi=high();
+        for(unsigned k=t.first;k<t.end&&f<hi;++k,f+=step)if(f>=lo)add(index,k,f,bins[k]);
+        return true;
     }
 };
 #ifndef NEPTUN_CSV_CLIENT
@@ -188,6 +202,6 @@ __attribute__((noipa)) inline bool read_saved_column(const void* source,unsigned
 }
 inline void saved_runs(const SavedTrace& saved,ColumnRun* runs,unsigned depth,unsigned h){
     raster_read(&saved,read_saved_column,runs,depth,h,saved.grid.step(),
-        saved.grid.high()-saved.grid.low()>=saved.grid.step()*plot_width);
+        saved.high()-saved.low()>=saved.grid.step()*plot_width);
 }
 }

@@ -7,8 +7,8 @@
 int main(){
  using neptun_a05::SetupCursor;
  using neptun_a05::setup_label;
- constexpr unsigned ids[]={4,5,6,10,16,20,21,22,23,11,25,26,27,28};
- constexpr char labels[][14]={"RF AMP","WINDOW","AVERAGE","FFT SIZE","AUTO PEAK","M1","M2","H1","H2","RF CAL","CSV FILE","VIEW SAVED","COMPARE","CLEAR COMPARE"};
+ constexpr unsigned ids[]={4,5,6,10,16,20,21,22,23,11};
+ constexpr char labels[][14]={"RF AMP","WINDOW","AVERAGE","FFT SIZE","AUTO PEAK","M1","M2","H1","H2","RF CAL"};
  static_assert(sizeof(ids)/sizeof(ids[0])==SetupCursor::count);
  static_assert(sizeof(labels)/sizeof(labels[0])==SetupCursor::count);
  for(unsigned i=0;i<64;++i){
@@ -68,7 +68,12 @@ int main(){
      }
  }
  CsvChoice empty{0,1,true};assert(empty.result()==csv_none);
+ assert(csv_with_off(9999,1,0)==csv_off&&csv_with_off(0,-1,9999)==csv_off);
+ assert(csv_with_off(csv_off,1,0)==0&&csv_with_off(csv_off,-1,9999)==9999);
+ assert(csv_with_off(100,1,500)==500&&csv_with_off(500,-1,100)==100);
+ assert(csv_with_off(100,1,100)==csv_off&&csv_with_off(csv_off,1,csv_none)==csv_off);
  CsvDeferred pending;
+ pending.select(csv_off,0);assert(pending.active()&&pending.due(2000,2000));pending.cancel();
  assert(!pending.due(5000,2000));
  pending.select(4,100);
  assert(!pending.due(2099,2000)&&pending.due(2100,2000));
@@ -79,5 +84,5 @@ int main(){
  assert(!pending.due(999,2000)&&pending.due(1000,2000));
  pending.select(0,1000);assert(pending.number==0&&!pending.due(2999,2000)&&pending.due(3000,2000));
  std::cout<<"F14 CSV DEFERRED SELECTION / RETRIGGER / CANCEL / TICK WRAP HOST PASS\n";
- std::cout<<"F6 DIRECT SET GRID HOST PASS: 14 fields / 44544 hit points; CSV navigation 40000 cases\n";
+ std::cout<<"F6 DIRECT SET GRID HOST PASS: 10 fields / 29696 hit points; CSV navigation 40000 cases\n";
 }
