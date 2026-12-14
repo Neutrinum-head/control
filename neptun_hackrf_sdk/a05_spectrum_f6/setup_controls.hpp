@@ -32,12 +32,13 @@ inline int64_t setup_value(const neptun_config::Channel& c,const neptun_cal::Ref
 }
 // Negative-only levels use an explicitly labelled positive magnitude keypad.
 // Validate a candidate atomically; the caller invalidates old RF captures.
+template<bool LocalCal=true>
 F10E_MATH_ATTR inline bool edit_setup_value(neptun_config::Channel& c,neptun_cal::Reference& r,Markers& m,unsigned id,int d,bool select,int64_t n){
-    if(id>=field_count||quick_field(id)||id==14)return false;
+    if(id>=field_count||quick_field(id)||id==14||(!LocalCal&&id>=11&&id<=13))return false;
     auto nc=c;auto nr=r;auto nm=m;
     if(n>=0){
         if(!setup_numeric(id))return false;
-        if(id==12){
+        if(LocalCal&&id==12){
             if(apply_number(nc,nr.khz,nm,id,n)!=NumberResult::Ok)return false;
         }else{
             if(n>2048000000LL)return false;
@@ -47,7 +48,7 @@ F10E_MATH_ATTR inline bool edit_setup_value(neptun_config::Channel& c,neptun_cal
             else if(id==10){if(v!=256&&v!=512&&v!=1024&&v!=2048)return false;
                 nc.fft_shift=v==256?0:v==512?1:v==1024?2:3;
                 if(nc.average>8)nc.average=8;
-            }else if(id==13){if(v<20||v>120)return false;nr.input_dbm=-int(v);}
+            }else if(LocalCal&&id==13){if(v<20||v>120)return false;nr.input_dbm=-int(v);}
             else {if(v>80)return false;nm.level=-int(v);}
         }
     }else{
@@ -57,9 +58,9 @@ F10E_MATH_ATTR inline bool edit_setup_value(neptun_config::Channel& c,neptun_cal
         if(d< -32)d=-32;
         const int sign=d>0?1:-1;
         for(unsigned i=0;i<unsigned(d>0?d:-d);++i){
-            if(id==11)nr.enabled=!nr.enabled;
-            else if(id==12)nr.khz=neptun_config::adjust(nr.khz,sign,nc.step_khz,0,neptun_config::max_khz);
-            else if(id==13){int v=nr.input_dbm+sign;if(v>=-120&&v<=-20)nr.input_dbm=v;}
+            if(LocalCal&&id==11)nr.enabled=!nr.enabled;
+            else if(LocalCal&&id==12)nr.khz=neptun_config::adjust(nr.khz,sign,nc.step_khz,0,neptun_config::max_khz);
+            else if(LocalCal&&id==13){int v=nr.input_dbm+sign;if(v>=-120&&v<=-20)nr.input_dbm=v;}
             else if(marker_bit(id))nm.mode^=uint8_t(marker_bit(id));
             else if(id==19){int v=nm.level+sign;if(v>=-80&&v<=0)nm.level=v;}
             else neptun_config::edit_draft(nc,id,sign);

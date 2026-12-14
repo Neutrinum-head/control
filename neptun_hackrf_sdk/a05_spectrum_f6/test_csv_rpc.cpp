@@ -21,6 +21,14 @@ int main(){
  uint8_t bins[2048]{};for(unsigned i=0;i<2048;++i)bins[i]=30;bins[1024]=70;
  std::string data;auto sink=[&](const char* p,unsigned n){data.append(p,n);return true;};
  assert(neptun_export::encode(sink,c,f,bins));
+ {std::string a,b;auto sa=[&](const char* p,unsigned n){a.append(p,n);return true;};
+  auto sb=[&](const char* p,unsigned n){b.append(p,n);return true;};
+  neptun_cal::Diagnostic diag;diag.seq=1;diag.rate=neptun_config::sample_rate(c);diag.model_ok=true;diag.peak_valid=true;diag.peak_hz=250000;diag.dbfs=-10;
+  assert(neptun_export::encode(sa,c,f,bins,&diag));
+  assert((neptun_export::encode<decltype(sb),false>(sb,c,f,bins,&diag)));
+  assert(a==b);diag.ref.enabled=true;
+  assert((!neptun_export::encode<decltype(sb),false>(sb,c,f,bins,&diag)));
+ }
  uint8_t mem[512]{},archive[512]{};Service service(archive,sizeof archive);uint32_t seq=0;Packet q{},r{},rx{};
  auto rpc=[&](Op op,const uint8_t* bytes=nullptr,unsigned n=0){
     q.seq=++seq;q.op=op;q.n=n;for(unsigned i=0;i<n;++i)q.data[i]=bytes[i];
@@ -39,7 +47,7 @@ int main(){
         assert(rpc(Feed,reinterpret_cast<const uint8_t*>(data.data()+i),n));
         packed.append(reinterpret_cast<const char*>(rx.data+1),rx.n-1u);
     }
-    assert(rpc(Finish)&&rpc(Meta));
+    assert(rpc(Finish)&&rx.n==5&&neptun_spectrum::get32(rx.data+1)==packed.size());assert(rpc(Meta));
     neptun_a05::SavedTrace actual;actual.reset();if(hi)assert(actual.set_view(lo,hi));assert(decode_meta(actual,rx));
     for(uint8_t page=0;page_size(page);++page){assert(rpc(Page,&page,1));assert(decode_page(actual,rx,page));}
     actual.valid=true;
@@ -113,6 +121,21 @@ int main(){
  assert(s.finish(sink));check_trace();check_trace(302000,305000);check_trace(599000,601000);
  uint8_t invalid_view[8]{};assert(!rpc(Begin,invalid_view,8));assert(!rpc(Meta));
  {neptun_a05::ArchiveBlock b{};b.digest=b.hash(3);assert(b.digest==b.hash(3)&&b.digest!=b.hash(4));b.bins[127]^=1;assert(b.digest!=b.hash(3));}
+ // Cross-tile geometry and partial edges over all supported FFT sizes.
+ for(unsigned n:{256u,512u,1024u,2048u})for(unsigned fs:{10000000u,20000000u})for(unsigned width:{10001u,20001u,37013u,100000u}){
+    neptun_a05::SavedTrace a,b;a.reset();b.reset();
+    assert(neptun_config::configure_grid(a.grid,123456,123456+width,fs,n,10000000,0));b.grid=a.grid;
+    neptun_a05::ArchiveRows ar;assert(ar.setup(a.grid));
+    std::string raw;unsigned i=0;
+    for(unsigned tile=0;tile<a.grid.count();++tile){neptun_module::Tile q;assert(a.grid.tile(tile,q));
+        for(unsigned k=q.first;k<q.end;++k){uint8_t value=uint8_t((i++*31u)%81u);raw.push_back(char(value));a.add(tile,k,a.grid.bin(q,k),value);}
+    }
+    assert(raw.size()==ar.total);
+    for(unsigned off=0;off<raw.size();){unsigned count=unsigned(raw.size()-off);if(count>127)count=127;
+        assert(ar.project(b,off,reinterpret_cast<const uint8_t*>(raw.data()+off),count));off+=count;}
+    for(unsigned x=0;x<neptun_a05::plot_width;++x){assert(a.level[x]==b.level[x]);if(a.level[x]!=255)assert(a.key[x]==b.key[x]);}
+ }
+ std::cout<<"F17.2 EXACT ARCHIVE GEOMETRY / UNCAL EXPORT EQUIVALENCE PASS\n";
  std::cout<<"F17 VALIDATED ROW STREAM / RAM / CACHE MISS / RX RELEASE / CHECKSUM PASS\n";
  std::cout<<"F16 ORIGINAL BIN VIEWPORT / NARROW / WIDE / EMPTY / CORRUPT TILE PASS\n";
  assert(rpc(Begin));assert(!rpc(Finish));assert(!rpc(Meta));

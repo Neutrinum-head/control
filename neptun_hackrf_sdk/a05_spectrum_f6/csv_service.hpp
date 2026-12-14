@@ -71,7 +71,7 @@ public:
             }else state_=0;
             break;
         case Finish:
-            if(state_==1&&!q.n&&decoder_.finish()&&rows_.setup(trace_.grid)&&written_==rows_.total){state_=2;r.data[0]=1;}else state_=0;
+            if(state_==1&&!q.n&&decoder_.finish()&&rows_.setup(trace_.grid)&&written_==rows_.total){state_=2;r.data[0]=1;r.n=5;neptun_spectrum::put32(r.data+1,written_);}else state_=0;
             break;
         case Meta:
             if(state_==2&&!q.n)encode_meta(trace_,r);

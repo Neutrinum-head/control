@@ -189,5 +189,15 @@ int main(){
  }
  std::cout<<"F16.1 BOUNDED VIEWPORT / SATURATION / 50000 CASES PASS\n";
  std::cout<<"F11C NATIVE FPGA LIVE POLICY AND WIDE RATE PASS\n";
+ {neptun_config::Channel p;Markers mm;neptun_cal::Reference rr;
+  p.start_khz=100000;p.stop_khz=101000;
+  for(unsigned id:{4u,5u,6u,10u,16u,20u,21u,22u,23u}){
+    auto a=p,b=p;auto x=mm,y=mm;auto r1=rr,r2=rr;
+    const bool old=edit_setup_value(a,r1,x,id,1,false,-1),now=edit_setup_value<false>(b,r2,y,id,1,false,-1);
+    assert(old==now&&neptun_config::same_settings(a,b)&&x.mode==y.mode&&neptun_cal::same(r1,r2));
+  }
+  assert(!edit_setup_value<false>(p,rr,mm,11,1,true,-1)&&!rr.enabled);
+ }
+ std::cout<<"F17.2 TARGET SET / LEGACY ORACLE EQUIVALENCE PASS\n";
  std::cout<<"F6_CONTROLS_RATE_CAL_HOST_PASS\\n";
 }

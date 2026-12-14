@@ -45,20 +45,23 @@ struct SavedTrace {
 // logical row stream. The first/last tiles may be cropped. Interior tiles
 // have the same number of bins because Grid validates an integral stride.
 struct ArchiveRows {
-    uint32_t first_count{},stride{},total{};
+    uint32_t first_count{},stride{},total{},first_bin{};
     neptun_module::Frequency first_frequency{};
     bool setup(const neptun_module::Grid& g){
-        neptun_module::Tile a{},b{},z{};
+        neptun_module::Tile a{},z{};
         if(!g.count()||!g.tile(0,a)||!g.tile(g.count()-1,z))return false;
-        first_count=a.end-a.first;stride=0;total=first_count;
-        first_frequency=g.bin(a,a.first);
+        first_bin=a.first;first_count=a.end-a.first;total=first_count;stride=0;
+        first_frequency=g.bin(a,first_bin);
         if(g.count()>1){
-            if(!first_count||!g.tile(1,b))return false;
-            stride=b.end-b.first;
-            if(!stride||z.end<=z.first)return false;
+            // Decoder permits only a 10 MHz usable width on wide CSV,
+            // and valid rates force either 10 or 20 MHz.
+            const auto fs=g.step()*g.fft();
+            if(fs!=10000000LL*neptun_module::units&&fs!=20000000LL*neptun_module::units)return false;
+            stride=g.fft()>>(fs==20000000LL*neptun_module::units);
+            const unsigned inner=(g.fft()-stride)/2;
+            if(!first_count||a.end!=inner+stride||z.first!=inner||z.end<=z.first)return false;
             total+=uint32_t(g.count()-2)*stride+z.end-z.first;
-            if(!total||g.bin(b,b.first)!=first_frequency+first_count*g.step()||
-               g.bin(z,z.end-1)!=first_frequency+(total-1u)*g.step())return false;
+            if(g.bin(z,z.end-1)!=first_frequency+(total-1u)*g.step())return false;
         }
         return true;
     }
@@ -67,20 +70,21 @@ struct ArchiveRows {
         while(a<b){const auto m=a+(b-a)/2;if(first_frequency+m*g.step()<f)a=m+1;else b=m;}
         return a;
     }
-    // Block can begin anywhere, including across an original tile boundary.
-    // Keep the existing max/tie policy and measured-frequency keys.
     bool project(SavedTrace& t,uint32_t offset,const uint8_t* data,unsigned n)const{
         if(!data||offset>total||n>total-offset)return false;
         for(unsigned i=0;i<n;++i)if(data[i]>80)return false;
         const auto step=t.grid.step(),lo=t.low(),hi=t.high();
         auto f=first_frequency+offset*step;
         while(n){
-            const unsigned index=offset<first_count?0u:1u+(offset-first_count)/stride;
-            const unsigned within=index?(offset-first_count)%stride:offset;
-            neptun_module::Tile tile{};
-            if(!t.grid.tile(index,tile)||within>=tile.end-tile.first)return false;
-            const unsigned available=tile.end-tile.first-within,run=n<available?n:available;
-            for(unsigned j=0;j<run;++j,f+=step)if(f>=lo&&f<hi)t.add(index,tile.first+within+j,f,data[j]);
+            unsigned index=0,bin=first_bin+offset,available=first_count-offset;
+            if(offset>=first_count){
+                if(!stride)return false;
+                const unsigned within=(offset-first_count)%stride;
+                index=1+(offset-first_count)/stride;
+                bin=(t.grid.fft()-stride)/2+within;available=stride-within;
+            }
+            const unsigned run=n<available?n:available;
+            for(unsigned j=0;j<run;++j,f+=step)if(f>=lo&&f<hi)t.add(index,bin+j,f,data[j]);
             offset+=run;data+=run;n-=run;
         }
         return true;
@@ -113,6 +117,14 @@ __attribute__((noipa)) inline bool csv_khz(char* p,uint32_t& v){
     if(!csv_int(p,x)||x<0||x>neptun_config::max_khz)return false;
     v=uint32_t(x);return true;
 }
+// The CSV range checks precede every narrowing. Keep the original signed
+// decimal reader, including its accepted leading zeros and negative zero.
+__attribute__((noipa)) inline bool csv_u32(const char* p,uint32_t& out){
+    int64_t v=0;if(!csv_int(p,v)||v<0||v>UINT32_MAX)return false;out=uint32_t(v);return true;
+}
+__attribute__((noipa)) inline bool csv_expected(const char* p,int64_t expected){
+    int64_t v=0;return csv_int(p,v)&&v==expected;
+}
 class CsvDecoder {
 public:
     explicit CsvDecoder(SavedTrace& t):trace_(t){restart();}
@@ -139,25 +151,15 @@ public:
 private:
     bool fail(){failed_=true;trace_.valid=false;return false;}
     __attribute__((noipa)) bool meta(char* name,char* value){
-        auto& c=trace_.config;unsigned id=0;
-        if(csv_equal(name,"start_hz"))id=1;
-        else if(csv_equal(name,"stop_hz"))id=2;
-        else if(csv_equal(name,"sample_rate_hz"))id=3;
-        else if(csv_equal(name,"fft_size"))id=4;
-        else if(csv_equal(name,"window_code"))id=5;
-        else if(csv_equal(name,"average_blocks"))id=6;
-        else if(csv_equal(name,"lna_db"))id=7;
-        else if(csv_equal(name,"vga_db"))id=8;
-        else if(csv_equal(name,"rf_amp"))id=9;
-        else if(csv_equal(name,"units"))id=10;
-        else if(csv_equal(name,"tiles"))id=11;
-        else if(csv_equal(name,"scale_depth_db"))id=12;
-        else return true; // Other documented diagnostics are not acquisition geometry.
+        auto& c=trace_.config;unsigned id=1;
+        static constexpr char names[]="start_hz\0stop_hz\0sample_rate_hz\0fft_size\0window_code\0average_blocks\0lna_db\0vga_db\0rf_amp\0units\0tiles\0scale_depth_db";
+        const char* p=names;
+        while(!csv_equal(name,p)){while(*p++){}if(++id>12)return true;}
         const unsigned mask=1u<<id;if(fields_&mask)return false;fields_|=mask;
         if(id==1||id==2)return csv_khz(value,id==1?c.start_khz:c.stop_khz);
         if(id==10)return csv_equal(value,"dBFS_UNCAL");
-        int64_t v=0;if(!csv_int(value,v)||v<0||v>20000000)return false;
-        if(id==3){const unsigned f=unsigned(v);if(f!=20000000&&f!=10000000&&f!=5000000&&f!=2500000&&f!=1250000)return false;trace_.rate=f;}
+        uint32_t v=0;if(!csv_u32(value,v)||v>20000000u)return false;
+        if(id==3){const unsigned f=v;if(f!=20000000&&f!=10000000&&f!=5000000&&f!=2500000&&f!=1250000)return false;trace_.rate=f;}
         else if(id==4){if(v!=256&&v!=512&&v!=1024&&v!=2048)return false;c.fft_shift=v==256?0:v==512?1:v==1024?2:3;}
         else if(id==5){if(v>2)return false;c.hann=uint8_t(v);}
         else if(id==6){if(v!=1&&v!=2&&v!=4&&v!=8)return false;c.average=uint8_t(v);}
@@ -182,25 +184,26 @@ private:
     __attribute__((noipa)) bool row(char** part,unsigned n){
         const bool wide=version_>=6;
         if(n!=(wide?9u:5u)||tile_id_>=trace_.grid.count())return false;
-        int64_t v[8];for(unsigned i=0;i<n-1;++i)if(!csv_int(part[i],v[i]))return false;
         const unsigned index=wide?1:0, freq=wide?3:1, power=wide?4:2;
-        if(v[index]!=bin_||v[power]<-80||v[power]>0)return false;
+        int64_t level_db=0,nominal=0;
+        if(!csv_expected(part[index],bin_)||!csv_int(part[power],level_db)||level_db< -80||level_db>0)return false;
         if(wide){
-            if(v[0]!=tile_id_||v[2]!=tile_.center_hz||v[5]<1||v[5]>UINT32_MAX||
-               v[6]<v[5]||v[6]>UINT32_MAX||v[6]-v[5]!=(version_==7?0:int64_t(trace_.grid.fft()/128-1))||
-               v[7]<0||v[7]>UINT32_MAX)return false;
+            uint32_t first=0,last=0,tick=0;
+            if(!csv_expected(part[0],tile_id_)||!csv_expected(part[2],tile_.center_hz)||
+               !csv_u32(part[5],first)||!first||!csv_u32(part[6],last)||last<first||
+               last-first!=(version_==7?0u:trace_.grid.fft()/128u-1u)||!csv_u32(part[7],tick))return false;
             if(bin_==tile_.first){
-                if(last_seq_&&(last_seq_==UINT32_MAX||v[5]!=int64_t(last_seq_)+1))return false;
-                first_seq_=uint32_t(v[5]);last_seq_=uint32_t(v[6]);tick_=uint32_t(v[7]);
-            }else if(v[5]!=first_seq_||v[6]!=last_seq_||v[7]!=tick_)return false;
+                if(last_seq_&&(last_seq_==UINT32_MAX||first!=last_seq_+1u))return false;
+                first_seq_=first;last_seq_=last;tick_=tick;
+            }else if(first!=first_seq_||last!=last_seq_||tick!=tick_)return false;
         }
         const auto f=trace_.grid.bin(tile_,bin_);
         const int64_t hz=f<0?-(((-f)+1024)>>11):(f+1024)>>11;
-        if(v[freq]<hz-1||v[freq]>hz+1)return false;
+        if(!csv_int(part[freq],nominal)||nominal<hz-1||nominal>hz+1)return false;
         const bool included=f>=trace_.grid.low()&&f<trace_.grid.high();
-        if(!wide&&v[3]!=int(included))return false;
+        if(!wide&&!csv_expected(part[3],int(included)))return false;
         if(wide&&!included)return false;
-        const uint8_t level=uint8_t(v[power]+80);
+        const uint8_t level=uint8_t(level_db+80);
         if(!csv_equal(part[n-1],level==0?"FLOOR":level==80?"CEILING":"NONE"))return false;
         if(included){
             if(emitted_){if(emitted_count_>=emitted_capacity_)return false;emitted_[emitted_count_++]=level;}

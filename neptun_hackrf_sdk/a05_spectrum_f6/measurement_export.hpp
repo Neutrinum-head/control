@@ -105,7 +105,7 @@ __attribute__((noipa)) bool acquisition(Sink& sink,const neptun_config::Channel&
         neptun_config::enbw_millihz(c),c.hann,c.average,c.lna,c.vga,c.amp};
     return metadata(sink,keys_measurement_0,values,8);
 }
-template<class Sink>
+template<class Sink,bool LocalCal=true>
 __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr,unsigned start=0,unsigned limit=UINT32_MAX){
     if(!neptun_config::valid(c)||!f.seq)return false;
     if(!bins)return false;
@@ -138,6 +138,7 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
            !literal(sink,"tune_api_status,UNAVAILABLE\r\nphysical_lo,UNVERIFIED\r\nconverter,OFF\r\nrx_correction_hz,0\r\n")||
            !kv(sink,"ref_enabled",diag->ref.enabled)||!kv(sink,"peak_valid",diag->peak_valid))return false;
         if(diag->peak_valid&&(!kv(sink,"peak_hz",diag->peak_hz)||!kv(sink,"peak_dbfs",diag->dbfs)))return false;
+        if constexpr(LocalCal){
         if(diag->ref.enabled){
 #if defined(NEPTUN_F10E_PACKED_METADATA)
             const uint32_t values[]={diag->ref.khz,uint32_t(int32_t(diag->ref.input_dbm)),neptun_cal::near_reference(c,*diag)};
@@ -164,6 +165,7 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
         if(cal&&cal->estimate10(c,*diag,dbm10)){
             if(!kv(sink,"peak_estimate_dbm_x10",dbm10)||!literal(sink,"cal_status,LOCAL_TWO_POINT_ESTIMATE\r\n"))return false;
         }else if(!literal(sink,"cal_status,UNCALIBRATED\r\n"))return false;
+        }else if(diag->ref.enabled||cal||!literal(sink,"cal_status,UNCALIBRATED\r\n"))return false;
     }
     if(!literal(sink,"bin,nominal_hz,dbfs,in_requested,limit\r\n"))return false;
     }
