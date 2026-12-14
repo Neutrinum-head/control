@@ -12,6 +12,8 @@
 #include "file.hpp"
 #include "portapack.hpp"
 #include "radio.hpp"
+#include "audio.hpp"
+#include "lpc43xx_cpp.hpp"
 #include "portapack_persistent_memory.hpp"
 #include <stdint.h>
 #include <stddef.h>
@@ -30,6 +32,7 @@ namespace ui::external_app::neptun_ui_lab {
 #include "f12_target_bridge.hpp"
 #include "f12_native_rx_owner.hpp"
 #include "f12_display_view.hpp"
+#include "f12_stream_wire.hpp"
 #include "f12_native_address.generated.hpp"
 static_assert(F12_FIXED_ADDRESS%8u==0u&&F12_FIXED_ADDRESS>=0x10000000u&&
               F12_FIXED_ADDRESS<=0x10020000u-sizeof(neptun::f12::native::Mailbox),"F12 address range");
@@ -401,6 +404,11 @@ public:
     void focus() override {start_button.focus();}
 private:
     bool fpga_rate_=false;
+    // Explicit, temporary laboratory stream; never silently persist the mode.
+    bool stream_requested_=false,stream_active_=false,audio_lease_=false;
+    ::audio::Rate prior_audio_rate_=::audio::Rate::Hz_48000;
+    neptun::f12::stream_wire::Report stream_report_{};
+    uint32_t stream_data_at_=0;
     uint32_t live_fs()const{return fpga_rate_?4000000u:20000000u;}
     LabState state_{LabState::Cold};
     bool owned_=false,live_running_=false,live_quiet_=false,rx_enabled_=false;
@@ -474,6 +482,11 @@ private:
     }
     bool channel_empty() const {return neptun_spectrum::empty(shared_memory.bb_data.data);}
     const char* live_block_reason() const;
+    bool acquire_stream_audio();
+    bool release_stream_audio();
+    bool stop_stream();
+    void sample_stream();
+    volatile neptun::f12::native::Mailbox& stream_slot()const{return *reinterpret_cast<volatile neptun::f12::native::Mailbox*>(uintptr_t(*static_cast<const volatile uint32_t*>(&f12_native_slot_address)));}
     void start();
     void stop();
     void sample();
@@ -520,6 +533,7 @@ private:
     }
     void clear_rf(bool clear_graph=true){
         f12_display_.invalidate();if(!capture_pending_)f12_owner_.invalidate();
+        stream_report_.sequence=0;stream_report_.feature.scope.count=0;
         rf_valid_=false;rf_hold_=0;avg_display_=0;act_display_=0;
         avg_peak_.reset();act_peak_.reset();act_flash_.reset();
         level.set("DC / NO DATA");
@@ -669,6 +683,7 @@ void M4LabView::render_perf(){
     perf_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::render_rail(){
+    if(stream_requested_){char line[]="PCM GAPS 0000000000";uint32_t n=stream_report_.underruns;for(int k=18;k>=9;--k){line[k]=char('0'+n%10u);n/=10u;}rail_line.set(std::string_view{line,sizeof(line)-1});return;}
     if(!rail_total_){rail_line.set("RAIL -- / NO DATA");return;}
     char line[]="RAIL 00000/00000 000.00%";
     unsigned r=rail_pairs_,t=rail_total_,pct=neptun_mod::rail_percent100(r,t);
@@ -744,13 +759,13 @@ void M4LabView::setup_refresh(){
     char l[]="LNA 00";char v[]="VGA 00";
     l[4]=g[4];l[5]=g[5];v[4]=g[13];v[5]=g[14];
     lna_field.set_text(l);vga_field.set_text(v);
-    rate_field.set_text(fpga_rate_?"4M FPGA":"20M");
+    rate_field.set_text(stream_requested_?"4M CONT":fpga_rate_?"4M FPGA":"20M");
 
 }
 void M4LabView::apply_encoder(){
     if(live_running_||state_==LabState::Error){mode_delta_=lna_delta_=vga_delta_=rate_delta_=0;return;}
     if(!mode_delta_&&!lna_delta_&&!vga_delta_&&!rate_delta_)return;
-    if(rate_delta_%2)fpga_rate_=!fpga_rate_;
+    if(rate_delta_){const int v=(int(stream_requested_?2:fpga_rate_?1:0)+rate_delta_)%3;const unsigned rate=unsigned(v<0?v+3:v);fpga_rate_=rate!=0;stream_requested_=rate==2;}
     const int m=(int(mode_)+mode_delta_)%5;mode_=unsigned(m<0?m+5:m);
     const int l=int(lna_)+8*lna_delta_,v=int(vga_)+2*vga_delta_;
     lna_=uint8_t(l<0?0:l>40?40:l);vga_=uint8_t(v<0?0:v>62?62:v);
@@ -774,6 +789,7 @@ void M4LabView::tune(){
 void M4LabView::start(){
     if(live_running_||state_==LabState::Error)return;
     apply_encoder();
+    if(stream_requested_&&mode_<2){status.set("CONT: FIXED LAB INPUT");service_ui(true);return;}
     if(const auto* why=live_block_reason()){status.set(why);service_ui(true);return;}
     auto& rx=portapack::receiver_model;
     saved_rate_=rx.sampling_rate();saved_bandwidth_=rx.baseband_bandwidth();
@@ -787,14 +803,15 @@ void M4LabView::start(){
         owned_=true;live_quiet_=true;
         if(!f12_owner_.open(f12_proof())){live_fault();return;}
     }
+    if(stream_requested_&&!acquire_stream_audio()){rx.set_target_frequency(saved_center_);status.set("AUDIO LEASE BLOCKED");service_ui(true);return;}
     rx.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
     rx.set_sampling_rate(live_fs());rx.set_baseband_bandwidth(12000000u);
     rx.set_rf_amp(false);rx.set_lna(lna_);rx.set_vga(vga_);rx.set_hidden_offset(0);
-    if(!f12_owner_.resume(f12_proof())){live_fault();return;}
+    if(!stream_requested_&&!f12_owner_.resume(f12_proof())){live_fault();return;}
     rx.enable();rx_enabled_=true;live_running_=true;state_=LabState::Live;
     has_hit_=false;peak_=99;observed_=0;captures_=0;valid_blocks_=invalid_blocks_=gap_blocks_=0;rail_pairs_=rail_total_=0;plot_hold_=false;render_counts();render_quality();graphics_refresh();
     clear_rf();identification.present(Identification::Missing);
-    status.set("RX / CHANNEL ENERGY");
+    status.set(stream_requested_?"LAB ENERGY / PCM":"RX / CHANNEL ENERGY");
     tx_perf_={};rx_perf_={};dsp_perf_={};retune_perf_={};settle_perf_={};sweep_perf_={};frame_perf_={};frame_seen_=false;
     tune();sweep_at_=last_;sync_run_button();stop_button.focus();service_ui(true);
 }
@@ -809,6 +826,12 @@ void M4LabView::disable_live_radio(){
     rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);
 }
 void M4LabView::live_fault(){
+    // Mute without stopping the clock while native TX retirement is unknown.
+    if(audio_lease_)::audio::output::mute();
+    if(stream_active_&&owned_&&shared_memory.baseband_ready&&
+       !shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0])stop_stream();
+    if(!stream_active_&&audio_lease_&&live_quiet_)release_stream_audio();
+    if(stream_active_||audio_lease_){chDbgPanic("NEPTUN STREAM OWNERSHIP");return;}
     // Do not change the source clocks under an unretired DMA operation.
     if(capture_pending_&&owned_&&shared_memory.baseband_ready&&
        !shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0])drain_capture();
@@ -820,6 +843,8 @@ void M4LabView::live_fault(){
 }
 void M4LabView::stop(){
     if(state_==LabState::Error)return;
+    if(stream_active_&&!stop_stream()){live_fault();return;}
+    if(audio_lease_&&!release_stream_audio()){live_fault();return;}
     if(capture_pending_&&!drain_capture()){live_fault();return;}
     if(owned_&&!f12_owner_.pause(f12_proof())){live_fault();return;}
     disable_live_radio();state_=LabState::Stopped;
@@ -876,6 +901,76 @@ bool M4LabView::drain_capture(){
     neptun_mod::View mv;
     return collect_capture(result,m,mv);
 }
+// Reuse the SDK codec controls. Check actual prior stopped/muted clock and
+// both I2S DMA channels, rather than assuming the previous audio rate.
+static constexpr uint32_t audio_div_mask=1u|(255u<<2)|(1u<<11)|(31u<<24);
+static constexpr uint32_t audio_div_word(unsigned divisor){return ((divisor-1u)<<2)|(1u<<11)|(8u<<24);}
+static bool audio_dma_quiet(){return !(LPC_GPDMA->CH[2].CONFIG&0x20001u)&&!(LPC_GPDMA->CH[3].CONFIG&0x20001u);}
+bool M4LabView::acquire_stream_audio(){
+    if(audio_lease_||!owned_||!live_quiet_||!audio_dma_quiet()||
+       (LPC_I2S0->DAO&0x801fu)!=0x8009u||!(LPC_I2S0->DAI&8u)||
+       (LPC_I2S0->STATE&(15u<<16))||
+       LPC_CGU->BASE_AUDIO_CLK.CLK_SEL!=15u||LPC_CGU->BASE_AUDIO_CLK.PD||
+       !(LPC_I2S0->DMA2&2u))return false;
+    const uint32_t prior=LPC_CGU->IDIVD_CTRL.word&audio_div_mask;
+    if(prior==audio_div_word(1))prior_audio_rate_=::audio::Rate::Hz_48000;
+    else if(prior==audio_div_word(2))prior_audio_rate_=::audio::Rate::Hz_24000;
+    else if(prior==audio_div_word(4))prior_audio_rate_=::audio::Rate::Hz_12000;
+    else return false;
+    ::audio::set_rate(::audio::Rate::Hz_24000);
+    if((LPC_CGU->IDIVD_CTRL.word&audio_div_mask)!=audio_div_word(2)){::audio::set_rate(prior_audio_rate_);return false;}
+    audio_lease_=true;::audio::output::start();return true;
+}
+bool M4LabView::release_stream_audio(){
+    if(!audio_lease_)return true;
+    if(stream_active_||!live_quiet_||!audio_dma_quiet())return false;
+    ::audio::output::stop();::audio::set_rate(prior_audio_rate_);
+    if(!(LPC_I2S0->DAO&8u)||(LPC_CGU->IDIVD_CTRL.word&audio_div_mask)!=audio_div_word(unsigned(prior_audio_rate_)))return false;
+    audio_lease_=false;return true;
+}
+bool M4LabView::stop_stream(){
+    if(!stream_active_)return true;
+    if(!owned_||!audio_lease_||shared_memory.baseband_message||shared_memory.m4_panic_msg[0])return false;
+    ::audio::output::mute();
+    baseband::spectrum_streaming_stop();
+    const bool record=neptun::f12::stream_wire::read(stream_slot(),live_request_,stream_report_);
+    const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
+    live_quiet_=record&&stream_report_.state==neptun::f12::stream_wire::State::Stopped&&
+        result==neptun_rx_result::Status::Complete&&shared_memory.baseband_ready&&
+        !shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0]&&audio_dma_quiet();
+    if(!live_quiet_)return false;
+    stream_active_=false;return true;
+}
+void M4LabView::sample_stream(){
+    if(!owned_||!audio_lease_||mode_<2||!fpga_rate_||live_block_reason()||
+       portapack::receiver_model.target_frequency()!=center()||
+       portapack::receiver_model.sampling_rate()!=4000000u){live_fault();return;}
+    if(!stream_active_){
+        if(!live_quiet_||live_request_==UINT32_MAX){live_fault();return;}
+        ++live_request_;
+        const neptun_config_wire::Request r{0,1,1,1};
+        if(!neptun_config_wire::publish(shared_memory.bb_data.data,live_request_,r)){live_fault();return;}
+        stream_active_=true;live_quiet_=false;
+    }
+    const auto before=chTimeNow();const auto previous=stream_report_.sequence;
+    // While running this message requests one private aggregate snapshot.
+    // It does not start another DMA or gate the continuous M4 service.
+    baseband::spectrum_streaming_start();
+    if(!shared_memory.baseband_ready||shared_memory.baseband_message||shared_memory.m4_panic_msg[0]||
+       !neptun::f12::stream_wire::read(stream_slot(),live_request_,stream_report_)||
+       stream_report_.state!=neptun::f12::stream_wire::State::Running){live_fault();return;}
+    tx_perf_.observe(before,chTimeNow());
+    captures_=stream_report_.blocks;observed_=stream_report_.audio_blocks;
+    valid_blocks_=stream_report_.blocks;invalid_blocks_=stream_report_.clips;gap_blocks_=stream_report_.gaps;
+    stream_data_at_=before-stream_report_.age;
+    if(stream_report_.sequence&&stream_report_.age<MS2ST(250)&&
+       neptun::f12::rx_owner::fresh(stream_data_at_,chTimeNow(),MS2ST(250))){
+        if(stream_report_.sequence!=previous||!rf_valid_)render_rf(stream_report_.feature.components.dc_q8,stream_report_.feature.components.ac_q8,stream_report_.peak);
+        status.set(stream_report_.gaps||stream_report_.underruns?"LAB STREAM / GAPS":"LAB ENERGY / PCM");
+        identification.present(Identification::Unknown);
+    }else{clear_rf(false);status.set("LAB STREAM / NO DATA");identification.present(Identification::Missing);}
+    render_counts();service_ui();
+}
 void M4LabView::sample(){
     const auto frame_now=chTimeNow();
     if(!capture_pending_)apply_graphics();
@@ -887,6 +982,7 @@ void M4LabView::sample(){
         if(settled-last_<MS2ST(20)){service_ui();return;}
         settle_perf_.observe(last_,settled);settling_=false;
     }
+    if(stream_requested_){sample_stream();return;}
     if(!owned_||(!capture_pending_&&!live_quiet_)||live_block_reason()){live_fault();return;}
     const auto& rx=portapack::receiver_model;
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs()){live_fault();return;}
@@ -971,7 +1067,8 @@ void M4LabView::service_ui(bool force){
     }
     // Freshness is a UI policy, not proof of sample continuity. A finite
     // snapshot may show its min/max trace; its timing remains unavailable.
-    const auto* f=f12_owner_.readable(live_request_,now,MS2ST(250))?f12_display_.read(live_request_):nullptr;
+    const auto* f=stream_active_?(stream_report_.sequence&&neptun::f12::rx_owner::fresh(stream_data_at_,now,MS2ST(250))?&stream_report_.feature:nullptr):
+        (f12_owner_.readable(live_request_,now,MS2ST(250))?f12_display_.read(live_request_):nullptr);
     // All live measurements expire with the same private snapshot, including on SET pages.
     if(rf_valid_&&!f){clear_rf(false);force=true;}
     if(!settings_page_){
@@ -1000,12 +1097,15 @@ void M4LabView::service_ui(bool force){
 }
 void M4LabView::render_counts(){
     char line[]="RX 000000 / SYNC 000000";
+    if(stream_requested_){line[12]='P';line[13]='C';line[14]='M';line[15]=' ';}
     unsigned n=captures_,h=observed_;
     for(int k=8;k>=3;--k){line[k]=char('0'+n%10u);n/=10u;}
     for(int k=22;k>=17;--k){line[k]=char('0'+h%10u);h/=10u;}
     frame_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::shutdown_owned(){
+    if(stream_active_&&!stop_stream()){chDbgPanic("NEPTUN STREAM EXIT");return;}
+    if(audio_lease_&&!release_stream_audio()){chDbgPanic("NEPTUN AUDIO EXIT");return;}
     if(capture_pending_&&!drain_capture()){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
     if(owned_&&!live_quiet_){chDbgPanic("NEPTUN RX OWNERSHIP");return;}
     disable_live_radio();

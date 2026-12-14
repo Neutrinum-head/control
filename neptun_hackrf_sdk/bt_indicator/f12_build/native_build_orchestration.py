@@ -20,7 +20,8 @@ EXPECTED_HEADERS=frozenset((
     'f12_capture_observer.hpp','f12_ipc_payload.hpp','f12_native_mailbox.hpp',
     'f12_native_codec.hpp','f12_target_bridge.hpp',
     'f12_rx_owner_gate.hpp','f12_native_rx_owner.hpp',
-    'f12_display_timing.hpp','f12_display_view.hpp'))
+    'f12_display_timing.hpp','f12_display_view.hpp','f12_stream_wire.hpp'))
+M4_ONLY_HEADERS=frozenset(('f12_stream_core.hpp','f12_stream_native.hpp','f12_audio_session.hpp','f12_pcm_blocks.hpp'))
 
 def output(p,v):
     p.write_text(json.dumps(v,indent=2,sort_keys=True)+'\n')
@@ -53,8 +54,10 @@ def inventory(root):
         if role=='M4': require(M4_TARGET+'.dir' in str(obj),'wrong M4 target object')
         headers=sorted(source.parent.glob('f12_*.hpp'))+sorted(source.parent.glob('f12_*.h'))
         names=[p for p in headers if p.name!=HEADER]
-        require({p.name for p in names}==EXPECTED_HEADERS,'wrong target-local F12 header inventory '+role)
+        expected=EXPECTED_HEADERS|(M4_ONLY_HEADERS if role=='M4' else frozenset())
+        require({p.name for p in names}==expected,'wrong target-local F12 header inventory '+role)
         sources={p.name:sha(p) for p in names+[source]}
+        if role=='M4': sources['f12_host/f12_audio_causal.hpp']=sha(source.parent/'f12_host/f12_audio_causal.hpp')
         for name in ('bt_wire.hpp','mod_view.hpp')+ (('capture_bt.hpp','ble_sync.hpp','iq_energy.hpp','rx_m4_adapter.hpp','rx_bt_adapter.hpp') if role=='M4' else ()):
             sources[name]=sha(source.parent/name)
         out[role]={'args':args,'cwd':str(cwd),'src':str(source),'sources':sources,'object':str(obj)}

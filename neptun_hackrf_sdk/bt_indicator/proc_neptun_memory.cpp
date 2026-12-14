@@ -16,6 +16,7 @@
 #include "capture_bt.hpp"
 #include "bt_wire.hpp"
 #include "f12_target_bridge.hpp"
+#include "f12_stream_native.hpp"
 extern "C" {
 neptun::f12::native::Mailbox f12_native_slot{};
 }
@@ -39,6 +40,7 @@ neptun::bt::BleSync bt_workspace{};
 neptun_mod::Accumulator mod_workspace{};
 neptun_mod::View mod_result{};
 neptun::f12::target::CaptureSide f12_capture{f12_native_slot};
+neptun::f12::stream::Runtime stream_runtime{};
 
 }
 extern "C" void __real_update_performance_counters();
@@ -145,11 +147,24 @@ public:
         if(msg->id==Message::ID::SpectrumStreamingConfig){
             const auto* request=static_cast<const SpectrumStreamingConfigMessage*>(msg);
             if(request->mode==SpectrumStreamingConfigMessage::Mode::Stopped){
+                if(stream_runtime.session()){
+                    const auto id=physical_lifecycle.session();
+                    const bool ok=stream_runtime.stop()&&physical_lifecycle.stop(id)&&physical_lifecycle.confirm(id,{true,true,true,true})&&physical_lifecycle.release_allowed();
+                    if(!ok)physical_lifecycle.fault(id);
+                    const bool published=stream_runtime.publish(f12_native_slot);
+                    neptun_rx_result::publish(shared_memory.bb_data.data,id,ok&&published?neptun_rx_result::Status::Complete:neptun_rx_result::Status::Fault);
+                    return;
+                }
                 complete_request();
                 return;
             }
             if(request->mode==SpectrumStreamingConfigMessage::Mode::Running &&
                wire_owned && shared_memory.request_m4_performance_counter==0){
+                if(stream_runtime.session()){
+                    stream_runtime.service();
+                    if(!stream_runtime.publish(f12_native_slot))physical_lifecycle.fault(physical_lifecycle.session());
+                    return;
+                }
                 if(pending_id_){
                     complete_request();
                     neptun_rx_result::publish(shared_memory.bb_data.data,physical_lifecycle.session(),neptun_rx_result::Status::Fault);
@@ -167,6 +182,16 @@ public:
                 if(!neptun_config_wire::read(shared_memory.bb_data.data,id,r)){
                     physical_lifecycle.fault(id);
                     neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
+                    return;
+                }
+                // Reserved, explicit local laboratory stream command. It
+                // never reaches the legacy finite request path.
+                if(!r.window&&r.shift==1&&r.blocks==1&&r.page==1){
+                    const bool ok=previous_quiet&&f12_capture.close(previous_quiet)&&
+                        stream_runtime.start(id)&&physical_lifecycle.ready(id);
+                    if(!ok){f12_capture.fault();physical_lifecycle.fault(id);}
+                    if(!stream_runtime.publish(f12_native_slot)||!ok)
+                        neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }
                 unsigned scale_mode=0;
@@ -197,7 +222,7 @@ public:
             return;
         }
         if(physical_attempted){
-            if(msg->id==Message::ID::UpdateSpectrum)complete_request();
+            if(msg->id==Message::ID::UpdateSpectrum){if(stream_runtime.session())stream_runtime.service();else complete_request();}
             return;
         }
         if(msg->id!=Message::ID::UpdateSpectrum||!active||shared_memory.request_m4_performance_counter!=1)return;
@@ -218,6 +243,7 @@ int main(){
     {
         EventDispatcher dispatcher{std::make_unique<NeptunSpectrumProcessor>()};
         dispatcher.run();
+        if(stream_runtime.session()){stream_runtime.stop();physical_lifecycle.fault(physical_lifecycle.session());}
         // Unexpected dispatcher exit cannot abandon an armed finite DMA.
         // Retire without publishing; no normal ready/lease clear on this fault.
         if(neptun_rx::capture_pending()){

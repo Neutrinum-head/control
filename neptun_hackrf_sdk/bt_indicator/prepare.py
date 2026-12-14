@@ -18,7 +18,10 @@ for name in ("f12_time_scope.hpp","f12_feature_transaction.hpp","f12_finite_capt
              "f12_capture_observer.hpp","f12_ipc_payload.hpp","f12_native_mailbox.hpp",
              "f12_native_codec.hpp","f12_target_bridge.hpp",
              "f12_rx_owner_gate.hpp","f12_native_rx_owner.hpp",
-             "f12_display_timing.hpp","f12_display_view.hpp"):
+             "f12_display_timing.hpp","f12_display_view.hpp","f12_stream_wire.hpp"):
     shutil.copyfile(sdk/name,m0/name)
+    shutil.copyfile(sdk/name,m4/name)
+for name in ("f12_stream_core.hpp","f12_stream_native.hpp","f12_audio_session.hpp","f12_pcm_blocks.hpp","f12_host/f12_audio_causal.hpp"):
+    (m4/name).parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(sdk/name,m4/name)
 print("F12 TARGET SOURCE PREPARED; ADDRESS GENERATION REQUIRED")
