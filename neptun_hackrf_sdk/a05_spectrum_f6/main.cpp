@@ -1445,7 +1445,7 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
         }
         if(reading){
             if(ok)ok=cache_rows(nullptr,0,true);
-            if(archive_write_){const bool closed=sync_close(&buffers_.record_file);archive_write_=false;ok=ok&&closed;}
+            if(archive_write_){const bool closed=sync_close(buffers_.record_file);archive_write_=false;ok=ok&&closed;}
             if(ok){neptun_a05::ArchiveRows rows;ok=rows.setup(incoming.grid)&&rows.total==archive_rows_;}
             archive_ready_=ok;
         }
