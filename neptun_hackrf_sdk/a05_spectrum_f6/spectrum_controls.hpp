@@ -172,9 +172,34 @@ F10E_MATH_ATTR inline bool span_step(neptun_config::Channel& c,int sign){
     if(!neptun_config::valid_request(next))return false;
     c=next;return true;
 }
-F10E_MATH_ATTR inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int delta){
+// Bounded encoder geometry. Width is preserved while panning; zoom shifts
+// the center only as needed to fit the original capture or RF domain.
+inline int32_t bound_view(int32_t v,int32_t lo,int32_t hi){return v<lo?lo:v>hi?hi:v;}
+F10E_MATH_ATTR inline bool adjust_view(neptun_config::Channel& c,unsigned id,int delta,uint32_t low,uint32_t high,uint32_t minimum){
+    if(high<=low||high>neptun_config::max_khz||!minimum)return false;
+    const int32_t lo=int32_t(low),hi=int32_t(high),available=hi-lo;
+    const int32_t smallest=minimum>uint32_t(available)?available:int32_t(minimum);
+    const int32_t width=bound_view(int32_t(c.stop_khz-c.start_khz),smallest,available);
+    int32_t a=bound_view(int32_t(c.start_khz),lo,hi-width),b=a+width;
+    const int32_t change=delta*int32_t(c.step_khz);
+    if(id==0)a=bound_view(a+change,lo,b-smallest);
+    else if(id==1)b=bound_view(b+change,a+smallest,hi);
+    else if(id==8){a=bound_view(a+change,lo,hi-width);b=a+width;}
+    else if(id==15){
+        const int32_t w=bound_view(width+change,smallest,available),twice=a+b;
+        a=bound_view((twice-w+(twice&1))/2,lo,hi-w);b=a+w;
+    }else return false;
+    if(c.start_khz==uint32_t(a)&&c.stop_khz==uint32_t(b))return false;
+    c.start_khz=uint32_t(a);c.stop_khz=uint32_t(b);return true;
+}
+F10E_MATH_ATTR inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int delta,
+    uint32_t lo=0,uint32_t hi=neptun_config::max_khz,uint32_t minimum=neptun_config::min_span){
     if(id>=field_count||!quick_field(id)||!neptun_config::valid_request(c)||!delta)return false;
     if(delta>32)delta=32;else if(delta< -32)delta=-32;
+    if(id==0||id==1||id==8||id==15){
+        if(!adjust_view(c,id,delta,lo,hi,minimum))return false;
+        keep_markers_visible(c,m);return true;
+    }
     const int sign=delta>0?1:-1;
     auto next=c;auto mark=m;
     for(unsigned n=0;n<unsigned(delta>0?delta:-delta);++n){
@@ -182,7 +207,6 @@ F10E_MATH_ATTR inline bool adjust_quick(neptun_config::Channel& c,Markers& m,uns
             auto& level=id==19?mark.level:mark.level2;
             const int v=int(level)+sign;
             if(v<=0&&v>=-int(next.depth))level=int8_t(v);
-        }else if(id==15){if(!span_step(next,sign))break;
         }else if(id==17||id==18){
             // A coarse step crossing a plot edge lands on the last legal Hz.
             // Range changes still re-home out-of-band markers independently.

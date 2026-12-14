@@ -157,6 +157,37 @@ int main(){
  {neptun_config::Channel p;p.start_khz=1000;p.stop_khz=1000;assert(!neptun_config::valid_live_request(p));
   p.stop_khz=999;assert(!neptun_config::valid_live_request(p));p.stop_khz=7100001;assert(!neptun_config::valid_live_request(p));
   p.stop_khz=1312;p.average=3;assert(!neptun_config::valid_live_request(p));}
+ // F16.1: expand toward an edge without rejecting a valid viewport.
+ {neptun_config::Channel p;p.start_khz=180;p.stop_khz=200;p.step_khz=10;Markers mm;
+  assert(adjust_quick(p,mm,15,1,100,200,1)&&p.start_khz==170&&p.stop_khz==200);
+  assert(adjust_quick(p,mm,15,32,100,200,1)&&p.start_khz==100&&p.stop_khz==200);
+  assert(!adjust_quick(p,mm,15,1,100,200,1));
+  assert(adjust_quick(p,mm,15,-32,100,200,1)&&p.stop_khz-p.start_khz==1);
+  assert(!adjust_quick(p,mm,15,-1,100,200,1));
+  assert(adjust_quick(p,mm,8,32,100,200,1)&&p.start_khz==199&&p.stop_khz==200);
+  assert(adjust_quick(p,mm,8,-32,100,200,1)&&p.start_khz==100&&p.stop_khz==101);
+  assert(adjust_quick(p,mm,1,32,100,200,1)&&p.stop_khz==200);
+  assert(adjust_quick(p,mm,0,32,100,200,10)&&p.start_khz==190&&p.stop_khz==200);
+  assert(!adjust_quick(p,mm,0,1,100,200,10));
+  assert(adjust_quick(p,mm,15,1,100,200,10)&&p.start_khz==180&&p.stop_khz==200);
+ }
+ // Deterministic boundary stress, checking invariants and saturated no-op.
+ for(unsigned i=0;i<50000;++i){
+    const uint32_t lo=random()%7099000u,hi=lo+1u+random()%(7100000u-lo);
+    const uint32_t minimum=1u+random()%10u;
+    neptun_config::Channel p;p.start_khz=lo;p.stop_khz=hi;
+    p.step_khz=(i%3==0?1u:i%3==1?1000u:1000000u);
+    const unsigned id=i%4==0?0u:i%4==1?1u:i%4==2?8u:15u;
+    const int d=int(random()%64u)-32;Markers mm;
+    if(d){
+        const auto old=p;const bool changed=adjust_quick(p,mm,id,d,lo,hi,minimum);
+        assert(p.start_khz>=lo&&p.stop_khz<=hi&&p.stop_khz>p.start_khz);
+        assert(p.stop_khz-p.start_khz>=(hi-lo<minimum?hi-lo:minimum));
+        assert(changed==(p.start_khz!=old.start_khz||p.stop_khz!=old.stop_khz));
+        if(id==8)assert(p.stop_khz-p.start_khz==old.stop_khz-old.start_khz);
+    }
+ }
+ std::cout<<"F16.1 BOUNDED VIEWPORT / SATURATION / 50000 CASES PASS\n";
  std::cout<<"F11C NATIVE FPGA LIVE POLICY AND WIDE RATE PASS\n";
  std::cout<<"F6_CONTROLS_RATE_CAL_HOST_PASS\\n";
 }

@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "F16.1 stable viewport, focus and clamped acquisition bounds",
+  "baseline": "121e9a6294f423e5512791db9485e110d488b7e0",
+  "sdk_toolchain": "CI78 n_261211 PRALINE GCC9.2.1 unchanged",
+  "api_evidence": "Existing Widget set_dirty, focus, parent dirty, plot raster cache, finite RX retirement, Channel and Markers controls; no new SDK dependency.",
+  "memory_lifecycle": "One reference dirty flag; no added spectrum buffers. Reference layer refreshed in existing graph draw; full background erased only for layout changes. Internal reads/retunes preserve focus and queued encoder input. Geometry uses bounded signed 32-bit kHz arithmetic. Same-geometry LIVE restart after reference read reuses the displayed trace and begins a new generation; no preserved samples across changed geometry. Returning to the already validated reference viewport reattaches the cached projection. No other read/restart calls retain the trace.",
+  "placement_review": "CI78 M0 41652 M4 20372 PPMA 62028 reserve3508; virtual M0 margin1356. Keep 43008 virtual cap, 65536 combined, 2048 mandatory reserve; no change to RX safety, ABI or file formats.",
+  "test_plan": "Retain historical source and HOST oracles; boundary saturation tests, 50000 geometry cases, reference dirty graph and both renderer variants, four negative source fixtures. Hardware audit encoder flicker, archive-only and live overlay focus, hold dual zoom and expansion to full bounds. Two additional negative source fixtures reject unconditional clearing and losing the cached reference on return.",
+  "rollback": "CI78 121e9a6294f423e5512791db9485e110d488b7e0; only SPECTRUM branch",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp"
+    }
+  ],
+  "reviews": {}
+}

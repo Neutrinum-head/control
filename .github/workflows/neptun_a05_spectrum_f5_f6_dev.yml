@@ -665,6 +665,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F15.json --report evidence/F15_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F16.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F16.json --report evidence/F16_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F16_1.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F16_1.json --report evidence/F16_1_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -984,19 +986,19 @@ jobs:
               order=["decode_meta(incoming,packet)","decode_page(incoming,packet,page)","csv_rpc(packet,Abort)","if(owned_&&!live_quiet_)","incoming.valid=true","incoming.view_matches(channel_)","saved_trace_=incoming","csv_loaded_no_=csv_open_no_","plot.reference_trace(&saved_trace_,csv_loaded_no_)"]
               return (all(f.count(x)==1 for x in order) and [f.index(x) for x in order]==sorted(f.index(x) for x in order)
                   and "csv_file_no_=" not in o and "csv_file_no_=" not in f
-                  and "csv_open_no_=uint16_t(n);" in o and "if(live_running_)stop_live();" in o
+                  and "csv_open_no_=uint16_t(n);" in o and "if(live_running_)stop_live(false);" in o
                   and "if(!storage_idle())" in o and "neptun_csv_wire::Begin,packet.data,8" in o
-                  and f.count("storage_job_=StorageJob::Idle;plot.clear_quick()")==1
-                  and f.count("if(resume&&ok)measure_live();")==1
-                  and f.index("storage_job_=StorageJob::Idle;plot.clear_quick()")<f.index("if(resume&&ok)measure_live();")
+                  and f.count("if(!reading){plot.clear_quick();csv_direction_=0;}sync_run_button();")==1
+                  and f.count("if(resume&&ok)measure_live(!reading,reading);")==1
+                  and f.index("if(!reading){plot.clear_quick();csv_direction_=0;}sync_run_button();")<f.index("if(resume&&ok)measure_live(!reading,reading);")
                   and "csv_rpc(packet,neptun_csv_wire::Feed,packet.data,n)" in source
                   and "if(data!=p.data)for(unsigned i=0;i<length;++i)p.data[i]=data[i];" in source)
           assert f16_transaction(m)
           assert not f16_transaction(m.replace("saved_trace_=incoming;","saved_trace_.reset();"))
           assert not f16_transaction(m.replace("incoming.view_matches(channel_)","true"))
           assert not f16_transaction(m.replace("csv_open_no_=uint16_t(n);","csv_file_no_=n;csv_open_no_=uint16_t(n);"))
-          assert not f16_transaction(m.replace("if(resume&&ok)measure_live();","measure_live();"))
-          assert not f16_transaction(m.replace("if(live_running_)stop_live();\n    if(!storage_idle())","if(!storage_idle())"))
+          assert not f16_transaction(m.replace("if(resume&&ok)measure_live(!reading,reading);","measure_live();"))
+          assert not f16_transaction(m.replace("if(live_running_)stop_live(false);\n    if(!storage_idle())","if(!storage_idle())"))
           assert "void live_changed(){spectrum_dirty_=true;peak_state_=0;set_dirty();}" in m
           assert "if(full||spectrum_dirty_){neptun_a05::raster_columns(" in m
           assert "neptun_config::rounded_peak_hz(channel_,peak.sample.frequency)" in m
@@ -1019,6 +1021,39 @@ jobs:
           assert not f16_hold(m.replace("tile.valid(export_index_,buffers_.captured_bins,n)","true"))
           assert not f16_hold(m.replace("csv_file_no_=hold_raw_no_;","measure_live();"))
           print("F16 DEFERRED OVERLAY / ORIGINAL BIN HOLD / TRANSACTION SOURCE PASS")
+          # F16.1: internal storage/retune must not steal focus; reference-only
+          # changes repaint the graph in place rather than erase the widget.
+          def f161_ui(source):
+              a=source.split("void reference_trace(",1)[1].split("bool restore_hold(",1)[0]
+              p=source.split("bool restore_hold(",1)[1].split("static constexpr unsigned live_width",1)[0]
+              o=source.split("void M4LabView::open_csv(unsigned n){",1)[1].split("bool M4LabView::publish_hold()",1)[0]
+              b=source.split("void M4LabView::start_storage(",1)[1].split("void M4LabView::setup_refresh()",1)[0]
+              f=source.split("void M4LabView::finish_storage(bool ok){",1)[1].split("void M4LabView::save_measurement()",1)[0]
+              h=source.split("bool M4LabView::publish_hold(){",1)[1].split("void M4LabView::project_hold(",1)[0]
+              return ("reference_dirty_=true;set_dirty();" in a and "invalidate()" not in a
+                  and "invalidate()" not in p and "if(layout_changed)p.fill_rectangle(r,Color::black());" in source
+                  and "const bool redraw_graph=full||reference_dirty_;" in source
+                  and "if(redraw_graph&&ref_trace_)neptun_a05::saved_runs(" in source
+                  and "peak_col,peak_top,redraw_graph};" in source
+                  and "unsigned(h),redraw_graph||last_horizontal2_!=horizontal2" in source
+                  and "if(live_running_)stop_live(false);" in o
+                  and "if(setup_){setup_=false;visibility();}else sync_run_button();" in b
+                  and "if(storage_job_!=StorageJob::ReadCompare&&storage_job_!=StorageJob::ProjectHold)start_button.focus();" in b
+                  and "if(resume&&ok)measure_live(!reading,reading);" in f
+                  and "else if(!reading)start_button.focus();" in f and "setup_save.focus()" not in f
+                  and ".focus()" not in h
+                  and "if(focus_run)start_button.focus();" in source
+                  and "captured_valid_=false;if(!retain)plot.clear();" in source
+                  and "return retain?plot.trace().begin_pass():plot.configure_trace(grid_);" in source
+                  and "else if(!plot.has_reference())plot.reference_trace(&saved_trace_,csv_loaded_no_);" in source)
+          assert f161_ui(m)
+          assert not f161_ui(m.replace("reference_dirty_=true;set_dirty();","invalidate();"))
+          assert not f161_ui(m.replace("if(layout_changed)p.fill_rectangle","if(full)p.fill_rectangle"))
+          assert not f161_ui(m.replace("if(live_running_)stop_live(false);","if(live_running_)stop_live();"))
+          assert not f161_ui(m.replace("else if(!reading)start_button.focus();","else setup_save.focus();"))
+          assert not f161_ui(m.replace("captured_valid_=false;if(!retain)plot.clear();","captured_valid_=false;plot.clear();"))
+          assert not f161_ui(m.replace("else if(!plot.has_reference())plot.reference_trace(&saved_trace_,csv_loaded_no_);",""))
+          print("F16.1 GRAPH INVALIDATION / INTERNAL FOCUS SOURCE PASS")
           assert 'neptun_rx::capture_pending()' in p and 'neptun_rx::capture_end()' in p and 'neptun_rx::capture_begin()' in p
           assert 'neptun_rx::ring::' not in p and 'neptun_rx4ring' not in symbols
           assert "neptun_config_wire::Request r{channel_.hann,channel_.fft_shift,channel_.average,0,settle,true};" in m
