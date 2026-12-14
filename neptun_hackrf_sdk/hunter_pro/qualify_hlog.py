@@ -35,6 +35,39 @@ def prepare():
     print('HLOG target object invalidated; required fresh compile')
     EV.mkdir(parents=True,exist_ok=True)
     print('HLOG source prepared: no M4 target registration')
+def prepare_f2():
+    # No HUNTER recompilation or source switch in a populated build tree.
+    prior=ROOT/'prior_ci37'
+    expected={
+        'n-HUNTER.ppma':'85dea24da2494901f011dbfc0ad6c1623d803e37d953e9e0e3ca8ac22a7000c8',
+        'n-HLOG.ppma':'3ba3f2fbf8ab1cbe84b7cde43d2ed1e33915d31cc8da04a52a8c854ffa6ea6a7',
+        'TARGET.json':'61155dbc89d056357617bf3a560a7b658114e9ebd3ad29bf2856f044907ed1b5',
+        'HLOG_TARGET.json':'d3e2cc69fd602df9300e226cc4071160c922cacc7150b66736f9d2dbd8a0970a',
+        'SHA256SUMS.txt':'120b244c94883cfec5ecc946bbeadc69d3b22149e52d4618eb2d04cb5d5bc012'}
+    req(all((prior/k).is_file() and sha(prior/k)==v for k,v in expected.items()),'CI37 artifact hash mismatch')
+    req(json.loads((prior/'HLOG_TARGET.json').read_text())['status']=='HLOG_M0_STATIC_PASS','CI37 HLOG rollback status')
+    req(json.loads((prior/'TARGET.json').read_text())['hunter_commit']=='4932b5511a0b0c87876d4d59b194f4a3ac022858','CI37 HUNTER provenance')
+    req(not (UP/'build').exists() and not APP.exists(),'F2 requires fresh build tree')
+    req(subprocess.check_output(['git','-C',str(UP),'rev-parse','HEAD'],text=True).strip()=='5a2d755e436bfb364c1058334e7387ba322cc96a','SDK pin')
+    req(not subprocess.check_output(['git','-C',str(UP),'status','--porcelain'],text=True).strip(),'SDK not clean')
+    # Existing p05 helper registers only a tier-0 M0 app, without touching baseband.
+    f2=LANE/'hlog_f2'
+    subprocess.run([sys.executable,str(ROOT/'migration_sdk/p05/prepare.py'),str(f2/'main.cpp')],check=True)
+    common=('hunter_pro_measurement.hpp','p02_protocol.hpp','p02_sdk_bridge.hpp','rx_capture_guard.hpp','range_plan.hpp','hunter_pro_p03_m0.hpp','history.hpp','session.hpp','storage.hpp','log_batch.hpp','archive_owner.hpp','archive_stream.hpp','archive_reducer.hpp','notification_sequence.hpp')
+    for name in common:
+        shutil.copyfile(TARGET/name,APP/name)
+        req(sha(TARGET/name)==sha(APP/name),'M0 dependency copy '+name)
+    for name in ('main.cpp','hlog_fat_source.hpp','hlog_cursor.hpp','hlog_browser.hpp'):
+        shutil.copyfile(f2/name,APP/name)
+        req(sha(f2/name)==sha(APP/name),'F2 source copy '+name)
+    shutil.copyfile(SRC/'hlog_reader.hpp',APP/'hlog_reader.hpp')
+    req(sha(SRC/'hlog_reader.hpp')==sha(APP/'hlog_reader.hpp'),'reader copy')
+    req(not subprocess.check_output(['git','-C',str(UP),'diff','--name-only','--','firmware/baseband'],text=True).strip(),'baseband change forbidden')
+    (ROOT/'candidate').mkdir()
+    for name in ('n-HUNTER.ppma','TARGET.json'):shutil.copyfile(prior/name,ROOT/'candidate'/name)
+    EV.mkdir(parents=True,exist_ok=True)
+    (EV/'reused_ci37.json').write_text(json.dumps({'run':49275648477,'artifact':16748165008,'hashes':expected,'scope':'HUNTER unchanged; HLOG F1 retained as rollback; HLOG F2 new M0 build'},indent=2)+'\n')
+    print('HLOG F2 source prepared in clean SDK; CI37 HUNTER reused; no M4 registration')
 def command(root):
     rows=[r for r in json.loads((root/'build/compile_commands.json').read_text()) if r['file'].endswith('/firmware/application/external/neptun_ui_lab/main.cpp')]
     req(len(rows)==1,'HLOG compile command')
@@ -60,8 +93,8 @@ def preflight():
     report={'imports':sorted(im),'missing':missing,'forbidden':forbidden}
     (EV/'imports.json').write_text(json.dumps(report,indent=2)+'\n')
     req(not missing and not forbidden,'HLOG missing or RF imports: '+str(missing+forbidden))
-    req({'f_open','f_read','f_lseek','f_close','f_opendir','f_readdir','f_closedir'}<=im,'missing native read-only transport')
-    req(not (im & {'f_write','f_unlink','f_rename','f_mkdir','f_truncate','f_sync','f_chmod','f_utime','f_expand','f_mkfs','f_fdisk'}),'HLOG write import forbidden')
+    req({'f_open','f_read','f_lseek','f_close','f_opendir','f_readdir','f_closedir','f_stat','f_rename','f_unlink'}<=im,'missing scoped HLOG F2 transport')
+    req(not (im & {'f_write','f_mkdir','f_truncate','f_sync','f_chmod','f_utime','f_expand','f_mkfs','f_fdisk'}),'HLOG content-write or directory mutation import forbidden')
     print('HLOG preflight imports PASS')
 def final():
     sys.path.insert(0,str(ROOT/'migration_sdk/p04'))
@@ -86,9 +119,9 @@ def final():
     for name in ('application.elf','application.map'):
         shutil.copy2(cand.with_name(name),EV/name)
     shutil.copy2(ppma,ROOT/'candidate/n-HLOG.ppma')
-    report.update(status='HLOG_M0_STATIC_PASS',main=main,regression_apps=len(regress),heap_view_bytes=view,minimum_reserve=reserve,sdk='n_261211',scope='static only; no RF/M4; actual heap/stack and UI hardware not tested')
+    report.update(status='HLOG_M0_STATIC_PASS',main=main,regression_apps=len(regress),heap_view_bytes=view,minimum_reserve=reserve,sdk='n_261211',hlog_version='F2',scope='static only; no RF/M4; observation read-only, scoped confirmed rename/delete; actual heap/stack and UI hardware not tested')
     (ROOT/'candidate/HLOG_TARGET.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
 if __name__=='__main__':
     req(not sys.flags.optimize,'Python optimized')
-    {'prepare':prepare,'compile':compile_object,'preflight':preflight,'final':final}[sys.argv[1]]()
+    {'prepare':prepare,'prepare-f2':prepare_f2,'compile':compile_object,'preflight':preflight,'final':final}[sys.argv[1]]()
