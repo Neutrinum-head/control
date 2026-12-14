@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "f12_rx_owner_gate.hpp"
+#include "f12_native_rx_owner.hpp"
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
@@ -54,6 +55,26 @@ int main(){
         assert(g.complete(o==Outcome::Valid?valid({1,1}):absent({1,1},o),10));assert(g.state()==State::Stopping);assert(!g.readable({1,1},10,100));assert(g.retire(quiet,true));assert(g.start(2,quiet));assert(g.begin({2,2},quiet));
     }
     {Gate g;started(g);assert(g.complete(valid({1,1}),UINT32_MAX-2));assert(g.readable({1,1},1,5));assert(!g.readable({1,1},2,5));assert(!g.readable({1,1},1,0));assert(!g.readable({1,1},1,0x80000000));assert(!g.readable({2,1},1,5));assert(g.begin({1,2},quiet));assert(!g.readable({1,1},1,5));assert(g.complete(absent({1,2},Outcome::Gap),1));assert(!g.readable({1,2},1,5));}
+    // The native caller passes request time, not collection time. Validate the
+    // composed gate with delayed UI collection, inclusive expiry and tick wrap.
+    unsigned freshness_cases=0;
+    constexpr LegacyProof proof{true,true,true};
+    for(uint32_t requested:{0u,1000u,UINT32_MAX-128u,UINT32_MAX}){
+        for(uint32_t elapsed=0;elapsed<=1000u;++elapsed){
+            const uint32_t collected=requested+elapsed;
+            NativeOwner owner;
+            assert(owner.open(proof)&&owner.resume(proof)&&owner.begin(1,proof));
+            assert(owner.finish(1,proof,Outcome::Valid,true,requested));
+            const bool expected=elapsed<250u;
+            assert(fresh(requested,collected,250u)==expected);
+            assert(owner.readable(1,collected,250u)==expected);
+            assert(!owner.readable(2,collected,250u));
+            assert(owner.pause(proof)&&!owner.readable(1,collected,250u));
+            ++freshness_cases;
+        }
+    }
+    assert(!fresh(0,0,0)&&!fresh(0,0,0x80000000u));
+    std::printf("RX_OWNER_REQUEST_AGE_PASS cases=%u\n",freshness_cases);
     const auto oracle=simulate(0);for(unsigned p=1;p<=64;++p)assert(simulate(p)==oracle);
     std::printf("RX_OWNER_HOST_PASS evidence_masks=252 negative=%u synthetic_sessions=65 synthetic_transactions=%u digest=%08x gate_bytes=%zu\n",negative,65u*4096u,oracle,sizeof(Gate));
 }

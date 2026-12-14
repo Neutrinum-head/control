@@ -5,6 +5,11 @@
 // DMA, timers, scheduling rate or peripheral access. All evidence comes from
 // the existing qualified owner. Calls require one serialized executor.
 namespace neptun::f12::rx_owner {
+// Age belongs to the acquired data, not to the later display/ACK operation.
+// Unsigned elapsed ticks handle a single wrap; caller bounds the lifetime.
+constexpr bool fresh(uint32_t acquired_not_before,uint32_t now,uint32_t max_age){
+    return max_age&&max_age<0x80000000u&&uint32_t(now-acquired_not_before)<max_age;
+}
 struct Key {
     uint32_t epoch=0, sequence=0;
     constexpr bool same(Key b) const {return epoch==b.epoch&&sequence==b.sequence;}
@@ -23,7 +28,7 @@ struct Completion {
 };
 class Gate {
     Key active_{}, visible_{};
-    uint32_t last_=0, published_at_=0;
+    uint32_t last_=0, acquired_not_before_=0;
     State state_=State::Idle;
     void invalidate(){visible_={};}
     bool reject(){invalidate();state_=State::Fault;return false;}
@@ -45,7 +50,7 @@ public:
         if(!q.verified()||k.epoch!=active_.epoch||!k.sequence||k.sequence<=last_)return reject();
         active_=k;last_=k.sequence;invalidate();state_=State::Pending;return true;
     }
-    bool complete(const Completion& e,uint32_t now){
+    bool complete(const Completion& e,uint32_t acquired_not_before){
         if(state_==State::Fault)return false;
         if(state_!=State::Pending&&state_!=State::StopPending)return reject();
         if(!e.key.same(active_)||!e.quiet.verified())return reject();
@@ -55,7 +60,7 @@ public:
         const bool stopping=state_==State::StopPending;
         state_=stopping?State::Stopping:State::Ready;
         invalidate();
-        if(valid&&!stopping){visible_=active_;published_at_=now;}
+        if(valid&&!stopping){visible_=active_;acquired_not_before_=acquired_not_before;}
         return true;
     }
     bool stop(){
@@ -76,7 +81,7 @@ public:
     // M4 slot. No cross-thread safety or real hardware proof is implied.
     bool readable(Key k,uint32_t now,uint32_t max_age)const{
         return state_==State::Ready&&visible_.sequence&&visible_.same(k)&&
-               max_age&&max_age<0x80000000u&&uint32_t(now-published_at_)<max_age;
+               fresh(acquired_not_before_,now,max_age);
     }
 };
 static_assert(sizeof(Gate)<=32,"bounded owner gate");

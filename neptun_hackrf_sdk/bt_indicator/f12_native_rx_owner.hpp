@@ -38,14 +38,14 @@ public:
         if(!running_||!gate_.begin({epoch_,seq},p.quiet()))return reject();
         active_=seq;return true;
     }
-    bool finish(uint32_t seq,LegacyProof p,Outcome outcome,bool copied_and_acked,uint32_t now){
+    bool finish(uint32_t seq,LegacyProof p,Outcome outcome,bool copied_and_acked,uint32_t acquired_not_before){
         if(!running_||seq!=active_||!gate_.complete({{epoch_,seq},p.quiet(),outcome,
-                            copied_and_acked,copied_and_acked,copied_and_acked},now))return reject();
+                            copied_and_acked,copied_and_acked,copied_and_acked},acquired_not_before))return reject();
         if(outcome!=Outcome::Valid)active_=0;
         return true;
     }
-    // STOP occurs in the same dispatcher after the synchronous message has
-    // returned. An unexpected reentrant STOP is a fault, not a release.
+    // STOP follows the explicit native completion barrier and ACK.
+    // An unexpected reentrant STOP is a fault, not a release.
     bool pause(LegacyProof p){
         if(gate_.state()!=State::Ready||!p.quiet().verified())return reject();
         running_=false;active_=0;return true;

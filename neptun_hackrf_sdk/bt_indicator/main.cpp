@@ -504,9 +504,9 @@ private:
         mod_title.set(settings_page_?"IQ/PH TOP22  --":"IQ / PH");mod_stats.set("CV2 -- K -- R2 --");
         const auto now=chTimeNow();mod_title.flush(now,true);mod_stats.flush(now,true);
     }
-    void show_mod(const neptun_mod::View& v,bool clipped){
+    void show_mod(const neptun_mod::View& v,bool clipped,uint32_t requested_at){
         if(!v.count)return;
-        mod_valid_=true;plot_sample_at_=chTimeNow();plot_context_=index_;plot_zoom_=v.zoom;plot_mixed_=clipped;plot_live_=!clipped;
+        mod_valid_=true;plot_sample_at_=requested_at;plot_context_=index_;plot_zoom_=v.zoom;plot_mixed_=clipped;plot_live_=!clipped;
         char stats[]="CV2 0.00 K 0.00 R2 0.00";
         const unsigned vals[3]={v.cv2,v.kurt,v.r1sq};
         for(unsigned j=0;j<3;++j){
@@ -867,7 +867,7 @@ bool M4LabView::collect_capture(neptun_rx_result::Status& result,neptun_bt_wire:
         f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Clipped,false,chTimeNow());
     if(m.valid_samples!=(fpga_rate_?2034u:398u))return false;
     return f12_display_.accept(live_request_,fpga_rate_,m.valid_samples,live_quiet_)&&
-        f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Valid,true,chTimeNow());
+        f12_owner_.finish(live_request_,f12_proof(),neptun::f12::rx_owner::Outcome::Valid,true,capture_requested_at_);
 }
 bool M4LabView::drain_capture(){
     if(!capture_pending_)return true;
@@ -892,7 +892,8 @@ void M4LabView::sample(){
     if(rx.target_frequency()!=center()||rx.sampling_rate()!=live_fs()){live_fault();return;}
     const auto batch_started=chTimeNow();
     uint32_t hits=0,sum=0,batch_peak=0;
-    bool clip=false,gap=false,plot_seen=false;
+    bool clip=false,gap=false,stale=false,plot_seen=false;
+    uint32_t plot_requested_at=0,hit_requested_at=0;
     plot_live_=false;
     uint16_t rf_peak=0;
     neptun_mod::View mod_latest; // assigned by each valid read before rf_seen is consumed
@@ -908,11 +909,17 @@ void M4LabView::sample(){
             neptun_mod::bump(gap_blocks_);gap=true;break;
         }
         if(captures_<999999u)++captures_;
+        // Transport was retired and ACKed, but collection does not renew age.
+        // Drop an expired complete capture from all live consumers.
+        if(!neptun::f12::rx_owner::fresh(capture_requested_at_,chTimeNow(),MS2ST(250))){
+            neptun_mod::bump(gap_blocks_);gap=true;stale=true;break;
+        }
         rails+=mv.rails;raw_total+=2048u;
         if(m.clipped){neptun_mod::bump(invalid_blocks_);clip=true;continue;}
         neptun_mod::bump(valid_blocks_);
-        if(mod_plot.accumulate(mv,index_*4u+mv.zoom,chTimeNow(),phosphor_ticks(),plot_hold_,ph_index_==7u?neptun_mod::energy_weight(m.avg_q8):4u)){mod_latest=mv;plot_seen=true;}
+        if(mod_plot.accumulate(mv,index_*4u+mv.zoom,chTimeNow(),phosphor_ticks(),plot_hold_,ph_index_==7u?neptun_mod::energy_weight(m.avg_q8):4u)){mod_latest=mv;plot_seen=true;plot_requested_at=capture_requested_at_;}
         if(m.rf_peak>rf_peak)rf_peak=m.rf_peak;
+        if(m.hits)hit_requested_at=capture_requested_at_;
         hits+=m.hits;sum+=m.sum;if(m.peak>batch_peak)batch_peak=m.peak;
     }
     rail_pairs_=rails;rail_total_=raw_total;
@@ -923,12 +930,12 @@ void M4LabView::sample(){
     if(feature)render_rf(feature->components.dc_q8,feature->components.ac_q8,rf_peak);
     else clear_rf(false);
     if(gap){
-        status.set("CAPTURE GAP");identification.present(Identification::Missing);
+        status.set(stale?"CAPTURE STALE":"CAPTURE GAP");identification.present(Identification::Missing);
         has_hit_=false;
     }else if(hits){
         const unsigned loss=db_loss(sum,hits),p=db_loss(batch_peak,1);
         if(p<peak_)peak_=p;
-        last_hit_=chTimeNow();has_hit_=true;
+        last_hit_=hit_requested_at;has_hit_=true;
         observed_=observed_>999999u-hits?999999u:observed_+hits;
         identification.present(Identification::Match);render_level(loss);
         if(clip){status.set("SYNC / SOME RX CLIPPED");identification.present(Identification::Clip);}
@@ -939,7 +946,7 @@ void M4LabView::sample(){
         has_hit_=false;status.set("NO SYNC IN SNAPSHOTS");
         identification.present(Identification::Unknown);
     }else{status.set("NO SYNC IN SNAPSHOTS");identification.present(Identification::Recent);}
-    if(plot_seen)show_mod(mod_latest,clip||gap);
+    if(plot_seen)show_mod(mod_latest,clip||gap,plot_requested_at);
     render_counts();
     if(!mode_&&chTimeNow()-last_>=MS2ST(100)){
         index_=(index_+1u)%40u;tune();
