@@ -175,6 +175,7 @@ public:
                 if(stream_runtime->session()){
                     stream_runtime->service();
                     if(!stream_runtime->publish(f12_native_slot))physical_lifecycle.fault(physical_lifecycle.session());
+                    else neptun_bt_wire::publish_perf(shared_memory.bb_data.data,physical_lifecycle.session(),{stream_runtime->read_max(),stream_runtime->dsp_max()});
                     return;
                 }
                 if(pending_id_){
@@ -199,10 +200,19 @@ public:
                 // Reserved, explicit local laboratory stream command. It
                 // never reaches the legacy finite request path.
                 if(!r.window&&r.shift==1&&r.blocks==1&&r.page==1){
-                    const bool ok=previous_quiet&&f12_capture.close(previous_quiet)&&
-                        stream_runtime->start(id)&&physical_lifecycle.ready(id);
-                    if(!ok){f12_capture.fault();physical_lifecycle.fault(id);}
-                    if(!stream_runtime->publish(f12_native_slot)||!ok)
+                    const bool prepared=previous_quiet&&f12_capture.close(previous_quiet);
+                    const bool started=prepared&&stream_runtime->start(id);
+                    const bool ok=started&&physical_lifecycle.ready(id);
+                    // A failed native start may have an active fault session
+                    // which STOP must retire before changing the lifecycle.
+                    // All inconsistent/non-session cases remain fail-closed.
+                    if(!ok&&(!stream_runtime->session()||started)){
+                        if(started)stream_runtime->abort();
+                        f12_capture.fault();physical_lifecycle.fault(id);
+                    }
+                    const bool published=stream_runtime->publish(f12_native_slot);
+                    if(published)neptun_bt_wire::publish_perf(shared_memory.bb_data.data,id,{stream_runtime->read_max(),stream_runtime->dsp_max()});
+                    if(!published||!ok)
                         neptun_rx_result::publish(shared_memory.bb_data.data,id,neptun_rx_result::Status::Fault);
                     return;
                 }

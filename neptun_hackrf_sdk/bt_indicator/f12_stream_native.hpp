@@ -46,22 +46,24 @@ enum class Read:uint8_t{None,Data,Gap,Fault};
 static Read take(bool& contiguous,uint32_t& tick){
     contiguous=false;
     if(!owned||ownership_fault)return Read::Fault;
-    chSysLock();const auto a=cursor.read();const auto before=next_index();const auto started=chTimeNow();const bool ok=clean();const bool pending_tc=(LPC_GPDMA->INTTCSTAT&channel_mask)!=0;chSysUnlock();
+    chSysLock();const auto a=cursor.read(),older=cursor.older();const auto before=next_index();const auto started=chTimeNow();const bool ok=clean();const bool pending_tc=(LPC_GPDMA->INTTCSTAT&channel_mask)!=0;chSysUnlock();
     if(a.fault||!ok||before>=slots||uint32_t(started-a.tick)>MS2ST(100))return Read::Fault;
     if(!a.serial||a.serial==consumed)return Read::None;
-    consumed=a.serial;
-    if(before!=a.next||pending_tc||uint32_t(started-a.tick)>1u){previous={};return Read::Gap;}
-    // Hardware LLI points one ahead of the active descriptor, two ahead of
-    // the completed descriptor. Copy it, never lend a ring pointer to DSP.
-    const volatile uint32_t* src=ring[(before+slots-2u)&3u];
+    if(before!=a.next||pending_tc||uint32_t(started-a.tick)>1u){consumed=a.serial;previous={};return Read::Gap;}
+    const auto selected=pending(a,older,consumed);
+    consumed=selected.serial;
+    // Latest cursor/LLI stays the copy proof, even when taking the older
+    // of two adjacent completions. Never lend a ring pointer to DSP.
+    const volatile uint32_t* src=ring[(selected.next+slots-2u)&3u];
     asm volatile("dmb" ::: "memory");
     for(unsigned j=0;j<raw_count/2;++j)copy[j]=src[j];
     asm volatile("dmb" ::: "memory");
     chSysLock();const auto b=cursor.read();const auto after=next_index();const uint32_t elapsed=chTimeNow()-started;const bool still=clean();const bool next_tc=(LPC_GPDMA->INTTCSTAT&channel_mask)!=0;chSysUnlock();
     if(b.fault||!still||after>=slots)return Read::Fault;
-    if(!copy_admitted(a,b,before,after,elapsed,ok&&still&&!next_tc)){previous={};return Read::Gap;}
-    contiguous=adjacent(previous,a);previous=a;tick=a.tick-2u;return Read::Data;
+    if(!copy_admitted(a,b,before,after,elapsed,ok&&still&&!next_tc)){consumed=a.serial;previous={};return Read::Gap;}
+    contiguous=adjacent(previous,selected);previous=selected;tick=selected.tick-2u;return Read::Data;
 }
+static bool backlog(){chSysLock();const auto a=cursor.read();const bool pending_data=owned&&!a.fault&&a.serial>consumed;chSysUnlock();return pending_data;}
 inline Iq sample(unsigned n){const uint32_t v=copy[n>>1]>>((n&1u)*16u);return {int8_t(v&255u),int8_t((v>>8)&255u)};}
 static bool stop(){
     if(!owned)return !ownership_fault&&dma_inactive();
@@ -156,7 +158,7 @@ class Runtime {
     Core core_{};
     stream_wire::Report report_{};
     native::Frame frame_{};
-    uint32_t id_=0,snapshot_tick_=0;
+    uint32_t id_=0,snapshot_tick_=0,read_max_=0,dsp_max_=0;
     bool session_=false,fault_=false,seen_=false;
     uint8_t faults_=0;
     bool gap(){native_audio::drop_prepared();return core_.gap();}
@@ -167,9 +169,12 @@ class Runtime {
     }
 public:
     bool session()const{return session_;}
+    uint32_t read_max()const{return read_max_;}
+    uint32_t dsp_max()const{return dsp_max_;}
+    void abort(){fail(stream_wire::CoreStart);}
     bool start(uint32_t id){
         if(session_||fault_||!id||id<=id_)return false;
-        id_=id;session_=true;seen_=false;snapshot_tick_=0;
+        id_=id;session_=true;seen_=false;snapshot_tick_=0;read_max_=dsp_max_=0;
         if(!native_audio::start()){fail(stream_wire::AudioStart);return false;}
         if(!native_rx::start()){fail(stream_wire::RxStart);return false;}
         if(!core_.start(id,true,true)){fail(stream_wire::CoreStart);return false;}
@@ -178,10 +183,13 @@ public:
     void service(){
         if(!session_||fault_)return;
         if(!native_audio::service(core_.pcm())){fail(stream_wire::AudioService);return;}
+        const auto read_at=chTimeNow();
         bool contiguous=false;uint32_t tick=0;const auto read=native_rx::take(contiguous,tick);
+        const auto dsp_at=chTimeNow();
         if(read==native_rx::Read::Fault){fail(stream_wire::RxService);return;}
         if(read==native_rx::Read::None)return;
         if(read==native_rx::Read::Gap){if(!gap())fail(stream_wire::CoreService);seen_=false;return;}
+        const uint32_t read_ticks=dsp_at-read_at;if(read_ticks>read_max_)read_max_=read_ticks;
         if(seen_&&!contiguous&&!gap()){fail(stream_wire::CoreService);return;}
         seen_=true;
         for(unsigned half=0;half<2;++half){
@@ -192,18 +200,25 @@ public:
             const auto* latest=core_.latest();if(latest&&latest->sequence!=previous)snapshot_tick_=tick;
             if(!native_audio::service(core_.pcm())){fail(stream_wire::AudioService);return;}
         }
+        const uint32_t dsp_ticks=chTimeNow()-dsp_at;if(dsp_ticks>dsp_max_)dsp_max_=dsp_ticks;
+        // A coalesced event may have left the second proven completion
+        // pending. Schedule one bounded service, never spin or wait for RX.
+        if(native_rx::backlog())EventDispatcher::events_flag(EVT_MASK_SPECTRUM);
     }
     bool stop(){
         if(!session_)return false;
         const bool rx=native_rx::stop(),tx=native_audio::stop();
         if(!rx)faults_|=stream_wire::RxRetire;
         if(!tx)faults_|=stream_wire::AudioRetire;
-        if(!rx||!tx||fault_){fault_=true;return false;}
-        if(!core_.stop(rx,tx)){faults_|=stream_wire::CoreService;fault_=true;return false;}
+        // A historical failed retirement remains a sticky ownership fault.
+        if(!rx||!tx||(faults_&(stream_wire::RxRetire|stream_wire::AudioRetire))){fault_=true;return false;}
+        // A DSP/session fault must not falsify the independent physical
+        // retirement proof. It remains sticky and requires image exit.
+        if(!fault_&&!core_.stop(rx,tx)){faults_|=stream_wire::CoreService;fault_=true;}
         session_=false;return true;
     }
     bool publish(volatile native::Mailbox& slot){
-        report_.state=fault_?stream_wire::State::Fault:session_?stream_wire::State::Running:stream_wire::State::Stopped;
+        report_.state=fault_?(session_?stream_wire::State::Fault:stream_wire::State::RetiredFault):session_?stream_wire::State::Running:stream_wire::State::Stopped;
         report_.faults=faults_;report_.session=id_;report_.sequence=0;report_.feature.scope.count=0;report_.peak=0;report_.age=0;
         report_.gaps=core_.gaps();report_.clips=core_.clips();report_.blocks=core_.blocks();
         native_audio::stats(report_.underruns,report_.audio_blocks);

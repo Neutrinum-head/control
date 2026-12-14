@@ -798,11 +798,13 @@ jobs:
         run: |
           set -euo pipefail
           # Pin the reviewed code; a later source change needs a new admission review.
-          git diff --exit-code 02f2848d4f3bbe1ada726a774297000d8759c39d -- neptun_hackrf_sdk/bt_indicator/ ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/f12_build/static_audit_gate.py' ':!neptun_hackrf_sdk/bt_indicator/f12_stream_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_stream_native.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_stream_core.cpp'
-          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/main.cpp)" = "422309f2b11e4b042a0e7faf9e1fa4b1364d9f8a"
-          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/f12_stream_wire.hpp)" = "bcc114edba7569428a39157f02fca9901af40d86"
-          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/f12_stream_native.hpp)" = "83bd1f6e89caf10943e7eea0831e545fcf893301"
-          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_stream_core.cpp)" = "c060bde1fb1d5da5e16adc4b0c9689b6d6715fb1"
+          git diff --exit-code 02f2848d4f3bbe1ada726a774297000d8759c39d -- neptun_hackrf_sdk/bt_indicator/ ':!neptun_hackrf_sdk/bt_indicator/main.cpp' ':!neptun_hackrf_sdk/bt_indicator/BT04_PLAN.json' ':!neptun_hackrf_sdk/bt_indicator/f12_build/static_audit_gate.py' ':!neptun_hackrf_sdk/bt_indicator/f12_stream_wire.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_stream_native.hpp' ':!neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_stream_core.cpp' ':!neptun_hackrf_sdk/bt_indicator/f12_stream_core.hpp' ':!neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp'
+          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/main.cpp)" = "0a1f4dead0751637b21a50a9354461e775fb0eff"
+          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/f12_stream_wire.hpp)" = "4b9dcd18b7541a371218a6d93fde9dce3d299270"
+          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/f12_stream_native.hpp)" = "03c995dc129335b800adf4f145a45edb3502ecbe"
+          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/f12_host/test_f12_stream_core.cpp)" = "4a250374f81cc415225dab9696f7f6e5206e3ac2"
+          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/f12_stream_core.hpp)" = "86e9f8aa4f70e0524afec97478de27aa42fd1951"
+          test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/proc_neptun_memory.cpp)" = "9af32af2d59d42bda44cae65197ecd4f8c91ea69"
           test "$(git rev-parse HEAD:neptun_hackrf_sdk/bt_indicator/f12_build/static_audit_gate.py)" = "b816d7186d6db56742c6b83a36818d5c23e2fa1d"
           python3 neptun_hackrf_sdk/bt_indicator/f12_build/static_audit_gate.py
           (cd release && sha256sum -c SHA256SUMS.txt)

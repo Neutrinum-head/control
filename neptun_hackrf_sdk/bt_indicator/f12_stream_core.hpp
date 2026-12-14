@@ -31,13 +31,14 @@ inline void bump(uint32_t& v){if(v!=UINT32_MAX)++v;}
 // a difference <=1 implies less than 2 ms elapsed. Rate is a hardware premise.
 struct Observation {uint32_t serial=0,gap=0,tick=0;unsigned next=1;bool fault=false;};
 class Cursor {
-    Observation o_{};
+    Observation o_{},older_{};
 public:
-    void start(uint32_t tick){o_={0,0,tick,1,false};}
+    void start(uint32_t tick){o_={0,0,tick,1,false};older_={};}
     void fail(){o_.fault=true;}
     void irq(unsigned next,uint32_t tick){
         if(o_.fault)return;
         if(next>=slots||o_.serial==UINT32_MAX){fail();return;}
+        older_=o_;
         if(next!=((o_.next+1u)&3u)||uint32_t(tick-o_.tick)>1u){
             if(o_.gap==UINT32_MAX){fail();return;}
             ++o_.gap;
@@ -45,6 +46,7 @@ public:
         ++o_.serial;o_.next=next;o_.tick=tick;
     }
     Observation read()const{return o_;}
+    Observation older()const{return older_;}
 };
 inline bool copy_admitted(Observation a,Observation b,unsigned before,unsigned after,uint32_t elapsed,bool hardware_quiet_error_free){
     return hardware_quiet_error_free&&!a.fault&&!b.fault&&a.serial&&
@@ -53,6 +55,15 @@ inline bool copy_admitted(Observation a,Observation b,unsigned before,unsigned a
 inline bool adjacent(Observation previous,Observation next){
     return previous.serial&&previous.serial!=UINT32_MAX&&!previous.fault&&!next.fault&&
         next.serial==previous.serial+1u&&next.gap==previous.gap;
+}
+// Only the two most recent, proven adjacent DMA completions are eligible.
+// The older slot is two positions from the active slot in the four-slot ring.
+// Native copy must STILL pass the unchanged latest-cursor stability proof.
+inline Observation pending(Observation latest,Observation older,uint32_t consumed){
+    if(adjacent(older,latest)&&older.next<slots&&latest.next<slots&&
+       latest.next==((older.next+1u)&3u)&&uint32_t(latest.tick-older.tick)<=1u&&
+       older.serial>consumed)return older;
+    return latest;
 }
 // One shared Q4 envelope visit supplies both audio and requested display
 // snapshot. A snapshot may be decimated in time; PCM is never synthesized

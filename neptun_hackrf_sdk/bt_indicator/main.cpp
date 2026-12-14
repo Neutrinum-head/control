@@ -39,7 +39,7 @@ static_assert(F12_FIXED_ADDRESS%8u==0u&&F12_FIXED_ADDRESS>=0x10000000u&&
 extern "C" {
 extern const uint32_t f12_native_slot_address;
 }
-enum class LabState { Cold, Live, Error, Stopped };
+enum class LabState { Cold, Live, Error, Stopped, RetiredFault };
 // A dirty ancestor forces all child pixels to be restored by native Painter.
 static bool ancestor_dirty(const Widget& w){
     for(auto* p=w.parent();p;p=p->parent())if(p->dirty())return true;
@@ -532,7 +532,7 @@ private:
     void service_ui(bool force=false);
     void clear_mod(){
         mod_valid_=false;plot_live_=false;mod_plot.clear();
-        if(settings_page_>=2u)mod_title.set(stream_requested_?"IQ/PH NOT IN STREAM":"IQ / PH / NO DATA");
+        if(settings_page_==2u)mod_title.set(stream_requested_?"IQ/PH NOT IN STREAM":"IQ / PH / NO DATA");
         mod_stats.set("CV2 -- K -- R2 --");
         const auto now=chTimeNow();mod_title.flush(now,true);mod_stats.flush(now,true);
     }
@@ -641,7 +641,7 @@ const char* M4LabView::live_block_reason() const {
     return nullptr;
 }
 void M4LabView::sync_run_button(){
-    start_button.hidden(live_running_);
+    start_button.hidden(live_running_||state_==LabState::RetiredFault);
     stop_button.hidden(!live_running_);
     mode_field.set_editable(!live_running_);
     lna_field.set_editable(!live_running_);
@@ -669,8 +669,8 @@ void M4LabView::graphics_refresh(){
     const bool iq=settings_page_==2u,quality=settings_page_==7u,perf=settings_page_>=3u&&!quality;
     mode_field.hidden(!setup);lna_field.hidden(!setup);vga_field.hidden(!setup);rate_field.hidden(!setup);
     ph_field.hidden(!setup);msg_field.hidden(!setup);hold_field.hidden(!setup);scale_field.hidden(!setup);
-    frame_line.hidden(!detail);mod_stats.hidden(!detail);identification.hidden(!normal);
-    mod_plot.hidden(!detail);scope_plot.hidden(!normal);time_titles.hidden(!normal);time_values.hidden(!normal);
+    frame_line.hidden(!detail);mod_stats.hidden(!iq);identification.hidden(!normal);
+    mod_plot.hidden(!iq);scope_plot.hidden(!normal);time_titles.hidden(!normal);time_values.hidden(!normal);
     rf_peak_text.hidden(!detail||quality);sync_stats.hidden(!quality);
     quality_line.hidden(!(setup||iq));rail_line.hidden(!(quality||perf));perf_line.hidden(!perf);
     clear_plot_button.hidden(!iq);
@@ -682,7 +682,9 @@ void M4LabView::graphics_refresh(){
     }else if(setup){
         mod_title.set("SETTINGS / TURN ENCODER");
         quality_line.set(live_running_?"STOP TO EDIT RF / SAVE":"EDIT / ENCODER / SAVE");
-    }else if(mod_valid_)render_plot_title(chTimeNow());
+    }else if(quality)mod_title.set("MEASUREMENT QUALITY");
+    else if(perf)mod_title.set(stream_requested_&&settings_page_==4u?"RX / DSP MAX MS":"PERFORMANCE / MS");
+    else if(mod_valid_)render_plot_title(chTimeNow());
     else mod_title.set(stream_requested_?"IQ/PH NOT IN STREAM":"IQ / PH / NO DATA");
     mod_title.flush(chTimeNow(),true);
     char ph[]="PH 00s",msg[]="MSG 00s";
@@ -720,7 +722,7 @@ void M4LabView::render_perf(){
     perf_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::render_rail(){
-    if(stream_requested_){char line[]="PCM GAPS 0000000000";uint32_t n=stream_report_.underruns;for(int k=18;k>=9;--k){line[k]=char('0'+n%10u);n/=10u;}rail_line.set(std::string_view{line,sizeof(line)-1});return;}
+    if(stream_requested_){char line[]="PCM MISS 0000000000";uint32_t n=stream_report_.underruns;for(int k=18;k>=9;--k){line[k]=char('0'+n%10u);n/=10u;}rail_line.set(std::string_view{line,sizeof(line)-1});return;}
     if(!rail_total_){rail_line.set("RAIL -- / NO DATA");return;}
     char line[]="RAIL 00000/00000 000.00%";
     unsigned r=rail_pairs_,t=rail_total_,pct=neptun_mod::rail_percent100(r,t);
@@ -751,7 +753,7 @@ void M4LabView::load_settings(){
     if(bad)status.set(settings_generation_?"SET RECOVERED / RF OFF":"SET DEFAULT / SD ERROR");
 }
 bool M4LabView::save_settings(){
-    if(live_running_||rx_enabled_||state_==LabState::Error||(owned_&&!live_quiet_))return false;
+    if(live_running_||rx_enabled_||(state_==LabState::Error||state_==LabState::RetiredFault)||(owned_&&!live_quiet_))return false;
     uint8_t bytes[neptun_mod::settings_bytes],check[neptun_mod::settings_bytes];
     const neptun_mod::Settings s{uint8_t(mode_),lna_,vga_,uint8_t(fpga_rate_),uint8_t(ph_index_),uint8_t(msg_index_),uint8_t(scale_mode_)};
     if(settings_generation_&&read_settings_record(settings_slot_,check)==1&&
@@ -772,7 +774,7 @@ void M4LabView::render_quality(){
     quality_line.set(std::string_view{line,sizeof(line)-1});
 }
 void M4LabView::render_plot_title(uint32_t now){
-    if(settings_page_<2u)return;
+    if(settings_page_!=2u)return;
     if(!mod_valid_)return;
     char title[]="IQ/PH TOP22 @0000 A00s OK X1";
     unsigned mhz=2402u+plot_context_*2u;
@@ -800,7 +802,7 @@ void M4LabView::setup_refresh(){
 
 }
 void M4LabView::apply_encoder(){
-    if(live_running_||state_==LabState::Error){mode_delta_=lna_delta_=vga_delta_=rate_delta_=0;return;}
+    if(live_running_||state_==LabState::Error||state_==LabState::RetiredFault){mode_delta_=lna_delta_=vga_delta_=rate_delta_=0;return;}
     if(!mode_delta_&&!lna_delta_&&!vga_delta_&&!rate_delta_)return;
     if(rate_delta_){const int v=(int(stream_requested_?2:fpga_rate_?1:0)+rate_delta_)%3;const unsigned rate=unsigned(v<0?v+3:v);fpga_rate_=rate!=0;stream_requested_=rate==2;}
     const int m=(int(mode_)+mode_delta_)%5;mode_=unsigned(m<0?m+5:m);
@@ -825,7 +827,7 @@ void M4LabView::tune(){
     last_=chTimeNow();settling_=true;
 }
 void M4LabView::start(){
-    if(live_running_||state_==LabState::Error)return;
+    if(live_running_||state_==LabState::Error||state_==LabState::RetiredFault)return;
     apply_encoder();
     if(stream_requested_&&mode_<2){status.set("CONT: FIXED LAB INPUT");service_ui(true);return;}
     if(const auto* why=live_block_reason()){status.set(why);service_ui(true);return;}
@@ -882,12 +884,20 @@ void M4LabView::stream_panic(){
     chDbgPanic("STREAM STOP PROOF");
 }
 void M4LabView::live_fault(){
+    const bool stream_failure=stream_active_;
     // Mute without stopping the clock while native TX retirement is unknown.
     if(audio_lease_)::audio::output::mute();
     if(stream_active_&&owned_&&shared_memory.baseband_ready&&
        !shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0])stop_stream();
     if(!stream_active_&&audio_lease_&&live_quiet_)release_stream_audio();
     if(stream_active_||audio_lease_){stream_panic();return;}
+    if(stream_failure&&owned_&&live_quiet_&&f12_owner_.pause(f12_proof())){
+        // The positive STOP result and audio restoration permit normal
+        // image teardown, not restart. Any missing proof still panics.
+        disable_live_radio();state_=LabState::RetiredFault;sync_run_button();
+        clear_rf();identification.present(Identification::Missing);
+        status.set("STREAM FAULT / EXIT");exit_button.focus();service_ui(true);return;
+    }
     // Do not change the source clocks under an unretired DMA operation.
     if(capture_pending_&&owned_&&shared_memory.baseband_ready&&
        !shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0])drain_capture();
@@ -898,12 +908,14 @@ void M4LabView::live_fault(){
     chDbgPanic("NEPTUN RX OWNERSHIP");
 }
 void M4LabView::stop(){
-    if(state_==LabState::Error)return;
+    if(state_==LabState::Error||state_==LabState::RetiredFault)return;
     if(stream_active_&&!stop_stream()){live_fault();return;}
     if(audio_lease_&&!release_stream_audio()){live_fault();return;}
     if(capture_pending_&&!drain_capture()){live_fault();return;}
     if(owned_&&!f12_owner_.pause(f12_proof())){live_fault();return;}
-    disable_live_radio();state_=LabState::Stopped;
+    disable_live_radio();
+    if(stream_fault_flags_){state_=LabState::RetiredFault;sync_run_button();status.set("STREAM FAULT / EXIT");clear_rf();identification.present(Identification::Missing);exit_button.focus();service_ui(true);return;}
+    state_=LabState::Stopped;
     status.set("STOPPED / NOT LIVE");clear_rf();identification.present(Identification::Stopped);setup_refresh();start_button.focus();service_ui(true);
 }
 // Running accepts one request; Stopped is its serialized completion barrier.
@@ -1005,11 +1017,12 @@ bool M4LabView::stop_stream(){
     const bool record=neptun::f12::stream_wire::read(stream_slot(),live_request_,stream_report_);
     if(record)stream_fault_flags_|=stream_report_.faults;
     const auto result=neptun_rx_result::read(shared_memory.bb_data.data,live_request_);
-    live_quiet_=record&&stream_report_.state==neptun::f12::stream_wire::State::Stopped&&
-        result==neptun_rx_result::Status::Complete&&shared_memory.baseband_ready&&
+    const bool retired=record&&(stream_report_.state==neptun::f12::stream_wire::State::Stopped||
+        stream_report_.state==neptun::f12::stream_wire::State::RetiredFault);
+    live_quiet_=retired&&result==neptun_rx_result::Status::Complete&&shared_memory.baseband_ready&&
         !shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0]&&audio_dma_quiet();
     if(!live_quiet_){
-        stream_stop_stage_=!record?2u:stream_report_.state!=neptun::f12::stream_wire::State::Stopped?3u:
+        stream_stop_stage_=!record?2u:!retired?3u:
             result!=neptun_rx_result::Status::Complete?4u:5u;
         return false;
     }
@@ -1021,6 +1034,7 @@ void M4LabView::sample_stream(){
        portapack::receiver_model.sampling_rate()!=4000000u){live_fault();return;}
     if(!stream_active_){
         stream_fault_flags_=stream_stop_stage_=0;
+        stream_report_.gaps=stream_report_.clips=stream_report_.underruns=stream_report_.audio_blocks=0;
         if(!live_quiet_||live_request_==UINT32_MAX){live_fault();return;}
         ++live_request_;
         // Keep the immutable four-byte command in application-owned rodata.
@@ -1029,6 +1043,7 @@ void M4LabView::sample_stream(){
         stream_active_=true;live_quiet_=false;
     }
     const auto before=chTimeNow();const auto previous=stream_report_.sequence;
+    const auto prior_gaps=stream_report_.gaps,prior_clips=stream_report_.clips,prior_misses=stream_report_.underruns;
     // While running this message requests one private aggregate snapshot.
     // It does not start another DMA or gate the continuous M4 service.
     baseband::spectrum_streaming_start();
@@ -1037,15 +1052,20 @@ void M4LabView::sample_stream(){
     stream_fault_flags_|=stream_report_.faults;
     if(stream_report_.state!=neptun::f12::stream_wire::State::Running){live_fault();return;}
     tx_perf_.observe(before,chTimeNow());
+    neptun_bt_wire::PerfTicks perf{};
+    if(neptun_bt_wire::read_perf(shared_memory.bb_data.data,live_request_,perf)){rx_perf_.ticks(perf.rx);dsp_perf_.ticks(perf.dsp);}
+    else{rx_perf_.valid=false;dsp_perf_.valid=false;}
+    const bool gap_now=stream_report_.gaps!=prior_gaps||stream_report_.underruns!=prior_misses;
+    const bool clip_now=stream_report_.clips!=prior_clips;
     captures_=stream_report_.blocks;observed_=stream_report_.audio_blocks;
     valid_blocks_=stream_report_.blocks;invalid_blocks_=stream_report_.clips;gap_blocks_=stream_report_.gaps;
     stream_data_at_=before-stream_report_.age;
     if(stream_report_.sequence&&stream_report_.age<MS2ST(250)&&
        neptun::f12::rx_owner::fresh(stream_data_at_,chTimeNow(),MS2ST(250))){
         if(stream_report_.sequence!=previous||!rf_valid_)render_rf(stream_report_.feature.components.dc_q8,stream_report_.feature.components.ac_q8,stream_report_.peak);
-        status.set(!stream_report_.audio_blocks?"STREAM / PCM NO DATA":stream_report_.gaps||stream_report_.underruns?"STREAM / GAPS":"STREAM / DATA VALID");
-        identification.present(Identification::Unknown);
-    }else{clear_rf(false);status.set("LAB STREAM / NO DATA");identification.present(Identification::Missing);}
+        status.set(clip_now?"RF VALID / CLIP SEEN":gap_now?"RF VALID / GAPS":!stream_report_.audio_blocks?"RF VALID / PCM WAIT":"RF VALID / PCM OUTPUT");
+        identification.present(clip_now?Identification::Clip:Identification::Unknown);
+    }else{clear_rf(false);status.set(clip_now?"RAIL / REDUCE GAIN":gap_now?"DATA GAP / PCM WAIT":"NO VALID RF DATA");identification.present(clip_now?Identification::Clip:Identification::Missing);}
     render_counts();service_ui();
 }
 void M4LabView::sample(){
@@ -1117,8 +1137,8 @@ void M4LabView::sample(){
         has_hit_=false;
     }else if(!has_hit_||chTimeNow()-last_hit_>MS2ST(2000)){
         has_hit_=false;status.set(feature?"VALID RF SNAPSHOT":"WAIT / NO VALID DATA");
-        identification.present(Identification::Unknown);
-    }else{status.set(feature?"VALID RF SNAPSHOT":"WAIT / NO VALID DATA");identification.present(Identification::Recent);}
+        identification.present(feature?Identification::Unknown:Identification::Missing);
+    }else{status.set(feature?"VALID RF SNAPSHOT":"WAIT / NO VALID DATA");identification.present(feature?Identification::Recent:Identification::Missing);}
     if(plot_seen)show_mod(mod_latest,clip||gap,plot_requested_at);
     render_counts();
     if(!mode_&&chTimeNow()-last_>=MS2ST(100)){
@@ -1144,14 +1164,14 @@ void M4LabView::service_ui(bool force){
     }
     // Freshness is a UI policy, not proof of sample continuity. A finite
     // snapshot may show its min/max trace; its timing remains unavailable.
-    const auto* f=stream_active_?(stream_report_.sequence&&neptun::f12::rx_owner::fresh(stream_data_at_,now,MS2ST(250))?&stream_report_.feature:nullptr):
+    const auto* f=stream_active_?(stream_report_.state==neptun::f12::stream_wire::State::Running&&stream_report_.sequence&&neptun::f12::rx_owner::fresh(stream_data_at_,now,MS2ST(250))?&stream_report_.feature:nullptr):
         (f12_owner_.readable(live_request_,now,MS2ST(250))?f12_display_.read(live_request_):nullptr);
     // All live measurements expire with the same private snapshot, including on SET pages.
     if(rf_valid_&&!f){clear_rf(false);force=true;}
     if(!settings_page_){
         const auto* s=f?&f->scope:nullptr;
         const uint32_t seq=f?f->sequence:0u;
-        if(seq!=displayed_timing_seq_){
+        if(seq!=displayed_timing_seq_||(force&&!s)){
             displayed_timing_seq_=seq;scope_plot.present(s);
             time_values.set(!s?"NO VALID WAVEFORM":s->count==398u?"WINDOW 99.5 us":s->count==2034u?"WINDOW 508.5 us":s->count==1536u?"WINDOW 384 us":"WINDOW / UNKNOWN");
         }
