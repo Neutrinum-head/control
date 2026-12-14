@@ -263,6 +263,12 @@ jobs:
           if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Windows PowerShell required' }
           & ./neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_bench.ps1 -SelfTest
           & ./neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_bench.ps1
+          & ./neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_bench.ps1 -LinkOnly
+          $rejected = $false
+          try { & ./neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_bench.ps1 -LinkOnly -Apply -ReceiverPort COM999 }
+          catch { $rejected = $_.Exception.Message -match 'Link Apply requires ConfirmLink' }
+          if (!$rejected) { throw 'Link missing-confirmation guard failed' }
+          Write-Host '[PASS] Link Apply confirmation guard'
   native:
     needs: [source, rfcal_host]
     # Restore the already qualified toolchain from the trusted PR base scope.
@@ -800,6 +806,53 @@ jobs:
         with:
           name: NEPTUN_ROLE_n_261211_STATIC_NOT_FOR_HW_${{ matrix.role }}
           path: hardware_audit/
+          if-no-files-found: error
+      - name: Prepare conditional USB LINK diagnostic audit package
+        if: steps.pro_link.outputs.qualified != 'true' && matrix.role == 'rf_cal'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,hashlib,shutil
+          from pathlib import Path
+          src=Path("hardware_audit")
+          target=json.loads((src/"TARGET.json").read_text())
+          report=json.loads((src/"A08_combined_report.json").read_text())
+          ppma=src/"n-RF-CAL.static.ppma"
+          assert target["hardware_audit_allowed"] is False
+          assert target["role"]=="rf_cal" and target["board"]=="PRALINE" and target["sdk"]=="n_261211"
+          assert report["status"]=="A08_COMBINED_STATIC_PASS"
+          assert hashlib.sha256(ppma.read_bytes()).hexdigest()==target["candidate_sha256"]==report["combined"]["sha256"]
+          assert ppma.stat().st_size==target["candidate_bytes"]<=65536-2048
+          out=Path("usb_link_audit")
+          out.mkdir()
+          shutil.copyfile(ppma,out/"n-RF-CAL.link-audit.ppma")
+          shutil.copyfile("neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_bench.ps1",out/"rfcal_bench.ps1")
+          shutil.copyfile(src/"A08_combined_report.json",out/"A08_combined_report.json")
+          # Scope-specific candidate, not a waiver or full calibration release.
+          target.update(usb_link_audit_status="CONDITIONAL",
+                        full_rf_hardware_audit_allowed=False,
+                        permitted_scope="LOCAL USB LINK ONLY: HELLO/END, no RX, no RF source, no SD calibration writes",
+                        prerequisites=["Owner authorizes this limited audit","Actual device is PRALINE running exact n_261211 target","RF input terminated, source physically disconnected, bias OFF","Use USB LINK only, not USB BENCH or START CAL"])
+          (out/"TARGET.json").write_text(json.dumps(target,indent=2)+"\n")
+          (out/"READ_ME.txt").write_text(
+              "CONDITIONAL USB LINK DIAGNOSTIC ONLY; HARDWARE NOT TESTED.\n"
+              "Full RF calibration hardware admission remains false. This is not a production release.\n"
+              "Verify actual board and running firmware match TARGET.json; no firmware update or header patch.\n"
+              "Owner must explicitly admit the limited test; disconnect generator, terminate input, bias OFF.\n"
+              "Verify SHA256SUMS.txt. Only then copy the named PPMA to APPS with backup; do not overwrite a working app.\n"
+              "Launch independently. Select USB LINK only (not USB BENCH or START CAL).\n"
+              "PowerShell 5.1: .\\rfcal_bench.ps1 -SelfTest ; .\\rfcal_bench.ps1 -LinkOnly\n"
+              "After local USB LINK READY: .\\rfcal_bench.ps1 -LinkOnly -Apply -ConfirmLink -ReceiverPort COMn\n"
+              "Verify USB BENCH OFF / EXIT; unplug/reconnect and repeat as needed. No RF measurement authorized.\n")
+          (out/"SHA256SUMS.txt").write_text("".join(hashlib.sha256(f.read_bytes()).hexdigest()+"  "+f.name+"\n" for f in sorted(out.iterdir())))
+          print("RF_CAL_USB_LINK_CONDITIONAL_PACKAGE",target["candidate_sha256"])
+          PY
+      - name: Upload conditional USB LINK diagnostic candidate
+        if: steps.pro_link.outputs.qualified != 'true' && matrix.role == 'rf_cal'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_RF_CAL_n_261211_USB_LINK_CONDITIONAL
+          path: usb_link_audit/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()

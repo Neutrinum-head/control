@@ -15,12 +15,12 @@ constexpr int16_t unavailable=INT16_MIN;
 constexpr uint64_t reference_hz=100000000ull;
 constexpr uint32_t rate_hz=20000000u, width_hz=1000000u;
 constexpr uint64_t tuned_hz=97500000ull;
-enum Op:uint8_t {Hello=1,Measure=2,End=3};
+enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4};
 enum Status:uint8_t {Ready=1,Raw=2,Ended=3,Invalid=4};
 struct Request {uint32_t sequence{};uint8_t op{};};
 inline bool decode(const uint8_t* b,Request& r){
     if(codec::get32(b)!=request_magic||!codec::get32(b+4)||
-       b[8]<Hello||b[8]>End||b[9]||b[10]||b[11]||
+       b[8]<Hello||b[8]>LinkHello||b[9]||b[10]||b[11]||
        codec::get32(b+12)!=codec::checksum(b,12))return false;
     r={codec::get32(b+4),b[8]};return true;
 }
@@ -43,12 +43,15 @@ public:
 };
 class Gate {
     uint32_t last_{};
-    bool hello_{};
+    bool hello_{},link_only_{};
 public:
-    void reset(){last_=0;hello_=false;}
+    void reset(bool link_only=false){last_=0;hello_=false;link_only_=link_only;}
     bool admit(Request r){
-        if(!r.sequence||r.sequence<=last_||r.op<Hello||r.op>End||
-           (r.op==Hello?hello_:!hello_))return false;
+        if(!r.sequence||r.sequence<=last_)return false;
+        // Local mode selection is authoritative; host cannot elevate it.
+        if(!hello_){
+            if(r.op!=(link_only_?LinkHello:Hello))return false;
+        }else if(r.op!=End&&(link_only_||r.op!=Measure))return false;
         last_=r.sequence;hello_=r.op!=End;return true;
     }
 };

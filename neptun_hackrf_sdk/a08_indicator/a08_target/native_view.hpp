@@ -41,6 +41,7 @@ public:
     Meter& cal_meter(){return rows_[0].meter;}
     LocalButton& cal_control(){return footer_[0];}
     LocalButton& cal_usb_control(){return footer_[1];}
+    LocalButton& cal_link_control(){return footer_[2];}
     LocalButton& cal_status(){return profile_;}
     void cal_context(std::string_view text){rows_[0].name.set_text(text);}
 #endif

@@ -30,6 +30,21 @@ int main(){
     assert(!g.admit({10,b::Measure}));assert(g.admit({11,b::Measure}));
     assert(!g.admit({11,b::Measure}));assert(g.admit({12,b::End}));
     assert(!g.admit({13,b::Measure}));g.reset();assert(g.admit({1,b::Hello}));
+    // Local USB LINK never admits a measurement, even after a valid
+    // handshake, nor can ordinary HELLO upgrade it to the RF bench.
+    g.reset(true);
+    assert(!g.admit({1,b::Hello}));assert(!g.admit({1,b::Measure}));
+    assert(g.admit({1,b::LinkHello}));assert(!g.admit({2,b::Hello}));
+    assert(!g.admit({2,b::Measure}));assert(!g.admit({2,b::LinkHello}));
+    assert(!g.admit({2,255}));assert(g.admit({2,b::End}));
+    assert(!g.admit({3,b::Measure}));assert(!g.admit({3,b::Hello}));
+    g.reset();assert(!g.admit({1,b::LinkHello}));assert(g.admit({1,b::Hello}));
+    request(p,0x12345678,b::LinkHello);
+    const uint8_t link_golden[]={0x4e,0x43,0x42,0x31,0x78,0x56,0x34,0x12,4,0,0,0,0xc3,0x6c,0x91,0xbb};
+    assert(std::memcmp(p,link_golden,16)==0&&b::decode(p,r)&&r.op==b::LinkHello);
+    for(unsigned i=0;i<128;++i){
+        p[i/8]^=uint8_t(1u<<(i%8));assert(!b::decode(p,r));p[i/8]^=uint8_t(1u<<(i%8));
+    }
     uint8_t q[48];b::Observation v{7,3,b::rate_hz,2048,10,0x808,0,-500};
     assert(b::valid(v));b::encode_reply(q,{11,b::Measure},b::Raw,v);
     assert(c::get32(q)==b::reply_magic&&c::get32(q+4)==11&&q[8]==b::Raw&&q[9]==b::Measure);
@@ -40,5 +55,8 @@ int main(){
     v.rails=0;v.coverage=0x708;assert(!b::valid(v));v.coverage=0x808;
     v.epoch=0;assert(!b::valid(v));v.epoch=7;v.db10=b::unavailable;assert(!b::valid(v));
     v.db10=-500;v.peak=1;v.sum=2049;assert(!b::valid(v));
-    std::puts("RFCAL BENCH HOST PASS 128 bit corruptions, framing, replay, validity");
+    b::encode_reply(q,{1,b::LinkHello},b::Ready,v);
+    assert(q[8]==b::Ready&&q[9]==b::LinkHello&&q[10]==0&&q[11]==0x80&&c::get64(q+12)==0);
+    assert(c::get32(q+44)==c::checksum(q,44));
+    std::puts("RFCAL BENCH HOST PASS 256 bit corruptions, framing, replay, validity, local link isolation");
 }

@@ -2,7 +2,8 @@
 # Windows PowerShell 5.1. No dependencies; controlled conducted laboratory probe.
 [CmdletBinding()]
 param([string]$GeneratorPort,[string]$ReceiverPort,
-      [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest)
+      [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
+      [switch]$LinkOnly,[switch]$ConfirmLink)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 function Get-Checksum([byte[]]$Bytes,[int]$Count) {
@@ -16,7 +17,7 @@ function Put-U32([byte[]]$Bytes,[int]$Offset,[uint32]$Value) {
     [Array]::Copy([BitConverter]::GetBytes($Value),0,$Bytes,$Offset,4)
 }
 function New-Request([uint32]$Seq,[byte]$Op) {
-    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 3){throw 'Invalid request'}
+    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 4){throw 'Invalid request'}
     [byte[]]$b=New-Object byte[] 16
     Put-U32 $b 0 0x3142434e
     Put-U32 $b 4 $Seq
@@ -59,6 +60,10 @@ if($SelfTest){
     if([BitConverter]::ToString($b) -ne '4E-43-42-31-78-56-34-12-01-00-00-00-F6-29-16-AC'){
         throw 'Golden request mismatch'
     }
+    $link=New-Request 0x12345678 4
+    if([BitConverter]::ToString($link) -ne '4E-43-42-31-78-56-34-12-04-00-00-00-C3-6C-91-BB'){
+        throw 'Link golden request mismatch'
+    }
     [byte[]]$r=New-Object byte[] 48
     Put-U32 $r 0 0x3152434e
     Put-U32 $r 4 22
@@ -82,6 +87,13 @@ if($SelfTest){
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
     return
 }
+if($LinkOnly){
+    Write-Host '[PLAN] USB LINK only; no generator, no RX, no SD writes.' -ForegroundColor Cyan
+    if(!$Apply){Write-Host '[PASS] Link DryRun: no ports opened' -ForegroundColor Green;return}
+    if(!$ConfirmLink -or $ConfirmBench -or $GeneratorPort -or $ReceiverPort -notmatch '^COM[1-9][0-9]*$'){
+        throw 'Link Apply requires ConfirmLink, receiver port only and no ConfirmBench'
+    }
+}else{
 Write-Host '[PLAN] 100 MHz fixed conducted RX bench; raw dBFS only; no SD/calibration writes.' -ForegroundColor Cyan
 Write-Host '[PLAN] 50 ohm shielded cable + verified 20 dB attenuator. Bias tee OFF; RF AMP OFF.' -ForegroundColor Cyan
 Write-Host '[PLAN] source OFF, -50 dBm then -30 dBm nominal; return RF OFF.' -ForegroundColor Cyan
@@ -89,6 +101,7 @@ if(!$Apply){Write-Host '[PASS] DryRun: no ports opened' -ForegroundColor Green;r
 if(!$ConfirmBench -or $GeneratorPort -notmatch '^COM[1-9][0-9]*$' -or
    $ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or $GeneratorPort -eq $ReceiverPort){
     throw 'Apply requires distinct COM ports and explicit ConfirmBench'
+}
 }
 function Open-Port([string]$Name){
     $s=New-Object System.IO.Ports.SerialPort($Name,115200,'None',8,'One')
@@ -126,6 +139,13 @@ function Invoke-Receiver([byte]$Op,[byte]$Status){
 }
 $gen=$null;$rx=$null;$sourceIdentified=$false;$script:seq=[uint32](Get-Random -Minimum 1000 -Maximum 2000000000)
 try{
+    if($LinkOnly){
+        $rx=Open-Port $ReceiverPort
+        $null=Invoke-Receiver 4 1
+        $null=Invoke-Receiver 3 3
+        Write-Host '[PASS] USB LINK HELLO/END; no RF command sent' -ForegroundColor Green
+        return
+    }
     $gen=Open-Port $GeneratorPort
     $v=Invoke-Generator 'version'
     if($v -notmatch 'tinySA4_v1\.4-354-gd17726a' -or $v -notmatch 'HW Version:V0\.5\.4 max2871'){
@@ -173,5 +193,6 @@ finally{
     }
     if($rx){if($rx.IsOpen){$rx.Close()};$rx.Dispose()}
     if($gen){if($gen.IsOpen){$gen.Close()};$gen.Dispose()}
-    Write-Host '[CHECK] Verify source RF OFF and receiver USB BENCH OFF manually.' -ForegroundColor Yellow
+    if($LinkOnly){Write-Host '[CHECK] Receiver USB LINK OFF; EXIT manually.' -ForegroundColor Yellow}
+    else{Write-Host '[CHECK] Verify source RF OFF and receiver USB BENCH OFF manually.' -ForegroundColor Yellow}
 }

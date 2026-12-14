@@ -722,24 +722,31 @@ private:
         bench_usb_.reset();bench_owner_=nullptr;
         bench_input_.reset();bench_gate_.reset();
         cal_usb_control().set_text("USB BENCH");
+        cal_link_control().set_text("USB LINK");
         cal_control().set_text("START CAL");
         cal_status().set_text("USB BENCH OFF");
         cal_context("GLOBAL RECEIVER NOISE");
     }
-    void arm_bench(){
+    void arm_bench(bool link_only){
         if(bench_usb_){disarm_bench();return;}
         if(session_.owned||preview_||calibration_||usb_serial_active_input_handler||
            portapack::get_antenna_bias()){
             cal_status().set_text("USB BENCH BLOCKED");return;
         }
-        cal_confirmed_=false;bench_input_.reset();bench_gate_.reset();
+        cal_confirmed_=false;bench_input_.reset();bench_gate_.reset(link_only);
         bench_pending_=bench_running_=false;
         bench_connected_=portapack::usb_serial.serial_connected();
         bench_tick_=chTimeNow();bench_owner_=this;
         bench_usb_.emplace(bench_rx);
-        cal_usb_control().set_text("USB STOP");
-        cal_context("100 MHz / RAW DBFS");
-        cal_status().set_text("USB BENCH READY");
+        if(link_only){
+            cal_link_control().set_text("LINK STOP");
+            cal_context("USB ONLY / NO RX");
+            cal_status().set_text("USB LINK READY");
+        }else{
+            cal_usb_control().set_text("USB STOP");
+            cal_context("100 MHz / RAW DBFS");
+            cal_status().set_text("USB BENCH READY");
+        }
     }
     // Match the previously qualified NativeProfile::set_range pattern.
     // Keep constant endpoint pairs out of anonymous global .rodata.
@@ -759,7 +766,7 @@ private:
         }
         if(!bench_pending_||bench_running_)return;
         bench_pending_=false;bench_tick_=chTimeNow();
-        if(bench_request_.op==rb::Hello){bench_reply(rb::Ready);return;}
+        if(bench_request_.op==rb::Hello||bench_request_.op==rb::LinkHello){bench_reply(rb::Ready);return;}
         if(bench_request_.op==rb::End){
             bench_reply(rb::Ended);disarm_bench();return;
         }
@@ -998,7 +1005,7 @@ private:
     }
 #else
     void dispatch_request(Command command,unsigned){
-        if(command==Command::Settings){arm_bench();return;}
+        if(command==Command::Settings||command==Command::Profiles){arm_bench(command==Command::Profiles);return;}
         if(command!=Command::Run)return;
         if(bench_usb_){disarm_bench();return;}
         if(session_.owned){cal_confirmed_=false;stop_live();return;}
