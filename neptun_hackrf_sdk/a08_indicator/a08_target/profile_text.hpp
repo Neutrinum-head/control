@@ -10,6 +10,14 @@ struct HzText {char data[20];};
 #else
 #define NEPTUN_TEXT_SHARED
 #endif
+// Common exact uint32 decimal kernel. Caller supplies room for at most
+// ten digits; returns the next byte without writing a terminator.
+NEPTUN_TEXT_SHARED inline char* append_u32(char* out,uint32_t value){
+    char reverse[10];unsigned n=0;
+    do{const uint32_t q=value/10u;reverse[n++]=char('0'+value-q*10u);value=q;}while(value);
+    while(n)*out++=reverse[--n];
+    return out;
+}
 NEPTUN_TEXT_SHARED inline bool parse_hz(std::string_view text,int64_t& out){
     if(text.empty())return false;
     int64_t x=0;
@@ -65,16 +73,13 @@ NEPTUN_TEXT_SHARED inline HzText format_hz(int64_t hz){
 NEPTUN_TEXT_SHARED inline HzText format_rf_hz(int64_t hz){
     HzText out{};
     if(hz<0||uint64_t(hz)>7000000000ULL)return out;
-    uint32_t u=uint32_t(hz);
-    char reverse[10];unsigned n=0;
+    const uint32_t u=uint32_t(hz);
     if(uint64_t(hz)>>32){
         uint32_t q=u/10u,r=u-q*10u+6u;
         q+=429496729u;
         if(r>=10u){r-=10u;++q;}
-        reverse[n++]=char('0'+r);u=q;
-    }
-    do{const uint32_t q=u/10u;reverse[n++]=char('0'+u-q*10u);u=q;}while(u);
-    for(unsigned i=0;i<n;++i)out.data[i]=reverse[n-1-i];
+        *append_u32(out.data,q)=char('0'+r);
+    }else append_u32(out.data,u);
     return out;
 }
 #undef NEPTUN_TEXT_SHARED

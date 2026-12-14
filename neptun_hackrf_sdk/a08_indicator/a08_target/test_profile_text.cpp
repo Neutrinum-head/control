@@ -39,7 +39,14 @@ int main(){
     for(unsigned i=0;i<262144;++i){
         x=x*6364136223846793005ULL+1;
         const int64_t v=int64_t(x%7000000001ULL);
-        check(std::string(p::format_rf_hz(v).data)==std::to_string(v));
+        const auto f=p::format_rf_hz(v);
+        const auto expected=std::to_string(v);
+        check(std::string(f.data)==expected);
+        for(size_t j=expected.size();j<sizeof f.data;++j)check(f.data[j]==0);
+        const uint32_t u=uint32_t(x);
+        char guarded[12];for(auto& c:guarded)c='!';
+        char* end=p::append_u32(guarded+1,u);
+        check(std::string(guarded+1,end)==std::to_string(u)&&guarded[0]=='!'&&*end=='!');
     }
     check(p::format_rf_hz(INT64_MAX).data[0]==0);
     int64_t n=42;

@@ -22,9 +22,6 @@ struct ChannelRuntime {
     neptun_indicator::visual_peak::Pair peaks{};
     uint16_t rails{};
     int16_t band{};
-#if !defined(NEPTUN_RF_CAL_ROLE)
-    int16_t receiver_excess{neptun_indicator::adaptive_noise::unavailable};
-#endif
     uint32_t timing[7]{};
     bool timing_valid{};
     __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
@@ -96,7 +93,7 @@ static constexpr char rf_labels[]=
     "BLOCK SNAPSHOT\0"
     "LPF POLICY\0"
     "CAL STATUS\0"
-    "\0"
+    "RX EXCESS dB\0"
     "\0"
     "\0"
     "\0"
@@ -130,12 +127,12 @@ static constexpr char rf_labels[]=
     "RECOVERED\0"
     "RX TIMING >\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
-static constexpr uint16_t rf_label_offsets[]={0,90,190,287,372,421,505,581};
-static_assert(sizeof(rf_labels)==660&&sizeof(rf_label_offsets)==16,"label pool compact index");
+static constexpr uint16_t rf_label_offsets[]={0,90,190,287,384,433,517,593};
+static_assert(sizeof(rf_labels)==672&&sizeof(rf_label_offsets)==16,"label pool compact index");
 // Independent previous 64-entry offsets are compile-time only. Prove
-// every label (including empty and out-of-range fallbacks) unchanged.
+// every label offset, with the formerly empty slot 31 now explicit.
 constexpr bool label_offsets_match(){
-    constexpr uint16_t previous[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,371,372,373,374,375,376,387,400,411,421,426,434,450,464,471,483,491,505,515,523,535,544,550,560,570,581,592,601,609,620,627,637,647};
+    constexpr uint16_t previous[]={0,9,18,25,37,51,63,79,90,100,112,127,136,149,163,176,190,203,209,222,235,248,262,275,287,300,313,322,334,349,360,371,384,385,386,387,388,399,412,423,433,438,446,462,476,483,495,503,517,527,535,547,556,562,572,582,593,604,613,621,632,639,649,659};
     for(unsigned i=0;i<64;++i)
         if(mr::label_at(rf_labels,rf_label_offsets,i)!=rf_labels+previous[i])return false;
     return mr::label_at(rf_labels,rf_label_offsets,64)==rf_labels+previous[35]&&
@@ -257,20 +254,23 @@ private:
             return;
         }
         const auto& e=item();const auto& s=e.settings;
+        const char* text;
         switch(n){
-        case 6:b.set_text("2048");break;case 7:b.set_text("IIR LP4");break;
+        case 6:case 27:text="2048";break;
+        case 7:text="IIR LP4";break;
+        case 8:text="AUTO SDK";break;
         // Nominal decimation for the requested rate, not FPGA register readback.
-        case 8:b.set_text("AUTO SDK");break;case 9:number(b,2u<<e.rf.rate);break;
+        case 9:number(b,2u<<e.rf.rate);return;
         case 11:{
             const uint64_t width=s.range.stop-s.range.start;
             const auto rf=bp::effective(width,e.rf);
-            b.set_text(width>bp::max_width(e.rf)?"SCAN / LAST TILE":width<bp::min_width(rf)?"MIN BW":rf.rate!=e.rf.rate?"AUTO RATE":"OK");break;
+            text=width>bp::max_width(e.rf)?"SCAN / LAST TILE":width<bp::min_width(rf)?"MIN BW":rf.rate!=e.rf.rate?"AUTO RATE":"OK";break;
         }
-        case 27:b.set_text("2048");break;
-        case 28:b.set_text("LAST / NOT LIVE");break;
-        case 31:decimal(b,runtime_[index_].receiver_excess);break;
-        default:b.set_text("SDK AUTO");break;
+        case 28:text="LAST / NOT LIVE";break;
+        case 31:text="----";break; // Universal RF-CAL client not yet admitted.
+        default:text="SDK AUTO";break;
         }
+        b.set_text(text);
     }
     bool has_channel()const{return index_<editor_.draft()->count;}
     bool cal_page()const{return settings_&&page_index_==5;}
@@ -411,17 +411,20 @@ private:
         if(index_>=draft->count)index_=0;
         const uint8_t attr=mr::attributes(settings_,page_index_);
         const bool channel_nav=attr&mr::ChannelNav;
-        if(input_error_)edge(0).set_text("INVALID INPUT");
-        else if(settings_&&!channel_nav)edge(0).set_text(page_index_==5?"GLOBAL RF CAL":"SET / DEFAULTS");
-        else if(draft->count!=ns::channel_slots)edge(0).set_text("LEGACY >6 / F16");
+        const char* title_text;char line[40];
+        if(input_error_)title_text="INVALID INPUT";
+        else if(settings_&&!channel_nav)title_text=page_index_==5?"GLOBAL RF CAL":"SET / DEFAULTS";
+        else if(draft->count!=ns::channel_slots)title_text="LEGACY >6 / F16";
         else {
-            char line[40];size_t n=4;
+            size_t n=4;
             if(settings_){
                 line[0]='C';line[1]='H';line[2]=char('1'+index_);line[3]=' ';
             }else bank_prefix(line,config_.current?config_.current(actions_.context):0);
             const auto name=settings_?draft->entries[index_].name.text():draft->name.text();
-            for(char c:name)if(n<sizeof line-1)line[n++]=c;line[n]=0;edge(0).set_text(line);
+            for(char c:name)if(n<sizeof line-1)line[n++]=c;
+            line[n]=0;title_text=line;
         }
+        edge(0).set_text(title_text);
         input_error_=false;
         const bool show_preview=preview_allowed();
         if(full){
@@ -444,7 +447,7 @@ private:
             const bool available=general||(overview?i<draft->count:has);
             if(full){
                 b.set_focusable(mr::editable(code)&&available);
-                if(!overview)label_widget(i).set_text(n==mr::blank?"":n==31?"RX EXCESS dB":label(n));
+                if(!overview)label_widget(i).set_text(n==mr::blank?"":label(n));
             }
             if(n==mr::blank){b.set_text("");continue;}
             if(overview){manage_row(i);continue;}
@@ -471,11 +474,9 @@ private:
         }
         // Page-only navigation cannot mutate the borrowed entry. Keep the
         // active preview only when the destination also permits preview.
-        if(id==8&&preview_.active&&pending_==255&&editor_.draft()&&preview_allowed()){
-            const auto page=mr::next(settings_,page_index_);
-            if(page!=7){page_index_=page;refresh();return;}
-        }
-        if(!pause_preview(id!=9&&id!=10))return;
+        const bool keep_preview=id==8&&preview_.active&&pending_==255&&editor_.draft()&&
+            preview_allowed()&&mr::next(settings_,page_index_)!=7;
+        if(!keep_preview&&!pause_preview(id!=9&&id!=10))return;
         const bool had_input=pending_!=255;
         finish_input();
         const auto* draft=editor_.draft();if(!draft)return;

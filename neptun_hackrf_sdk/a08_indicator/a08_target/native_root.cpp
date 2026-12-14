@@ -593,9 +593,6 @@ private:
     __attribute__((noipa)) void clear_channel(size_t j){
         auto& state=rx_state(j);state.diag.rate=0;
         clear_reading(j,true);state.band=neptun_indicator::presentation::unavailable;
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        state.receiver_excess=neptun_indicator::adaptive_noise::unavailable;
-#endif
     }
     // Keep last stopped diagnostics, clear all observations for a new
     // session, and reset gain policy only when the active profile changes.
