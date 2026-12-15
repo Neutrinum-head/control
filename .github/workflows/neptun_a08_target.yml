@@ -299,6 +299,11 @@ jobs:
           catch { $rejected = $_.Exception.Message -match 'Apply requires distinct COM ports' }
           if (!$rejected) { throw 'Conflicting mode confirmation guard failed' }
           Write-Host '[PASS] Bench conflicting confirmation guard'
+      - name: Integrated RF-CAL controller orchestration and cross-language evidence
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./neptun_hackrf_sdk/a08_indicator/a08_target/test_rfcal_session.ps1
   native:
     needs: [source, rfcal_host]
     # Restore the already qualified toolchain from the trusted PR base scope.
