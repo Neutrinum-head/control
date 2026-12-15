@@ -25,15 +25,15 @@
 #include "local_button.cpp"
 #include "native_view.cpp"
 #include "/sdk/a08_indicator/a08_target/native_profile.hpp"
-#if !defined(NEPTUN_RF_CAL_ROLE)
-#include "/sdk/a08_indicator/a08_target/pcm_control.hpp"
-#include "/sdk/a08_indicator/a08_target/pcm_schedule.hpp"
-#endif
 namespace ui::external_app::neptun_indicator {
 #define NEPTUN_REGISTERED_OWNER 1
 #include "/sdk/a08_indicator/a08_target/native_ipc.cpp"
 #undef NEPTUN_REGISTERED_OWNER
 #include "/sdk/a08_indicator/a08_target/audio_ack.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "/sdk/a08_indicator/a08_target/pcm_control.hpp"
+#include "/sdk/a08_indicator/a08_target/pcm_schedule.hpp"
+#endif
 #include "/sdk/a08_indicator/a08_target/band_plan.hpp"
 #include "/sdk/a08_indicator/a08_target/rf_diag.hpp"
 #include "/sdk/a08_indicator/a08_target/gain_reset.hpp"
@@ -49,7 +49,7 @@ namespace ps=neptun_indicator::profile_setup;
 namespace ni=neptun_indicator::native_ipc;
 namespace aa=neptun_indicator::audio_ack;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-namespace pc=::neptun_indicator::pcm_control;
+namespace pc=neptun_indicator::pcm_control;
 #endif
 namespace cal=neptun_indicator::scale_calibration;
 namespace gr=neptun_indicator::gain_reset;
@@ -193,7 +193,7 @@ private:
     uint8_t reset_pending_{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
     uint8_t pcm_modes_[capacity]{}; // session preference; NIP1 bool unchanged
-    ::neptun_indicator::pcm_schedule::Schedule pcm_schedule_{};
+    neptun_indicator::pcm_schedule::Schedule pcm_schedule_{};
 #endif
     neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
     neptun_audio::AudioClient audio_;
