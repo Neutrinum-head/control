@@ -17,6 +17,7 @@
 #include "pcm_control.hpp"
 #include "pcm_native_output.hpp"
 #include "pcm_native_window.hpp"
+#include "native_fp32.hpp"
 #endif
 #include <memory>
 #include <new>
@@ -37,6 +38,7 @@ namespace an=neptun_indicator::adaptive_noise;
 namespace pc=neptun_indicator::pcm_control;
 namespace sd=neptun_indicator::simple_demod;
 namespace pw=neptun_indicator::pcm_window;
+namespace nf=neptun_indicator::native_fp32;
 #endif
 // One reusable FFT workspace; allocated on demand, never per channel or
 // per DMA block. Candidate only until a measured RF response is provided.
@@ -44,13 +46,19 @@ using NoiseScratch=sr::CompactScratch;
 // Channel-owned coefficients survive round-robin retuning. Filter delay
 // elements are still cleared on every finite block (no continuity claim).
 struct Channel {
+#if defined(NEPTUN_RF_CAL_ROLE)
     neptun_indicator::target_state::NativeState state;
+#else
+    nf::State state;
+#endif
     bp::Config rf;
 #if !defined(NEPTUN_INDICATOR_WIRE_V1)
     uint32_t measured_usable_hz{};
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
     bt::PulseMemory pulse;
-#if !defined(NEPTUN_RF_CAL_ROLE)
+#else
+    nf::Pulse pulse;
     neptun_indicator::visit_average::Average average;
 #endif
     uint64_t cursor{};
@@ -304,7 +312,11 @@ private:
                 const auto e=sr::compact_measure(*noise_,bins,rate,true,[](unsigned i){
                     const auto x=neptun_rx::samples[i];
                     return neptun_dsp::Complex(float(x.real())*0x1p-7f,float(x.imag())*0x1p-7f);
+#if defined(NEPTUN_RF_CAL_ROLE)
                 },sr::compact_convert);
+#else
+                },neptun_indicator::simple_spectral_q31::convert);
+#endif
                 if(e.status==an::Status::Ready){
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
                     // A coefficient/ENBW match is a digital geometry
@@ -412,17 +424,23 @@ private:
         auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
             return acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b,blocks);
         };
+#if defined(NEPTUN_RF_CAL_ROLE)
         bt::Context context{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate};
-#if !defined(NEPTUN_RF_CAL_ROLE)
+#else
+        nf::Context context{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate};
         // A fresh local pulse memory yields this visit's peak excess, not
         // the previous visit's held ACT. VisualFlash owns the UI history.
-        bt::PulseMemory immediate{};
+        nf::Pulse immediate{};
         if(fast){
             context.pulse=&immediate;
             if(rf.average){context.average=&selected->average;context.average_depth=bp::blocks(rf);}
         }
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(!bt::serve_accepted<true,neptun_indicator::fractional_moments::Block,true>(producer_,request,selected->state,sequence_,context,acquire,stamp)){
+#else
+        if(!nf::serve_accepted(producer_,request,selected->state,sequence_,context,acquire,stamp)){
+#endif
             fault_=true;return;
         }
         selected->cursor=bp::advance(slice,logical.stop);
