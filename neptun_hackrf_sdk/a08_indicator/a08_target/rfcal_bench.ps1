@@ -3,9 +3,23 @@
 [CmdletBinding()]
 param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
-      [switch]$LinkOnly,[switch]$ConfirmLink)
+      [switch]$LinkOnly,[switch]$ConfirmLink,
+      [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='20')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
+function Get-BenchPlan([int]$Att) {
+    if($Att -notin @(0,3,6,10,20,30,40)){throw 'Unsupported nominal external ATT'}
+    # Preserve the HW-tested legacy 20 dB scenario exactly.
+    # Other ATT choices remain within the previously observed nominal
+    # receiver input envelope, with source commands inside rated range.
+    if($Att -eq 20){$weak=-50;$strong=-30}
+    else{$strong=[Math]::Min(-20,-50+$Att);$weak=$strong-10}
+    if($weak -lt -72 -or $strong -gt -20 -or
+       ($strong-$Att) -gt -50 -or $weak -ge $strong){
+        throw 'Bench plan outside nominal source/RX envelope'
+    }
+    [pscustomobject]@{Att=$Att;Weak=$weak;Strong=$strong;Step=($strong-$weak)}
+}
 function Get-Checksum([byte[]]$Bytes,[int]$Count) {
     [uint64]$h=2166136261
     for($i=0;$i -lt $Count;$i++){
@@ -84,6 +98,19 @@ if($SelfTest){
         if(!$rejected){throw "Corrupt response accepted: $i"}
         $r[$i -shr 3]=$r[$i -shr 3] -bxor (1 -shl ($i -band 7))
     }
+    $expected=@(@(0,-60,-50),@(3,-57,-47),@(6,-54,-44),@(10,-50,-40),
+                @(20,-50,-30),@(30,-30,-20),@(40,-30,-20))
+    foreach($row in $expected){
+        $plan=Get-BenchPlan $row[0]
+        if($plan.Weak -ne $row[1] -or $plan.Strong -ne $row[2] -or
+           $plan.Step -ne ($row[2]-$row[1]) -or ($plan.Strong-$plan.Att) -gt -50){
+            throw 'ATT plan golden vector mismatch'
+        }
+    }
+    $rejected=$false
+    try{$null=Get-BenchPlan 15}catch{$rejected=$true}
+    if(!$rejected){throw 'Unsupported ATT plan accepted'}
+    Write-Host '[PASS] All 7 ATT plans and invalid ATT rejection' -ForegroundColor Green
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
     return
 }
@@ -95,8 +122,10 @@ if($LinkOnly){
     }
 }else{
 Write-Host '[PLAN] 100 MHz fixed conducted RX bench; raw dBFS only; no SD/calibration writes.' -ForegroundColor Cyan
-Write-Host '[PLAN] 50 ohm shielded cable + verified 20 dB attenuator. Bias tee OFF; RF AMP OFF.' -ForegroundColor Cyan
-Write-Host '[PLAN] source OFF, -50 dBm then -30 dBm nominal; return RF OFF.' -ForegroundColor Cyan
+$plan=Get-BenchPlan ([int]$AttDb)
+Write-Host ("[PLAN] Physical external ATT={0} dB nominal (0=DIRECT); operator must confirm actual connection." -f $plan.Att) -ForegroundColor Cyan
+Write-Host '[PLAN] 50 ohm shielded cable, no antenna, bias tee OFF; RF AMP OFF.' -ForegroundColor Cyan
+Write-Host ("[PLAN] source OFF, {0}, {1} dBm; nominal RX {2}, {3} dBm before cable loss; return RF OFF." -f $plan.Weak,$plan.Strong,($plan.Weak-$plan.Att),($plan.Strong-$plan.Att)) -ForegroundColor Cyan
 if(!$Apply){Write-Host '[PASS] DryRun: no ports opened' -ForegroundColor Green;return}
 if(!$ConfirmBench -or $ConfirmLink -or $GeneratorPort -notmatch '^COM[1-9][0-9]*$' -or
    $ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or $GeneratorPort -eq $ReceiverPort){
@@ -157,7 +186,7 @@ try{
     $null=Invoke-Receiver 1 1
     Write-Host '[PASS] Receiver locally armed HELLO' -ForegroundColor Green
     foreach($cmd in @('mode output','output off','pause','output normal',
-                       'sweep cw 100000000','level -50','modulation off')){
+                       'sweep cw 100000000',('level '+$plan.Weak),'modulation off')){
         $null=Invoke-Generator $cmd
     }
     $r=Invoke-Generator 'sweep'
@@ -165,7 +194,7 @@ try{
     $null=Invoke-Generator 'resume'
     $observations=@()
     [uint64]$lastEpoch=0
-    foreach($label in @('OFF','-50','-30')){
+    foreach($label in @('OFF',[string]$plan.Weak,[string]$plan.Strong)){
         if($label -ne 'OFF'){
             $null=Invoke-Generator 'output off'
             $null=Invoke-Generator ("level "+$label)
@@ -176,8 +205,10 @@ try{
         if($o.Epoch -le $lastEpoch){throw 'Stale RX epoch'}
         $lastEpoch=$o.Epoch
         $null=Invoke-Generator 'output off'
+        $rxNominal=$null
+        if($label -ne 'OFF'){$rxNominal=[int]$label-$plan.Att}
         $observation = [pscustomobject]@{
-            SourceNominal=$label;RawDBFS=$o.DB10/10.0;DB10=$o.DB10
+            SourceNominal=$label;AttDb=$plan.Att;RxNominal=$rxNominal;RawDBFS=$o.DB10/10.0;DB10=$o.DB10
             Epoch=$o.Epoch;Transaction=$o.Transaction;Coverage=$o.Coverage
             Rails=$o.Rails;ADCsum=$o.Sum;ADCpeak=$o.Peak
         }
@@ -186,7 +217,7 @@ try{
     }
     $null=Invoke-Receiver 3 3
     $observations|Format-Table -AutoSize
-    Write-Host ("[INFO] Nominal 20 dB source step; observed integrated dBFS step {0:F1} dB" -f (($observations[2].DB10-$observations[1].DB10)/10.0)) -ForegroundColor Yellow
+    Write-Host ("[INFO] Nominal {0} dB source step; observed integrated dBFS step {1:F1} dB" -f $plan.Step,(($observations[2].DB10-$observations[1].DB10)/10.0)) -ForegroundColor Yellow
     Write-Host '[INFO] Raw observations only; not an amplitude or noise calibration PASS.' -ForegroundColor Yellow
 }
 finally{
