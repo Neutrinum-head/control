@@ -99,10 +99,7 @@ struct ArchiveBlock {
     uint32_t digest;
     uint8_t bins[archive_block_size];
     uint32_t hash(uint32_t index)const{
-        uint32_t h=2166136261u;
-        for(unsigned i=0;i<4;++i){h=(h^uint8_t(index))*16777619u;index>>=8;}
-        for(auto v:bins)h=(h^v)*16777619u;
-        return h;
+        return neptun_mk::fnv_bytes(neptun_mk::fnv_words(&index,1),bins,sizeof bins);
     }
 };
 static_assert(sizeof(ArchiveBlock)==132,"F17 checked binary block extent");

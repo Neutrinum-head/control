@@ -683,6 +683,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F18.json --report evidence/F18_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F18_1.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F18_1.json --report evidence/F18_1_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F18_2.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F18_2.json --report evidence/F18_2_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -1143,7 +1145,7 @@ jobs:
               o=source.split("bool M4LabView::begin_archive_job(",1)[1].split("void M4LabView::open_csv(",1)[0]
               return ("header.decode(incoming.config,incoming.grid)" in o and "f_size(&file)!=sizeof(header)+incoming.grid.count()*(sizeof(neptun_export::CacheTile)+incoming.grid.fft())" in o
                   and "tile.index!=export_index_" in b and "tile.seq!=project_seq_+1u" in b and "if(packet.data[i]>80)return false;" in b
-                  and "if(h!=tile.digest)return false;" in b and "csv_rpc(packet,neptun_csv_wire::Feed,packet.data,b-a)" in b
+                  and "if(h!=tile.digest)return false;" in b and "csv_rpc(packet,neptun_csv_wire::Feed,included,b-a)" in b and "const auto* included=packet.data+a-k;" in b
                   and "captured_bins" not in b and "if(!read_native_tile()){finish_storage(false);return;}" in source
                   and "incoming.native=reading?native_read_:saved_trace_.native;" in source
                   and "const bool archive=!primary_trace_&&ref_trace_&&ref_trace_->valid;" in source
@@ -1172,6 +1174,20 @@ jobs:
           assert "if(i==6&&render_.text_cache[0][0])text=render_.text_cache[0];" in m
           assert "if(i==7)text=render_.text_cache[1];" in m
           print("F18.1 SHARED PROJECTION / COMPACT SPLASH SOURCE PASS")
+          def f182_split(source):
+              return ("MarkerPaint paint_markers(" in source
+                  and "const auto marker=paint_markers(hp,oy,depth,unsigned(h),step,rx_fault);" in source
+                  and source.index("cached_line(hp,4,oy+48,")<source.index("const auto marker=paint_markers(hp,oy,depth,unsigned(h),step,rx_fault);")
+                  and "paint_details(hp,oy,have_first,have_second,first,second);" in source
+                  and source.count("neptun_core::delta_marker(first,second,delta)")==1
+                  and "if(plot.keypad_active()){sample_keypad();return;}" in source
+                  and "if(n<256u||n>2048u||(n&127u)||!g.tile(export_index_,span)" in source
+                  and "if(!cache_rows(included,b-a)||!csv_rpc(packet,neptun_csv_wire::Feed,included,b-a))return false;" in source)
+          assert f182_split(m)
+          assert not f182_split(m.replace("paint_details(hp,oy,have_first,have_second,first,second);",""))
+          assert not f182_split(m.replace("if(!cache_rows(included,b-a)||!csv_rpc(packet,neptun_csv_wire::Feed,included,b-a))return false;",""))
+          assert not f182_split(m.replace("if(n<256u||n>2048u||(n&127u)||!g.tile(export_index_,span)","if(!g.tile(export_index_,span)"))
+          print("F18.2 SEPARATE MARKER WORKING SET / CHECKED SLICE / SHARED STORAGE FNV SOURCE PASS")
 
 
           print("F17 SESSION CACHE / DIRECT SEEK / ATOMIC HOLD / RF RELEASE SOURCE PASS")

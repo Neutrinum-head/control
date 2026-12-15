@@ -213,6 +213,19 @@ int main(){
   assert(rpc(Begin,meta.data,meta.n));uint8_t bad=81;assert(!rpc(Feed,&bad,1)&&!rpc(Meta)&&!rpc(Finish));
   assert(rpc(Abort));
  }
+ {
+  uint32_t words[16];uint8_t bytes[64];uint32_t seed=0x9e3779b9u;
+  for(unsigned i=0;i<16;++i){seed=seed*1664525u+1013904223u;words[i]=seed;
+   for(unsigned k=0;k<4;++k)bytes[4*i+k]=uint8_t(seed>>(8*k));}
+  for(unsigned n=0;n<=64;++n){
+   uint32_t expected=2166136261u;for(unsigned i=0;i<n;++i)expected=(expected^bytes[i])*16777619u;
+   assert(neptun_mk::fnv_bytes(2166136261u,bytes,n)==expected);
+   if(!(n&3u))assert(neptun_mk::fnv_words(words,n/4u)==expected);
+   for(unsigned k=0;k<=n;++k)
+     assert(neptun_mk::fnv_bytes(neptun_mk::fnv_bytes(2166136261u,bytes,k),bytes+k,n-k)==expected);
+  }
+ }
+ std::cout<<"F18.2 STORAGE FNV WORD / BYTE / ALL SPLITS DIFFERENTIAL PASS\n";
  std::cout<<"F18 NATIVE HEADER / CHUNK HASH / RPC / ARCHIVE MARKER HOST PASS\n";
  std::cout<<"F6 M4 CSV RPC / LOCAL DECODER EQUIVALENCE HOST PASS\n";
 }

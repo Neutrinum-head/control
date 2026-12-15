@@ -11,9 +11,7 @@ struct CacheHeader {
         words[9]=c.amp;words[10]=tiles;words[11]=digest();
     }
     __attribute__((noipa)) uint32_t digest()const{
-        uint32_t h=2166136261u;
-        for(unsigned i=0;i<11;++i){auto x=words[i];for(unsigned k=0;k<4;++k){h=(h^uint8_t(x))*16777619u;x>>=8;}}
-        return h;
+        return neptun_mk::fnv_words(words,11);
     }
     bool matches(const CacheHeader& h)const{for(unsigned i=0;i<12;++i)if(words[i]!=h.words[i])return false;return true;}
     __attribute__((noipa)) bool decode(neptun_config::Channel& c,neptun_module::Grid& grid)const{
@@ -30,13 +28,11 @@ struct CacheHeader {
 struct CacheTile {
     uint32_t index,seq,tick,digest;
     static uint32_t hash_seed(uint32_t index,uint32_t seq,uint32_t tick,unsigned n){
-        uint32_t h=2166136261u;const uint32_t v[]={index,seq,tick,n};
-        for(auto x:v)for(unsigned k=0;k<4;++k){h=(h^uint8_t(x))*16777619u;x>>=8;}
-        return h;
+        const uint32_t v[]={index,seq,tick,n};
+        return neptun_mk::fnv_words(v,4);
     }
     static uint32_t hash_bytes(uint32_t h,const uint8_t* bins,unsigned n){
-        for(unsigned k=0;k<n;++k)h=(h^bins[k])*16777619u;
-        return h;
+        return neptun_mk::fnv_bytes(h,bins,n);
     }
     static __attribute__((noipa)) uint32_t hash(uint32_t index,uint32_t seq,uint32_t tick,const uint8_t* bins,unsigned n){
         return hash_bytes(hash_seed(index,seq,tick,n),bins,n);
