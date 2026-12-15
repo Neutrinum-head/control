@@ -59,18 +59,10 @@ public:
         last_=q.seq;r.seq=q.seq;r.op=q.op;r.n=1;r.data[0]=0;
         switch(q.op){
         case Begin:
-            if(q.n!=0&&q.n!=8&&q.n!=28)return true;
+            if(q.n!=0&&q.n!=8)return true;
             decoder_.restart();state_=0;written_=cached_=cache_first_=0;
-            if(q.n==28){
-                if(!trace_.set_view(neptun_spectrum::get32(q.data+20),neptun_spectrum::get32(q.data+24))||
-                   !decode_meta(trace_,q)||!neptun_config::wide(trace_.config)||
-                   trace_.rate!=neptun_config::sample_rate(trace_.config)||!rows_.setup(trace_.grid))return true;
-                trace_.clear_levels();next_=0;end_=rows_.total;state_=4;
-            }else{
-                if(q.n&&!trace_.set_view(neptun_spectrum::get32(q.data),neptun_spectrum::get32(q.data+4)))return true;
-                state_=1;
-            }
-            r.data[0]=1;break;
+            if(q.n&&!trace_.set_view(neptun_spectrum::get32(q.data),neptun_spectrum::get32(q.data+4)))return true;
+            state_=1;r.data[0]=1;break;
         case Feed:
             if(state_==1&&q.n&&decoder_.feed(reinterpret_cast<const char*>(q.data),q.n,r.data+1,capacity-1)){
                 const unsigned n=decoder_.emitted();r.n=uint8_t(n+1);r.data[0]=1;
@@ -78,11 +70,7 @@ public:
             }else state_=0;
             break;
         case Finish:
-            if(state_==4)written_=next_;
-            if((state_==4&&!q.n&&next_==end_&&written_==rows_.total)||
-               (state_==1&&!q.n&&decoder_.finish()&&rows_.setup(trace_.grid)&&written_==rows_.total)){
-                trace_.valid=true;state_=2;r.data[0]=1;r.n=5;neptun_spectrum::put32(r.data+1,written_);
-            }else state_=0;
+            if(state_==1&&!q.n&&decoder_.finish()&&rows_.setup(trace_.grid)&&written_==rows_.total){state_=2;r.data[0]=1;r.n=5;neptun_spectrum::put32(r.data+1,written_);}else state_=0;
             break;
         case Meta:
             if(state_==2&&!q.n)encode_meta(trace_,r);
@@ -123,9 +111,10 @@ public:
             }
             break;
         case Load:
-            if((state_==3||state_==4)&&q.n>4&&neptun_spectrum::get32(q.data)==next_&&q.n-4u<=end_-next_&&
-               project_and_remember(next_,q.data+4,q.n-4u)){
-                if(next_==end_&&state_==3)state_=2;
+            if(state_==3&&q.n>4&&neptun_spectrum::get32(q.data)==next_&&q.n-4u<=end_-next_&&
+               rows_.project(trace_,next_,q.data+4,q.n-4u)){
+                remember(next_,q.data+4,q.n-4u);next_+=q.n-4u;
+                if(next_==end_)state_=2;
                 r.data[0]=1;
             }else state_=0;
             break;
@@ -134,10 +123,6 @@ public:
         return true;
     }
 private:
-    __attribute__((noipa)) bool project_and_remember(uint32_t& offset,const uint8_t* data,unsigned n){
-        if(!rows_.project(trace_,offset,data,n))return false;
-        remember(offset,data,n);offset+=n;return true;
-    }
     void remember(uint32_t offset,const uint8_t* data,unsigned n){
         if(!cache_||offset<cache_first_||offset-cache_first_!=cached_||cached_>=capacity_)return;
         const unsigned count=n<capacity_-cached_?n:capacity_-cached_;

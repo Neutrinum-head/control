@@ -565,7 +565,7 @@ private:
     bool open_hold_raw();
     bool read_hold_tile(unsigned n);
     bool read_native_tile();
-    bool load_binary_rows(neptun_csv_wire::Packet& packet,uint32_t offset,const uint8_t* data,unsigned n);
+    bool seek_native_range();
     void hold_error(const char* note);
     bool export_cache();
     void storage_step();
@@ -1353,15 +1353,21 @@ F10E_STORAGE_ATTR bool M4LabView::retire_for_archive(bool resume){
 F10E_STORAGE_ATTR bool M4LabView::begin_archive_job(StorageJob job,const neptun_config::Channel& c,neptun_csv_wire::Packet& packet){
     auto& incoming=*::new(static_cast<void*>(&buffers_.scratch.incoming)) neptun_a05::SavedTrace{};
     incoming.set_view(c.start_khz,c.stop_khz);storage_job_=job;
-    if(job==StorageJob::ReadCompare&&native_read_){
+    if(native_read_){
         neptun_export::CacheHeader header;auto& file=buffers_.cache_input;
-        if(!read_exact(file,&header,sizeof(header))||!header.decode(incoming.config,incoming.grid)||
+        const bool reading=job==StorageJob::ReadCompare;
+        if((!reading&&!archive_read_)||!read_exact(file,&header,sizeof(header))||!header.decode(incoming.config,incoming.grid)||
            f_size(&file)!=sizeof(header)+incoming.grid.count()*(sizeof(neptun_export::CacheTile)+incoming.grid.fft())){
             finish_storage(false);return false;
         }
-        incoming.rate=neptun_config::sample_rate(incoming.config);export_index_=0;project_seq_=0;
-        neptun_csv_wire::encode_meta(incoming,packet);
-        if(!csv_rpc(packet,neptun_csv_wire::Begin,packet.data,packet.n)){finish_storage(false);return false;}
+        incoming.rate=neptun_config::sample_rate(incoming.config);incoming.clear_levels();
+        export_index_=0;project_end_=unsigned(incoming.grid.count());project_seq_=0;
+        if(reading){
+            if(!archive_write_||!write_exact(&buffers_.record_file,&header,sizeof(header))){finish_storage(false);return false;}
+        }else{
+            neptun_export::CacheHeader want;want.set(saved_trace_.config,unsigned(saved_trace_.grid.count()));
+            if(!header.matches(want)||!seek_native_range()){finish_storage(false);return false;}
+        }
         return true;
     }
     neptun_spectrum::put32(packet.data,c.start_khz);neptun_spectrum::put32(packet.data+4,c.stop_khz);
@@ -1386,7 +1392,7 @@ F10E_STORAGE_ATTR void M4LabView::open_csv(unsigned n){
     if(!make_archive(n)){
         archive_open_error("CACHE CREATE ERROR",true);return;
     }
-    ensure_image();neptun_csv_wire::Packet packet{};
+    if(!native_read_)ensure_image();neptun_csv_wire::Packet packet{};
     if(!begin_archive_job(StorageJob::ReadCompare,channel_,packet))return;
     start_storage("CSV READ / RF OFF");
 }
@@ -1395,15 +1401,22 @@ F10E_STORAGE_ATTR void M4LabView::project_reference(const neptun_config::Channel
     if(hold_&&(c.start_khz<captured_config_.start_khz||c.stop_khz>captured_config_.stop_khz)){set_note("HOLD OUTSIDE CAPTURE");return;}
     if(!retire_for_archive(resume))return;
     stage_view(c,m);staged_ref_.valid=false;
+    native_read_=saved_trace_.native;
+    char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];csv_filename(path,archive_no_,2);
+    auto& file=buffers_.cache_input;
+    if(native_read_)archive_read_=f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_READ)==FR_OK;
     neptun_csv_wire::Packet packet{};
     if(!begin_archive_job(StorageJob::ProjectRef,c,packet))return;
+    if(native_read_){
+        if(export_index_==project_end_)finish_storage(true);
+        else start_storage("ARCHIVE VIEW / RF OFF");
+        return;
+    }
     if(packet.n==1){finish_storage(true);return;}
     if(packet.n!=9){finish_storage(false);return;}
     archive_pos_=neptun_spectrum::get32(packet.data+1);archive_end_=neptun_spectrum::get32(packet.data+5);
     constexpr unsigned size=neptun_a05::archive_block_size;
     if(archive_pos_%size||archive_pos_>=archive_end_||archive_end_>archive_rows_){finish_storage(false);return;}
-    char16_t path[sizeof(csv_path_template)/sizeof(char16_t)];csv_filename(path,archive_no_,2);
-    auto& file=buffers_.cache_input;
     archive_read_=f_open(&file,reinterpret_cast<const TCHAR*>(path),FA_READ)==FR_OK;
     if(!archive_read_||f_size(&file)!=(archive_rows_+size-1u)/size*sizeof(neptun_a05::ArchiveBlock)||
        f_lseek(&file,archive_pos_/size*sizeof(neptun_a05::ArchiveBlock))!=FR_OK){finish_storage(false);return;}
@@ -1433,18 +1446,19 @@ F10E_STORAGE_ATTR void M4LabView::project_hold(const neptun_config::Channel& c,c
         if(!ok)hold_error("HOLD INVALID");else buffers_.scratch.output[0]=0;return;
     }
     if(hold_raw_no_>=neptun_a05::csv_none){hold_error("HOLD NO CACHE");return;}
-    auto& file=buffers_.cache_input;
     if(!open_hold_raw()){hold_error("HOLD CACHE INVALID");return;}
-    const unsigned stride=sizeof(neptun_export::CacheTile)+grid_.fft();
-    bool ok=true;
-    export_index_=0;project_end_=unsigned(grid_.count());
-    neptun_module::Tile tile{};
-    const int64_t lo=neptun_mk::khz_hz(c.start_khz),hi=neptun_mk::khz_hz(c.stop_khz);
-    while(ok&&export_index_<project_end_&&grid_.tile(export_index_,tile)&&tile.high_hz<=lo)++export_index_;
-    while(ok&&project_end_>export_index_&&grid_.tile(project_end_-1u,tile)&&tile.low_hz>=hi)--project_end_;
-    ok=ok&&export_index_<project_end_&&f_lseek(&file,sizeof(neptun_export::CacheHeader)+export_index_*stride)==FR_OK;
-    if(!ok){f_close(&file);hold_error("HOLD CACHE INVALID");return;}
-    project_seq_=0;storage_job_=StorageJob::ProjectHold;start_storage("HOLD VIEW / RF OFF");
+    if(!seek_native_range()||export_index_==project_end_){f_close(&buffers_.cache_input);hold_error("HOLD CACHE INVALID");return;}
+    storage_job_=StorageJob::ProjectHold;start_storage("HOLD VIEW / RF OFF");
+}
+// Same checked half-open tile range for a captured HOLD and a native archive.
+F10E_STORAGE_ATTR bool M4LabView::seek_native_range(){
+    const auto& incoming=buffers_.scratch.incoming;const auto& g=incoming.grid;
+    auto& file=buffers_.cache_input;
+    const unsigned stride=sizeof(neptun_export::CacheTile)+g.fft();
+    project_seq_=0;
+    const int64_t lo=neptun_mk::khz_hz(incoming.view_lo),hi=neptun_mk::khz_hz(incoming.view_hi);
+    if(!neptun_a05::raw_tile_range(g,lo,hi,export_index_,project_end_))return false;
+    return export_index_==project_end_||f_lseek(&file,sizeof(neptun_export::CacheHeader)+export_index_*stride)==FR_OK;
 }
 
 F10E_STORAGE_ATTR bool M4LabView::open_hold_raw(){
@@ -1473,34 +1487,22 @@ F10E_STORAGE_ATTR bool M4LabView::read_hold_tile(unsigned n){
     return read_exact(buffers_.cache_input,&tile,sizeof(tile))&&
         read_exact(buffers_.cache_input,buffers_.captured_bins,n)&&tile.valid(export_index_,buffers_.captured_bins,n);
 }
-// Shared bounded binary LOAD for initial NSP and indexed TMP projection.
-__attribute__((noipa)) bool M4LabView::load_binary_rows(neptun_csv_wire::Packet& packet,uint32_t offset,const uint8_t* data,unsigned n){
-    if(!n||n>neptun_a05::archive_block_size)return false;
-    // Sources are disjoint, or at/above packet.data+4 in the native input.
-    // Forward copy preserves all overlapping included slices.
-    for(unsigned i=0;i<n;++i)packet.data[4+i]=data[i];
-    neptun_spectrum::put32(packet.data,offset);
-    return csv_rpc(packet,neptun_csv_wire::Load,packet.data,n+4u);
-}
-// One bounded tile transaction. Preserve HOLD samples in the separate capture buffer.
+// Shared raw tile reader: HOLD and NSP use the same validated geometry,
+ // checksums and staging. The narrow captured buffer is never overwritten.
 F10E_STORAGE_ATTR bool M4LabView::read_native_tile(){
-    auto& g=buffers_.scratch.incoming.grid;auto& tile=buffers_.export_tile;
+    auto& incoming=buffers_.scratch.incoming;auto& g=incoming.grid;auto& tile=buffers_.export_tile;
     const unsigned n=g.fft();neptun_module::Tile span{};
     if(n<256u||n>2048u||(n&127u)||!g.tile(export_index_,span)||!read_exact(buffers_.cache_input,&tile,sizeof(tile))||
        tile.index!=export_index_||!tile.seq||(project_seq_&&(project_seq_==UINT32_MAX||tile.seq!=project_seq_+1u)))return false;
+    const bool copy=storage_job_==StorageJob::ReadCompare;
+    if(copy&&(!archive_write_||!write_exact(&buffers_.record_file,&tile,sizeof(tile))))return false;
     uint32_t h=neptun_export::CacheTile::hash_seed(tile.index,tile.seq,tile.tick,n);
-    neptun_csv_wire::Packet packet{};
-    constexpr unsigned count=128u;
+    constexpr unsigned count=128u;uint8_t bins[count];
     for(unsigned k=0;k<n;k+=count){
-        if(!read_exact(buffers_.cache_input,packet.data+4,count))return false;
-        h=neptun_export::CacheTile::hash_bytes(h,packet.data+4,count);
-        for(unsigned i=0;i<count;++i)if(packet.data[4+i]>80)return false;
-        const unsigned a=k<span.first?span.first:k,b=k+count<span.end?k+count:span.end;
-        if(a<b){
-            const auto* included=packet.data+4+(a-k);
-            const unsigned offset=archive_rows_;
-            if(!cache_rows(included,b-a)||!load_binary_rows(packet,offset,included,b-a))return false;
-        }
+        if(!read_exact(buffers_.cache_input,bins,count))return false;
+        h=neptun_export::CacheTile::hash_bytes(h,bins,count);
+        if(!incoming.project_slice(export_index_,span,k,bins,count))return false;
+        if(copy&&!write_exact(&buffers_.record_file,bins,count))return false;
     }
     if(h!=tile.digest)return false;
     project_seq_=tile.seq;return true;
@@ -1512,23 +1514,18 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
     const unsigned export_count=job==StorageJob::Wide?unsigned(grid_.count()):neptun_config::fft_size(captured_config_);
     const auto started=chTimeNow();
     for(unsigned pass=0;pass<64u;++pass){
-        if(job==StorageJob::ProjectHold){
-            const unsigned n=grid_.fft();auto& tile=buffers_.export_tile;
-            if(!read_hold_tile(n)||
-                (project_seq_&&(project_seq_==UINT32_MAX||tile.seq!=project_seq_+1u))||
-                !buffers_.scratch.incoming.project_tile(export_index_,buffers_.captured_bins,n)){finish_storage(false);return;}
-            project_seq_=tile.seq;if(++export_index_==project_end_){finish_storage(true);return;}
+        if(job==StorageJob::ProjectHold||(native_read_&&(reading||job==StorageJob::ProjectRef))){
+            if(!read_native_tile()){finish_storage(false);return;}
+            if(++export_index_==project_end_){finish_storage(true);return;}
         }else if(job==StorageJob::ProjectRef){
             constexpr unsigned size=neptun_a05::archive_block_size;
             auto& block=buffers_.archive_block;
             if(!read_exact(buffers_.cache_input,&block,sizeof(block))||block.digest!=block.hash(archive_pos_/size)){finish_storage(false);return;}
-            neptun_csv_wire::Packet packet{};
+            neptun_csv_wire::Packet packet{};neptun_spectrum::put32(packet.data,archive_pos_);
             const unsigned n=archive_end_-archive_pos_<size?archive_end_-archive_pos_:size;
-            if(!load_binary_rows(packet,archive_pos_,block.bins,n)){finish_storage(false);return;}
+            std::memcpy(packet.data+4,block.bins,n);
+            if(!csv_rpc(packet,neptun_csv_wire::Load,packet.data,n+4)){finish_storage(false);return;}
             archive_pos_+=n;if(archive_pos_==archive_end_){finish_storage(true);return;}
-        }else if(reading&&native_read_){
-            if(!read_native_tile()){finish_storage(false);return;}
-            if(++export_index_==buffers_.scratch.incoming.grid.count()){finish_storage(true);return;}
         }else if(reading){
             neptun_csv_wire::Packet packet{};UINT n=0;
             if(f_read(&buffers_.cache_input,packet.data,sizeof packet.data,&n)!=FR_OK){finish_storage(false);return;}
@@ -1576,17 +1573,21 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
         using namespace neptun_csv_wire;
         Packet packet{};
         auto& incoming=buffers_.scratch.incoming;
-        if(ok){
+        if(ok&&native_read_)ok=export_index_==project_end_;
+        if(ok&&!native_read_){
             ok=(!reading||(csv_rpc(packet,Finish)&&packet.n==5&&neptun_spectrum::get32(packet.data+1)==archive_rows_))&&csv_rpc(packet,Meta)&&decode_meta(incoming,packet);
             for(uint8_t page=0;ok&&page_size(page);++page)
                 ok=csv_rpc(packet,Page,&page,1)&&decode_page(incoming,packet,page);
         }
         if(reading){
-            if(ok)ok=cache_rows(nullptr,0,true);
-            if(archive_write_){const bool closed=sync_close(buffers_.record_file);archive_write_=false;ok=ok&&closed;}
+            if(ok&&!native_read_)ok=cache_rows(nullptr,0,true);
+            if(archive_write_){
+                if(native_read_&&ok)ok=f_size(&buffers_.record_file)==sizeof(neptun_export::CacheHeader)+incoming.grid.count()*(sizeof(neptun_export::CacheTile)+incoming.grid.fft());
+                const bool closed=sync_close(buffers_.record_file);archive_write_=false;ok=ok&&closed;
+            }
             archive_ready_=ok;
         }
-        if(!ok&&owned_&&live_quiet_&&csv_request_&&!csv_rpc(packet,Abort))ok=false;
+        if(!native_read_&&!ok&&owned_&&live_quiet_&&csv_request_&&!csv_rpc(packet,Abort))ok=false;
         if(owned_&&!live_quiet_){archive_ready_=false;buffers_.scratch.output[0]=0;storage_job_=StorageJob::Idle;live_fault();return;}
         if(!ok)discard_archive();
         if(ok){

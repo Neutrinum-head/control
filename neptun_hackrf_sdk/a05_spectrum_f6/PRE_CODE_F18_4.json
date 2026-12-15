@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "F18.4 direct native snapshot and shared HOLD projector",
+  "baseline": "949b50e02989e6f907146fb4f957a6ebcc8e7d37",
+  "sdk_toolchain": "CI90 pinned PRALINE n_261211 GCC9.2.1 unchanged",
+  "api_evidence": "CI90 run49655048465 job152937996010 artifact16932484572 27267536B SHA256 d080c3b7ec81a320e095284d783e8364ed7d68a910a93d1d1049183aba5a57d5 verified CRC PASS; M0 MAP45172, M4 ELF _textend=0x52cc=21196, combined66372 with checksum4, deficit2884 to minimum reserve2048. Selected object43698. CI90 all F18.3 independent CSV and source tests passed, link failed. Raw snapshot uses existing exclusive session TMP writer, validated CacheHeader48/CacheTile16, exact same disk extent, old original preserved.",
+  "memory_lifecycle": "Native initial validates complete source header extent, ordered tile indices/sequences, FNV and full byte domain; writes identical header and all tile bytes into exclusively-created TMP snapshot. Snapshot published only after final tile count/extent and sync_close; failure discards staging/TMP. Subsequent view reads only selected verified raw tiles from immutable session snapshot with matching canonical header, rechecks all selected bins and tile checksums. Shared direct M0 projection for HOLD and native archive, 128-byte stack scratch never touches narrow HOLD captured bins. Empty viewport allowed for reference; narrow HOLD still uses captured_bins. M4 legacy CSV text Feed, validated row cache and View/Load unchanged, retired NSP-specific IPC state replaced by direct storage tests. Group monotonic bins by exact column boundary with first-maximum semantics. No format, RF/DMA, SDK, ABI or firmware changes. No new permanent buffers. Half-open direct tile selection uses binary search on exact qualified grid edges instead of linear scans.",
+  "placement_review": "Physical65536, virtual43008, mandatory2048 unchanged. Eliminates native M4 initial-load state and duplicates between HOLD and native; exact savings unknown. Additional native snapshot SD writes remain (raw copy, no conversion). Need hardware timing and linked full qualification; no local pinned ARM compiler.",
+  "test_plan": "Retain all legacy HOST/UBSan and independent CSV v5/v6/v7 oracles; replace retired native IPC tests by direct genuine-bin projection independent per-bin oracle across widths and slice boundaries, header 384 bit mutations, tile hashes, corrupt slice unchanged, native old Begin rejected, six snapshot source mutations; full ELF/MAP/import/ABI/stack and hardware tests. No waiver. 160 full-band direct-seek cases against independent linear edge scan (four FFT sizes, eight positions, five widths).",
+  "rollback": "CI86 retained qualified PPMA. CI90 source rollback. No publication until full qualified.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp"
+    }
+  ],
+  "reviews": {}
+}

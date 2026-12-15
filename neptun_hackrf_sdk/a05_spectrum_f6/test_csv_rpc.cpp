@@ -159,27 +159,19 @@ int main(){
   {auto bad_header=header;bad_header.words[7]=256u+c.lna;bad_header.words[11]=bad_header.digest();
    neptun_config::Channel invalid;neptun_module::Grid invalid_grid;assert(!bad_header.decode(invalid,invalid_grid));}
   for(unsigned i=0;i<256;++i)bins[i]=uint8_t((i*31u)%81u);
-  Packet meta{};encode_meta(want,meta);assert(meta.n==28&&rpc(Begin,meta.data,meta.n));assert(!rpc(Finish));assert(!rpc(Meta));
-  auto native_load=[&](unsigned off,const uint8_t* p,unsigned n){
-    uint8_t load[132];assert(n<=128u);neptun_spectrum::put32(load,off);
-    for(unsigned i=0;i<n;++i)load[4+i]=p[i];
-    return rpc(Load,load,n+4);
-  };
-  assert(rpc(Begin,meta.data,meta.n));assert(!native_load(1,bins,1)&&!rpc(Meta));
-  assert(rpc(Begin,meta.data,meta.n));assert(!rpc(Feed,bins,1)&&!rpc(Meta));
-  assert(rpc(Begin,meta.data,meta.n));unsigned total=0;std::string packed;
+  Packet meta{};encode_meta(want,meta);assert(meta.n==28&&!rpc(Begin,meta.data,meta.n));
+  // Independent original per-bin oracle versus every split of each tile.
+  // The direct native engine uses the exact same SavedTrace::project_slice.
   for(unsigned index=0;index<g.count();++index){
-    neptun_module::Tile t{};assert(g.tile(index,t));
+    neptun_module::Tile tile{};assert(g.tile(index,tile));
     const uint32_t h=neptun_export::CacheTile::hash(index,index+1,7,bins,256);
     auto split=neptun_export::CacheTile::hash_seed(index,index+1,7,256);
     split=neptun_export::CacheTile::hash_bytes(split,bins,127);
     split=neptun_export::CacheTile::hash_bytes(split,bins+127,129);assert(h==split);
-    assert(want.project_tile(index,bins,256));
-    for(unsigned k=t.first;k<t.end;){const unsigned n=t.end-k<128u?t.end-k:128u;assert(native_load(total,bins+k,n));packed.append(reinterpret_cast<const char*>(bins+k),n);total+=n;k+=n;}
+    neptun_export::CacheTile record{index,index+1,7,h};assert(record.valid(index,bins,256));
+    for(unsigned k=tile.first;k<tile.end;++k)want.add(index,k,g.bin(tile,k),bins[k]);
+    for(unsigned k=0;k<256;k+=128)assert(got.project_slice(index,tile,k,bins+k,128));
   }
-  assert(!rpc(Meta));assert(rpc(Finish)&&neptun_spectrum::get32(rx.data+1)==total);
-  assert(rpc(Meta)&&decode_meta(got,rx));
-  for(uint8_t page=0;page_size(page);++page)assert(rpc(Page,&page,1)&&decode_page(got,rx,page));
   got.valid=want.valid=true;
   for(unsigned x=0;x<neptun_a05::plot_width;++x){
     assert(got.level[x]==want.level[x]);if(got.level[x]!=255)assert(got.key[x]==want.key[x]);
@@ -201,24 +193,41 @@ int main(){
   }
   assert(ap.column==expected.column&&ap.sample.level==expected.sample.level&&ap.sample.frequency==expected.sample.frequency);
   got.clear_levels();assert(!neptun_a05::saved_peak(got,ap));
-  service.release_cache();
-  uint8_t view[8];neptun_spectrum::put32(view,302000);neptun_spectrum::put32(view+4,305000);
-  assert(rpc(View,view,8)&&rx.n==9);
-  unsigned first=neptun_spectrum::get32(rx.data+1),end=neptun_spectrum::get32(rx.data+5);
-  assert(first<end&&end<=packed.size());
-  while(first<end){
-    uint8_t load[132];const unsigned n=end-first<128u?end-first:128u;
-    neptun_spectrum::put32(load,first);
-    for(unsigned j=0;j<n;++j)load[j+4]=uint8_t(packed[first+j]);
-    assert(rpc(Load,load,n+4));first+=n;
+  // Direct seek agrees with a complete edge scan, including clipped and
+  // disjoint views. Check full-band grids, not only the small fixture.
+  for(unsigned sh=0;sh<4;++sh){
+    neptun_module::Grid wide;
+    assert(wide.configure(123000,7099999000LL,7100000000LL,20000000,256u<<sh,10000000));
+    for(int64_t lo:{0LL,122999LL,123000LL,10000000LL,123456789LL,6900000000LL,7099999000LL,7100000000LL})
+    for(int64_t width:{1LL,1000LL,10000000LL,100000000LL,7100000000LL}){
+      const int64_t hi=lo+width;
+      unsigned first=0,end=0,a=0,b=unsigned(wide.count());neptun_module::Tile tile{};
+      while(a<b){assert(wide.tile(a,tile));if(tile.high_hz>lo)break;++a;}
+      while(b>a){assert(wide.tile(b-1,tile));if(tile.low_hz<hi)break;--b;}
+      assert(neptun_a05::raw_tile_range(wide,lo,hi,first,end)&&first==a&&end==b);
+    }
   }
-  got.reset();want.clear_levels();assert(got.set_view(302000,305000)&&want.set_view(302000,305000));
-  assert(rpc(Meta)&&decode_meta(got,rx));
-  for(uint8_t page=0;page_size(page);++page)assert(rpc(Page,&page,1)&&decode_page(got,rx,page));
-  for(unsigned index=0;index<g.count();++index)assert(want.project_tile(index,bins,256));
-  for(unsigned x=0;x<neptun_a05::plot_width;++x){assert(got.level[x]==want.level[x]);if(got.level[x]!=255)assert(got.key[x]==want.key[x]);}
-  assert(rpc(Begin,meta.data,meta.n));uint8_t bad=81;assert(!native_load(0,&bad,1)&&!rpc(Meta)&&!rpc(Finish));
-  assert(rpc(Abort));
+  for(unsigned width:{1u,3u,10u,100u,1000u,3000u,10000u,400000u}){
+    const uint32_t lo=302000,hi=lo+width;
+    want.clear_levels();got.clear_levels();assert(want.set_view(lo,hi)&&got.set_view(lo,hi));
+    for(unsigned index=0;index<g.count();++index){
+      neptun_module::Tile tile{};assert(g.tile(index,tile));
+      for(unsigned k=tile.first;k<tile.end;++k)want.add(index,k,g.bin(tile,k),bins[k]);
+      for(unsigned chunk:{1u,17u,128u,256u}){
+        neptun_a05::SavedTrace trial=got;
+        for(unsigned k=0;k<256;){const unsigned n=256-k<chunk?256-k:chunk;assert(trial.project_slice(index,tile,k,bins+k,n));k+=n;}
+        auto full=got;assert(full.project_tile(index,bins,256));
+        for(unsigned x=0;x<neptun_a05::plot_width;++x){assert(trial.level[x]==full.level[x]);if(trial.level[x]!=255)assert(trial.key[x]==full.key[x]);}
+      }
+      assert(got.project_tile(index,bins,256));
+    }
+    for(unsigned x=0;x<neptun_a05::plot_width;++x){assert(got.level[x]==want.level[x]);if(got.level[x]!=255)assert(got.key[x]==want.key[x]);}
+  }
+  neptun_module::Tile tile{};assert(g.tile(0,tile));auto before=got;
+  uint8_t bad[2]={1,81};assert(!got.project_slice(0,tile,0,bad,2));
+  assert(!got.project_slice(0,tile,255,bad,2));
+  for(unsigned x=0;x<neptun_a05::plot_width;++x)assert(got.level[x]==before.level[x]&&got.key[x]==before.key[x]);
+  std::cout<<"F18.4 NATIVE SLICE / PER-BIN ORACLE / CORRUPT SLICE PASS\n";
  }
  {
   uint32_t words[16];uint8_t bytes[64];uint32_t seed=0x9e3779b9u;
@@ -233,6 +242,6 @@ int main(){
   }
  }
  std::cout<<"F18.2 STORAGE FNV WORD / BYTE / ALL SPLITS DIFFERENTIAL PASS\n";
- std::cout<<"F18 NATIVE HEADER / CHUNK HASH / RPC / ARCHIVE MARKER HOST PASS\n";
+ std::cout<<"F18 NATIVE HEADER / CHUNK HASH / DIRECT PROJECTION / ARCHIVE MARKER HOST PASS\n";
  std::cout<<"F6 M4 CSV RPC / LOCAL DECODER EQUIVALENCE HOST PASS\n";
 }

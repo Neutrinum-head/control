@@ -32,16 +32,53 @@ struct SavedTrace {
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
         add_key(marker_column(low(),high(),f),tile*2048u+bin,v);
     }
-    // Shared projection of genuine stored bins. Validate before publishing any tile.
-    bool project_tile(unsigned index,const uint8_t* bins,unsigned n){
-        neptun_module::Tile t{};
-        if(!bins||n!=grid.fft()||!grid.tile(index,t))return false;
-        for(unsigned k=0;k<n;++k)if(bins[k]>80)return false;
-        auto f=grid.bin(t,t.first);const auto step=grid.step(),lo=low(),hi=high();
-        for(unsigned k=t.first;k<t.end&&f<hi;++k,f+=step)if(f>=lo)add_key(marker_column(lo,hi,f),index*2048u+k,bins[k]);
+    // Shared projection of genuine stored bins. A slice is validated before
+    // changing staging; the owning transaction validates the complete tile.
+    __attribute__((noipa)) bool project_slice(unsigned index,const neptun_module::Tile& t,unsigned first,const uint8_t* bins,unsigned n){
+        if(!bins||first>grid.fft()||n>grid.fft()-first)return false;
+        for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
+        unsigned k=first>t.first?first:t.first,end=first+n<t.end?first+n:t.end;
+        if(k>=end)return true;
+        auto f=grid.bin(t,k);const auto step=grid.step(),lo=low(),hi=high();
+        while(k<end&&f<lo){++k;f+=step;}
+        const uint64_t span=uint64_t(hi-lo),increment=uint64_t(step)*plot_width;
+        for(;k<end&&f<hi;){
+            const unsigned col=marker_column(lo,hi,f);
+            const uint64_t boundary=span*(col+1u);
+            uint64_t scaled=uint64_t(f-lo)*plot_width;
+            unsigned best=k;
+            do{
+                ++k;f+=step;scaled+=increment;
+                if(k>=end||scaled>=boundary)break;
+                if(bins[k-first]>bins[best-first])best=k;
+            }while(true);
+            add_key(col,index*2048u+best,bins[best-first]);
+        }
         return true;
     }
+    bool project_tile(unsigned index,const uint8_t* bins,unsigned n){
+        neptun_module::Tile t{};
+        return n==grid.fft()&&grid.tile(index,t)&&project_slice(index,t,0,bins,n);
+    }
 };
+// Exact half-open tile range. Both endpoints use the qualified Grid edges.
+// Two binary searches, bounded independently of the width of a capture.
+__attribute__((noipa)) inline bool raw_tile_range(const neptun_module::Grid& g,int64_t lo,int64_t hi,unsigned& first,unsigned& end){
+    if(hi<=lo||!g.count()||g.count()>710u)return false;
+    unsigned a=0,b=unsigned(g.count());neptun_module::Tile t{};
+    while(a<b){
+        const unsigned mid=a+(b-a)/2u;
+        if(!g.tile(mid,t))return false;
+        if(t.high_hz<=lo)a=mid+1u;else b=mid;
+    }
+    first=a;b=unsigned(g.count());
+    while(a<b){
+        const unsigned mid=a+(b-a)/2u;
+        if(!g.tile(mid,t))return false;
+        if(t.low_hz<hi)a=mid+1u;else b=mid;
+    }
+    end=a;return true;
+}
 // Session cache: only genuine included bins, no synthetic padding in the
 // logical row stream. The first/last tiles may be cropped. Interior tiles
 // have the same number of bins because Grid validates an integral stride.
