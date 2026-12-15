@@ -3,11 +3,64 @@
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
+#include <random>
 using namespace neptun_indicator;
 namespace f=native_fp32;
 namespace bt=bench_transaction;
 namespace w=neptun_ipc;
 int main(){
+    // Keep the original FP64 validator and exact reference independent.
+    // Compare the production setup predicate over both ordinary settings
+    // and arbitrary binary64 fields, including overflow midpoint neighbors.
+    namespace sv=settings_validation;
+    std::mt19937_64 rng(0x734);
+    auto number=[](uint64_t u){double x;std::memcpy(&x,&u,8);return x;};
+    uint64_t spans=0,configs=0;
+    auto check_span=[&](double a,double b){
+        if(!std::isfinite(a)||!std::isfinite(b)||!(a<b))return;
+        volatile double x=a,y=b;
+        assert(sv::finite_tone_span(a,b)==std::isfinite(y-x));++spans;
+    };
+    for(unsigned i=0;i<2000000;++i){
+        check_span(number(rng()),number(rng()));
+        uint64_t a=0x7fe0000000000000ULL|(rng()&0xfffffffffffffULL);
+        uint64_t b=0x7c90000000000000ULL+(rng()%(0x7ff0000000000000ULL-0x7c90000000000000ULL));
+        check_span(-number(a),number(b));check_span(-number(b),number(a));
+    }
+    for(unsigned i=0;i<100000;++i){
+        uint64_t a=0x7fe0000000000000ULL|(rng()&0xfffffffffffffULL);
+        uint64_t gap=0x003fffffffffffffULL-2*(0x0010000000000000ULL|(a&0x000fffffffffffffULL));
+        double b=std::ldexp(double(gap),970);
+        check_span(-number(a),b);check_span(-number(a),std::nextafter(b,0.));
+        check_span(-number(a),std::nextafter(b,std::numeric_limits<double>::infinity()));
+    }
+    channel::Settings seed{};
+    seed.profile_generation=7;seed.id=9;seed.max_age_us=1000000;seed.range={99900000,100100000};
+    auto check_config=[&](const channel::Settings& s){
+        f::Config32 c{};
+        const bool ref=channel::valid(s,0,7000000000LL);
+        const bool candidate=sv::native_compact(s,0,7000000000LL);
+        assert(!candidate||ref);
+        if(ref&&c.prepare(s))assert(candidate);
+        ++configs;
+    };
+    check_config(seed);
+    for(unsigned i=0;i<200000;++i){
+        auto s=seed;s.audio=(i&1)!=0;
+        const auto offset=sv::field_offsets[i%(sizeof sv::field_offsets)];
+        const uint64_t u=rng();
+        std::memcpy(reinterpret_cast<uint8_t*>(&s)+offset,&u,8);
+        check_config(s);
+    }
+    for(unsigned i=0;i<100000;++i){
+        auto s=seed;s.audio=(i&1)!=0;
+        s.avg_scale.low=-120.0+double(i%121);
+        s.avg_scale.step=(1.0+double(i%123))/60;
+        s.act_scale=s.avg_scale;
+        check_config(s);
+    }
+    std::printf("A09_NATIVE_SETUP_INTEGER_PROOF_PASS spans=%llu configs=%llu\n",
+        (unsigned long long)spans,(unsigned long long)configs);
     unsigned checks=0;
     for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
         channel::Settings cfg{};

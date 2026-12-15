@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Actual external-only INDICATOR processor, one serialized image owner.
 // Internal target pending M0 controller, selected-band and audio qualification.
+// Use the bounded binary32-compatible validator for the native finite
+// owner, independently of resource trial flags. RF_CAL stays exact.
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#define NEPTUN_A09_NATIVE_FP32_SETUP 1
+#endif
 #include "event_m4.hpp"
 #include "baseband_processor.hpp"
 #include "portapack_shared_memory.hpp"

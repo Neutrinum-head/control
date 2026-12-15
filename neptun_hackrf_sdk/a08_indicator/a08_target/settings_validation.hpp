@@ -44,7 +44,6 @@ constexpr uint32_t nonnegative_fields=(1u<<7)|(1u<<8)|(1u<<12)|(1u<<15);
 static_assert(!(positive_fields&nonnegative_fields)&&
               ((positive_fields|nonnegative_fields)>>21)==0,"field policy");
 inline uint64_t bits(double x){uint64_t u;std::memcpy(&u,&x,sizeof u);return u;}
-#if defined(NEPTUN_A09_M0_NUMERIC)
 // Callers have excluded NaNs. Ordering includes infinities and both zeros.
 // Replace several imported binary64 predicates with one integer body.
 NEPTUN_VALIDATE_SHARED inline bool ordered_less(double a,double b){
@@ -53,7 +52,6 @@ NEPTUN_VALIDATE_SHARED inline bool ordered_less(double a,double b){
     if((x^y)>>63)return (x>>63)!=0;
     return x>>63?x>y:x<y;
 }
-#endif
 NEPTUN_VALIDATE_SHARED inline bool finite(double x){
     return (bits(x)&0x7ff0000000000000ULL)!=0x7ff0000000000000ULL;
 }
@@ -109,7 +107,42 @@ NEPTUN_VALIDATE_SHARED inline bool scale_relation(const Scale& s){
     return s.segments&&s.hysteresis<=1&&finite(s.low+s.step*double(s.segments));
 #endif
 }
+// Exact finite test for high-low with finite, ordered endpoints under
+// round-to-nearest-even. Same-sign subtraction cannot overflow. For
+// opposite signs, compare the smaller magnitude to the exact gap from
+// the larger to the overflow midpoint (2^1024 - 2^970).
+inline bool finite_tone_span(double low,double high){
+    uint64_t a=bits(low),b=bits(high);
+    if(!(a>>63)||(b>>63))return true;
+    a&=0x7fffffffffffffffULL;
+    if(a<b){const uint64_t t=a;a=b;b=t;}
+    if(a<0x7fe0000000000000ULL||b<0x7c90000000000000ULL)return true;
+    if(b>=0x7fe0000000000000ULL)return false;
+    const uint64_t gap=0x003fffffffffffffULL-2*(0x0010000000000000ULL|(a&0x000fffffffffffffULL));
+    const unsigned shift=2045u-unsigned(b>>52);
+    return ((0x0010000000000000ULL|(b&0x000fffffffffffffULL))>>shift)<gap;
+}
+// Config32::Scale32 already rejects low/step that narrow to infinity.
+// Thus |low|,step < 2^128 for EVERY accepted native scale; even UINT32_MAX
+// segments cannot produce binary64 overflow (magnitude < 2^161).
+// Independent scalar fields are checked before this function.
+NEPTUN_VALIDATE_SHARED inline bool native_scale_relation(const Scale& s){
+    return s.segments&&!ordered_less(1,s.hysteresis)&&
+        (bits(s.low)&0x7fffffffffffffffULL)<0x47f0000000000000ULL&&
+        bits(s.step)<0x47f0000000000000ULL;
+}
+NEPTUN_VALIDATE_SHARED inline bool native_compact(const channel::Settings& s,neptun_core::Hz lo,neptun_core::Hz hi){
+    const auto& t=s.tone_scale;
+    return s.profile_generation&&s.id&&s.max_age_us&&neptun_core::valid_range(s.range,lo,hi)&&
+        (s.mode==channel::Mode::Manual||s.mode==channel::Mode::Auto||s.mode==channel::Mode::Guard)&&
+        fields_valid(s)&&ordered_less(s.comparison.hysteresis_db,s.comparison.threshold_db)&&
+        native_scale_relation(s.avg_scale)&&native_scale_relation(s.act_scale)&&
+        ordered_less(t.low,t.high)&&finite_tone_span(t.low,t.high)&&!ordered_less(t.max_hz,t.min_hz);
+}
 NEPTUN_VALIDATE_SHARED inline bool compact(const channel::Settings& s,neptun_core::Hz lo,neptun_core::Hz hi){
+#if defined(NEPTUN_A09_NATIVE_FP32_SETUP)
+    return native_compact(s,lo,hi);
+#else
     const auto& t=s.tone_scale;
     return s.profile_generation&&s.id&&s.max_age_us&&neptun_core::valid_range(s.range,lo,hi)&&
         (s.mode==channel::Mode::Manual||s.mode==channel::Mode::Auto||s.mode==channel::Mode::Guard)&&
@@ -122,6 +155,7 @@ NEPTUN_VALIDATE_SHARED inline bool compact(const channel::Settings& s,neptun_cor
         s.comparison.hysteresis_db<s.comparison.threshold_db&&
         scale_relation(s.avg_scale)&&scale_relation(s.act_scale)&&
         t.high>t.low&&finite(t.high-t.low)&&t.max_hz>=t.min_hz;
+#endif
 #endif
 }
 NEPTUN_VALIDATE_SHARED inline bool valid(const channel::Settings& s,neptun_core::Hz lo,neptun_core::Hz hi){
