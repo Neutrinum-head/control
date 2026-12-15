@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Independent offline validator for conducted RF-CAL grid evidence.
+
+Output is a NOMINAL transfer draft, not an absolute calibration, NRP1,
+NRC1 or a device-installable file. No serial, hardware or SD access.
+The source's OFF background is not terminated noise. Center-tone
+observations cannot establish usable bandwidth or ENBW.
+"""
+import argparse
+import copy
+import hashlib
+import json
+import math
+from pathlib import Path
+
+SDK = "5a2d755e436bfb364c1058334e7387ba322cc96a"
+FREQUENCIES = (10, 20, 50, 100, 200, 400, 800)
+GAINS = ((0, 0), (0, 32), (8, 0), (16, 0), (16, 16), (32, 0))
+ATT = (0, 3, 6, 10, 20, 30, 40)
+KEYS = ("SourceNominal", "AttDb", "RxNominal", "RawDBFS", "DB10",
+        "Epoch", "Transaction", "Coverage", "Rails", "ADCsum", "ADCpeak")
+
+def require(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+def fields(obj, expected):
+    require(type(obj) is dict and set(obj) == set(expected), "field inventory")
+
+def integer(value, lo, hi):
+    require(type(value) is int and lo <= value <= hi, "integer bounds")
+    return value
+
+def plan(att):
+    integer(att, 0, 40)
+    require(att in ATT, "unsupported ATT")
+    if att == 20:
+        return -50, -30
+    hi = min(-20, -50 + att)
+    return hi - 10, hi
+
+def db10(db):
+    # Explicit ties away from zero. No float on device.
+    value = math.floor(abs(db)*10 + 0.5)
+    return -value if db < 0 else value
+
+def signal(off, on):
+    d = on["DB10"] - off["DB10"]
+    require(d >= -10, "inconsistent background")
+    ratio = math.expm1(math.log(10)*d/100)
+    if ratio <= 0:
+        return None
+    snr = 10*math.log10(ratio)
+    return (off["DB10"]/10 + snr, snr)
+
+def sample(row, att, previous):
+    fields(row, KEYS)
+    require(row["AttDb"] == att and type(row["AttDb"]) is int, "ATT mismatch")
+    e = integer(row["Epoch"], 1, (1 << 64)-1)
+    require(e > previous, "stale epoch")
+    integer(row["Transaction"], 1, (1 << 32)-1)
+    require(type(row["Coverage"]) is int and row["Coverage"] == 2056, "coverage")
+    require(type(row["Rails"]) is int and row["Rails"] == 0, "rails")
+    peak = integer(row["ADCpeak"], 0, 8191)
+    integer(row["ADCsum"], 0, 2048*peak)
+    raw = integer(row["DB10"], -1200, -150)
+    require(type(row["RawDBFS"]) in (int,float)
+            and math.isfinite(row["RawDBFS"])
+            and abs(row["RawDBFS"] - raw/10) < 1e-8, "DB10 mismatch")
+    label = row["SourceNominal"]
+    require(type(label) is str, "source label")
+    if label == "OFF":
+        require(row["RxNominal"] is None, "OFF input level")
+    else:
+        lo, hi = plan(att)
+        require(label in [str(x) for x in range(lo, hi+1, 5)], "source level")
+        require(type(row["RxNominal"]) is int and row["RxNominal"] == int(label)-att,
+                "nominal input mismatch")
+    return e
+
+def pair(off, a, b):
+    x, y = signal(off, a), signal(off, b)
+    require(x is not None and y is not None and min(x[1],y[1]) >= 10, "SNR")
+    step = int(b["SourceNominal"])-int(a["SourceNominal"])
+    require(5 <= step <= 10 and abs(y[0]-x[0]-step) <= 2, "relative slope")
+    return x, y
+
+def compile_evidence(doc):
+    fields(doc, ("Schema","DeviceId","Board","SDK","Generator","AttDb","RateHz",
+                 "WidthHz","Amp","Dc","EndAck","OffAck","Contexts"))
+    require(doc["Schema"] == "NEPTUN_GRID_RAW_1" and doc["Board"] == "PRALINE"
+            and doc["SDK"] == SDK and doc["Generator"] == "tinySA4_v1.4-354-gd17726a", "identity")
+    require(type(doc["DeviceId"]) is str and bool(doc["DeviceId"].strip()), "device ID")
+    require(doc["EndAck"] is True and doc["OffAck"] is True, "session completion")
+    for k,v in (("RateHz",20000000),("WidthHz",1000000),("Amp",0),("Dc",2)):
+        require(type(doc[k]) is int and doc[k] == v, "RF geometry")
+    att = doc["AttDb"]
+    lo, hi = plan(att)
+    expected = [(f,l,v) for f in FREQUENCIES for l,v in GAINS]
+    contexts = doc["Contexts"]
+    require(type(contexts) is list and len(contexts) == len(expected), "context inventory")
+    previous = 0
+    results = []
+    for ctx, key in zip(contexts, expected):
+        fields(ctx, ("MHz","Lna","Vga","Qualified","Observations"))
+        require(all(type(ctx[k]) is int for k in ("MHz","Lna","Vga"))
+                and (ctx["MHz"],ctx["Lna"],ctx["Vga"]) == key, "context order/identity")
+        require(type(ctx["Qualified"]) is bool, "qualification type")
+        rows = ctx["Observations"]
+        require(type(rows) is list and 3 <= len(rows) <= (hi-lo)//5+3, "sample count")
+        for row in rows:
+            previous = sample(row, att, previous)
+        require(rows[0]["SourceNominal"] == rows[-1]["SourceNominal"] == "OFF", "OFF brackets")
+        require(abs(rows[-1]["DB10"]-rows[0]["DB10"]) <= 10, "background drift")
+        levels = [int(r["SourceNominal"]) for r in rows[1:-1]]
+        require(levels == list(range(lo,lo+5*len(levels),5)), "adaptive source order")
+        qualifying = []
+        for index,r in enumerate(rows[1:-1]):
+            s = signal(rows[0],r)
+            if s is not None and s[1] >= 10:
+                qualifying.append(index+1)
+            elif qualifying:
+                raise ValueError("SNR fell as source increased")
+        is_pair = len(qualifying) == 2
+        require(len(qualifying) <= 2 and ctx["Qualified"] == is_pair, "qualification mismatch")
+        result = dict(frequency_hz=key[0]*1000000,lna_db=key[1],vga_db=key[2],
+                      status="RELATIVE_PAIR" if is_pair else "INSUFFICIENT_SNR",
+                      off_before_db10=rows[0]["DB10"],off_after_db10=rows[-1]["DB10"])
+        if is_pair:
+            require(qualifying[-1] == len(rows)-2, "unexpected capture after pair")
+            a,b = [rows[i] for i in qualifying]
+            points = [pair(off,a,b) for off in (rows[0],rows[-1])]
+            offsets = [row["RxNominal"]-estimate[0]
+                       for pair_points in points for row,estimate in zip((a,b),pair_points)]
+            result.update(nominal_offset_db10=db10(sum(offsets)/len(offsets)),
+                          offset_spread_db10=db10(max(offsets)-min(offsets)),
+                          minimum_snr_db10=db10(min(p[1] for pp in points for p in pp)))
+        else:
+            require(levels[-1] == hi, "incomplete unqualified context")
+        results.append(result)
+    qualified = [r for r in results if r["status"] == "RELATIVE_PAIR"]
+    # Frequency refinement proposals only. No interpolation is certified
+    # without measurements at the proposed intermediate points.
+    lookup = {(r["frequency_hz"],r["lna_db"],r["vga_db"]):r for r in qualified}
+    midpoints = []
+    transfers = []
+    for l,v in GAINS:
+        for a,b in zip(FREQUENCIES,FREQUENCIES[1:]):
+            x,y = lookup.get((a*1000000,l,v)),lookup.get((b*1000000,l,v))
+            if x and y:
+                midpoints.append(dict(frequency_hz=((a+b)//2)*1000000,lna_db=l,vga_db=v,
+                    endpoint_delta_db10=abs(x["nominal_offset_db10"]-y["nominal_offset_db10"])))
+    for f in FREQUENCIES:
+        ref = lookup.get((f*1000000,16,16))
+        if not ref:
+            continue
+        for l,v in GAINS:
+            x = lookup.get((f*1000000,l,v))
+            if x and (l,v)!=(16,16):
+                transfers.append(dict(frequency_hz=f*1000000,lna_db=l,vga_db=v,
+                    nominal_delta_db10=ref["nominal_offset_db10"]-x["nominal_offset_db10"]))
+    midpoints.sort(key=lambda x:(-x["endpoint_delta_db10"],x["frequency_hz"],x["lna_db"],x["vga_db"]))
+    return dict(schema="NEPTUN_NOMINAL_RESPONSE_DRAFT_1",device_id=doc["DeviceId"],sdk=SDK,
+                att_db_nominal=att,qualified_contexts=len(qualified),total_contexts=len(results),
+                physical_calibration_qualified=False,production_installable=False,
+                reference_plane="source nominal minus nominal external ATT; cable and source uncertainty unverified",
+                enbw_measured=False,terminated_noise_measured=False,
+                contexts=results,nominal_gain_transfers=transfers,proposed_midpoint_checks=midpoints)
+
+def fixture():
+    # Synthetic fixture stays in memory and is never exportable.
+    rows=[]
+    e=0
+    for f in FREQUENCIES:
+        for l,v in GAINS:
+            obs=[]
+            # two valid relative points; different source gain states are
+            # deliberately not modelled in this codec/validation test.
+            for label,raw in (("OFF",-589),("-60",-472),("-55",-422),("OFF",-589)):
+                e+=1
+                obs.append(dict(SourceNominal=label,AttDb=0,
+                    RxNominal=None if label=="OFF" else int(label),RawDBFS=raw/10,DB10=raw,
+                    Epoch=e,Transaction=1,Coverage=2056,Rails=0,ADCsum=882,ADCpeak=13))
+            rows.append(dict(MHz=f,Lna=l,Vga=v,Qualified=True,Observations=obs))
+    return dict(Schema="NEPTUN_GRID_RAW_1",DeviceId="SYNTHETIC_SELFTEST",Board="PRALINE",SDK=SDK,
+                Generator="tinySA4_v1.4-354-gd17726a",AttDb=0,RateHz=20000000,WidthHz=1000000,
+                Amp=0,Dc=2,EndAck=True,OffAck=True,Contexts=rows)
+
+def selftest():
+    doc=fixture()
+    out=compile_evidence(doc)
+    require(out["qualified_contexts"]==42 and len(out["proposed_midpoint_checks"])==36
+            and len(out["nominal_gain_transfers"])==35 and not out["production_installable"],"fixture")
+    # Actual #711 arithmetic vector; no claim of additional hardware measurements.
+    x,y=pair(dict(DB10=-589),dict(DB10=-472,SourceNominal="-60"),dict(DB10=-372,SourceNominal="-50"))
+    require(abs(y[0]-x[0]-10.274554384434085)<1e-10,"actual arithmetic vector")
+    def invalid(change):
+        d=copy.deepcopy(doc)
+        change(d)
+        try:
+            compile_evidence(d)
+        except (ValueError,TypeError,KeyError):
+            return
+        raise AssertionError("invalid evidence accepted")
+    for key,value in (("Epoch",1),("Coverage",2055),("Rails",1),("ADCpeak",8192),
+                      ("ADCsum",100000),("DB10",-32768),("RawDBFS",0),("RxNominal",-20),
+                      ("SourceNominal","-45")):
+        invalid(lambda d,k=key,v=value:d["Contexts"][0]["Observations"][1].update({k:v}))
+    invalid(lambda d:d.update(OffAck=False))
+    invalid(lambda d:d["Contexts"].pop())
+    invalid(lambda d:d["Contexts"][1].update(Vga=0))
+    invalid(lambda d:d["Contexts"][0].update(Qualified=False))
+    invalid(lambda d:d["Contexts"][0]["Observations"][-1].update(DB10=-570,RawDBFS=-57.0))
+    # Explicit exhausted SNR context must remain unavailable.
+    d=copy.deepcopy(doc)
+    first=d["Contexts"][0]
+    first["Qualified"]=False
+    first["Observations"][1].update(DB10=-580,RawDBFS=-58.0)
+    first["Observations"][2].update(DB10=-570,RawDBFS=-57.0)
+    first["Observations"].insert(3,dict(first["Observations"][2],SourceNominal="-50",RxNominal=-50,Epoch=4))
+    for i,r in enumerate([r for c in d["Contexts"] for r in c["Observations"]],1):
+        r["Epoch"]=i
+    require(compile_evidence(d)["qualified_contexts"]==41,"incomplete coverage status")
+    print("RFCAL_GRID_COMPILER_HOST_PASS 42 contexts, 14 rejection cases, explicit incomplete coverage")
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("evidence",type=Path,nargs="?")
+    p.add_argument("output",type=Path,nargs="?")
+    p.add_argument("--selftest",action="store_true")
+    args=p.parse_args()
+    if args.selftest:
+        require(args.evidence is None and args.output is None,"selftest does not write")
+        selftest()
+        return
+    require(args.evidence and args.output and args.output.name=="DRAFT_RESPONSE.json","draft output only")
+    raw=args.evidence.read_bytes()
+    source=json.loads(raw)
+    require(source.get("DeviceId")!="SYNTHETIC_SELFTEST","synthetic evidence")
+    draft=compile_evidence(source)
+    draft["evidence_sha256"]=hashlib.sha256(raw).hexdigest()
+    data=(json.dumps(draft,indent=2,allow_nan=False)+"\n").encode("utf-8")
+    with args.output.open("xb") as f:
+        f.write(data)
+    require(args.output.read_bytes()==data,"readback")
+    print("DRAFT ONLY: physical calibration NOT QUALIFIED")
+
+if __name__=="__main__":
+    main()

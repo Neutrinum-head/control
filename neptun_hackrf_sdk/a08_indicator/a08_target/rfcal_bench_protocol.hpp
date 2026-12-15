@@ -62,12 +62,12 @@ public:
     void reset(bool link_only=false){last_=0;hello_=false;link_only_=link_only;grid_=false;}
     bool admit(Request r){
         if(!r.sequence||r.sequence<=last_)return false;
+        if(r.op==GridMeasure?!grid_valid(r):(r.mhz||r.gain))return false;
         // Local mode selection is authoritative; host cannot elevate it.
         if(!hello_){
             if(link_only_?r.op!=LinkHello:(r.op!=Hello&&r.op!=GridHello))return false;
             grid_=r.op==GridHello;
         }else if(r.op!=End&&(link_only_||r.op!=(grid_?GridMeasure:Measure)))return false;
-        if(r.op==GridMeasure?!grid_valid(r):(r.mhz||r.gain))return false;
         last_=r.sequence;hello_=r.op!=End;return true;
     }
 };
