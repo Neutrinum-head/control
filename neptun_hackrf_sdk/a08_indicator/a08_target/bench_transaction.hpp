@@ -4,6 +4,9 @@
 #include "band_plan.hpp"
 #include "../a08_5/presentation_adapter.hpp"
 #include "target_state.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "visit_average.hpp"
+#endif
 
 namespace neptun_indicator::bench_transaction {
 namespace wire=neptun_ipc;
@@ -75,6 +78,10 @@ struct Context {
     PulseMemory* pulse{};
     const band_plan::Slice* expected_slice{};
     uint32_t moment_rate{};
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    visit_average::Average* average{};
+    unsigned average_depth{};
+#endif
 };
 // Transcode only finite levels supported by the pinned CORE wire. In
 // particular zero-power (-infinity) is NOT an invented finite level.
@@ -318,6 +325,9 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
     if(status==Capture::Fault)return producer.complete(wire::Status::Fault,nullptr,false);
     if(status==Capture::NoData||status==Capture::DmaError){
         if(context.pulse)context.pulse->reset();
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(context.average)context.average->reset();
+#endif
         return producer.complete(status==Capture::NoData?wire::Status::NoData:wire::Status::DmaError,nullptr,true);
     }
     if(status!=Capture::Complete)return producer.complete(wire::Status::Fault,nullptr,false);
@@ -336,6 +346,23 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
     measurement.contiguous=false; // finite F7 captures are separated by gaps
     measurement.qualified_background=context.qualified_background;
     measurement.moments=block;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if constexpr(fractional&&NativeFinite){
+        if(context.average){
+            visit_average::Result mean{};
+            if(cfg.mode!=ch::Mode::Manual||!fractional_moments::valid(block)||block.rail_count||
+               !context.average->push(block.sum_power,block.count,context.average_depth,
+                                      stamp.end_us,cfg.max_age_us,mean)){
+                context.average->reset();
+                if(context.pulse)context.pulse->reset();
+                return producer.complete(wire::Status::NoData,nullptr,true);
+            }
+            if(mean.count!=block.count){
+                measurement.average_power=mean.power;measurement.average_count=mean.count;
+            }
+        }
+    }
+#endif
     const auto accepted=[&](){
         if constexpr(CombinedActivity){
 #if defined(NEPTUN_A09_COMMON_ENERGY)
@@ -390,6 +417,9 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
     }();
     if(accepted!=ch::Publish::Accepted){
         if(context.pulse)context.pulse->reset();
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(context.average)context.average->reset();
+#endif
         return producer.complete(wire::Status::NoData,nullptr,true);
     }
     const pv::Identity id{ticket.profile_generation,ticket.id,ticket.epoch,sequence,stamp.end_us};
@@ -397,7 +427,12 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
     bool projected;
     if constexpr(NativeFinite){
         const auto* snapshot=channel.fresh_snapshot(stamp.end_us);
-        if(!snapshot)return producer.complete(wire::Status::NoData,nullptr,true);
+        if(!snapshot){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            if(context.average)context.average->reset();
+#endif
+            return producer.complete(wire::Status::NoData,nullptr,true);
+        }
         auto act=snapshot->act;
         auto bar=snapshot->act_bar;
         if constexpr(!CombinedActivity)if(context.pulse){
@@ -422,7 +457,12 @@ bool serve_accepted(wire::IndicatorProducer& producer,const wire::IndicatorReque
         }
         projected=project(sc::adapt(snapshot,id,cfg.mode),stamp,result);
     }
-    if(!projected)return producer.complete(wire::Status::NoData,nullptr,true);
+    if(!projected){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(context.average)context.average->reset();
+#endif
+        return producer.complete(wire::Status::NoData,nullptr,true);
+    }
     return producer.complete(wire::Status::Complete,&result,true);
 }
 template<bool NativeFinite=false,class State,class Acquire,class Clock>

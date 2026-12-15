@@ -65,14 +65,14 @@ static constexpr char rf_labels[]=
     "LNA dB\0"
     "VGA dB\0"
     "RF AMP\0"
-    "RATE MS/s\0"
+    "MAX MS/s\0"
     "APP DC OFFSET\0"
     "SETTLE ms\0"
-    "CAPT SAMPLES\0"
-    "DSP FILTER\0"
-    "RF FILTER\0"
-    "REQ DECIM x\0"
-    "AVG BLOCKS\0"
+    "\0"
+    "\0"
+    "\0"
+    "\0"
+    "AVG MAX\0"
     "BAND FIT\0"
     "AVG LO dB\0"
     "AVG HI dB\0"
@@ -80,20 +80,20 @@ static constexpr char rf_labels[]=
     "ACT HI dB\0"
     "TONE SQUELCH\0"
     "SOUND\0"
-    "MEAN I ADC\0"
-    "MEAN Q ADC\0"
-    "RMS IQ ADC\0"
-    "MAX IQ ADC\0"
+    "MEAN I x2048\0"
+    "MEAN Q x2048\0"
+    "RMS2 x2048\0"
+    "MAX IQ2\0"
     "RAILS/2048\0"
     "BAND dBFS\0"
-    "LAST Fs Hz\0"
-    "CAPT ms\0"
-    "DSP ms\0"
-    "ADC SAMPLES\0"
-    "LAST BLOCK\0"
-    "LPF POLICY\0"
+    "\0"
+    "\0"
+    "\0"
+    "\0"
+    "\0"
+    "\0"
     "CAL STATUS\0"
-    "RX EXCESS dB\0"
+    "\0"
     "\0"
     "\0"
     "\0"
@@ -112,27 +112,27 @@ static constexpr char rf_labels[]=
     "RF DEFAULTS >\0"
     "GENERAL >\0"
     "SCALE >\0"
-    "LAST DIAG >\0"
-    "TIMING >\0"
+    "DIAG RF >\0"
+    "\0"
     "CAL >\0"
     "CHANNEL >\0"
     "PROFILE >\0"
-    "DSP DIAG >\0"
+    "\0"
     "RF/DSP >\0"
-    "ISSUE ms\0"
-    "WAIT ms\0"
+    "ISS/WAIT ms\0"
     "COL/AUD ms\0"
-    "GAP ms\0"
-    "SETTLE ms\0"
+    "GAP/SET ms\0"
+    "CAP/DSP ms\0"
+    "LAST Fs Hz\0"
     "RECOVERED\0"
-    "RX TIMING >\0";
+    "DIAG TIME >\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
-static constexpr uint16_t rf_label_offsets[]={0,79,161,245,329,364,437,513};
-static_assert(sizeof(rf_labels)==590&&sizeof(rf_label_offsets)==16,"label pool compact index");
+static constexpr uint16_t rf_label_offsets[]={0,56,115,200,218,253,326,382};
+static_assert(sizeof(rf_labels)==470&&sizeof(rf_label_offsets)==16,"label pool compact index");
 // Independent compact 64-entry offsets are compile-time only. Prove
 // every label offset including all empty slots and invalid fallbacks.
 constexpr bool label_offsets_match(){
-    constexpr uint16_t previous[]={0,7,14,21,31,45,55,68,79,89,101,112,121,131,141,151,161,174,180,191,202,213,224,235,245,256,264,271,283,294,305,316,329,330,331,332,333,339,347,356,364,369,377,388,396,403,415,423,437,447,455,467,476,482,492,502,513,522,531,539,550,557,567,577};
+    constexpr uint16_t previous[]={0,7,14,21,30,44,54,55,56,57,58,66,75,85,95,105,115,128,134,147,160,171,179,190,200,201,202,203,204,205,206,217,218,219,220,221,222,228,236,245,253,258,266,277,285,292,304,312,326,336,344,354,355,361,371,381,382,391,403,414,425,436,447,457};
     for(unsigned i=0;i<64;++i)
         if(mr::label_at(rf_labels,rf_label_offsets,i)!=rf_labels+previous[i])return false;
     return mr::label_at(rf_labels,rf_label_offsets,64)==rf_labels+previous[35]&&
@@ -241,38 +241,57 @@ private:
             offsetof(rd::Stats,sum_power)==8&&offsetof(rd::Stats,peak_power)==12&&
             offsetof(rd::Stats,rails)==16&&offsetof(rd::Stats,rate)==20&&
             offsetof(rd::Stats,capture_ms)==24&&offsetof(rd::Stats,dsp_ms)==28,"ADC field offsets");
-        if(n<20){
-            decimal(b,int16_t((n==18?d.sum_i:d.sum_q)*10/2048));return;
-        }
+        // Exact raw moments, not rounded display estimates. MEAN I/Q
+        // = signed sums/2048; RMS = sqrt(sum_power/2048); MAX = sqrt(peak_power).
         uint32_t v;
-        std::memcpy(&v,reinterpret_cast<const uint8_t*>(&d)+4*(n-18-(n>23)),sizeof v);
-        if(n<22)decimal(b,neptun_indicator::local_format::adc_db10_counts(v,n==20));
-        else number(b,v);
+        std::memcpy(&v,reinterpret_cast<const uint8_t*>(&d)+4*(n-18),sizeof v);
+        char value[12];char* out=value;
+        if(n<20&&v>INT32_MAX){*out++='-';v=0u-v;}
+        *pe::append_u32(out,v)=0;b.set_text(value);
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void show_info(unsigned n,LocalButton& b,bool diag_valid){
-        if(n>=18&&n<=26){
+        if(n>=18&&n<=23){
             if(diag_valid)show_diag(n,b,runtime_[index_].diag);else b.set_text("---");
             return;
         }
         const auto& e=item();const auto& s=e.settings;
         const char* text;
         switch(n){
-        case 6:case 27:text="2048";break;
-        case 7:text="IIR LP4";break;
-        case 8:text="AUTO SDK";break;
-        // Nominal decimation for the requested rate, not FPGA register readback.
-        case 9:number(b,2u<<e.rf.rate);return;
         case 11:{
-            const uint64_t width=s.range.stop-s.range.start;
+            const auto width=s.range.stop-s.range.start;
             const auto fit=bp::fit(width,e.rf);
-            text=fit==bp::Fit::Scan?"SCAN / LAST TILE":fit==bp::Fit::Minimum?"MIN BW":fit==bp::Fit::AutoRate?"AUTO RATE":"OK";break;
+            const bool auto_rate=fit==bp::Fit::AutoRate||
+                (fit==bp::Fit::Ok&&bp::effective_visit(width,e.rf,s.mode==pe::c::Mode::Manual).rate!=e.rf.rate);
+            text=fit==bp::Fit::Scan?"SCAN / LAST TILE":fit==bp::Fit::Minimum?"MIN BW":auto_rate?"AUTO RATE":"OK";break;
         }
-        case 28:text="LAST / NOT LIVE";break;
-        case 31:text="----";break; // Universal RF-CAL client not yet admitted.
-        default:text="SDK AUTO";break;
+        default:text="---";break;
         }
         b.set_text(text);
+    }
+    // All values belong to the same stopped channel snapshot. Pair fields
+    // use one bounded formatter; no new measurement or polling.
+    __attribute__((noipa)) void show_timing(unsigned i,LocalButton& b,bool diag_valid){
+        const auto& state=runtime_[index_];
+        if(i==3||i==4){
+            if(!diag_valid){b.set_text("---");return;}
+            if(i==4){number(b,state.diag.rate);return;}
+            char pair[22];
+            neptun_indicator::local_format::unsigned_pair(pair,state.diag.capture_ms,state.diag.dsp_ms);
+            b.set_text(pair);return;
+        }
+        if(!state.timing_valid){b.set_text("---");return;}
+        const auto& t=state.timing;
+        if(i==5){number(b,t[5]);return;}
+        if(i==1){
+            char pair[10];
+            neptun_indicator::local_format::timing_pair(t[2],t[6],pair);
+            b.set_text(pair);return;
+        }
+        char pair[22];
+        const unsigned k=i?3:0;
+        neptun_indicator::local_format::unsigned_pair(pair,t[k],t[k+1]);
+        b.set_text(pair);
     }
     bool has_channel()const{return index_<editor_.draft()->count;}
     bool cal_page()const{return settings_&&page_index_==5;}
@@ -454,7 +473,7 @@ private:
         const bool overview=attr&mr::Overview;
         const bool has=index_<draft->count;
         // Same stopped diagnostic snapshot for the entire refresh.
-        const bool diag_valid=(attr&mr::Diagnostic)&&has&&rd::valid(runtime_[index_].diag);
+        const bool diag_valid=(attr&(mr::Diagnostic|mr::Timing))&&has&&rd::valid(runtime_[index_].diag);
         for(unsigned i=0;i<6;++i){
             if(!(mask&(1u<<i)))continue;
             auto& b=value_widget(i);
@@ -471,17 +490,8 @@ private:
             else if(n==36){number(b,unsigned(index_+1));continue;}
             else if(attr&mr::Cal)text="RUN n-RF-CAL";
             else if(!available)text="---";
-            else if(attr&mr::Timing){
-                if(!runtime_[index_].timing_valid)text="---";
-                else{
-                    const auto& t=runtime_[index_].timing;
-                    if(i==2){
-                        char pair[10];
-                        neptun_indicator::local_format::timing_pair(t[2],t[6],pair);b.set_text(pair);
-                    }else number(b,t[i]);
-                    continue;
-                }
-            }else{if(!field_io(n,&b,0))show_info(n,b,diag_valid);continue;}
+            else if(attr&mr::Timing){show_timing(i,b,diag_valid);continue;}
+            else{if(!field_io(n,&b,0))show_info(n,b,diag_valid);continue;}
             b.set_text(text);
         }
         resume_preview(show_preview);

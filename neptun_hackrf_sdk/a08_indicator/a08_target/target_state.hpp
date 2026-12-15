@@ -22,6 +22,10 @@ struct FractionalMeasurement {
     double observed_seconds{};
     bool contiguous{},qualified_background{};
     fm::Block moments{};
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    uint64_t average_power{};
+    uint32_t average_count{};
+#endif
 };
 // With no prior LED sample, x is nonnegative and bounded by uint32_t.
  // Truncation of x+0.5 is exactly floor(x+0.5); no libm floor is required.
@@ -266,6 +270,21 @@ private:
             raw=double(m.moments.sum_power)/double(m.moments.count);
             envelope=double(m.moments.sum_q4)/q4n;
         }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if constexpr(fractional&&NativeFiniteOnly&&!MayBeContinuous){
+            // The current moments still drive ACT and the physical observation.
+            // Only MANUAL AVG uses the independently validated rolling power.
+            if(m.average_count){
+                if(settings_.mode!=Mode::Manual||m.average_count<=m.moments.count||
+                   m.average_count>fm::max_count||m.average_power<m.moments.sum_power||
+                   m.average_power-m.moments.sum_power>
+                       uint64_t(m.average_count-m.moments.count)*fm::max_power){
+                    invalidate(Quality::Invalid);return Publish::InvalidMeasurement;
+                }
+                raw=double(m.average_power)/double(m.average_count*65536u);
+            }
+        }
+#endif
         // FPU-seeded exact integer remainder path. The binary64 result
         // is unchanged; the general path retains the restoring oracle.
         double sd;

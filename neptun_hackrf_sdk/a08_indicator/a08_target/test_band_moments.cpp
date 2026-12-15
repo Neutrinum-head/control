@@ -168,6 +168,31 @@ int main(){
             assert(u.start==t.stop&&u.stop==end&&bp::supported(u.stop-u.start,c));
         }
     }
+    // The shared actual rate policy preserves every old non-MANUAL/tiled
+    // case; MANUAL whole-band selects the lowest full-covering rate.
+    unsigned rate_checks=0;
+    for(unsigned rate=0;rate<3;++rate)for(unsigned dc=0;dc<3;++dc)for(unsigned avg=0;avg<4;++avg){
+        const bp::Config c{uint8_t(rate),uint8_t(dc),uint8_t(avg)};
+        const uint32_t hz[]={20000000,10000000,5000000};
+        auto check=[&](uint64_t width){
+            unsigned old=rate;
+            while(old<2&&width<(hz[old]+255)/256)++old;
+            unsigned expected=old;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            if(width>=(hz[old]+255)/256&&width<=hz[old]/(dc==2?5:2))
+                for(unsigned k=old;k<3;++k)if(width<=hz[k]/(dc==2?5:2))expected=k;
+#endif
+            const auto a=bp::effective_visit(width,c,true),b=bp::effective_visit(width,c,false);
+            assert(a.rate==expected&&b.rate==old&&a.dc==dc&&b.dc==dc&&a.average==avg&&b.average==avg);
+            ++rate_checks;
+        };
+        for(uint64_t w=0;w<100000;++w)check(w);
+        for(uint64_t edge:{1000000ULL,2000000ULL,2500000ULL,4000000ULL,5000000ULL,10000000ULL,4294967295ULL})
+            for(int k=-128;k<=128;++k)check(edge+k);
+        check(UINT64_MAX);
+        uint64_t rng=1;for(unsigned k=0;k<10000;++k){rng=rng*6364136223846793005ULL+1;check(rng%12000000);}
+    }
+    std::printf("A09_ADAPTIVE_RATE_HOST_PASS checks=%u\n",rate_checks);
     const auto narrow=bp::effective(1,{0,2,0});
     assert(narrow.rate==2&&bp::filter_width(1,narrow)==19532);
     assert(bp::supported(bp::filter_width(1,narrow),narrow));
@@ -488,5 +513,30 @@ int main(){
         assert(hits>0);
         std::printf("A09_SHARED_WORKSPACE_HOST_PASS cases=%u shared_cache_hits=%u\n",checks,hits);
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // Use the actual fractional filter, not a second DSP implementation.
+    // The optional audio tap may not change any measurement fields.
+    unsigned pcm_checks=0;
+    for(uint32_t rate:{5000000u,10000000u,20000000u})
+        for(bool decimate:{false,true})
+            for(auto mode:{simple_demod::Mode::AM,simple_demod::Mode::FM}){
+                const uint32_t width=rate/(decimate?64u:8u);
+                d::Workspace plain{},audio{};
+                simple_demod::Visit pcm;
+                fractional_moments::Block x{},y{};
+                const auto read=[](unsigned i){return IQ8{int8_t(int((i*17u)%81)-40),int8_t(int((i*29u)%81)-40)};};
+                assert(d::measure(plain,read,width,x,0,nullptr,rate,nullptr,decimate));
+                assert(d::measure(audio,read,width,y,0,nullptr,rate,nullptr,decimate,&pcm,mode));
+                assert(x.count==y.count&&x.sum_power==y.sum_power&&x.sum_envelope==y.sum_envelope&&
+                       x.sum_envelope_squared==y.sum_envelope_squared&&x.peak_power==y.peak_power&&x.rail_count==y.rail_count);
+                assert(pcm.data()&&pcm.size()==uint64_t(y.count)*24000u/(decimate?rate/2:rate));
+                const auto rail=[](unsigned i){return IQ8{int8_t(i==0?127:32),0};};
+                assert(!d::measure(audio,rail,width,y,0,nullptr,rate,nullptr,decimate,&pcm,mode)&&!pcm.data());
+                assert(d::measure(audio,read,width,y,0,nullptr,rate,nullptr,decimate,&pcm,simple_demod::Mode::Off)&&!pcm.data());
+                assert(!d::measure(audio,read,0,y,0,nullptr,rate,nullptr,decimate,&pcm,mode)&&!pcm.data());
+                ++pcm_checks;
+            }
+    std::printf("A09_PCM_SHARED_MOMENTS_HOST_PASS cases=%u\n",pcm_checks);
+#endif
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
 }

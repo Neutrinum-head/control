@@ -13,6 +13,11 @@
 #include "rx_cycle.hpp"
 #include "rx_mailbox.hpp"
 #include "/core_pin/core_audio/audio_service.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "pcm_control.hpp"
+#include "pcm_native_output.hpp"
+#include "pcm_native_window.hpp"
+#endif
 #include <memory>
 #include <new>
 
@@ -28,6 +33,11 @@ namespace rc=neptun_indicator::rx_cycle;
 namespace mb=neptun_indicator::rx_mailbox;
 namespace sr=neptun_indicator::spectral_reference;
 namespace an=neptun_indicator::adaptive_noise;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+namespace pc=neptun_indicator::pcm_control;
+namespace sd=neptun_indicator::simple_demod;
+namespace pw=neptun_indicator::pcm_window;
+#endif
 // One reusable FFT workspace; allocated on demand, never per channel or
 // per DMA block. Candidate only until a measured RF response is provided.
 using NoiseScratch=sr::CompactScratch;
@@ -40,6 +50,9 @@ struct Channel {
     uint32_t measured_usable_hz{};
 #endif
     bt::PulseMemory pulse;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    neptun_indicator::visit_average::Average average;
+#endif
     uint64_t cursor{};
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
     neptun_indicator::band_moments::PreparedCoefficients band{};
@@ -71,11 +84,21 @@ public:
                 if(!configured_)configure();
                 else if(!deferred_.idle())run_deferred();
                 else if(gr::pending(shared_memory.bb_data.data))reset_gain();
+#if !defined(NEPTUN_RF_CAL_ROLE)
+                else if(pc::pending(shared_memory.bb_data.data))play_visit();
+#endif
                 return;}
             if(mode==SpectrumStreamingConfigMessage::Mode::Running){
                 uint16_t delay;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+                uint8_t audio_mode=0;
+#endif
                 if(!configured_||transaction_==UINT32_MAX||
-                   !mb::read(shared_memory.bb_data.data,{epoch_,transaction_+1},mb::request,delay)||
+                   !mb::read(shared_memory.bb_data.data,{epoch_,transaction_+1},mb::request,delay
+#if !defined(NEPTUN_RF_CAL_ROLE)
+                       ,audio_mode
+#endif
+                       )||
                    !deferred_.queue()){fault_=true;return;}
                 EventDispatcher::events_flag(EVT_MASK_SPECTRUM);
                 return;
@@ -106,6 +129,9 @@ public:
         }
     }
     bool retire(){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(!pcm_.released())return false;
+#endif
         if(!owns_||fault_||!deferred_.idle()||!neptun_audio::released()||(audio_clock_&&(LPC_I2S0->STATE&(15u<<16)))||neptun_rx::ownership_fault||
            !neptun_rx::dma_inactive()||
            (neptun_rx::initialized&&(!neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE)))return false;
@@ -118,7 +144,18 @@ private:
         if(!deferred_.claim())return;
         const ipc::Identity id{epoch_,transaction_+1};
         uint16_t delay=0;
-        if(!mb::read(shared_memory.bb_data.data,id,mb::request,delay)){fault_=true;return;}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        uint8_t audio_mode=0;
+#endif
+        if(!mb::read(shared_memory.bb_data.data,id,mb::request,delay
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            ,audio_mode
+#endif
+            )){fault_=true;return;}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        pcm_mode_=audio_mode;pcm_rate_=0;
+        if(pcm_mode_&&!audio_clock_){fault_=true;return;}
+#endif
         if(delay)chThdSleepMilliseconds(delay);
         uint32_t rails=0;
         capture(rails);
@@ -154,6 +191,30 @@ private:
         }
     }
     rc::Deferred deferred_;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    pw::NativeWindow pcm_{};
+    uint32_t pcm_rate_{};
+    int32_t pcm_shift_{};
+    uint8_t pcm_mode_{};
+    void play_visit(){
+        const ipc::Identity id{epoch_,transaction_};
+        uint8_t mode=0;unsigned ignored=0;
+        const bool rx_idle=!(LPC_GPDMA->CH[portapack::i2s0_rx_gpdma_channel_number].CONFIG&((1u<<0)|(1u<<17)));
+        if(!configured_||!audio_clock_||!rx_idle||!deferred_.idle()||
+           producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
+           !neptun_audio::released()||(LPC_I2S0->STATE&(15u<<16))||
+           !pc::receive(shared_memory.bb_data.data,512,id,pc::request,mode,ignored)||
+           mode!=pcm_mode_){fault_=true;return;}
+        const auto captured=pcm_.capture(static_cast<sd::Mode>(mode),pcm_rate_,pcm_shift_);
+        if(captured==pw::NativeWindow::Result::Fault||!pcm_.released()){fault_=true;return;}
+        const unsigned valid=captured==pw::NativeWindow::Result::Complete?pcm_.valid_frames():0;
+        if(valid&&neptun_audio::play_pcm(pcm_.data(),pw::frames,true,audio_clock_)!=neptun_audio::ToneStatus::Complete){
+            fault_=true;return;
+        }
+        pcm_mode_=0;pcm_rate_=0;
+        if(!pc::send(shared_memory.bb_data.data,512,id,pc::ack,mode,valid))fault_=true;
+    }
+#endif
 #if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
     __attribute__((noipa))
 #endif
@@ -170,6 +231,9 @@ private:
             fault_=true;return;
         }
         c.pulse.reset();
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        c.average.reset();
+#endif
         if(!gr::send(shared_memory.bb_data.data,512,id,index,gr::ack))fault_=true;
     }
 #if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
@@ -264,10 +328,9 @@ private:
 #endif
     bt::Capture acquire_finite(Channel& selected,neptun_indicator::band_moments::Workspace& band,
             bp::Config rf,uint32_t rate,uint32_t width,int32_t shift,bool decimate,
-            uint32_t& rails,neptun_indicator::fractional_moments::Block& b){
+            uint32_t& rails,neptun_indicator::fractional_moments::Block& b,unsigned blocks){
         if(!bp::supported(width,rf))return bt::Capture::NoData;
         uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
-        const unsigned blocks=bp::blocks(rf);
         for(unsigned block=0;block<blocks;++block){
         last_diag_={};const auto capture_start=chTimeNow();
         const auto status=neptun_rx::capture();
@@ -321,10 +384,15 @@ private:
         last_diag_={};
         const auto& logical=selected->state.settings().range;
         const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
-        const auto rf=bp::effective(slice.stop-slice.start,selected->rf);
+        const bool fast=bp::fast_visit(selected->state.settings().mode==ch::Mode::Manual,
+            logical.start,logical.stop,slice.start,slice.stop);
+        const auto rf=bp::effective_visit(slice.stop-slice.start,selected->rf,fast);
         const uint32_t rate=bp::sample_rate(rf);
         const auto width=bp::filter_width(slice.stop-slice.start,rf);
         const auto shift=bp::shift(request.start_hz,request.stop_hz,rf);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(pcm_mode_){pcm_rate_=rate;pcm_shift_=shift;}
+#endif
         const bool decimate=neptun_indicator::band_moments::can_decimate(width,rate,shift);
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
         auto& band=shared_band_;
@@ -332,10 +400,21 @@ private:
 #else
         auto& band=selected->band;
 #endif
+        const unsigned blocks=bp::visit_blocks(rf,fast);
         auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
-            return acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b);
+            return acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b,blocks);
         };
-        if(!bt::serve_accepted<true,neptun_indicator::fractional_moments::Block,true>(producer_,request,selected->state,sequence_,{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate},acquire,stamp)){
+        bt::Context context{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate};
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        // A fresh local pulse memory yields this visit's peak excess, not
+        // the previous visit's held ACT. VisualFlash owns the UI history.
+        bt::PulseMemory immediate{};
+        if(fast){
+            context.pulse=&immediate;
+            if(rf.average){context.average=&selected->average;context.average_depth=bp::blocks(rf);}
+        }
+#endif
+        if(!bt::serve_accepted<true,neptun_indicator::fractional_moments::Block,true>(producer_,request,selected->state,sequence_,context,acquire,stamp)){
             fault_=true;return;
         }
         selected->cursor=bp::advance(slice,logical.stop);

@@ -21,10 +21,15 @@ struct Actions {
 };
 // Controller owns resources and authoritative state. This component sends
 // requests only, and renders acknowledged values without a synthetic fallback.
+#if defined(NEPTUN_RF_CAL_ROLE)
+using MeterPeaks=uint16_t;
+#else
+using MeterPeaks=uint32_t;
+#endif
 class Meter final:public Widget {
 public:
     Meter():Widget(Rect{0,0,0,0}){}
-    void present(const cr::Record& v,uint16_t rails=0,uint16_t peaks=0);
+    void present(const cr::Record& v,uint16_t rails=0,MeterPeaks peaks=0);
     void paint(Painter& p) override;
 private:
     neptun_indicator::meter_render::Frame desired_{},painted_{};
@@ -43,9 +48,9 @@ public:
     LocalButton& cal_status(){return profile_;}
     void cal_context(std::string_view text){rows_[0].name.set_text(text);}
 #endif
-    void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false);
+    void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false,uint8_t pcm_mode=0);
     void clear(unsigned slot);
-    void update_meter(unsigned slot,const cr::Record& record,uint16_t rails,uint16_t peaks){
+    void update_meter(unsigned slot,const cr::Record& record,uint16_t rails,MeterPeaks peaks){
         rows_[slot].meter.present(record,rails,peaks);
     }
 private:

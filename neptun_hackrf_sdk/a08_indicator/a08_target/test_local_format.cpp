@@ -43,6 +43,16 @@ struct RfMock {
     void disable(){note('D');enabled=false;}
 };
 int main(){
+    unsigned pair_cases=0;
+    for(uint32_t a:{0u,1u,9u,10u,99u,100u,9999u,10000u,UINT32_MAX})
+        for(uint32_t b:{0u,1u,9u,10u,99u,100u,9999u,10000u,UINT32_MAX}){
+            char actual[22],expected[24];
+            neptun_indicator::local_format::unsigned_pair(actual,a,b);
+            std::snprintf(expected,sizeof expected,"%u/%u",a,b);
+            if(std::strcmp(actual,expected))return EXIT_FAILURE;
+            ++pair_cases;
+        }
+    std::printf("A09_UNSIGNED_PAIR_HOST_PASS cases=%u\n",pair_cases);
     unsigned timing_cases=0;
     for(uint32_t total=0;total<=9999;++total){
         for(uint32_t audio:{0u,total/2,total}){
@@ -257,11 +267,11 @@ int main(){
     }
     std::puts("A08_WIDGET_LAYOUT_HOST_PASS controls=8");
     // Independent HW02 route oracle for all reachable page/row pairs.
-    const unsigned set_pages[]={0,1,8,3,4,9,5};
+    const unsigned set_pages[]={0,1,3,9,5};
     const unsigned profile_pages[]={7,6,0,2};
     for(bool settings:{false,true}){
         const auto* pages=settings?set_pages:profile_pages;
-        const unsigned count=settings?7:4;
+        const unsigned count=settings?5:4;
         for(unsigned j=0;j<count;++j){
             const unsigned page=pages[j];
             if(mr::next(settings,page)!=pages[(j+1)%count])return EXIT_FAILURE;
@@ -271,14 +281,11 @@ int main(){
                 unsigned n=6*page+i;bool edit=false;
                 if(settings&&page==0){n=i;edit=true;}
                 else if(settings&&page==1){n=i?41+i:10;edit=i<4;}
-                // A09 consumes the previously blank DSP DIAG row 4.
-                // The new field must be read-only, every other route
-                // and all page transitions keep their independent oracle.
-                else if(page==8)n=i==4?31:6+i;
+                // Retired duplicate diagnostic pages are not reachable.
                 else if(page==9)n=57+i;
                 else if(page==7){n=47+i;edit=true;}
                 else if(page==6){n=36+i;edit=i!=0;}
-                else if(!settings&&page==0){n=i==4?10:i==5?127:i;edit=i!=5;}
+                else if(!settings&&page==0){n=i==4?10:i==5?11:i;edit=i!=5;}
                 else if(page==2)edit=true;
                 else if(page==5)n=i?127:30;
                 const auto code=mr::route(settings,page,i);
@@ -291,13 +298,15 @@ int main(){
         }
     }
     if(mr::route(false,10,0)!=mr::blank||mr::route(true,0,6)!=mr::blank)return EXIT_FAILURE;
-    std::puts("A08_MENU_ROUTE_HOST_PASS rows=66 page_transitions=11 channel_nav=11");
-    const auto excess_route=mr::describe(true,8,4);
-    if(mr::field(excess_route.code)!=31||mr::editable(excess_route.code)||
-       excess_route.kind!=mr::Kind::Info||mr::dirty_rows(excess_route,4)!=16||
-       mr::available(false,excess_route,4,0,0)||
-       !mr::available(false,excess_route,4,0,1))return EXIT_FAILURE;
-    std::puts("A09_RX_EXCESS_MENU_READ_ONLY_HOST_PASS");
+    std::puts("A08_MENU_ROUTE_HOST_PASS rows=54 page_transitions=9 channel_nav=9");
+    for(unsigned page:{4u,8u})for(unsigned row=0;row<6;++row)
+        if(mr::route(true,page,row)!=mr::blank||mr::next(true,page)!=0)return EXIT_FAILURE;
+    const auto fit_route=mr::describe(false,0,5);
+    if(mr::field(fit_route.code)!=11||mr::editable(fit_route.code)||
+       fit_route.kind!=mr::Kind::Info||mr::dirty_rows(fit_route,5)!=32||
+       mr::available(false,fit_route,5,0,0)||
+       !mr::available(false,fit_route,5,0,1))return EXIT_FAILURE;
+    std::puts("A09_DIAG_COMPACT_ROUTE_HOST_PASS");
     namespace cr=neptun_indicator::channel_readout;
     namespace sc=neptun_indicator::screen;
     namespace pv=neptun_indicator::presentation;
@@ -376,6 +385,26 @@ int main(){
     a.reset();if(a.packed(2050))return EXIT_FAILURE;
     a.avg.observe(5,UINT32_MAX-249u);
     if(a.avg.value(250u)!=5||a.avg.value(300u)!=4)return EXIT_FAILURE;
+    unsigned flash_checks=0;
+    for(unsigned n=0;n<=60;++n){
+        for(uint32_t start:{0u,1000u,UINT32_MAX-10u}){
+            Pair fast{};
+            fast.flash.observe(n,start);fast.act.observe(n,start);
+            for(unsigned age=0;age<=250;++age){
+                const unsigned decay=age>25?(age-25)/3:0;
+                const unsigned expected=decay>=n?0:n-decay;
+                if(fast.flash.value(start+age)!=expected||
+                   ((fast.display(start+age)>>16)&255u)!=expected||
+                   uint16_t(fast.display(start+age))!=fast.packed(start+age))return EXIT_FAILURE;
+                ++flash_checks;
+            }
+            fast.reset();if(fast.flash.value(start)||fast.packed(start))return EXIT_FAILURE;
+        }
+    }
+    Pair flash{};
+    flash.flash.observe(60,1000);flash.flash.observe(20,1010);flash.flash.observe(61,1011);
+    if(flash.flash.at!=1000||flash.flash.value(1027)!=60||flash.flash.value(1028)!=59)return EXIT_FAILURE;
+    std::printf("A09_VISUAL_FLASH_HOST_PASS cases=%u\n",flash_checks);
     namespace g=neptun_indicator::gain_step;
     unsigned cases=0;
     for(unsigned l=0;l<=40;l+=8)for(unsigned v=0;v<=62;v+=2){

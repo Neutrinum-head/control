@@ -6,6 +6,16 @@
 #endif
 namespace neptun_indicator::local_format {
 namespace pv=neptun_indicator::presentation;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Caller provides 22 bytes, or proves both values <=9999 for a 10-byte buffer.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline void unsigned_pair(char* out,uint32_t a,uint32_t b){
+    char* end=profiles::append_u32(out,a);*end++='/';
+    *profiles::append_u32(end,b)=0;
+}
+#endif
 // Measured COLLECT total and synchronous AUDIO subset, both in ms.
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
@@ -24,8 +34,7 @@ inline void timing_pair(uint32_t total,uint32_t audio,char (&out)[10]){
     out[at]=0;
 #else
     if(total>9999u||audio>total){out[0]='-';out[1]='-';out[2]='-';out[3]=0;return;}
-    char* end=profiles::append_u32(out,total);*end++='/';
-    *profiles::append_u32(end,audio)=0;
+    unsigned_pair(out,total,audio);
 #endif
 }
 #if defined(__ARM_ARCH_6M__)

@@ -10,6 +10,16 @@ struct Config {uint8_t rate{},dc{},average{};};
 inline bool valid(Config c){return c.rate<=2&&c.dc<=2&&c.average<=3;}
 inline uint32_t sample_rate(Config c){return 20000000u>>c.rate;}
 inline unsigned blocks(Config c){return 1u<<c.average;}
+// A whole MANUAL channel can publish each visit independently. A tiled
+// channel or qualified comparison keeps its existing per-tile contract.
+inline bool fast_visit(bool manual,uint64_t lo,uint64_t hi,uint64_t start,uint64_t stop){
+#if defined(NEPTUN_RF_CAL_ROLE)
+    (void)manual;(void)lo;(void)hi;(void)start;(void)stop;return false;
+#else
+    return manual&&lo<hi&&start==lo&&stop==hi;
+#endif
+}
+inline unsigned visit_blocks(Config c,bool fast){return fast?1u:blocks(c);}
 inline uint32_t max_width(Config c){return (c.dc==2?4000000u:10000000u)>>c.rate;}
 inline uint32_t min_width(Config c){return (sample_rate(c)+255u)/256u;}
 // Configuration is a preferred rate. Narrow measurements use a lower
@@ -18,6 +28,9 @@ inline Config effective(uint64_t width,Config c){
     while(c.rate<2&&width<min_width(c))++c.rate;
     return c;
 }
+}
+#include "adaptive_rate.hpp"
+namespace neptun_indicator::band_plan {
 #if !defined(NEPTUN_RF_CAL_ROLE) && !defined(__ARM_ARCH_7EM__)
 // UI-only classification for validated preferred RF configurations.
 // Once the span fits the preferred rate cap, the width fits uint32.

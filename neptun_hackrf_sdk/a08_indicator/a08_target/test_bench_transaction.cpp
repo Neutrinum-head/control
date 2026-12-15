@@ -9,6 +9,34 @@ int main(){
     for(uint32_t count=1;count<=fractional_moments::max_count;++count)
         assert(compact_math::bits(double(count)*65536.0)==compact_math::bits(double(count*65536u)));
     std::puts("A09_Q16_DENOMINATOR_EXACT_HOST_PASS cases=16384");
+    // Independent rolling-window oracle: expiry, depth and exact counts.
+    unsigned average_checks=0;
+    for(unsigned depth:{1u,2u,4u,8u}){
+        visit_average::Average a;
+        for(unsigned k=0;k<4096;++k){
+            const uint64_t now=uint64_t(k)*17u;
+            const uint32_t count=2048;
+            const uint64_t power=uint64_t(k)*65536u;
+            visit_average::Result got{};
+            assert(a.push(power,count,depth,now,51,got));
+            uint64_t expected=0;unsigned n=0;
+            for(unsigned back=0;back<depth&&back<=k&&back*17<=51;++back){
+                expected+=uint64_t(k-back)*65536u;++n;
+            }
+            assert(got.power==expected&&got.count==count*n);++average_checks;
+        }
+        visit_average::Result got{};
+        assert(a.push(0,1,depth,0,51,got)&&got.count==1&&!got.power);
+        assert(!a.push(0,0,depth,1,51,got));
+        assert(a.push(7,1,depth,2,51,got)&&got.power==7&&got.count==1);
+    }
+    for(unsigned average=0;average<4;++average){
+        band_plan::Config rf{0,0,uint8_t(average)};
+        assert(band_plan::visit_blocks(rf,band_plan::fast_visit(true,10,20,10,20))==1);
+        assert(band_plan::visit_blocks(rf,band_plan::fast_visit(false,10,20,10,20))==(1u<<average));
+        assert(band_plan::visit_blocks(rf,band_plan::fast_visit(true,10,20,10,15))==(1u<<average));
+    }
+    std::printf("A09_VISIT_AVERAGE_HOST_PASS cases=%u\n",average_checks);
     for(uint32_t count=1;count<=fractional_moments::max_count;++count)
         assert(compact_math::bits(target_state::q16_denominator(double(count*256u)))==
                compact_math::bits(double(count*65536u)));
@@ -33,6 +61,34 @@ int main(){
     channel::Settings cfg{};
     cfg.profile_generation=7;cfg.id=9;cfg.range={99900000,100100000};cfg.max_age_us=1000000;
     cfg.audio=true;
+    // The rolling AVG must not change the instantaneous ACT or represent
+    // past observations as current capture samples. Exercise the actual
+    // native state with an independently constructed two-level block.
+    {
+        auto manual=cfg;manual.audio=false;manual.mode=channel::Mode::Manual;
+        target_state::NativeState current,rolling;
+        assert(current.configure(manual,0,7000000000LL)&&current.set_running(true));
+        assert(rolling.configure(manual,0,7000000000LL)&&rolling.set_running(true));
+        target_state::FractionalMeasurement m{};
+        m.ticket=current.ticket();m.sequence=1;m.end_us=1000;m.observed_seconds=0.001;
+        auto& b=m.moments;b.count=2048;b.sum_power=uint64_t(16*16+32*32)*1024u*65536u;
+        b.sum_envelope=(16u+32u)*1024u*256u;b.sum_envelope_squared=b.sum_power;
+        b.peak_power=32u*32u*65536u;
+        assert(fractional_moments::valid(b));
+        assert(current.accept_finite(m)==channel::Publish::Accepted);
+        m.ticket=rolling.ticket();m.average_count=4096;
+        m.average_power=b.sum_power+uint64_t(16*16)*2048u*65536u;
+        assert(rolling.accept_finite(m)==channel::Publish::Accepted);
+        const auto a=current.snapshot(1000),r=rolling.snapshot(1000);
+        assert(a.avg.valid&&r.avg.valid&&a.act.valid&&r.act.valid);
+        assert(compact_math::bits(a.avg.db)==compact_math::bits(compact_math::dbfs(640.0).db));
+        assert(compact_math::bits(r.avg.db)==compact_math::bits(compact_math::dbfs(448.0).db));
+        assert(compact_math::bits(a.act.db)==compact_math::bits(r.act.db));
+        assert(a.act_bar.valid==r.act_bar.valid&&a.act_bar.lit==r.act_bar.lit);
+        m.sequence=2;m.average_power=b.sum_power-1;
+        assert(rolling.accept_finite(m)==channel::Publish::InvalidMeasurement);
+        std::puts("A09_NATIVE_ROLLING_AVG_CURRENT_ACT_TEST_PASS");
+    }
     target_state::State state;
     assert(state.configure(cfg,0,7000000000LL)&&state.set_running(true));
     assert(client.open(1)&&producer.open(1));

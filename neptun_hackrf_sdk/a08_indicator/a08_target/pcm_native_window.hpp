@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "pcm_window_dsp.hpp"
+#include <new>
+#include <type_traits>
+// Include only from the existing sole RX processor, after rx_m4_adapter.
+// Finite unique descriptors reuse four storage slots. No cyclic LLI,
+// second RF owner, RF rate change, or permanent large buffer in MUT/TONE.
+namespace neptun_indicator::pcm_window {
+namespace rx=neptun_rx;
+namespace hw=neptun_rx::dma_hw;
+class NativeWindow {
+    struct Storage {
+        alignas(4) uint32_t ring[slots][chunk/2];
+        alignas(4) hw::channel::LLI links[max_chunks];
+    };
+    static_assert(CH_USE_HEAP&&CH_USE_MEMCORE&&!CH_USE_MALLOC_HEAP,"pinned M4 heap");
+    static_assert(std::is_trivially_destructible<Storage>::value&&alignof(Storage)<=MEM_ALIGN_SIZE,"DMA storage lifetime/alignment");
+    Storage* storage_{};
+    int16_t output_[frames];
+    unsigned valid_{};
+    bool owned_{};
+    bool progress(unsigned total,unsigned& current)const{
+        if(rx::complete_irq){current=total;return true;}
+        const auto p=rx::channel.next_lli();
+        if(!p){current=total-1;return true;}
+        const uintptr_t a=reinterpret_cast<uintptr_t>(p);
+        const uintptr_t b=reinterpret_cast<uintptr_t>(&storage_->links[0]);
+        if(a<=b||a-b>=total*sizeof(hw::channel::LLI)||(a-b)%sizeof(hw::channel::LLI))return false;
+        current=unsigned((a-b)/sizeof(hw::channel::LLI))-1u;return true;
+    }
+    bool decode(Decoder& trial,Batch& batch,uint32_t rate,unsigned block){
+        const volatile uint32_t* src=storage_->ring[block&(slots-1u)];
+        asm volatile("dmb" ::: "memory");
+        const bool ok=trial.feed(block*chunk,length(rate,block),[src](unsigned j){
+            const uint32_t w=src[j>>1]>>((j&1u)*16u);
+            const int32_t i=int32_t(w&255u),q=int32_t((w>>8)&255u);
+            return IQ{int16_t(i>=128?i-256:i),int16_t(q>=128?q-256:q)};
+        },batch);
+        asm volatile("dmb" ::: "memory");return ok;
+    }
+    void commit(Decoder& state,const Decoder& trial,const Batch& batch){
+        state=trial;
+        for(unsigned j=0;j<batch.used;++j)output_[batch.first+j]=batch.pcm[j];
+        valid_+=batch.used;
+    }
+    bool stop(bool& done,bool& error){
+        chSysLock();rx::sgpio.streaming_disable();rx::channel.disable();
+        LPC_SGPIO->CTRL_ENABLE=0;chSysUnlock();
+        const auto at=chTimeNow();
+        while(!rx::dma_inactive()&&chTimeNow()-at<MS2ST(20))chThdSleepMilliseconds(1);
+        chSysLock();
+        const bool quiet=rx::dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&rx::disable_asserted();
+        done=rx::complete_irq;error=rx::error_irq||(LPC_GPDMA->INTERRSTAT&rx::channel_mask);
+        if(quiet){rx::channel.set_handlers(nullptr,nullptr);rx::channel.clear_interrupts();owned_=false;}
+        else rx::ownership_fault=true;
+        asm volatile("dsb" ::: "memory");chSysUnlock();return quiet;
+    }
+public:
+    enum class Result:uint8_t{Complete,NoData,Fault};
+    ~NativeWindow(){
+        // On uncertain ownership, retain both ring and descriptor memory.
+        if(storage_&&!owned_)chHeapFree(storage_);
+    }
+    bool released()const{return !owned_&&!rx::ownership_fault;}
+    unsigned valid_frames()const{return valid_;}
+    const int16_t* data()const{return output_;}
+    Result capture(simple_demod::Mode mode,uint32_t rate,int32_t shift){
+        valid_=0;for(auto& v:output_)v=0;
+        Decoder state;
+        if(!state.begin(mode,rate,shift))return Result::NoData;
+        if(owned_||rx::ownership_fault||!rx::dma_inactive())return Result::Fault;
+        if(!storage_){
+            // Same conservative admission as the project's CAL heap.
+            // Stock ordinary new panics on allocation failure; use the
+            // actual ChibiOS null-returning allocator instead.
+            constexpr size_t reserve=16384,header=8,bytes=sizeof(Storage);
+            size_t heap=0;const size_t core=chCoreStatus();
+            const size_t fragments=chHeapStatus(nullptr,&heap);
+            if(core>SIZE_MAX-heap||core+heap<bytes+reserve+header||
+               ((core<header||core-header<bytes)&&(!fragments||heap/fragments<bytes)))
+                return Result::NoData;
+            void* raw=chHeapAlloc(nullptr,bytes);
+            if(!raw)return Result::NoData;
+            size_t after=0;chHeapStatus(nullptr,&after);
+            if(chCoreStatus()+after<reserve){chHeapFree(raw);return Result::NoData;}
+            storage_=::new(raw) Storage;
+        }
+        if(!rx::initialized){rx::sgpio.init();rx::initialized=true;}
+        if(!rx::prepare_disabled_gate()){rx::gate_fault();return Result::Fault;}
+        rx::sgpio.configure(baseband::Direction::Receive);rx::sgpio.streaming_disable();
+        asm volatile("dsb" ::: "memory");
+        if(!rx::disable_asserted()){rx::gate_fault();return Result::Fault;}
+        const unsigned total=chunks(rate);
+        constexpr hw::channel::Config cfg{0,0,0,hw::FlowControl::PeripheralToMemory_DMAControl,1,1,0,0,0};
+        for(unsigned j=0;j<total;++j){
+            const bool final=j+1==total;
+            const hw::channel::Control ctl{length(rate,j)/2,0,0,2,2,0,1,0,1,0,0,0,final?1u:0u};
+            storage_->links[j]={reinterpret_cast<uint32_t>(&LPC_SGPIO->REG_SS[0]),
+                reinterpret_cast<uint32_t>(storage_->ring[j&(slots-1u)]),
+                final?0u:reinterpret_cast<uint32_t>(&storage_->links[j+1]),ctl};
+        }
+        chSysLock();
+        if(!rx::dma_inactive()){chSysUnlock();rx::ownership_fault=true;return Result::Fault;}
+        rx::complete_irq=false;rx::error_irq=false;
+        rx::channel.configure(storage_->links[0],cfg);rx::channel.set_handlers(rx::tc_handler,rx::err_handler);
+#if defined(PORTAPACK_BASEBAND_DMA_NO_SYNC)
+        LPC_GPDMA->SYNC|=1u;
+#endif
+        owned_=true;asm volatile("dmb" ::: "memory");rx::channel.enable();rx::sgpio.streaming_enable();chSysUnlock();
+        unsigned next=0,last=0;bool bad=false;
+        const auto began=chTimeNow();
+        while(!rx::complete_irq&&!rx::error_irq&&chTimeNow()-began<MS2ST(30)){
+            unsigned before=0;
+            if(!progress(total,before)||before<last){bad=true;break;}
+            last=before;
+            const unsigned first=first_safe(before,total);
+            if(next<first)next=first;
+            if(next>=before)continue;
+            Decoder trial=state;Batch batch{};
+            const bool ok=decode(trial,batch,rate,next);
+            unsigned after=0;
+            if(!progress(total,after)||after<before){bad=true;break;}
+            last=after;
+            if(ok&&!rx::error_irq&&admitted(next,before,after,total))commit(state,trial,batch);
+            ++next;
+        }
+        bool done=false,error=false;
+        // Snapshot final TC/error under lock after quiescence and before
+        // interrupt cleanup; do not miss an error at the stop boundary.
+        if(!stop(done,error)||bad){valid_=0;return Result::Fault;}
+        if(!done||error){valid_=0;return Result::NoData;}
+        const unsigned first=first_safe(total,total);
+        if(next<first)next=first;
+        for(;next<total;++next){
+            Decoder trial=state;Batch batch{};
+            if(decode(trial,batch,rate,next))commit(state,trial,batch);
+        }
+        return valid_?Result::Complete:Result::NoData;
+    }
+};
+static_assert(slots==4&&frames<=255,"bounded audio transport");
+}

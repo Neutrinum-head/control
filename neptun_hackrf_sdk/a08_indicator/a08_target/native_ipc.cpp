@@ -64,11 +64,19 @@ bool setup_controlled(controller_audio::Controller& controller,
     return window.clear_ack();
 }
 bool dispatch_controlled(controller_audio::Controller& controller,
-    const neptun_ipc::IndicatorRequest& request,bool image_owned,uint16_t delay){
+    const neptun_ipc::IndicatorRequest& request,bool image_owned,uint16_t delay
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    ,uint8_t audio_mode=0
+#endif
+    ){
     if(!image_owned || controller.state()!=session_gate::State::Ready ||
        !native_transport_idle())return false;
     if(!controller.submit(request)||
-       !rx_mailbox::publish(shared_memory.bb_data.data,controller.transaction_identity(),delay))return false;
+       !rx_mailbox::publish(shared_memory.bb_data.data,controller.transaction_identity(),delay
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        ,audio_mode
+#endif
+        ))return false;
     neptun_ipc::shared_barrier();
     baseband::spectrum_streaming_start();
     if(!native_transport_idle()){

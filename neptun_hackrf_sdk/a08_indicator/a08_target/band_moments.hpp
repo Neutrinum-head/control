@@ -7,6 +7,9 @@
 #include "band_plan.hpp"
 #include "rf_diag.hpp"
 #include "fir_decimate2.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "simple_demod.hpp"
+#endif
 #if defined(NEPTUN_A09_NATIVE_ENV_SQRT)
 #include "compact_math.hpp"
 #endif
@@ -203,7 +206,14 @@ template<class Reader,class Block=bm::Block>
 #if defined(NEPTUN_A09_SPLIT_PIPELINE) && defined(__ARM_ARCH_7EM__)
 __attribute__((noipa))
 #endif
-bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false){
+bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    ,simple_demod::Visit* pcm=nullptr,simple_demod::Mode audio_mode=simple_demod::Mode::Off
+#endif
+    ){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if(pcm)pcm->discard();
+#endif
     if(rail_count)*rail_count=0;
     if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>rate/2||
        (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
@@ -226,6 +236,11 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     uint32_t rails=0;
     constexpr bool fractional=std::is_same<Block,fractional_moments::Block>::value;
     static_assert(fractional||std::is_same<Block,bm::Block>::value,"known moment representation");
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if constexpr(fractional){
+        if(pcm&&!pcm->begin(audio_mode,dsp_rate,total-skip))pcm=nullptr;
+    }else pcm=nullptr;
+#endif
     Block block{};
     static_assert(n%bm::chunk_count==0,"complete bounded chunks");
     // Widen once per chunk; no modulo or first-sample branch per IQ.
@@ -270,6 +285,11 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #else
                 const uint32_t env=uint32_t(std::sqrt(p)*256.0f+0.5f);
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
+                // Same warm, filtered IQ and already calculated envelope.
+                // Audio failure cannot turn valid RF moments into NoData.
+                if(pcm&&!pcm->push(i,q,p,env))pcm=nullptr;
+#endif
                 ++block.count;block.sum_power+=power;block.sum_envelope+=env;
                 block.sum_envelope_squared+=uint64_t(env*env);
                 if(power>block.peak_power)block.peak_power=power;
@@ -285,7 +305,11 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     }
     if(rail_count)*rail_count=rails;
     if(diag){diag->rails=rails;diag->rate=rate;}
-    if(rails||block.count!=total-skip||!valid(block))return false;
+    const bool qualified=!rails&&block.count==total-skip&&valid(block);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if(pcm)pcm->finish(qualified);
+#endif
+    if(!qualified)return false;
     out=block;return true;
 }
 }

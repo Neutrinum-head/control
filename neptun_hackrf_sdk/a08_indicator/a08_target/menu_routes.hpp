@@ -15,13 +15,13 @@ static constexpr uint8_t rows[11][6]={
     {edit(10),edit(42),edit(43),edit(44),45,46},       // SET GENERAL
     {edit(12),edit(13),edit(14),edit(15),edit(16),edit(17)}, // PROFILE SCALE
     {18,19,20,21,22,23},                             // LAST DIAG
-    {24,25,26,27,28,29},                             // TIMING
+    {blank,blank,blank,blank,blank,blank},             // retired duplicate TIMING
     {30,blank,blank,blank,blank,blank},             // GLOBAL CAL status
     {36,edit(37),edit(38),edit(39),edit(40),edit(41)}, // CHANNEL
     {edit(47),edit(48),edit(49),edit(50),edit(51),edit(52)}, // PROFILE
-    {6,7,8,9,31,11},                                 // DSP DIAG: stopped receiver excess
+    {blank,blank,blank,blank,blank,blank},             // retired static DSP placeholders
     {57,58,59,60,61,62},                             // RX TIMING
-    {edit(0),edit(1),edit(2),edit(3),edit(10),blank}   // PROFILE RF
+    {edit(0),edit(1),edit(2),edit(3),edit(10),11}      // PROFILE RF / BAND FIT read-only
 };
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
@@ -124,13 +124,13 @@ inline int bounded(int v,int delta,int lo,int hi){
     if(delta<0&&v<INT32_MIN-delta)return lo;
     const int n=v+delta;return n<lo?lo:n>hi?hi:n;
 }
-// Page sequence unchanged, including recovery to first page.
+// Two diagnostic pages, with retired page IDs returning to SET.
 #if defined(__ARM_ARCH_6M__)
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.menu_next"),used))
 #endif
 static constexpr uint8_t page_next[2][10]={
     {2,7,7,7,7,7,0,6,7,7},
-    {1,8,0,4,9,0,0,0,3,5}
+    {1,3,0,9,0,0,0,0,0,5}
 };
 constexpr unsigned next(bool settings,unsigned page){
     return page<10?page_next[settings][page]:settings?0:7;
