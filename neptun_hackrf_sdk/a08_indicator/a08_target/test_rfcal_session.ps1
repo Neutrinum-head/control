@@ -123,7 +123,18 @@ try{
     # Independent validator processes actual controller-produced JSON.
     # Do not export a synthetic profile; use the in-memory API only.
     $python=Get-Command python -CommandType Application -ErrorAction Stop|Select-Object -First 1
-    & $python.Source -c 'import sys,json;sys.path.insert(0,sys.argv[1]);import rfcal_grid_compile as c;from pathlib import Path;p=Path(sys.argv[2]);d=c.attach_terminated(c.compile_evidence(json.loads((p/"grid.json").read_bytes())),json.loads((p/"noise.json").read_bytes()));assert d["qualified_contexts"]==42 and d["terminated_reference_contexts"]==42 and len(d["selected_band_response_drafts"])==7 and not d["production_installable"];print("RFCAL_CROSS_LANGUAGE_SESSION_PASS")' $PSScriptRoot $root
+    $validator=Join-Path $root 'validate_synthetic.py'
+    @'
+import sys,json
+sys.path.insert(0,sys.argv[1])
+import rfcal_grid_compile as c
+from pathlib import Path
+p=Path(sys.argv[2])
+d=c.attach_terminated(c.compile_evidence(json.loads((p/"grid.json").read_bytes())),json.loads((p/"noise.json").read_bytes()))
+assert d["qualified_contexts"]==42 and d["terminated_reference_contexts"]==42 and len(d["selected_band_response_drafts"])==7 and not d["production_installable"]
+print("RFCAL_CROSS_LANGUAGE_SESSION_PASS")
+'@ | Set-Content -LiteralPath $validator -Encoding ASCII
+    & $python.Source $validator $PSScriptRoot $root
     if($LASTEXITCODE -ne 0){throw 'Cross-language evidence validation failed'}
     Write-Host '[PASS] simulated full grid + response + terminated session; capture failure and final OFF ACK rejection' -ForegroundColor Green
 }finally{
