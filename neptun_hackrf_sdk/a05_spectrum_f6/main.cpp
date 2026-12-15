@@ -575,6 +575,10 @@ private:
     void project_reference(const neptun_config::Channel& c,const neptun_a05::Markers& m,bool resume);
     void project_hold(const neptun_config::Channel& c,const neptun_a05::Markers& m);
     bool publish_hold();
+    void stage_view(const neptun_config::Channel& c,const neptun_a05::Markers& m);
+    void adopt_target_view();
+    void attach_saved_reference();
+    void mark_settings_dirty();
     void refresh_reference();
     void open_csv(unsigned n);
     void browse_csv(int direction);
@@ -1178,7 +1182,7 @@ F10E_UI_ATTR void M4LabView::edit_setup(int d,bool select,int64_t number){
         invalidate_measurement(c);text_literal(frame_line,"NO CURRENT FRAME");
     }
     channel_=c;reference_=ref;markers_=m;
-    settings_pending_=true;settings_changed_=chTimeNow();
+    mark_settings_dirty();
     text_literal(setup_result,"RF OFF / EDIT");setup_refresh();
 }
 // Share the exact filename template and formatting between save and browse.
@@ -1276,12 +1280,24 @@ void M4LabView::browse_csv(int direction){
     else csv_status("SELECT NONE");
     if(!setup_&&state_!=LabState::Error)setup_save.focus();
 }
+__attribute__((noipa)) void M4LabView::stage_view(const neptun_config::Channel& c,const neptun_a05::Markers& m){
+    target_view_=c;target_markers_=m;
+}
+__attribute__((noipa)) void M4LabView::adopt_target_view(){
+    channel_=target_view_;markers_=target_markers_;
+}
+__attribute__((noipa)) void M4LabView::attach_saved_reference(){
+    plot.reference_trace(&saved_trace_,csv_loaded_no_);
+}
+__attribute__((noipa)) void M4LabView::mark_settings_dirty(){
+    settings_pending_=true;settings_changed_=chTimeNow();
+}
 void M4LabView::refresh_reference(){
     if(!saved_trace_.valid)return;
     if(!saved_trace_.view_matches(channel_)){
         if(archive_ready_)project_reference(channel_,markers_,live_running_);
         else set_note("RESELECT CSV");
-    }else if(!plot.has_reference())plot.reference_trace(&saved_trace_,csv_loaded_no_);
+    }else if(!plot.has_reference())attach_saved_reference();
 }
 F10E_STORAGE_ATTR void M4LabView::archive_open_error(const char* why,bool opened){
     if(opened)f_close(&buffers_.cache_input);
@@ -1328,7 +1344,7 @@ F10E_STORAGE_ATTR void M4LabView::project_reference(const neptun_config::Channel
     if(!archive_ready_||storage_job_!=StorageJob::Idle||record_open_||state_==LabState::Error)return;
     if(hold_&&(c.start_khz<captured_config_.start_khz||c.stop_khz>captured_config_.stop_khz)){set_note("HOLD OUTSIDE CAPTURE");return;}
     if(!retire_for_archive(resume))return;
-    target_view_=c;target_markers_=m;staged_ref_.valid=false;
+    stage_view(c,m);staged_ref_.valid=false;
     neptun_csv_wire::Packet packet{};
     if(!begin_archive_job(StorageJob::ProjectRef,c,packet))return;
     if(packet.n==1){finish_storage(true);return;}
@@ -1346,8 +1362,8 @@ F10E_STORAGE_ATTR void M4LabView::project_reference(const neptun_config::Channel
 bool M4LabView::publish_hold(){
     auto& incoming=buffers_.scratch.incoming;incoming.valid=true;
     if(!plot.restore_hold(incoming,target_view_))return false;
-    channel_=target_view_;markers_=target_markers_;plot.set_markers(markers_);
-    if(staged_ref_.valid){saved_trace_=staged_ref_;staged_ref_.valid=false;plot.reference_trace(&saved_trace_,csv_loaded_no_);}
+    adopt_target_view();plot.set_markers(markers_);
+    if(staged_ref_.valid){saved_trace_=staged_ref_;staged_ref_.valid=false;attach_saved_reference();}
     set_messages("HOLD / RF OFF","");return true;
 }
 F10E_STORAGE_ATTR void M4LabView::hold_error(const char* note){
@@ -1358,7 +1374,7 @@ F10E_STORAGE_ATTR void M4LabView::project_hold(const neptun_config::Channel& c,c
     if(c.start_khz<captured_config_.start_khz||c.stop_khz>captured_config_.stop_khz||!neptun_config::valid_request(c)){
         staged_ref_.valid=false;set_note("HOLD OUTSIDE CAPTURE");return;
     }
-    target_view_=c;target_markers_=m;
+    stage_view(c,m);
     auto& incoming=*::new(static_cast<void*>(&buffers_.scratch.incoming)) neptun_a05::SavedTrace{};
     incoming.clear_levels();incoming.config=captured_config_;incoming.grid=grid_;
     incoming.rate=neptun_config::sample_rate(captured_config_);incoming.set_view(c.start_khz,c.stop_khz);
@@ -1498,12 +1514,12 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
                     resume_after_storage_=false;sync_run_button();project_hold(target_view_,target_markers_);return;
                 }
                 if(projecting&&!hold_&&!neptun_config::same_settings(channel_,target_view_)){
-                    channel_=target_view_;markers_=target_markers_;invalidate_measurement(channel_);plot.set_markers(markers_);
-                    settings_pending_=true;settings_changed_=chTimeNow();
+                    adopt_target_view();invalidate_measurement(channel_);plot.set_markers(markers_);
+                    mark_settings_dirty();
                 }
                 saved_trace_=incoming;
                 if(reading)csv_loaded_no_=csv_open_no_;
-                plot.reference_trace(&saved_trace_,csv_loaded_no_);
+                attach_saved_reference();
             }else{ok=false;discard_archive();}
         }
         // Read-stage object is trivially destructible. Array assignment
@@ -1610,7 +1626,7 @@ void M4LabView::shutdown_owned(){
     }
     owned_=false;
 }
-void M4LabView::start(){const bool was_hold=hold_;measure_live();if(was_hold&&live_running_){settings_pending_=true;settings_changed_=chTimeNow();}refresh_reference();}
+void M4LabView::start(){const bool was_hold=hold_;measure_live();if(was_hold&&live_running_){mark_settings_dirty();}refresh_reference();}
 void M4LabView::stop(){
     const bool recording=record_open_,wide=neptun_config::wide(channel_);
     stop_live();flush_settings();
@@ -1659,7 +1675,7 @@ F10E_UI_ATTR void M4LabView::quick_apply(const neptun_config::Channel& c,const n
     channel_=c;markers_=m;reference_=ref;plot.set_markers(m);
     if(changed)invalidate_measurement(c);
     else plot.set_quick_channel(c);
-    settings_pending_=true;settings_changed_=chTimeNow();
+    mark_settings_dirty();
     if(resume&&!live_running_)measure_live(false);
     refresh_reference();plot.focus();
 }
