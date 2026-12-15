@@ -435,9 +435,12 @@ public:
     // Read only while RX is retired. Existing Store owns the FatFs file.
     bool practical_lookup(practical_cal::Key key,practical_cal::Match& result){
         unsigned missing=0;
-        if(!open_read(reinterpret_cast<const TCHAR*>(u"/NEPTUN/RF_CAL/CAL_MATRIX.BIN"),missing,0))return false;
+        if(!open_read(reinterpret_cast<const TCHAR*>(u"/NEPTUN/RF_CAL/CAL_MATRIX.BIN"),missing,0)){
+            result={};return false;
+        }
         const bool ok=practical_cal::lookup(f_size(&file_),&file_,read,key,result);
-        return close()&&ok;
+        if(close()&&ok)return true;
+        result={};return false;
     }
     // Same FatFs owner, same read/write/sync/close helpers as profiles.
     // Load before saving. A missing file is distinguishable from a damaged

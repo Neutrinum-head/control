@@ -154,6 +154,58 @@ def build(raw_gain,raw_noise):
         gain_sha256=hashlib.sha256(raw_gain).hexdigest() if raw_gain else None,
         noise_sha256=hashlib.sha256(raw_noise).hexdigest() if raw_noise else None)
 
+def matrix_inventory(payload):
+    # Independent decoder: validate the exact existing NPM1 wire contract.
+    require(24<=len(payload)<=24+60000*8,"matrix size")
+    magic,count,digest,rate,sdk,header=struct.unpack_from("<4sIIIII",payload)
+    require(magic==b"NPM1" and rate==20000000 and sdk==0x5a2d755e,
+            "matrix identity")
+    require(0<count<=60000 and len(payload)==24+8*count,"matrix length")
+    require(checksum(payload[:20])==header and checksum(payload[24:])==digest,
+            "matrix checksum")
+    previous=0;amplitude=noise=0
+    for f,g,a,k,n in struct.iter_unpack("<HBBhh",payload[24:]):
+        require(1<=f<=60000 and g<192 and a<=1,"matrix key")
+        rank=(f<<9)|(a<<8)|g
+        require(rank>previous,"matrix order")
+        previous=rank
+        require(k==NA or -3000<=k<=3000,"matrix correction")
+        require(n==NA or -1600<=n<=31,"matrix noise")
+        amplitude+=k!=NA;noise+=n!=NA
+    return dict(rows=count,amplitude_rows=amplitude,noise_rows=noise)
+
+def verify_package(path, device, *, synthetic=False):
+    """Read-only admission of staging archive; not a device installation."""
+    require(type(device) is str and bool(device.strip()),"expected device ID")
+    require(device!="SYNTHETIC_SELFTEST" or synthetic,"synthetic evidence")
+    with zipfile.ZipFile(path) as z:
+        require(len(z.infolist())==2 and set(z.namelist())=={"CAL_MATRIX.BIN","MANIFEST.json"},
+                "staging inventory")
+        require(z.getinfo("CAL_MATRIX.BIN").file_size<=480024
+                and z.getinfo("MANIFEST.json").file_size<=16384,"staging bounds")
+        payload=z.read("CAL_MATRIX.BIN")
+        def unique(pairs):
+            d={}
+            for k,v in pairs:
+                require(k not in d,"duplicate manifest field");d[k]=v
+            return d
+        receipt=json.loads(z.read("MANIFEST.json"),object_pairs_hook=unique)
+    require(type(receipt) is dict and receipt.get("device_id")==device,"device mismatch")
+    require(receipt.get("physical_calibration_qualified") is False
+            and receipt.get("production_installable") is False,"staging scope")
+    require(receipt.get("matrix_sha256")==hashlib.sha256(payload).hexdigest(),"matrix receipt digest")
+    for k,v in matrix_inventory(payload).items():
+        require(type(receipt.get(k)) is int and receipt[k]==v,"matrix manifest inventory")
+    require(type(receipt.get("expected_wide_rows")) is int
+            and receipt["expected_wide_rows"]==len(CODES)*384,"wide inventory")
+    for k in ("gain_sha256","noise_sha256"):
+        v=receipt.get(k)
+        require(v is None or (type(v) is str and len(v)==64 and
+                all(c in "0123456789abcdef" for c in v)),"evidence digest syntax")
+    require(synthetic or receipt.get("gain_sha256") or receipt.get("noise_sha256"),
+            "missing evidence provenance")
+    return receipt
+
 def package(output, payload, receipt):
     """Single durable staging container; never writes a live SD profile."""
     require(output.name=="NEPTUN_CAL_MATRIX_STAGING.zip","staging package name")
@@ -235,10 +287,21 @@ def selftest():
     # Staging package test stays in a private temporary directory.
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"NEPTUN_CAL_MATRIX_STAGING.zip"
-        receipt=dict(device_id="SYNTHETIC_SELFTEST",rows=3,
+        receipt=dict(device_id="SYNTHETIC_SELFTEST",rows=3,amplitude_rows=2,noise_rows=3,
+                     expected_wide_rows=len(CODES)*384,gain_sha256=None,noise_sha256=None,
                      physical_calibration_qualified=False,production_installable=False,
                      matrix_sha256=hashlib.sha256(b).hexdigest())
         package(path,b,receipt)
+        require(verify_package(path,"SYNTHETIC_SELFTEST",synthetic=True)==receipt,"package admission")
+        for device,synthetic in (("other",True),("SYNTHETIC_SELFTEST",False)):
+            try:verify_package(path,device,synthetic=synthetic)
+            except ValueError:pass
+            else:raise AssertionError("invalid device admitted")
+        for i in range(len(b)):
+            corrupted=bytearray(b);corrupted[i]^=1
+            try:matrix_inventory(corrupted)
+            except ValueError:pass
+            else:raise AssertionError("matrix corruption admitted")
         original=path.read_bytes()
         try:package(path,b,receipt)
         except FileExistsError:pass
@@ -255,16 +318,24 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--gain",type=Path);p.add_argument("--noise",type=Path)
     p.add_argument("--output",type=Path);p.add_argument("--package",type=Path)
+    p.add_argument("--verify-package",type=Path);p.add_argument("--device-id")
     p.add_argument("--selftest",action="store_true")
     p.add_argument("--fixture-output",type=Path)
     a=p.parse_args()
     if a.selftest:
-        require(not any((a.gain,a.noise,a.output,a.package)),"selftest mode")
+        require(not any((a.gain,a.noise,a.output,a.package,a.verify_package,a.device_id)),"selftest mode")
         b=selftest()
         if a.fixture_output:
             require(a.fixture_output.name.endswith(".synthetic.fixture"),"fixture suffix")
             with a.fixture_output.open("xb") as f:f.write(b)
         return
+    if a.verify_package:
+        require(a.device_id and not any((a.gain,a.noise,a.output,a.package,a.fixture_output)),
+                "read-only package verification requires expected device ID")
+        print(json.dumps(verify_package(a.verify_package,a.device_id),indent=2))
+        print("STAGING VERIFIED; NOT AUTHORIZED FOR INSTALLATION")
+        return
+    require(not a.device_id,"device ID only for package verification")
     require(bool(a.output)!=bool(a.package) and not a.fixture_output,"choose one staging output")
     require(not a.output or a.output.name=="CAL_MATRIX.BIN","staging output name")
     require(not a.package or a.package.name=="NEPTUN_CAL_MATRIX_STAGING.zip","staging package name")
@@ -272,6 +343,7 @@ def main():
     receipt["matrix_sha256"]=hashlib.sha256(b).hexdigest()
     if a.package:
         package(a.package,b,receipt)
+        require(verify_package(a.package,receipt["device_id"])==receipt,"independent package readback")
     else:
         with a.output.open("xb") as f:
             f.write(b);f.flush();os.fsync(f.fileno())

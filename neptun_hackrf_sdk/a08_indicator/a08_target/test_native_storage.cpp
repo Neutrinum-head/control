@@ -15,8 +15,8 @@ using UINT=unsigned;
 enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR,FR_EXIST,FR_NO_PATH};
 constexpr unsigned FA_READ=1,FA_WRITE=2,FA_CREATE_ALWAYS=8;
 struct FIL {unsigned slot{};size_t pos{};bool writing{},open{};};
-static std::vector<uint8_t> files[47];
-static bool exists[47]{},dirs[4]{},sync_fail{},close_fail{},mkdir_fail{};
+static std::vector<uint8_t> files[48];
+static bool exists[48]{},dirs[4]{},sync_fail{},close_fail{},mkdir_fail{};
 static FRESULT f_mkdir(const TCHAR* path){
     if(mkdir_fail)return FR_DISK_ERR;
     const std::u16string_view n(path);
@@ -29,7 +29,8 @@ static size_t budget=std::numeric_limits<size_t>::max();
 static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     const std::u16string_view name(path);
     unsigned s=0;
-    if(name==u"/NEPTUN/RF_CAL/PLAN.BIN"){if(!dirs[3])return FR_NO_PATH;s=46;}
+    if(name==u"/NEPTUN/RF_CAL/CAL_MATRIX.BIN"){if(!dirs[3])return FR_NO_PATH;s=47;}
+    else if(name==u"/NEPTUN/RF_CAL/PLAN.BIN"){if(!dirs[3])return FR_NO_PATH;s=46;}
     else if(name==u"/NEPTUN/RF_CAL/CAL_A.BIN"){if(!dirs[3])return FR_NO_PATH;s=44;}
     else if(name==u"/NEPTUN/RF_CAL/CAL_B.BIN"){if(!dirs[3])return FR_NO_PATH;s=45;}
     else if(name==u"/NEPTUN/INDICATOR/GENERAL_A.BIN"){if(!dirs[1])return FR_NO_PATH;s=20;}
@@ -76,7 +77,7 @@ static pe::Profile profile(pe::Entry* entries,uint64_t rev){
     pe::Profile p{};p.entries=entries;p.capacity=1;p.generation=1;p.revision=rev;
     assert(p.name.assign("Lab"));return p;
 }
-static void reset(){for(unsigned i=0;i<47;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
+static void reset(){for(unsigned i=0;i<48;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
 int main(int argc,char** argv){
     // Optional cross-language synthetic fixture, never an SD deployment file.
     if(argc==2){
@@ -99,6 +100,43 @@ int main(int argc,char** argv){
         return 0;
     }
     assert(argc==1);
+    {
+        namespace pc=neptun_indicator::practical_cal;
+        namespace wire=neptun_indicator::private_codec;
+        reset();ns::Store store(true);
+        const pc::Key key{1000,72,0};
+        pc::Match out{};
+        auto check_empty=[&](){
+            assert(!out.found&&!out.interpolated&&out.value.correction==pc::unavailable
+                   &&out.value.terminated_floor==pc::unavailable);
+        };
+        auto seed=[&](){out.value.correction=-128;out.value.terminated_floor=-589;out.found=true;out.interpolated=true;};
+        seed();assert(!store.practical_lookup(key,out));check_empty();
+        std::vector<uint8_t> data(32);
+        auto* b=data.data();
+        wire::put32(b,pc::magic);wire::put32(b+4,1);
+        wire::put32(b+12,pc::rate);wire::put32(b+16,pc::sdk_tag);
+        b[24]=0xe8;b[25]=3;b[26]=72;b[27]=0;
+        b[28]=0x80;b[29]=0xff;b[30]=0xb3;b[31]=0xfd;
+        wire::put32(b+8,pc::digest(2166136261u,b+24,8));
+        wire::put32(b+20,wire::checksum(b,20));
+        files[47]=data;exists[47]=true;
+        assert(store.practical_lookup(key,out)&&out.found&&!out.interpolated
+               &&out.value.correction==-128&&out.value.terminated_floor==-589);
+        for(size_t i=0;i<data.size();++i){
+            files[47]=data;files[47][i]^=1;
+            seed();assert(!store.practical_lookup(key,out));check_empty();
+        }
+        files[47]=data;files[47].pop_back();
+        seed();assert(!store.practical_lookup(key,out));check_empty();
+        files[47]=data;
+        close_fail=true;seed();assert(!store.practical_lookup(key,out));check_empty();
+        close_fail=false;
+        ns::Store reopened(true);
+        assert(reopened.practical_lookup(key,out)&&out.found&&files[47]==data);
+        std::puts("RFCAL_STORE_FAIL_CLOSED_HOST_PASS");
+        reset();
+    }
     pe::Entry e[1]{},scratch[1]{},loaded[1]{};
     auto p=profile(e,1);p.count=1;assert(e[0].name.assign("CW"));
     e[0].settings.profile_generation=1;e[0].settings.id=1;
