@@ -37,6 +37,40 @@ int main(int argc,char** argv){
     m.bytes[44]^=1;m.cursor=0;assert(!p::lookup(sizeof m.bytes,&m,read,{1000,72,0},a)&&!a.found);
     m.bytes[44]^=1;row(m.bytes+40,2000,72,0,-148,-609);seal(m);
     assert(!p::lookup(sizeof m.bytes,&m,read,{1000,72,0},a));
+    // Cache and scalar reader must agree exactly, including missing
+    // fields, different gain/AMP, no extrapolation, and rejected file.
+    row(m.bytes+40,3000,72,0,p::unavailable,-629);seal(m);
+    const p::Key keys[]={{1000,72,0},{1500,72,0},{2500,72,0},{3000,72,0},
+        {900,72,0},{1000,72,1},{1000,71,0},{3100,72,0}};
+    p::Client<8> client;
+    assert(client.prepare(sizeof m.bytes,&m,read,keys,8)&&m.cursor==sizeof m.bytes);
+    for(auto key:keys){
+        p::Match cached{},single{};
+        assert(client.get(key,cached));
+        m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,key,single));
+        assert(cached.found==single.found&&cached.interpolated==single.interpolated);
+        assert(cached.value.correction==single.value.correction&&cached.value.terminated_floor==single.value.terminated_floor);
+    }
+    m.cursor=0;assert(!client.get({2000,72,0},a)&&m.cursor==0&&!a.found);
+    // Lookup from cache is independent of subsequent file mutations.
+    m.bytes[44]^=1;
+    assert(client.get(keys[0],a)&&a.found&&a.value.correction==-128&&m.cursor==0);
+    assert(!client.prepare(sizeof m.bytes,&m,read,keys,8)&&!client.get(keys[0],a)&&!a.found);
+    m.bytes[44]^=1;m.cursor=0;
+    assert(client.prepare(sizeof m.bytes,&m,read,keys,8));client.reset();
+    assert(!client.get(keys[0],a));
+    m.cursor=0;assert(!client.prepare(sizeof m.bytes,&m,read,keys,9)&&m.cursor==0);
+    const p::Key invalid[]={{0,72,0}};
+    assert(!client.prepare(sizeof m.bytes,&m,read,invalid,1)&&m.cursor==0);
+    // Route and width boundaries reject interpolation, even when both
+    // endpoints exist. Exact endpoints still preserve their values.
+    for(unsigned edge=10;edge<=25800;edge=edge==10?23200:edge==23200?25800:25801){
+        row(m.bytes+24,edge-2,72,0,-128,-589);
+        row(m.bytes+32,edge+2,72,0,-148,-609);
+        row(m.bytes+40,edge+3,72,0,-150,-610);seal(m);
+        assert(p::lookup(sizeof m.bytes,&m,read,{uint16_t(edge),72,0},a)&&!a.found);
+        m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{uint16_t(edge-2),72,0},a)&&a.found&&!a.interpolated);
+    }
     if(argc==2){
         auto* f=std::fopen(argv[1],"rb");assert(f);
         Memory cross{};assert(std::fread(cross.bytes,1,sizeof cross.bytes,f)==sizeof cross.bytes);

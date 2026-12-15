@@ -32,35 +32,89 @@ inline int16_t interpolate(int16_t a,int16_t b,unsigned x,unsigned n){
     const int32_t d=(int32_t(b)-a)*int32_t(x);
     return int16_t(a+(d+(d>=0?int32_t(n/2):-int32_t(n/2)))/int32_t(n));
 }
-inline bool lookup(uint64_t size,void* ctx,Read read,Key wanted,Match& out){
-    out={};
-    if(!key_valid(wanted)||!read||size<header_bytes)return false;
-    uint8_t h[header_bytes];
-    if(!read(ctx,h,sizeof h)||private_codec::get32(h)!=magic||
-       private_codec::get32(h+12)!=rate||private_codec::get32(h+16)!=sdk_tag||
-       private_codec::get32(h+20)!=private_codec::checksum(h,20))return false;
-    const auto count=private_codec::get32(h+4);
+// One verified sequential pass. Visitor state is private scratch: never
+// publish any result until this function has accepted the complete file.
+template<class Visitor>
+inline bool scan(uint64_t size,void* ctx,Read read,Visitor visit){
+    if(!read||size<header_bytes)return false;
+    uint8_t p[header_bytes];
+    if(!read(ctx,p,sizeof p)||private_codec::get32(p)!=magic||
+       private_codec::get32(p+12)!=rate||private_codec::get32(p+16)!=sdk_tag||
+       private_codec::get32(p+20)!=private_codec::checksum(p,20))return false;
+    const auto count=private_codec::get32(p+4);
+    const auto expected=private_codec::get32(p+8);
     if(!count||count>max_rows||size!=header_bytes+count*row_bytes)return false;
     uint32_t sum=2166136261u,previous=0;
-    Match exact{};Cell left{},right{};unsigned lo=0,hi=0;
     for(unsigned i=0;i<count;++i){
-        uint8_t p[row_bytes];if(!read(ctx,p,sizeof p))return false;
+        if(!read(ctx,p,row_bytes))return false;
         const Key k{u16(p),p[2],p[3]};
         const Cell c{i16(p+4),i16(p+6)};
-        if(!key_valid(k)||!valid_cell(c)||order(k)<=previous)return false;
-        previous=order(k);sum=digest(sum,p,sizeof p);
-        if(k.gain!=wanted.gain||k.amp!=wanted.amp)continue;
-        if(k.frequency==wanted.frequency){exact.value=c;exact.found=true;}
-        else if(k.frequency<wanted.frequency){lo=k.frequency;left=c;}
+        const uint32_t rank=order(k);
+        if(!key_valid(k)||!valid_cell(c)||rank<=previous)return false;
+        previous=rank;sum=digest(sum,p,row_bytes);
+        visit(k,c);
+    }
+    return sum==expected;
+}
+// Exact point is the inclusive left endpoint. An explicitly unavailable
+// field remains unavailable; never search past an invalid field.
+struct Bracket {
+    Cell left{},right{};
+    uint16_t lo{},hi{};
+    void observe(Key wanted,Key k,Cell c){
+        if(k.gain!=wanted.gain||k.amp!=wanted.amp)return;
+        if(k.frequency<=wanted.frequency){lo=k.frequency;left=c;}
         else if(!hi){hi=k.frequency;right=c;}
     }
-    if(sum!=private_codec::get32(h+8))return false;
-    if(exact.found){out=exact;return true;}
-    if(lo&&hi&&hi-lo<=5000&&segment(lo)==segment(hi)&&segment(lo)==segment(wanted.frequency)){
-        out.value.correction=interpolate(left.correction,right.correction,wanted.frequency-lo,hi-lo);
-        out.value.terminated_floor=interpolate(left.terminated_floor,right.terminated_floor,wanted.frequency-lo,hi-lo);
-        out.interpolated=out.found=true;
+    Match result(Key wanted)const{
+        Match out{};
+        if(lo==wanted.frequency){out.value=left;out.found=true;}
+        else if(lo&&hi&&hi-lo<=5000&&segment(lo)==segment(hi)){
+            // By construction lo < wanted.frequency < hi.
+            out.value.correction=interpolate(left.correction,right.correction,wanted.frequency-lo,hi-lo);
+            out.value.terminated_floor=interpolate(left.terminated_floor,right.terminated_floor,wanted.frequency-lo,hi-lo);
+            out.interpolated=out.found=true;
+        }
+        return out;
     }
-    return true;
+};
+inline bool lookup(uint64_t size,void* ctx,Read read,Key wanted,Match& out){
+    out={};if(!key_valid(wanted))return false;
+    Bracket scratch{};
+    if(!scan(size,ctx,read,[&](Key k,Cell c){scratch.observe(wanted,k,c);}))return false;
+    out=scratch.result(wanted);return true;
 }
+// A caller-owned snapshot of the exact requested contexts. Prepare only
+// while RX is retired. No allocation or SD operation in get(). Rebuild
+// on profile/geometry/gain or matrix revision change; never reuse across
+// unverified device identities. The caller still owns file close checks.
+template<unsigned Capacity>
+class Client {
+    static_assert(Capacity>0&&Capacity<=32,"bounded practical calibration cache");
+    Key keys_[Capacity]{};
+    Match values_[Capacity]{};
+    unsigned count_{};
+public:
+    void reset(){count_=0;}
+    bool prepare(uint64_t size,void* ctx,Read read,const Key* keys,unsigned n){
+        reset();
+        if(!keys||!n||n>Capacity)return false;
+        Bracket scratch[Capacity]{};
+        for(unsigned i=0;i<n;++i)if(!key_valid(keys[i]))return false;
+        if(!scan(size,ctx,read,[&](Key k,Cell c){
+            for(unsigned i=0;i<n;++i)scratch[i].observe(keys[i],k,c);
+        }))return false;
+        for(unsigned i=0;i<n;++i){
+            keys_[i]=keys[i];values_[i]=scratch[i].result(keys[i]);
+        }
+        count_=n;return true;
+    }
+    bool get(Key key,Match& out)const{
+        out={};
+        for(unsigned i=0;i<count_;++i)if(order(keys_[i])==order(key)&&key_valid(key)){
+            out=values_[i];return true;
+        }
+        return false;
+    }
+};
 }
