@@ -14,7 +14,9 @@
 #include "audio_ack.hpp"
 #include "gain_reset.hpp"
 #include "band_moments.hpp"
+#if defined(NEPTUN_RF_CAL_ROLE)
 #include "spectral_reference.hpp"
+#endif
 #include "rx_cycle.hpp"
 #include "rx_mailbox.hpp"
 #include "/core_pin/core_audio/audio_service.hpp"
@@ -23,8 +25,6 @@
 #include "pcm_native_output.hpp"
 #include "pcm_native_window.hpp"
 #include "native_fp32.hpp"
-// Native FP32 uses the exact Q31 converter independently of trial flags.
-#include "simple_spectral_q31.hpp"
 #endif
 #include <memory>
 #include <new>
@@ -39,8 +39,10 @@ namespace diag=neptun_indicator::rf_diag;
 namespace gr=neptun_indicator::gain_reset;
 namespace rc=neptun_indicator::rx_cycle;
 namespace mb=neptun_indicator::rx_mailbox;
+#if defined(NEPTUN_RF_CAL_ROLE)
 namespace sr=neptun_indicator::spectral_reference;
 namespace an=neptun_indicator::adaptive_noise;
+#endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
 namespace pc=neptun_indicator::pcm_control;
 namespace sd=neptun_indicator::simple_demod;
@@ -49,7 +51,9 @@ namespace nf=neptun_indicator::native_fp32;
 #endif
 // One reusable FFT workspace; allocated on demand, never per channel or
 // per DMA block. Candidate only until a measured RF response is provided.
+#if defined(NEPTUN_RF_CAL_ROLE)
 using NoiseScratch=sr::CompactScratch;
+#endif
 // Channel-owned coefficients survive round-robin retuning. Filter delay
 // elements are still cleared on every finite block (no continuity claim).
 struct Channel {
@@ -59,7 +63,7 @@ struct Channel {
     nf::State state;
 #endif
     bp::Config rf;
-#if !defined(NEPTUN_INDICATOR_WIRE_V1)
+#if defined(NEPTUN_RF_CAL_ROLE) && !defined(NEPTUN_INDICATOR_WIRE_V1)
     uint32_t measured_usable_hz{};
 #endif
 #if defined(NEPTUN_RF_CAL_ROLE)
@@ -74,7 +78,9 @@ struct Channel {
 #else
     neptun_indicator::band_moments::Workspace band{};
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
     neptun_indicator::band_moments::NoiseBandwidthCache bandwidth{};
+#endif
 };
 static_assert(sizeof(systime_t)==4&&sizeof(shared_memory.bb_data.data)==512,"PRALINE ABI");
 bt::Stamp stamp(){
@@ -289,7 +295,7 @@ private:
             id.audio_clock==audio_clock_&&settings.profile_generation==profile_&&next_<count_;
         if(ok)for(uint32_t i=0;i<next_;++i)if(states_[i].state.settings().id==settings.id)ok=false;
         if(ok){states_[next_].rf=id.rf;
-#if !defined(NEPTUN_INDICATOR_WIRE_V1)
+#if defined(NEPTUN_RF_CAL_ROLE) && !defined(NEPTUN_INDICATOR_WIRE_V1)
             states_[next_].measured_usable_hz=id.usable_hz;
 #endif
 #if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_M4_SETUP_ONCE)
@@ -302,6 +308,7 @@ private:
         cfg::ack(record,id,ok);
         if(!setup_.publish(record,cfg::ready)||!ok)fault_=true;
     }
+#if defined(NEPTUN_RF_CAL_ROLE)
     // Serialized diagnostic consumer of the same last IQ block. The
     // optional outline is measured against the inlined compiler path.
 #if defined(NEPTUN_A09_HARMONY) && defined(__ARM_ARCH_7EM__)
@@ -347,6 +354,7 @@ private:
             }
         }
     }
+#endif
     // Physical finite acquisition, independent of request projection.
     // Same clock boundaries, retirement status, last-block spectral
     // consumer, exact merge order, rails and peak as the previous lambda.
@@ -381,6 +389,7 @@ private:
         // transaction. No additional RF capture or copied IQ buffer.
         // The selected nominal region is merely a diagnostic search
         // region, NOT qualified analog usable bandwidth or ENBW.
+#if defined(NEPTUN_RF_CAL_ROLE)
 #if defined(NEPTUN_INDICATOR_WIRE_V1)
         if(ok&&block+1==blocks&&selected.state.settings().mode!=ch::Mode::Manual){
 #else
@@ -388,6 +397,9 @@ private:
 #endif
             measure_noise(selected,band,rate,width,shift,decimate);
         }
+#else
+        (void)selected;
+#endif
         dsp_ms+=uint32_t(chTimeNow()-dsp_start);
         last_diag_.capture_ms=capture_ms;
         last_diag_.dsp_ms=dsp_ms;
@@ -415,7 +427,7 @@ private:
         last_diag_={};
         const auto& logical=selected->state.settings().range;
         const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
-        const bool fast=bp::fast_visit(selected->state.settings().mode==ch::Mode::Manual,
+        const bool fast=bp::fast_visit(true,
             logical.start,logical.stop,slice.start,slice.stop);
         const auto rf=bp::effective_visit(slice.stop-slice.start,selected->rf,fast);
         const uint32_t rate=bp::sample_rate(rf);
@@ -438,7 +450,7 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
         bt::Context context{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate};
 #else
-        nf::Context context{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate};
+        nf::Context context{true,rate,&selected->pulse,&slice,decimate?rate/2:rate};
         // A fresh local pulse memory yields this visit's peak excess, not
         // the previous visit's held ACT. VisualFlash owns the UI history.
         nf::Pulse immediate{};
@@ -465,7 +477,9 @@ private:
     neptun_indicator::band_moments::Workspace shared_band_{};
 #endif
     diag::Stats last_diag_{};
+#if defined(NEPTUN_RF_CAL_ROLE)
     std::unique_ptr<NoiseScratch> noise_{};
+#endif
     uint64_t epoch_{},profile_{},sequence_{};
     uint32_t count_{},next_{},transaction_{};
     bool owns_{},configured_{},fault_{},audio_clock_{};

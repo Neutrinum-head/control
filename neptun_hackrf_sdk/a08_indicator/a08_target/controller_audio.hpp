@@ -48,6 +48,9 @@ public:
         if(!gate_.begin(mask))return false;
         received_=cr::empty();sequence_=0;tone_=0;pending_=false;
         sound_=false;last_now_=0;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        guard_=0;
+#endif
         if(!client_.open(epoch())){gate_.fault();return false;}
         return true;
     }
@@ -64,7 +67,11 @@ public:
         if(!client_.submit(request)){gate_.fault();return false;}
         expected_profile_=request.profile;expected_channel_=request.channel;pending_=true;return true;
     }
-    NEPTUN_CTL_SHARED bool collect(bool transport_done,ipc_display::Timing timing,uint64_t now_us,uint64_t max_age_us){
+    NEPTUN_CTL_SHARED bool collect(bool transport_done,ipc_display::Timing timing,uint64_t now_us,uint64_t max_age_us
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        ,uint8_t guard=0
+#endif
+        ){
         if(!gate_.usable()||!pending_)return false;
         if(!transport_done){gate_.fault();invalidate();return false;}
         pending_=false;
@@ -89,6 +96,9 @@ public:
 #endif
         if(outcome!=ipc_display::Outcome::Ready){invalidate();return false;}
         sequence_=r.sequence;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        guard_=guard;
+#endif
         return update_sound();
     }
     bool pending_sound(bool enabled){
@@ -127,6 +137,10 @@ private:
     NEPTUN_CTL_SHARED bool invalidate(){received_=cr::empty();return silence();}
     NEPTUN_CTL_SHARED bool update_sound(){
         const auto& v=received_;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(guard_)return command(sound_&&v.quality()==channel::Quality::Fresh&&
+            (v.row.flags&presentation::PrimaryBar)&&guard_<=60&&v.row.primary_count>=guard_?1000:0);
+#endif
         const uint16_t hz=sound_&&v.quality()==channel::Quality::Fresh&&
             (v.extra&sc::ToneValid)?v.tone_hz:0;
         return command(hz);
@@ -149,6 +163,9 @@ private:
     uint64_t sequence_{},last_now_{};
     uint16_t tone_{};
     bool pending_{},sound_{};
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    uint8_t guard_{};
+#endif
 };
 #undef NEPTUN_CTL_SHARED
 }

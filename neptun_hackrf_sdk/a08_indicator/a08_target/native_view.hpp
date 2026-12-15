@@ -14,7 +14,7 @@ inline __attribute__((noipa)) void bank_prefix(char* line,unsigned bank){
     const unsigned n=bank+1;
     line[0]='P';line[1]=char(n==10?'1':'0');line[2]=char(n==10?'0':'0'+n);line[3]=' ';
 }
-enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Page, BankNext, BankPrev, AutoGain, FixedGain };
+enum class Command:uint8_t { Select, Enable, Audio, Run, Settings, Profiles, Page, BankNext, BankPrev, AutoGain, FixedGain, GuardUp, GuardDown };
 struct Actions {
     void* context{};
     void (*request)(void*,Command,unsigned){};
@@ -29,7 +29,7 @@ using MeterPeaks=uint32_t;
 class Meter final:public Widget {
 public:
     Meter():Widget(Rect{0,0,0,0}){}
-    void present(const cr::Record& v,uint16_t rails=0,MeterPeaks peaks=0);
+    void present(const cr::Record& v,uint16_t rails=0,MeterPeaks peaks=0,uint8_t guard=0);
     void paint(Painter& p) override;
 private:
     neptun_indicator::meter_render::Frame desired_{},painted_{};
@@ -48,10 +48,10 @@ public:
     LocalButton& cal_status(){return profile_;}
     void cal_context(std::string_view text){rows_[0].name.set_text(text);}
 #endif
-    void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false,uint8_t pcm_mode=0);
+    void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false,uint8_t pcm_mode=0,uint8_t guard=0);
     void clear(unsigned slot);
-    void update_meter(unsigned slot,const cr::Record& record,uint16_t rails,MeterPeaks peaks){
-        rows_[slot].meter.present(record,rails,peaks);
+    void update_meter(unsigned slot,const cr::Record& record,uint16_t rails,MeterPeaks peaks,uint8_t guard=0){
+        rows_[slot].meter.present(record,rails,peaks,guard);
     }
 private:
     struct Row {

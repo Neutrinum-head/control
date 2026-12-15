@@ -7,16 +7,18 @@ struct Frame {
     uint16_t rails,peaks;
     uint8_t count[2];
     bool available;
+    uint8_t guard{};
 };
 inline bool equal(const Frame& a,const Frame& b){
     return a.db[0]==b.db[0]&&a.db[1]==b.db[1]&&a.rails==b.rails&&a.peaks==b.peaks&&
-        a.count[0]==b.count[0]&&a.count[1]==b.count[1]&&a.available==b.available;
+        a.count[0]==b.count[0]&&a.count[1]==b.count[1]&&a.available==b.available&&a.guard==b.guard;
 }
-// 0 unavailable; 1 dim; 2 lit; 3 retained peak.
+// 0 unavailable; 1 dim; 2 lit; 3 retained peak; 4 operator GUARD marker.
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
 inline unsigned pixel(const Frame& f,unsigned j,unsigned k){
+    if(!j&&f.guard&&f.guard<=60&&k+1==f.guard)return 4;
     const unsigned peak=(f.peaks>>(8*j))&255u;
     if(peak<=60&&k<peak&&peak-k<=2)return 3;
     return f.available?(k<f.count[j]?2:1):0;

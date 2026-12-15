@@ -18,7 +18,7 @@ static void label(char* out,size_t cap,std::string_view s){
     out[n]=0;
 }
 namespace met=neptun_indicator::meter_render;
-void Meter::present(const cr::Record& v,uint16_t rails,MeterPeaks peaks){
+void Meter::present(const cr::Record& v,uint16_t rails,MeterPeaks peaks,uint8_t guard){
     const auto& r=v.row;
     met::Frame next;
     next.available=v.quality()==model::c::Quality::Fresh&&(r.flags&pv::Fresh)&&!rails;
@@ -35,7 +35,7 @@ void Meter::present(const cr::Record& v,uint16_t rails,MeterPeaks peaks){
     next.count[1]=next.available?uint8_t(secondary):0;
     next.db[0]=next.available?r.primary:pv::unavailable;
     next.db[1]=next.available?r.secondary:pv::unavailable;
-    next.rails=rails;next.peaks=uint16_t(peaks);
+    next.rails=rails;next.peaks=uint16_t(peaks);next.guard=guard;
     if(met::equal(next,desired_))return;
     desired_=next;set_dirty();
 }
@@ -53,7 +53,7 @@ void Meter::paint(Painter& p){
             const unsigned state=met::pixel(desired_,j,k);
             if(full||state!=met::pixel(painted_,j,k)){
                 p.fill_rectangle(Rect{Coord(r.left()+4+3*k),Coord(r.top()+3+13*j),2,10},
-                    state==3?Color::red():state==2?lit:state==1?dim:Color::dark_grey());
+                    state>=3?Color::red():state==2?lit:state==1?dim:Color::dark_grey());
             }
         }
         if(full||met::text_changed(desired_,painted_,j)){
@@ -84,7 +84,7 @@ NativeView::NativeView(Actions actions):actions_{actions}{
         auto& row=rows_[i];
         bind(row.name,geom::name(i),int16_t(i*3),true);
         row.frequency.as_label();place(row.frequency,rect(geom::frequency(i)),heading_);
-        bind(row.audio,geom::audio(i),int16_t(i*3+1));
+        bind(row.audio,geom::audio(i),int16_t(i*3+1),false,bank_rotated);
         bind(row.enable,geom::enable(i),int16_t(i*3+2),false,bank_rotated);
         const auto area=geom::row(i);
         row.meter.set_parent_rect(Rect{0,Coord(area.y+14),240,30});add_child(&row.meter);
@@ -110,8 +110,11 @@ void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){
     auto& self=*static_cast<NativeView*>(owner);
     if(!delta||!self.actions_.request)return;
     if(b.id==22)self.actions_.request(self.actions_.context,delta>0?Command::BankNext:Command::BankPrev,0);
-    else if(b.id>=0&&b.id<18&&self.rows_[unsigned(b.id)/3].initialized)
-        self.actions_.request(self.actions_.context,delta>0?Command::AutoGain:Command::FixedGain,unsigned(b.id)/3);
+    else if(b.id>=0&&b.id<18&&self.rows_[unsigned(b.id)/3].initialized){
+        const bool guard=unsigned(b.id)%3==1;
+        self.actions_.request(self.actions_.context,guard?(delta>0?Command::GuardUp:Command::GuardDown):
+            (delta>0?Command::AutoGain:Command::FixedGain),unsigned(b.id)/3);
+    }
 }
 #endif
 void NativeView::dispatch(LocalButton& b){
@@ -149,12 +152,12 @@ __attribute__((noipa)) void NativeView::Row::set_initialized(bool value){
     initialized=value;
     name.set_focusable(value);audio.set_focusable(value);enable.set_focusable(value);
 }
-void NativeView::present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic,uint8_t pcm_mode){
+void NativeView::present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic,uint8_t pcm_mode,uint8_t guard){
     if(slot>=geom::visible_rows)return;
     auto& row=rows_[slot];char nm[16],fq[21];label(nm,sizeof nm,name);label(fq,sizeof fq,range);
     row.name.set_text(nm);row.frequency.set_text(fq);
     row.enable.set_text(enabled?(automatic?"AR":"ON"):"OFF");
-    row.audio.set_text(audio?(pcm_mode==1?"AM":pcm_mode==2?"FM":"SND"):"MUT");
+    row.audio.set_text(audio?(guard?"ALM":pcm_mode==1?"AM":pcm_mode==2?"FM":"SND"):"MUT");
     if(!row.initialized)row.set_initialized(true);
  }
 void NativeView::clear(unsigned slot){

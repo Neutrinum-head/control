@@ -65,6 +65,14 @@ int main(){
     assert(!controller.pending()&&!controller.acknowledged_tone());
     t+=2000000;transaction();
     assert(controller.collect(true,{true,t},t,1000000)&&controller.acknowledged_tone()>0);
+    // Threshold uses the exact accepted LED count, not another RF model.
+    for(unsigned threshold=1;threshold<=60;++threshold){
+        t+=1000;transaction();
+        assert(controller.collect(true,{true,t},t,1000000,uint8_t(threshold)));
+        const auto& row=controller.view().row;
+        const auto expected=(row.flags&presentation::PrimaryBar)&&row.primary_count>=threshold?1000:0;
+        assert(controller.acknowledged_tone()==expected);
+    }
     assert(controller.stop()&&!controller.acknowledged_tone()&&!controller.close());
     assert(owner.service.stop(owner.lease)==au::Result::Ok);
     assert(!controller.close());

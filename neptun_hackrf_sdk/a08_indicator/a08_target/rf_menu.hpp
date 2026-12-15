@@ -24,6 +24,9 @@ struct ChannelRuntime {
     int16_t band{};
     uint32_t timing[7]{};
     bool timing_valid{};
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    uint8_t guard{};
+#endif
     __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
 };
 struct PreviewPort {
@@ -418,7 +421,7 @@ private:
             }
             if(n==40){
                 if(!b){s.mode=static_cast<pe::c::Mode>(mr::wrap(int(s.mode),delta,3));return true;}
-                text=s.mode==pe::c::Mode::Manual?"MANUAL":s.mode==pe::c::Mode::Auto?"AUTO":"GUARD";
+                text=s.mode==pe::c::Mode::Manual?"MANUAL":s.mode==pe::c::Mode::Auto?"AUTO 1 TILE":"GUARD";
             }else{
                 auto& on=n==17?s.audio:e.enabled;
                 if(!b){on=!on;return true;}

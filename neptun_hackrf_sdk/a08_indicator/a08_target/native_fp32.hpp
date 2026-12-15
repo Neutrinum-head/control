@@ -25,18 +25,14 @@ struct Scale32 {
 };
 struct Config32 {
     Scale32 avg,act;
-    float rise{},fall{},hold{},release{},threshold{},hysteresis{};
-    float tone_high{},tone_inverse{},tone_log_span{},tone_max{},squelch{};
+    float hold{},release{};
+    float tone_high{},tone_low{},tone_inverse{},tone_log_span{},tone_max{},squelch{};
     bool prepare(const ch::Settings& s){
         if(!avg.prepare(s.avg_scale)||!act.prepare(s.act_scale))return false;
-        rise=float(s.background.rise);fall=float(s.background.fall);
         hold=float(s.peak.hold);release=float(s.peak.release);
-        threshold=float(s.comparison.threshold_db);hysteresis=float(s.comparison.hysteresis_db);
-        if(!(rise>0&&std::isfinite(rise)&&fall>0&&std::isfinite(fall)&&
-             hold>=0&&std::isfinite(hold)&&release>0&&std::isfinite(release)&&
-             threshold>hysteresis&&hysteresis>=0&&std::isfinite(threshold)))return false;
-        if(!s.audio)return true;
-        tone_high=float(s.tone_scale.high);const float low=float(s.tone_scale.low);
+        if(!(hold>=0&&std::isfinite(hold)&&release>0&&std::isfinite(release)))return false;
+        if(!s.audio||s.mode==ch::Mode::Guard)return true;
+        tone_high=float(s.tone_scale.high);tone_low=float(s.tone_scale.low);const float low=tone_low;
         tone_max=float(s.tone_scale.max_hz);const float minimum=float(s.tone_scale.min_hz);
         squelch=float(s.tone_scale.squelch);
         const float span=tone_high-low;
@@ -73,7 +69,7 @@ struct Pulse {
     }
 };
 struct Context {
-    bool owned_and_authorized{},qualified_background{};
+    bool owned_and_authorized{};
     uint32_t applied_sample_rate{};
     Pulse* pulse{};
     const band_plan::Slice* expected_slice{};
@@ -117,26 +113,16 @@ public:
     bool reset_measurement(){
         if(!configured_||epoch_==UINT64_MAX)return false;
         ++epoch_;
-        sequence_=end_us_=0;background_=reference_=reference_seconds_=0;
-        learning_=frozen_=outside_=false;return true;
+        sequence_=end_us_=0;zero_valid_=false;zero_=0;return true;
     }
     bool set_running(bool on){
         if(on&&(!configured_||(!running_&&epoch_==UINT64_MAX)))return false;
-        if(running_!=on){running_=on;if(epoch_!=UINT64_MAX)++epoch_;sequence_=end_us_=0;learning_=false;outside_=false;}
+        if(running_!=on){running_=on;if(epoch_!=UINT64_MAX)++epoch_;sequence_=end_us_=0;zero_valid_=false;}
         return true;
     }
     ch::Ticket ticket()const{
         return configured_&&running_?ch::Ticket{settings_.profile_generation,settings_.id,epoch_}:ch::Ticket{};
     }
-    bool begin_reference(){
-        if(!ticket().epoch||settings_.mode!=ch::Mode::Guard)return false;
-        reference_=reference_seconds_=0;frozen_=outside_=false;learning_=true;return true;
-    }
-    bool freeze_reference(){
-        if(!learning_||!(reference_>0&&reference_seconds_>0))return false;
-        learning_=false;frozen_=true;outside_=false;return true;
-    }
-    bool guard_outside()const{return outside_;}
 #if defined(__ARM_ARCH_7EM__)
     __attribute__((noipa))
 #endif
@@ -148,13 +134,11 @@ public:
            (sequence_&&stamp.end_us<end_us_))return false;
         sequence_=sequence;end_us_=stamp.end_us;
         uint64_t variance=0;
-        if(!rate||!fm::variance_numerator(b,variance)||b.rail_count){outside_=false;return false;}
-        const float dt=float(b.count)/float(rate);
+        if(!rate||!fm::variance_numerator(b,variance)||b.rail_count)return false;
         uint64_t sum=b.sum_power;uint32_t count=b.count;
         if(context.average){
             visit_average::Result a{};
-            if(settings_.mode!=ch::Mode::Manual||
-               !context.average->push(sum,count,context.average_depth,stamp.end_us,settings_.max_age_us,a)||
+            if(!context.average->push(sum,count,context.average_depth,stamp.end_us,settings_.max_age_us,a)||
                a.count<count||a.count>fm::max_count||a.power<sum||
                a.power-sum>uint64_t(a.count-count)*fm::max_power)return false;
             sum=a.power;count=a.count;
@@ -163,54 +147,43 @@ public:
         const float excess=context.pulse?context.pulse->update(fn::pulse_excess(b.peak_power,b.count,b.sum_envelope),
                                                                stamp.end_us,settings_.max_age_us,config_):0;
         const float act=fn::dbfs(std::max(activity,excess*excess));
-        // COMPUTE ONCE: one log of the observation for absolute and
-        // relative projections. Preserve zero-power sentinel semantics.
-        const float power_log=power>0?fn::log2_positive(power):0.0f;
-        const float absolute=power>0?3.01029995664f*(power_log-14.0f):
-            -std::numeric_limits<float>::infinity();
-        float primary=absolute,comparison=0;bool compare=false;
-        if(settings_.mode==ch::Mode::Auto){
-            if(context.qualified_background&&power>0){
-                if(background_>0){
-                    const float tau=power>background_?config_.rise:config_.fall;
-                    background_+=(power-background_)*fn::weight(dt/tau);
-                }else background_=power;
-            }
-            primary=background_>0?(power>0?3.01029995664f*(power_log-fn::log2_positive(background_)):absolute):
-                std::numeric_limits<float>::quiet_NaN();
-        }
-        if(settings_.mode==ch::Mode::Guard){
-            if(learning_&&context.qualified_background){
-                const float total=reference_seconds_+dt;
-                if(std::isfinite(total)&&total>0){
-                    reference_+=(power-reference_)*(dt/total);
-                    reference_seconds_=total;
+        const float absolute=fn::dbfs(power);
+        // Indicator auto-zero, not a calibrated or noise-only estimate.
+        // One float state, no FFT, ENBW, learning session or EXP.
+        // Different RF tiles cannot share a zero; use manual scale there.
+        const bool automatic=settings_.mode==ch::Mode::Auto&&
+            (!context.expected_slice||(context.expected_slice->start==uint64_t(settings_.range.start)&&
+                                      context.expected_slice->stop==uint64_t(settings_.range.stop)));
+        float primary=absolute;
+        Scale32 scale=config_.avg;
+        if(automatic){
+            scale.low=0.0f;
+            if(power>0){
+                if(!zero_valid_){zero_=absolute;zero_valid_=true;}
+                else{
+                    const float d=absolute-zero_;
+                    if(d<0)zero_+=d*0.125f;
+                    else if(d<=1.0f)zero_+=d*0.015625f;
                 }
+                primary=std::max(0.0f,absolute-zero_);
             }
-            compare=frozen_&&reference_>0&&power>0;
-            if(compare)comparison=3.01029995664f*(power_log-fn::log2_positive(reference_));
-            // Finite captures have no cross-gap hysteresis, as in the
-            // original finite comparison policy. Bias the uncertain
-            // 0.0002 dB boundary toward alarm, never toward inside.
-            outside_=compare&&std::abs(comparison)+0.0002f>=config_.threshold;
         }
         result={};result.profile=t.profile_generation;result.channel=t.id;result.sequence=sequence;
         result.end_ticks=stamp.end_ticks;result.ticks_per_second=stamp.ticks_per_second;
-        result.quality=1;result.unit=settings_.mode==ch::Mode::Auto?3:1;
-        result.valid_mask=project_bar(primary,config_.avg,result.primary_db10,result.primary_count,0)|
+        result.quality=1;result.unit=automatic?3:1;
+        result.valid_mask=project_bar(primary,scale,result.primary_db10,result.primary_count,0)|
             project_bar(act,config_.act,result.secondary_db10,result.secondary_count,1);
         // In non-AUTO modes primary and absolute are identical. Copy the
         // validity bit, not the zero-filled sentinel field.
-        if(settings_.mode==ch::Mode::Auto){
+        if(automatic){
             result.absolute_db10=db10(absolute);
             if(pv::finite(result.absolute_db10))result.valid_mask|=4u;else result.absolute_db10=0;
         }else if(result.valid_mask&1u){result.absolute_db10=result.primary_db10;result.valid_mask|=4u;}
-        if(compare){
-            result.comparison_db10=db10(comparison);
-            if(pv::finite(result.comparison_db10))result.valid_mask|=8u;else result.comparison_db10=0;
-        }
-        if(settings_.audio&&(result.valid_mask&1u)){
-            result.tone_hz=config_.tone(primary);
+        // GUARD is an operator-set LED threshold in M0, not a second DSP mode.
+        // Native GUARD does not compute or emit a variable-frequency tone.
+        if(settings_.audio&&settings_.mode!=ch::Mode::Guard&&(result.valid_mask&1u)&&
+           (!automatic||primary>0)){
+            result.tone_hz=config_.tone(automatic?primary+config_.tone_low:primary);
             if(result.tone_hz)result.valid_mask|=64u;
         }
         return w::result_valid(result);
@@ -228,8 +201,8 @@ private:
     ch::Settings settings_{};
     Config32 config_{};
     uint64_t epoch_{},sequence_{},end_us_{};
-    float background_{},reference_{},reference_seconds_{};
-    bool configured_{},running_{},learning_{},frozen_{},outside_{};
+    float zero_{};
+    bool configured_{},running_{},zero_valid_{};
 };
 // Same accepted CORE identity, physical capture status, timestamp,
 // rolling-window validation and fault/no-data distinction as the finite

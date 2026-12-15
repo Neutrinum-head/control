@@ -98,9 +98,10 @@ int main(){
         cfg.mode=mode;cfg.audio=true;cfg.tone_scale.squelch=-150;
         target_state::NativeState exact;
         f::State fast;
-        assert(exact.configure(cfg,0,7000000000LL)&&exact.set_running(true));
+        auto oracle_cfg=cfg;oracle_cfg.mode=channel::Mode::Manual;
+        assert(exact.configure(oracle_cfg,0,7000000000LL)&&exact.set_running(true));
         assert(fast.configure(cfg,0,7000000000LL)&&fast.set_running(true));
-        if(mode==channel::Mode::Guard)assert(exact.begin_reference()&&fast.begin_reference());
+        double zero=0;bool zero_valid=false;
         uint8_t a[512]{},b[512]{};
         w::SharedWindow wa(a,512),wb(b,512);
         w::IndicatorClient ca(wa),cb(wb);w::IndicatorProducer pa(wa),pb(wb);
@@ -109,7 +110,6 @@ int main(){
         bt::PulseMemory old_pulse;f::Pulse new_pulse;
         visit_average::Average oa,na;
         for(unsigned k=1;k<=4096;++k){
-            if(k==65&&mode==channel::Mode::Guard)assert(exact.freeze_reference()&&fast.freeze_reference());
             const w::IndicatorRequest request{7,9,99900000,100100000};
             assert(ca.submit(request)&&cb.submit(request));
             w::IndicatorRequest ra{},rb{};assert(pa.accept(ra)&&pb.accept(rb));
@@ -122,22 +122,39 @@ int main(){
             };
             const auto stamp=[&](){return bt::Stamp{true,k*20u,uint64_t(k)*20000u,1000};};
             bt::Context x{true,k<65,20000000,&old_pulse,nullptr,20000000};
-            f::Context y{true,k<65,20000000,&new_pulse,nullptr,20000000};
-            if(mode==channel::Mode::Manual){x.average=&oa;x.average_depth=4;y.average=&na;y.average_depth=4;}
+            f::Context y{true,20000000,&new_pulse,nullptr,20000000};
+            x.average=&oa;x.average_depth=4;y.average=&na;y.average_depth=4;
             assert((bt::serve_accepted<true,fractional_moments::Block,true>(pa,ra,exact,sa,x,acquire,stamp)));
             assert(f::serve_accepted(pb,rb,fast,sb,y,acquire,stamp));
             w::Status as=w::Status::Fault,bs=as;w::IndicatorResult ar{},br{};
             assert(ca.collect(true,ar,as)&&cb.collect(true,br,bs)&&as==bs&&sa==sb);
             if(as==w::Status::Complete){
                 assert(ar.profile==br.profile&&ar.channel==br.channel&&ar.sequence==br.sequence&&
-                       ar.end_ticks==br.end_ticks&&ar.unit==br.unit&&ar.valid_mask==br.valid_mask);
-                if(ar.valid_mask&1u)assert(std::abs(int(ar.primary_db10)-br.primary_db10)<=1);
+                       ar.end_ticks==br.end_ticks);
+                assert((ar.valid_mask&38u)==(br.valid_mask&38u));
+                assert(!(br.valid_mask&8u));
                 if(ar.valid_mask&2u)assert(std::abs(int(ar.secondary_db10)-br.secondary_db10)<=1);
                 if(ar.valid_mask&4u)assert(std::abs(int(ar.absolute_db10)-br.absolute_db10)<=1);
-                if(ar.valid_mask&8u)assert(std::abs(int(ar.comparison_db10)-br.comparison_db10)<=1);
-                if(ar.valid_mask&16u)assert(std::abs(int(ar.primary_count)-int(br.primary_count))<=1);
                 if(ar.valid_mask&32u)assert(std::abs(int(ar.secondary_count)-int(br.secondary_count))<=1);
-                if(ar.valid_mask&64u)assert(std::abs(int(ar.tone_hz)-br.tone_hz)<=2);
+                if(mode==channel::Mode::Auto){
+                    assert(br.unit==3&&(br.valid_mask&1u)&&(br.valid_mask&16u));
+                    const double actual=double(ar.absolute_db10)/10;
+                    if(!zero_valid){zero=actual;zero_valid=true;}
+                    else{const double d=actual-zero;if(d<0)zero+=d/8;else if(d<=1)zero+=d/64;}
+                    const auto expected=std::max(0.,actual-zero);
+                    assert(std::abs(br.primary_db10/10.-expected)<=0.25);
+                    assert(std::abs(int(br.primary_count)-int(std::min(60.,std::floor(expected+0.5))))<=1);
+                    if(!br.primary_db10)assert(!(br.valid_mask&64u)||br.tone_hz>=100);
+                }else{
+                    assert(br.unit==1&&(ar.valid_mask&23u)==(br.valid_mask&23u));
+                    if(ar.valid_mask&1u)assert(std::abs(int(ar.primary_db10)-br.primary_db10)<=1);
+                    if(ar.valid_mask&16u)assert(std::abs(int(ar.primary_count)-int(br.primary_count))<=1);
+                    if(mode==channel::Mode::Guard)assert(!(br.valid_mask&64u));
+                    else{
+                        assert(ar.valid_mask==br.valid_mask);
+                        if(ar.valid_mask&64u)assert(std::abs(int(ar.tone_hz)-br.tone_hz)<=2);
+                    }
+                }
             }
             ++checks;
         }

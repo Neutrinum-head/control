@@ -492,6 +492,19 @@ int main(){
     if(std::strcmp(padded,"OVL    "))return EXIT_FAILURE;
     met::text(f,1,padded);if(std::strcmp(padded,"2048   "))return EXIT_FAILURE;
     std::printf("A09_METER_DELTA_HOST_PASS pixels=%u\n",pixel_checks);
+    unsigned guard_pixels=0;
+    for(unsigned g=1;g<=60;++g)for(unsigned a=0;a<2;++a){
+        met::Frame marker{};marker.available=a;marker.count[0]=marker.count[1]=30;
+        marker.guard=uint8_t(g);
+        for(unsigned j=0;j<2;++j)for(unsigned k=0;k<60;++k){
+            const unsigned expected=!j&&k+1==g?4:a?(k<30?2:1):0;
+            if(met::pixel(marker,j,k)!=expected)return EXIT_FAILURE;
+            ++guard_pixels;
+        }
+        auto no_marker=marker;no_marker.guard=0;
+        if(met::equal(marker,no_marker))return EXIT_FAILURE;
+    }
+    std::printf("A09_GUARD_MARKER_HOST_PASS pixels=%u\n",guard_pixels);
     std::puts("A08_INPUT_CALIBRATION_REFERENCE_HOST_PASS");
     std::puts("A08_VISUAL_PEAK_HOST_PASS");
     std::puts("A08_LOCAL_FORMAT_HOST_PASS 65536");

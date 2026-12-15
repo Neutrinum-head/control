@@ -194,6 +194,14 @@ private:
     uint8_t reset_pending_{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
     uint8_t pcm_modes_[capacity]{}; // session preference; NIP1 bool unchanged
+    // GUARD reuses its existing persisted comparison field as LED position.
+    // The legacy comparison mathematics is no longer used by INDICATOR.
+    static __attribute__((noipa)) uint8_t guard_level(const pe::Entry& e){
+        if(e.settings.mode!=pe::c::Mode::Guard)return 0;
+        int level=0;
+        if(!cal::checked_trunc(e.settings.comparison.threshold_db,level))return 60;
+        return uint8_t(std::clamp(level,1,60));
+    }
     neptun_indicator::pcm_schedule::Schedule pcm_schedule_{};
 #endif
     neptun_ipc::SharedWindow wire_{shared_memory.bb_data.data,512};
@@ -326,6 +334,9 @@ private:
         if(!image_idle()||!prepare_audio()){fail_live();return;}
         for(size_t j=0;j<count;++j){
             const auto& e=rx_entry(j);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            rx_state(j).guard=guard_level(e);
+#endif
             // Live setup retains metrics for immediate SND/MUT toggles.
             // Preview and CAL are silent; no unused LOG/EXP tone work.
             ps::Identity id{controller_.epoch()+1,uint32_t(j),uint32_t(count),true,e.rf};
@@ -454,7 +465,7 @@ private:
         if(!reset_gain(j)){fail_live();return;}
         const auto& s=e.settings;
         const auto slice=bp::slice(s.range.start,s.range.stop,rx_state(j).cursor,e.rf);
-        const bool fast_visit=bp::fast_visit(s.mode==pe::c::Mode::Manual,s.range.start,s.range.stop,slice.start,slice.stop);
+        const bool fast_visit=bp::fast_visit(true,s.range.start,s.range.stop,slice.start,slice.stop);
         const auto rf=bp::effective_visit(slice.stop-slice.start,e.rf,fast_visit);
         const auto center=bp::tune(slice.start,slice.stop,rf);
         const auto rate=bp::sample_rate(rf);
@@ -538,9 +549,9 @@ private:
         const auto delay=rc::settle_remaining(chTimeNow(),session_.capture.settle_tick,MS2ST(e.settle_ms));
 #if !defined(NEPTUN_RF_CAL_ROLE)
         const size_t j=session_.capture.index;
-        session_.capture.pcm=!preview_&&s.audio&&pcm_modes_[j]&&
+        session_.capture.pcm=!preview_&&s.audio&&!rx_state(j).guard&&pcm_modes_[j]&&
             pcm_schedule_.select(j,rx_count(),[this](unsigned k){
-                return rx_enabled(k)&&rx_entry(k).settings.audio&&pcm_modes_[k];
+                return rx_enabled(k)&&rx_entry(k).settings.audio&&!rx_state(k).guard&&pcm_modes_[k];
             })?pcm_modes_[j]:0;
 #endif
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
@@ -579,13 +590,17 @@ private:
         if(publish&&!tuned_context_matches())return false;
         if(!controller_.pending_sound(publish&&!preview_&&s.audio
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            &&!pcm_modes_[j]
+            &&(state.guard||!pcm_modes_[j])
 #endif
             )){fail_live();return false;}
         // Submission is an oldest bound on capture time, including any
         // deferred settling. No subtraction of unrelated M4/M0 clocks.
         timing_.audio_ticks=0;
-        const bool fresh=controller_.collect(true,{true,timing_.capture_begin},now,s.max_age_us);
+        const bool fresh=controller_.collect(true,{true,timing_.capture_begin},now,s.max_age_us
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            ,state.guard
+#endif
+            );
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
         if(controller_.pending()){fail_live();return false;}
         if(!publish){session_.tuned=false;return true;}
@@ -886,7 +901,7 @@ private:
             const auto& e=banks_.active()[j];const auto& state=runtime_[j];
             if(metadata)refresh_metadata(i,j);
             update_meter(i,e.enabled?state.record:empty_record(),
-                e.enabled?state.rails:0,e.enabled?state.peaks.display(tick):0);
+                e.enabled?state.rails:0,e.enabled?state.peaks.display(tick):0,state.guard);
         }
     }
     __attribute__((noipa)) void refresh_metadata(unsigned i,size_t j){
@@ -898,8 +913,8 @@ private:
         end=pe::append_rf_hz(end,e.settings.range.start);
         *end++='-';
         end=pe::append_rf_hz(end,e.settings.range.stop);
-        const auto& state=runtime_[j];
-        present_metadata(i,e.name.text(),std::string_view(range,size_t(end-range)),e.enabled,e.settings.audio,state.range.automatic,pcm_modes_[j]);
+        auto& state=runtime_[j];state.guard=guard_level(e);
+        present_metadata(i,e.name.text(),std::string_view(range,size_t(end-range)),e.enabled,e.settings.audio,state.range.automatic,pcm_modes_[j],state.guard);
     }
     __attribute__((noipa)) void refresh(){
         if(session_.page>=active_.count)session_.page=0;
@@ -934,6 +949,14 @@ private:
         if(c==Command::Settings){edit(enabled_from(session_.page),true);return;}
         if(active_.count!=neptun_indicator::native_storage::channel_slots||j>=active_.count)return;
         if(c==Command::Select){edit(j);return;}
+        if(c==Command::GuardUp||c==Command::GuardDown){
+            auto& e=banks_.active()[j];auto& level=runtime_[j].guard;
+            if(!level||active_.revision==UINT64_MAX)return;
+            const auto next=uint8_t(mr::bounded(level,c==Command::GuardUp?1:-1,1,60));
+            if(next==level)return;
+            level=next;e.settings.comparison.threshold_db=next;e.settings.comparison.hysteresis_db=0;
+            ++active_.revision;dirty_=true;save_profile();refresh_rows(false);return;
+        }
         const bool gain=c==Command::AutoGain||c==Command::FixedGain;
         const bool on=c==Command::AutoGain;
         if(gain){
@@ -954,7 +977,7 @@ private:
             auto& e=banks_.active()[j];
             e.enabled=!e.enabled;clear_reading(j,true);
             // Disabled intervals must not carry a rolling MANUAL average.
-            if(session_.owned&&e.settings.mode==pe::c::Mode::Manual){
+            if(session_.owned){
                 reset_pending_|=uint8_t(1u<<j);
                 if(session_.capture.index==j)session_.tuned=false;
             }
@@ -962,7 +985,8 @@ private:
         else{
             auto& on=banks_.active()[j].settings.audio;
             auto& mode=pcm_modes_[j];
-            if(!on){on=true;mode=0;}
+            if(runtime_[j].guard){on=!on;mode=0;pcm_schedule_.reset();}
+            else if(!on){on=true;mode=0;}
             else if(mode<2){
                 ++mode;pcm_schedule_.reset(j);
                 refresh();queue_next();return; // no profile write for a session-only choice
