@@ -723,10 +723,10 @@ private:
             }
         }
     }
-    __attribute__((noipa)) void bench_reply(rb::Status status,rb::Observation v={}){
+    __attribute__((noipa)) void bench_reply(rb::Status status,const rb::Observation* v=nullptr){
         if(!bench_usb_)return;
         uint8_t response[rb::reply_bytes];
-        rb::encode_reply(response,bench_request_,status,v);
+        rb::encode_reply_from(response,bench_request_,status,v);
         // TIME_IMMEDIATE: no blocking in the USB/UI event loop.
         // An incomplete or dropped reply fails host CRC/timeout.
         bench_usb_->write(response,sizeof response);
@@ -795,6 +795,13 @@ private:
         e.settings.max_age_us=1000000;e.settings.mode=pe::c::Mode::Manual;
         e.settings.audio=false;e.enabled=true;e.settle_ms=200;
     }
+    static __attribute__((noipa)) bool cal_entry_valid(const pe::Entry& e){
+        return pe::valid_gain(e)&&neptun_indicator::settings_validation::valid(e.settings,lo,hi);
+    }
+    __attribute__((noipa)) void show_cal_frequency(uint64_t hz){
+        const auto frequency=pe::format_rf_hz(hz);
+        cal_context(frequency.data);
+    }
     __attribute__((noipa)) void bench_invalid_display(){
         cal_status().set_text("USB RAW INVALID");
         cal_hint("NO VALID SAMPLE");
@@ -839,11 +846,8 @@ private:
         assign_cal_range(e,int64_t(hz-width/2),int64_t(hz+width/2));
         e.lna=uint8_t(rb::lna(bench_request_));e.vga=uint8_t(rb::vga(bench_request_));
         e.amp=rb::amp(bench_request_);e.rf={0,2,3};
-        if(rb::grid(bench_request_)){
-            const auto frequency=pe::format_rf_hz(hz);
-            cal_context(frequency.data);
-        }
-        if(!pe::valid_gain(e)||!neptun_indicator::settings_validation::valid(e.settings,lo,hi)){
+        if(rb::grid(bench_request_))show_cal_frequency(hz);
+        if(!cal_entry_valid(e)){
             bench_reject();return;
         }
         bench_batch_.begin(bench_request_);
@@ -868,11 +872,11 @@ private:
         if(completed==rb::Completion::Continue){
             // Existing finite transaction is retired; do not restart RF or M4.
             // Next dispatch uses the same original settle tick and readbacks.
-            bench_tick_=chTimeNow();bench_reply(rb::Raw,v);kick();return;
+            bench_tick_=chTimeNow();bench_reply(rb::Raw,&v);kick();return;
         }
         stop_live();bench_running_=false;
         const bool accepted=completed==rb::Completion::Final&&!session_.owned;
-        bench_reply(accepted?rb::Raw:rb::Invalid,v);
+        bench_reply(accepted?rb::Raw:rb::Invalid,&v);
         bench_hold_=accepted&&neptun_indicator::presentation::finite(v.db10);
         // stop_live cleared the old display. Publish only the scalar already
         // copied into the reply, after RX/IPC ownership has been retired.
@@ -908,10 +912,9 @@ private:
         assign_cal_range(e,int64_t(point.start),int64_t(point.start+k.width));
         e.lna=k.lna;e.vga=k.vga;e.amp=k.amp!=0;e.rf=point.rf();
         c.attempts=0;
-        if(!pe::valid_gain(e)||!neptun_indicator::settings_validation::valid(e.settings,lo,hi))return false;
+        if(!cal_entry_valid(e))return false;
         port->status->set_text("CAL ACQUIRE");
-        const auto frequency=pe::format_rf_hz(k.center);
-        cal_context(frequency.data);
+        show_cal_frequency(k.center);
         return start_preview(e,port);
     }
     bool begin_cal(PreviewPort* port){

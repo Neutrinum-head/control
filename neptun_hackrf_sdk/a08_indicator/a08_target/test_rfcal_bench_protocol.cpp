@@ -10,6 +10,19 @@ static void request(uint8_t (&p)[16],uint32_t seq,uint8_t op){
     std::memset(p,0,sizeof p);c::put32(p,b::request_magic);
     c::put32(p+4,seq);p[8]=op;c::put32(p+12,c::checksum(p,12));
 }
+// Independent legacy encoder used only as a byte-for-byte HOST oracle.
+static void legacy_reply(uint8_t (&p)[48],b::Request r,b::Status status,b::Observation v){
+    if(status==b::Raw&&!b::valid(v)){status=b::Invalid;v={};}
+    if(status!=b::Raw)v={};
+    c::put32(p,b::reply_magic);c::put32(p+4,r.sequence);
+    p[8]=status;p[9]=r.op;
+    const auto d=uint16_t(v.db10);p[10]=uint8_t(d);p[11]=uint8_t(d>>8);
+    c::put64(p+12,v.epoch);c::put32(p+20,v.transaction);
+    c::put32(p+24,v.rate);c::put32(p+28,v.sum);
+    c::put32(p+32,v.peak);c::put32(p+36,v.coverage);
+    p[40]=uint8_t(v.rails);p[41]=uint8_t(v.rails>>8);
+    p[42]=p[43]=0;c::put32(p+44,c::checksum(p,44));
+}
 int main(){
     uint8_t p[16];b::Request r{};request(p,0x12345678,b::Hello);
     const uint8_t golden[]={0x4e,0x43,0x42,0x31,0x78,0x56,0x34,0x12,1,0,0,0,0xf6,0x29,0x16,0xac};
@@ -130,5 +143,24 @@ int main(){
     b::encode_reply(q,{1,b::LinkHello},b::Ready,v);
     assert(q[8]==b::Ready&&q[9]==b::LinkHello&&q[10]==0&&q[11]==0x80&&c::get64(q+12)==0);
     assert(c::get32(q+44)==c::checksum(q,44));
+    // All status/op combinations, valid/invalid/absent observations,
+    // poison-filled output proves the new encoder overwrites every byte.
+    const b::Observation observations[]={{},{7,3,b::rate_hz,2048,10,0x808,0,-500},
+        {0x1234567887654321ull,0xabcdef01u,b::rate_hz,32768,32768,0x808,0,-150},
+        {7,3,b::rate_hz,2048,10,0x808,1,-500}};
+    for(unsigned op=1;op<=12;++op)for(unsigned status=1;status<=4;++status){
+        const b::Request req{0xabcdef01u,uint8_t(op),1000,72};
+        const auto st=b::Status(status);
+        for(const auto& obs:observations){
+            uint8_t expected[48];legacy_reply(expected,req,st,obs);
+            std::memset(q,0xa5,sizeof q);
+            b::encode_reply_from(q,req,st,&obs);
+            assert(std::memcmp(q,expected,sizeof q)==0);
+        }
+        uint8_t expected[48];legacy_reply(expected,req,st,{});
+        std::memset(q,0xa5,sizeof q);
+        b::encode_reply_from(q,req,st,nullptr);
+        assert(std::memcmp(q,expected,sizeof q)==0);
+    }
     std::puts("RFCAL BENCH HOST PASS 256 bit corruptions, framing, replay, validity, local link isolation");
 }

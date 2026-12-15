@@ -116,16 +116,25 @@ inline bool valid(const Observation& v){
 }
 // Same conservative host headroom for every source-free batched block.
 inline bool batch_valid(const Observation& v){return valid(v)&&v.db10>=-1200&&v.db10<=-150&&v.peak<8192;}
-inline void encode_reply(uint8_t (&b)[reply_bytes],Request r,Status status,Observation v={}){
-    if(status==Raw&&!valid(v)){status=Invalid;v={};}
-    if(status!=Raw)v={};
+// Status-only replies carry no Observation. Avoid an aggregate copy at
+// each M0 caller and clear the exact wire payload on every non-RAW reply.
+inline void encode_reply_from(uint8_t (&b)[reply_bytes],const Request& r,Status status,const Observation* v){
+    if(status==Raw&&(!v||!valid(*v)))status=Invalid;
     codec::put32(b,reply_magic);codec::put32(b+4,r.sequence);
     b[8]=status;b[9]=r.op;
-    const auto d=uint16_t(v.db10);b[10]=uint8_t(d);b[11]=uint8_t(d>>8);
-    codec::put64(b+12,v.epoch);codec::put32(b+20,v.transaction);
-    codec::put32(b+24,v.rate);codec::put32(b+28,v.sum);
-    codec::put32(b+32,v.peak);codec::put32(b+36,v.coverage);
-    b[40]=uint8_t(v.rails);b[41]=uint8_t(v.rails>>8);
+    if(status==Raw){
+        const auto d=uint16_t(v->db10);b[10]=uint8_t(d);b[11]=uint8_t(d>>8);
+        codec::put64(b+12,v->epoch);codec::put32(b+20,v->transaction);
+        codec::put32(b+24,v->rate);codec::put32(b+28,v->sum);
+        codec::put32(b+32,v->peak);codec::put32(b+36,v->coverage);
+        b[40]=uint8_t(v->rails);b[41]=uint8_t(v->rails>>8);
+    }else{
+        for(unsigned i=10;i<42;++i)b[i]=0;
+        b[11]=0x80;
+    }
     b[42]=b[43]=0;codec::put32(b+44,codec::checksum(b,44));
+}
+inline void encode_reply(uint8_t (&b)[reply_bytes],const Request& r,Status status,const Observation& v={}){
+    encode_reply_from(b,r,status,&v);
 }
 }
