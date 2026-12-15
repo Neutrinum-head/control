@@ -76,6 +76,49 @@ def encode(rows):
     head=struct.pack("<4sIIII",b"NPM1",len(rows),checksum(b),20000000,0x5a2d755e)
     return head+struct.pack("<I",checksum(head))+b
 
+def wide_gain(d):
+    # Offline admission only. Existing Wide USB is terminated noise only.
+    # This schema does not authorize any RF source command.
+    grid.fields(d, ("Schema","DeviceId","Board","SDK","Generator","AttDb",
+                    "RateHz","Dc","EndAck","OffAck","Contexts"))
+    require(d["Schema"]=="NEPTUN_GAIN_WIDE_RAW_1" and d["Board"]=="PRALINE"
+            and d["SDK"]==grid.SDK and d["Generator"]=="tinySA4_v1.4-354-gd17726a",
+            "wide gain identity")
+    require(d["EndAck"] is True and d["OffAck"] is True,"wide gain session completion")
+    require(type(d["RateHz"]) is int and d["RateHz"]==20000000
+            and type(d["Dc"]) is int and d["Dc"]==2,"wide gain geometry")
+    att=d["AttDb"]
+    grid.plan(att)
+    expected=((f,l,v,a) for f in CODES for a in (0,1)
+              for l in range(0,41,8) for v in range(0,63,2))
+    contexts=d["Contexts"]
+    require(type(contexts) is list and len(contexts)==len(CODES)*384,"wide gain inventory")
+    result={};previous=0
+    for x,key in zip(contexts,expected):
+        grid.fields(x,("Code","Lna","Vga","Amp","WidthHz","SourceMode",
+                       "ReferenceId","Qualified","Observations"))
+        require(all(type(x[k]) is int for k in ("Code","Lna","Vga","Amp"))
+                and tuple(x[k] for k in ("Code","Lna","Vga","Amp"))==key,
+                "wide gain context order")
+        f,l,v,a=key
+        require(type(x["WidthHz"]) is int and x["WidthHz"]==(100000 if f<10 else 1000000),
+                "wide gain measurement width")
+        mode=x["SourceMode"]
+        if mode=="UNAVAILABLE":
+            require(x["ReferenceId"] is None and x["Qualified"] is False
+                    and x["Observations"]==[],"unavailable source context")
+            correction=NA
+        else:
+            require(mode in (("SINE",) if f<=9000 else ("SQUARE","MIXER")),
+                    "source mode/frequency mismatch")
+            # Reference identifier records provenance, not physical truth.
+            require(type(x["ReferenceId"]) is str and bool(x["ReferenceId"].strip()),
+                    "source reference identity")
+            r,previous=grid.compile_context_observations(x,att,previous)
+            correction=r.get("nominal_offset_db10",NA)
+        result[(f,a,(l//8)*32+v//2)]=(correction,NA)
+    return result
+
 def build(raw_gain,raw_noise):
     gain=json.loads(raw_gain) if raw_gain else None
     noise=json.loads(raw_noise) if raw_noise else None
@@ -84,10 +127,13 @@ def build(raw_gain,raw_noise):
     require(type(device) is str and bool(device.strip()) and device!="SYNTHETIC_SELFTEST","device ID")
     rows={}
     if gain is not None:
-        draft=grid.compile_evidence(gain)
-        for r in grid.practical_matrix(draft)["matrix_rows"]:
-            key=(r["frequency_hz"]//100000,0,r["lna_db"]//8*32+r["vga_db"]//2)
-            rows[key]=(NA if r["correction_db10"] is None else r["correction_db10"],NA)
+        if gain.get("Schema")=="NEPTUN_GAIN_WIDE_RAW_1":
+            rows.update(wide_gain(gain))
+        else:
+            draft=grid.compile_evidence(gain)
+            for r in grid.practical_matrix(draft)["matrix_rows"]:
+                key=(r["frequency_hz"]//100000,0,r["lna_db"]//8*32+r["vga_db"]//2)
+                rows[key]=(NA if r["correction_db10"] is None else r["correction_db10"],NA)
     if noise is not None:
         require(noise["DeviceId"]==device,"noise device mismatch")
         if noise["Schema"] in ("NEPTUN_TERMINATED_WIDE_RAW_1","NEPTUN_TERMINATED_WIDE_RAW_2"):
@@ -99,6 +145,8 @@ def build(raw_gain,raw_noise):
         for key,n in floors.items():
             rows[key]=(rows.get(key,(NA,NA))[0],n)
     return encode(rows),dict(device_id=device,rows=len(rows),
+        expected_wide_rows=len(CODES)*384,
+        physical_calibration_qualified=False,production_installable=False,
         amplitude_rows=sum(k!=NA for k,n in rows.values()),noise_rows=sum(n!=NA for k,n in rows.values()),
         gain_sha256=hashlib.sha256(raw_gain).hexdigest() if raw_gain else None,
         noise_sha256=hashlib.sha256(raw_noise).hexdigest() if raw_noise else None)
@@ -131,6 +179,37 @@ def selftest():
     try:noise_samples(samples,16,False)
     except ValueError:pass
     else:raise AssertionError("batch accepted as legacy")
+    # Complete inventory, two synthetic measured contexts; never export.
+    wide=dict(Schema="NEPTUN_GAIN_WIDE_RAW_1",DeviceId="SYNTHETIC_SELFTEST",
+              Board="PRALINE",SDK=grid.SDK,Generator="tinySA4_v1.4-354-gd17726a",
+              AttDb=0,RateHz=20000000,Dc=2,EndAck=True,OffAck=True,Contexts=[])
+    for f in CODES:
+        for a in (0,1):
+            for l in range(0,41,8):
+                for v in range(0,63,2):
+                    wide["Contexts"].append(dict(Code=f,Lna=l,Vga=v,Amp=a,
+                        WidthHz=100000 if f<10 else 1000000,SourceMode="UNAVAILABLE",
+                        ReferenceId=None,Qualified=False,Observations=[]))
+    fixture=grid.fixture()["Contexts"][0]["Observations"]
+    for index,mode,shift in ((0,"SINE",0),(-1,"SQUARE",4)):
+        ctx=wide["Contexts"][index]
+        ctx.update(SourceMode=mode,ReferenceId="synthetic",Qualified=True,
+                   Observations=[dict(r,Epoch=r["Epoch"]+shift) for r in fixture])
+    measured=wide_gain(wide)
+    require(len(measured)==11136 and measured[(1,0,0)][0]!=NA
+            and measured[(60000,1,191)][0]!=NA and measured[(1,1,0)][0]==NA,
+            "wide both AMP states and explicit unavailable")
+    require(len(encode(measured))==89112,"wide encoded size")
+    for key,bad in (("WidthHz",1000000),("Amp",1),("SourceMode","MIXER"),
+                    ("ReferenceId",None),("Qualified",False)):
+        ctx=wide["Contexts"][0];prior=ctx[key];ctx[key]=bad
+        try:wide_gain(wide)
+        except ValueError:pass
+        else:raise AssertionError("invalid wide gain admitted: "+key)
+        finally:ctx[key]=prior
+    try:build(json.dumps(wide).encode(),None)
+    except ValueError:pass
+    else:raise AssertionError("synthetic wide evidence exported")
     print("RFCAL_MATRIX_COMPILER_HOST_PASS exact binary format, batch identity and invalid input rejection")
     return b
 

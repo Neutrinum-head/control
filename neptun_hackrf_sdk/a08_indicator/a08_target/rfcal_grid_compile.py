@@ -138,6 +138,42 @@ def compile_responses(responses, att, previous):
                            total_enbw_qualified=False))
     return result
 
+def compile_context_observations(ctx, att, previous):
+    """Shared validation of the legacy bounded nominal source sweep."""
+    lo, hi = plan(att)
+    require(type(ctx["Qualified"]) is bool, "qualification type")
+    rows = ctx["Observations"]
+    require(type(rows) is list and 3 <= len(rows) <= (hi-lo)//5+3, "sample count")
+    for row in rows:
+        previous = sample(row, att, previous)
+    require(rows[0]["SourceNominal"] == rows[-1]["SourceNominal"] == "OFF", "OFF brackets")
+    require(abs(rows[-1]["DB10"]-rows[0]["DB10"]) <= 10, "background drift")
+    levels = [int(r["SourceNominal"]) for r in rows[1:-1]]
+    require(levels == list(range(lo,lo+5*len(levels),5)), "adaptive source order")
+    qualifying = []
+    for index,r in enumerate(rows[1:-1]):
+        s = signal(rows[0],r)
+        if s is not None and s[1] >= 10:
+            qualifying.append(index+1)
+        elif qualifying:
+            raise ValueError("SNR fell as source increased")
+    is_pair = len(qualifying) == 2
+    require(len(qualifying) <= 2 and ctx["Qualified"] == is_pair, "qualification mismatch")
+    result = dict(status="RELATIVE_PAIR" if is_pair else "INSUFFICIENT_SNR",
+                  off_before_db10=rows[0]["DB10"],off_after_db10=rows[-1]["DB10"])
+    if is_pair:
+        require(qualifying[-1] == len(rows)-2, "unexpected capture after pair")
+        a,b = [rows[i] for i in qualifying]
+        points = [pair(off,a,b) for off in (rows[0],rows[-1])]
+        offsets = [row["RxNominal"]-estimate[0]
+                   for pair_points in points for row,estimate in zip((a,b),pair_points)]
+        result.update(nominal_offset_db10=db10(sum(offsets)/len(offsets)),
+                      offset_spread_db10=db10(max(offsets)-min(offsets)),
+                      minimum_snr_db10=db10(min(p[1] for pp in points for p in pp)))
+    else:
+        require(levels[-1] == hi, "incomplete unqualified context")
+    return result, previous
+
 def compile_evidence(doc):
     keys = ("Schema","DeviceId","Board","SDK","Generator","AttDb","RateHz",
             "WidthHz","Amp","Dc","EndAck","OffAck","Contexts")
@@ -160,38 +196,8 @@ def compile_evidence(doc):
         fields(ctx, ("MHz","Lna","Vga","Qualified","Observations"))
         require(all(type(ctx[k]) is int for k in ("MHz","Lna","Vga"))
                 and (ctx["MHz"],ctx["Lna"],ctx["Vga"]) == key, "context order/identity")
-        require(type(ctx["Qualified"]) is bool, "qualification type")
-        rows = ctx["Observations"]
-        require(type(rows) is list and 3 <= len(rows) <= (hi-lo)//5+3, "sample count")
-        for row in rows:
-            previous = sample(row, att, previous)
-        require(rows[0]["SourceNominal"] == rows[-1]["SourceNominal"] == "OFF", "OFF brackets")
-        require(abs(rows[-1]["DB10"]-rows[0]["DB10"]) <= 10, "background drift")
-        levels = [int(r["SourceNominal"]) for r in rows[1:-1]]
-        require(levels == list(range(lo,lo+5*len(levels),5)), "adaptive source order")
-        qualifying = []
-        for index,r in enumerate(rows[1:-1]):
-            s = signal(rows[0],r)
-            if s is not None and s[1] >= 10:
-                qualifying.append(index+1)
-            elif qualifying:
-                raise ValueError("SNR fell as source increased")
-        is_pair = len(qualifying) == 2
-        require(len(qualifying) <= 2 and ctx["Qualified"] == is_pair, "qualification mismatch")
-        result = dict(frequency_hz=key[0]*1000000,lna_db=key[1],vga_db=key[2],
-                      status="RELATIVE_PAIR" if is_pair else "INSUFFICIENT_SNR",
-                      off_before_db10=rows[0]["DB10"],off_after_db10=rows[-1]["DB10"])
-        if is_pair:
-            require(qualifying[-1] == len(rows)-2, "unexpected capture after pair")
-            a,b = [rows[i] for i in qualifying]
-            points = [pair(off,a,b) for off in (rows[0],rows[-1])]
-            offsets = [row["RxNominal"]-estimate[0]
-                       for pair_points in points for row,estimate in zip((a,b),pair_points)]
-            result.update(nominal_offset_db10=db10(sum(offsets)/len(offsets)),
-                          offset_spread_db10=db10(max(offsets)-min(offsets)),
-                          minimum_snr_db10=db10(min(p[1] for pp in points for p in pp)))
-        else:
-            require(levels[-1] == hi, "incomplete unqualified context")
+        result, previous = compile_context_observations(ctx, att, previous)
+        result = dict(frequency_hz=key[0]*1000000,lna_db=key[1],vga_db=key[2],**result)
         results.append(result)
     responses = compile_responses(doc["Responses"],att,previous) if extended else []
     qualified = [r for r in results if r["status"] == "RELATIVE_PAIR"]
