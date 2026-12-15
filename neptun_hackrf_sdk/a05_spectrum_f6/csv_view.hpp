@@ -26,7 +26,7 @@ struct SavedTrace {
         return valid&&rate==fs&&a.start_khz==c.start_khz&&a.stop_khz==c.stop_khz&&a.lna==c.lna&&a.vga==c.vga&&
             a.amp==c.amp&&a.hann==c.hann&&a.fft_shift==c.fft_shift&&a.average==c.average;
     }
-    void add_key(unsigned x,uint32_t k,uint8_t v){
+    __attribute__((noinline,noclone)) void add_key(unsigned x,uint32_t k,uint8_t v){
         if(x<plot_width&&(level[x]==255||v>level[x])){level[x]=v;key[x]=k;}
     }
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
