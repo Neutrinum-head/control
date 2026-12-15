@@ -673,6 +673,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_2.json --report evidence/F17_2_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_3.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_3.json --report evidence/F17_3_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_4.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_4.json --report evidence/F17_4_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -992,8 +994,10 @@ jobs:
               order=["decode_meta(incoming,packet)","decode_page(incoming,packet,page)","csv_rpc(packet,Abort)","if(owned_&&!live_quiet_)","incoming.valid=true","incoming.view_matches(projecting?target_view_:channel_)","saved_trace_=incoming","csv_loaded_no_=csv_open_no_","plot.reference_trace(&saved_trace_,csv_loaded_no_)"]
               return (all(f.count(x)==1 for x in order) and [f.index(x) for x in order]==sorted(f.index(x) for x in order)
                   and "csv_file_no_=" not in o and "csv_file_no_=" not in f
-                  and "csv_open_no_=uint16_t(n);" in o and "if(live_running_)stop_live(false);" in o
-                  and "if(!storage_idle())" in o and "begin_archive_job(StorageJob::ReadCompare,channel_,packet)" in o
+                  and "csv_open_no_=uint16_t(n);" in o and "if(!retire_for_archive(false))return;" in o
+                  and "if(!retire_for_archive(resume))return;" in o
+                  and "if(live_running_)stop_live(false);\n    if(storage_idle())return true;\n    resume_after_storage_=false;return false;" in source
+                  and "begin_archive_job(StorageJob::ReadCompare,channel_,packet)" in o
                   and "job==StorageJob::ReadCompare?neptun_csv_wire::Begin:neptun_csv_wire::View,packet.data,8" in source
                   and f.count("if(!reading&&!projecting){plot.clear_quick();csv_direction_=0;}sync_run_button();")==1
                   and f.count("if(resume&&ok)measure_live(!reading&&!projecting,reading);")==1
@@ -1005,7 +1009,8 @@ jobs:
           assert not f16_transaction(m.replace("incoming.view_matches(projecting?target_view_:channel_)","true"))
           assert not f16_transaction(m.replace("csv_open_no_=uint16_t(n);","csv_file_no_=n;csv_open_no_=uint16_t(n);"))
           assert not f16_transaction(m.replace("if(resume&&ok)measure_live(!reading&&!projecting,reading);","measure_live();"))
-          assert not f16_transaction(m.replace("if(live_running_)stop_live(false);\n    if(!storage_idle())","if(!storage_idle())"))
+          assert not f16_transaction(m.replace("if(live_running_)stop_live(false);\n    if(storage_idle())","if(storage_idle())"))
+          assert not f16_transaction(m.replace("if(!retire_for_archive(resume))return;",""))
           assert "void live_changed(){spectrum_dirty_=true;peak_state_=0;set_dirty();}" in m
           assert "if(full||spectrum_dirty_){neptun_a05::raster_columns(" in m
           assert "neptun_config::rounded_peak_hz(channel_,peak.sample.frequency)" in m
@@ -1044,7 +1049,8 @@ jobs:
                   and "if(redraw_graph&&ref_trace_)neptun_a05::saved_runs(" in source
                   and "peak_col,peak_top,redraw_graph};" in source
                   and "unsigned(h),redraw_graph||last_horizontal2_!=horizontal2" in source
-                  and "if(live_running_)stop_live(false);" in o
+                  and "if(!retire_for_archive(false))return;" in o and "if(!retire_for_archive(resume))return;" in o
+                  and "if(live_running_)stop_live(false);\n    if(storage_idle())return true;" in source
                   and "if(setup_){setup_=false;visibility();}else sync_run_button();" in b
                   and "if(storage_job_!=StorageJob::ReadCompare&&storage_job_!=StorageJob::ProjectHold&&storage_job_!=StorageJob::ProjectRef)start_button.focus();" in b
                   and "if(resume&&ok)measure_live(!reading&&!projecting,reading);" in f
@@ -1086,6 +1092,17 @@ jobs:
           assert "packet.n==5&&neptun_spectrum::get32(packet.data+1)==archive_rows_" in m
           assert "neptun_export::encode<FileSink,false>" in m and "edit_setup_value<false>" in m
           assert "if(rx_enabled_||live_running_||pending_||!live_quiet_||record_open_||storage_job_!=StorageJob::Idle||!open_hold_raw())" in m
+          def f174_writer(source):
+              b=source.split("bool M4LabView::cache_rows(",1)[1].split("bool M4LabView::csv_rpc(",1)[0]
+              return ("while(n||(last&&offset))" in b and "if(!last)break;" in b
+                  and "archive_rows_+=take" in b and "std::memset(block.bins+offset,0,size-offset)" in b
+                  and "block.digest=block.hash((archive_rows_-1u)/size)" in b
+                  and b.count("write_exact(&buffers_.record_file,&block,sizeof(block))")==1
+                  and "if(!write_exact(&buffers_.record_file,&block,sizeof(block)))return false;" in b)
+          assert f174_writer(m)
+          assert not f174_writer(m.replace("block.hash((archive_rows_-1u)/size)","block.hash(0)"))
+          assert not f174_writer(m.replace("if(!last)break;",""))
+          print("F17.4 SINGLE CACHE WRITER / SHARED RX RETIREMENT PASS")
           print("F17 SESSION CACHE / DIRECT SEEK / ATOMIC HOLD / RF RELEASE SOURCE PASS")
           assert 'neptun_rx::capture_pending()' in p and 'neptun_rx::capture_end()' in p and 'neptun_rx::capture_begin()' in p
           assert 'neptun_rx::ring::' not in p and 'neptun_rx4ring' not in symbols

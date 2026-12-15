@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "F17.4 shared archive block writer and bounded geometry recovery",
+  "baseline": "244b0f12aa822a9f90bd8e19d388f068b7d46149",
+  "sdk_toolchain": "CI83 n_261211 PRALINE GCC9.2.1 unchanged",
+  "api_evidence": "CI83 actual ELF/MAP M0=42956 M4=20676 combined=63636 reserve1900 deficit148; both exact quantizer HOST/UBSan logs 225821913 inputs PASS. CI83 M0 cache_rows228 B, project_reference392 B, M4 ArchiveRows setup388 B/project306 B. Full artifact16852875244 verified SHA256 e393f4055e9ac06a3d93545d0e01081a4404eca8152f7cb15fca878a2a547e79.",
+  "memory_lifecycle": "Single block write path retains exact row count, partial padding, checksum index and failure behavior. Shared retirement preserves physical ownership and focus guards; unified filename extension uses same CSV/RAW/TMP bytes. ArchiveRows validates count<=710 and same FFT/rate/endpoint checks; exact precomputed viewport coordinates reused for column insertion, lower outlined. No DSP arithmetic or format change. Four additional measured M0 compiler variants, original selection gates intact.",
+  "placement_review": "Physical65536 reserve>=2048 virtual M0 cap43008 unchanged. Actual linked result required; candidate size not assumed.",
+  "test_plan": "All historical gates retained, shared retirement call sites and negative controls updated; single writer source guard and negative fixtures. Existing exact CSV geometry/key/raster and full quantizer HOST/UBSan retained. Independent block writer equivalence before branch update.",
+  "rollback": "CI79 usable PPMA; CI83 source baseline",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp"
+    }
+  ],
+  "reviews": {}
+}

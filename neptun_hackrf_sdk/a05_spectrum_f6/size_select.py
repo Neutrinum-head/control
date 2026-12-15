@@ -33,6 +33,10 @@ VARIANTS=(
  ("f17_detail_no_dom",("-DNEPTUN_F17_DETAIL_OUTLINE","-fno-tree-dominator-opts")),
  ("f17_detail_dirty",("-DNEPTUN_F17_DETAIL_OUTLINE","-fno-tree-dominator-opts","-DNEPTUN_F10E_COPY_CODEC","-DNEPTUN_F10E_IPA_UI","-DNEPTUN_F10E_IPA_STORAGE","-DNEPTUN_F10E_IPA_MATH","-DNEPTUN_F10F_DIRTY_OUTLINE")),
  ("f17_detail_graph",("-DNEPTUN_F17_DETAIL_OUTLINE","-DNEPTUN_F10F_GRAPH_CONTEXT")),
+ ("f17_detail_packed",("-DNEPTUN_F17_DETAIL_OUTLINE","-DNEPTUN_F10E_PACKED_METADATA")),
+ ("f17_detail_sra",("-DNEPTUN_F17_DETAIL_OUTLINE","-fno-tree-sra")),
+ ("f17_detail_pre",("-DNEPTUN_F17_DETAIL_OUTLINE","-fno-tree-pre")),
+ ("f17_detail_once",("-DNEPTUN_F17_DETAIL_OUTLINE","-fno-inline-functions-called-once")),
  # Source-group competitors, using identical object inspection and gates.
  # Each define selects only a reviewed exact local implementation.
  *tuple((name,("-fno-tree-dominator-opts",)+tuple("-DNEPTUN_F10E_"+x for x in groups))

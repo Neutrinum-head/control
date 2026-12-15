@@ -26,10 +26,11 @@ struct SavedTrace {
         return valid&&rate==fs&&a.start_khz==c.start_khz&&a.stop_khz==c.stop_khz&&a.lna==c.lna&&a.vga==c.vga&&
             a.amp==c.amp&&a.hann==c.hann&&a.fft_shift==c.fft_shift&&a.average==c.average;
     }
+    void add_key(unsigned x,uint32_t k,uint8_t v){
+        if(x<plot_width&&(level[x]==255||v>level[x])){level[x]=v;key[x]=k;}
+    }
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
-        const unsigned x=marker_column(low(),high(),f);
-        if(x>=plot_width)return;
-        if(level[x]==255||v>level[x]){level[x]=v;key[x]=tile*2048u+bin;}
+        add_key(marker_column(low(),high(),f),tile*2048u+bin,v);
     }
     // Shared projection of genuine stored bins. Validate before publishing any tile.
     bool project_tile(unsigned index,const uint8_t* bins,unsigned n){
@@ -37,7 +38,7 @@ struct SavedTrace {
         if(!bins||n!=grid.fft()||!grid.tile(index,t))return false;
         for(unsigned k=0;k<n;++k)if(bins[k]>80)return false;
         auto f=grid.bin(t,t.first);const auto step=grid.step(),lo=low(),hi=high();
-        for(unsigned k=t.first;k<t.end&&f<hi;++k,f+=step)if(f>=lo)add(index,k,f,bins[k]);
+        for(unsigned k=t.first;k<t.end&&f<hi;++k,f+=step)if(f>=lo)add_key(marker_column(lo,hi,f),index*2048u+k,bins[k]);
         return true;
     }
 };
@@ -49,23 +50,26 @@ struct ArchiveRows {
     neptun_module::Frequency first_frequency{};
     bool setup(const neptun_module::Grid& g){
         neptun_module::Tile a{},z{};
-        if(!g.count()||!g.tile(0,a)||!g.tile(g.count()-1,z))return false;
+        const auto count=g.count();
+        if(!count||count>710u||!g.tile(0,a)||!g.tile(count-1u,z))return false;
         first_bin=a.first;first_count=a.end-a.first;total=first_count;stride=0;
         first_frequency=g.bin(a,first_bin);
-        if(g.count()>1){
-            // Decoder permits only a 10 MHz usable width on wide CSV,
-            // and valid rates force either 10 or 20 MHz.
-            const auto fs=g.step()*g.fft();
-            if(fs!=10000000LL*neptun_module::units&&fs!=20000000LL*neptun_module::units)return false;
-            stride=g.fft()>>(fs==20000000LL*neptun_module::units);
-            const unsigned inner=(g.fft()-stride)/2;
+        if(count>1){
+            // Same exact rate checks in grid units. FFT is a power of two.
+            const unsigned fft=g.fft();
+            if(fft<256u||fft>2048u||(fft&(fft-1u)))return false;
+            const uint32_t step20=160000000u/(fft>>8u);
+            const auto step=g.step();
+            if(step!=step20&&step!=step20/2u)return false;
+            stride=fft>>(step==step20);
+            const unsigned inner=(fft-stride)/2;
             if(!first_count||a.end!=inner+stride||z.first!=inner||z.end<=z.first)return false;
-            total+=uint32_t(g.count()-2)*stride+z.end-z.first;
+            total+=(uint32_t(count)-2u)*stride+z.end-z.first;
             if(g.bin(z,z.end-1)!=first_frequency+(total-1u)*g.step())return false;
         }
         return true;
     }
-    uint32_t lower(const neptun_module::Grid& g,neptun_module::Frequency f)const{
+    __attribute__((noinline,noclone)) uint32_t lower(const neptun_module::Grid& g,neptun_module::Frequency f)const{
         uint32_t a=0,b=total;
         while(a<b){const auto m=a+(b-a)/2;if(first_frequency+m*g.step()<f)a=m+1;else b=m;}
         return a;
@@ -84,7 +88,7 @@ struct ArchiveRows {
                 bin=(t.grid.fft()-stride)/2+within;available=stride-within;
             }
             const unsigned run=n<available?n:available;
-            for(unsigned j=0;j<run;++j,f+=step)if(f>=lo&&f<hi)t.add(index,bin+j,f,data[j]);
+            for(unsigned j=0;j<run;++j,f+=step)if(f>=lo&&f<hi)t.add_key(marker_column(lo,hi,f),index*2048u+bin+j,data[j]);
             offset+=run;data+=run;n-=run;
         }
         return true;
