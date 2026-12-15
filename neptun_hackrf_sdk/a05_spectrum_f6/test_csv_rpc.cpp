@@ -152,6 +152,9 @@ int main(){
   neptun_export::CacheHeader header;header.set(c,unsigned(g.count()));
   neptun_config::Channel dc;neptun_module::Grid dg;
   assert(header.decode(dc,dg));assert(dg.count()==g.count()&&dc.fft_shift==c.fft_shift);
+  // The direct projector owns its geometry; RPC Meta no longer populates it.
+  got.config=dc;got.grid=dg;got.rate=neptun_config::sample_rate(dc);
+  assert(got.grid.fft()==g.fft()&&got.grid.step()==g.step()&&got.grid.low()==g.low()&&got.grid.high()==g.high());
   for(unsigned word=0;word<12;++word)for(unsigned bit=0;bit<32;++bit){
     auto bad_header=header;bad_header.words[word]^=uint32_t(1u)<<bit;
     neptun_config::Channel invalid;neptun_module::Grid invalid_grid;assert(!bad_header.decode(invalid,invalid_grid));
