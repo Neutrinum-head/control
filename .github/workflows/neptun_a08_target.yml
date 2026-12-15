@@ -842,7 +842,8 @@ jobs:
           target.update(usb_link_audit_status="CONDITIONAL",
                         usb_bench_audit_status="CONDITIONAL",
                         external_att_db=[0,3,6,10,20,30,40],
-                        hw_tested_att_db=[20],
+                        hw_tested_att_db=[0,20],
+                        default_att_db=0,
                         full_rf_hardware_audit_allowed=False,
                         permitted_scope="LOCAL USB BENCH: conducted 100 MHz, fixed RX, raw DB10 only; USB LINK also available; no calibration writes",
                         prerequisites=["Owner authorizes this limited audit","Actual device is PRALINE running exact n_261211 target","ZS407 exact d17726a firmware, SELF TEST pass","50 ohm shielded cable and operator-confirmed nominal external ATT in 0/3/6/10/20/30/40 dB (0=DIRECT), no antenna, RF source OFF during connection, bias and RF AMP OFF","USB BENCH only for RX; never START CAL under this audit"])
@@ -856,8 +857,8 @@ jobs:
               "Verify SHA256SUMS.txt. Preserve #708, do not overwrite a working app; only one RF-CAL copy active in menu.\n"
               "PowerShell 5.1: .\\rfcal_bench.ps1 -SelfTest ; .\\rfcal_bench.ps1\n"
               "Launch independently. Select USB BENCH only after confirming conditions. Never START CAL.\n"
-              "After USB BENCH READY: .\\rfcal_bench.ps1 -Apply -ConfirmBench -GeneratorPort COM9 -ReceiverPort COM5 -AttDb 20\n"
-              "100 MHz; ATT20 retains tested OFF/-50/-30 dBm source sequence. Other ATT values use bounded nominal 10 dB step, new hardware coverage NOT TESTED. Results raw dBFS, not dBm or NF.\n"
+              "After USB BENCH READY: .\\rfcal_bench.ps1 -Apply -ConfirmBench -GeneratorPort COM9 -ReceiverPort COM5 -AttDb 0\n"
+              "100 MHz; DIRECT default OFF/-60/-50, ATT20 retains OFF/-50/-30 source sequence. Prior candidates observed ATT0/20; this new display candidate HARDWARE NOT TESTED. Results raw dBFS, not dBm or NF.\n"
               "On any error verify generator OFF manually; do not continue to stronger signal. Verify USB BENCH OFF and EXIT.\n")
           (out/"SHA256SUMS.txt").write_text("".join(hashlib.sha256(f.read_bytes()).hexdigest()+"  "+f.name+"\n" for f in sorted(out.iterdir())))
           print("RF_CAL_USB_BENCH_CONDITIONAL_PACKAGE",target["candidate_sha256"])

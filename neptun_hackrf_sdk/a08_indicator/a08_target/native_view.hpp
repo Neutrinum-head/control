@@ -26,6 +26,9 @@ public:
     Meter():Widget(Rect{0,0,0,0}){}
     void present(const cr::Record& v,uint16_t rails=0,uint16_t peaks=0);
     void paint(Painter& p) override;
+#if defined(NEPTUN_RF_CAL_ROLE)
+    void present_raw(int16_t db10);
+#endif
 private:
     neptun_indicator::meter_render::Frame desired_{},painted_{};
     bool paint_valid_{};
@@ -44,6 +47,8 @@ public:
     LocalButton& cal_link_control(){return footer_[2];}
     LocalButton& cal_status(){return profile_;}
     void cal_context(std::string_view text){rows_[0].name.set_text(text);}
+    void cal_info(std::string_view text){rows_[0].frequency.set_text(text);}
+    void cal_hint(std::string_view text){rows_[1].frequency.set_text(text);}
 #endif
     void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false);
     void clear(unsigned slot);

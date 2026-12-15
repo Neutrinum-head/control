@@ -33,6 +33,14 @@ void Meter::present(const cr::Record& v,uint16_t rails,uint16_t peaks){
     if(met::equal(next,desired_))return;
     desired_=next;set_dirty();
 }
+#if defined(NEPTUN_RF_CAL_ROLE)
+void Meter::present_raw(int16_t db10){
+    met::Frame next;
+    met::raw_frame(next,db10);
+    if(met::equal(next,desired_))return;
+    desired_=next;set_dirty();
+}
+#endif
 void Meter::paint(Painter& p){
     const auto r=screen_rect();
     if(r.width()!=240||r.height()!=30){paint_valid_=false;return;}

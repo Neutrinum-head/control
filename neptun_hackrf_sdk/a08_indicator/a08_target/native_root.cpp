@@ -186,7 +186,7 @@ private:
     rb::Request bench_request_{};
     pe::Entry bench_entry_{};
     systime_t bench_tick_{};
-    bool bench_pending_{},bench_running_{},bench_connected_{};
+    bool bench_pending_{},bench_running_{},bench_connected_{},bench_hold_{};
     size_t rx_count()const{return preview_?1:0;}
     bool source_ready()const{return preview_&&(calibration_||bench_running_)&&rx_entries_;}
 #else
@@ -625,6 +625,8 @@ private:
     void sample(){
 #if defined(NEPTUN_RF_CAL_ROLE)
         service_bench();
+        // Finite bench display is published only by the accepted completion.
+        if(bench_running_)return;
 #endif
         if(!session_.running)return;
         uint64_t now=0;
@@ -723,7 +725,10 @@ private:
         // An incomplete or dropped reply fails host CRC/timeout.
         bench_usb_->write(response,sizeof response);
     }
-    void disarm_bench(){
+    void clear_bench_display(){
+        bench_hold_=false;cal_meter().present(empty_record());
+    }
+    void disarm_bench(bool completed=false){
         if(!bench_usb_)return;
         if(bench_running_&&session_.owned)stop_live();
         bench_running_=bench_pending_=bench_connected_=false;
@@ -733,10 +738,21 @@ private:
         cal_link_control().set_text("USB LINK");
         cal_control().set_text("START CAL");
         cal_status().set_text("USB BENCH OFF");
-        cal_context("GLOBAL RECEIVER NOISE");
+        if(completed&&bench_hold_){
+            cal_hint("HOLD / LAST SAMPLE / RX OFF");
+        }else{
+            clear_bench_display();
+            cal_context("GLOBAL RECEIVER NOISE");
+            cal_info("CONNECT 50 OHM / NO RF INPUT");
+            cal_hint("MEASURED PLAN REQUIRED");
+        }
     }
     void arm_bench(bool link_only){
         if(bench_usb_){disarm_bench();return;}
+        clear_bench_display();
+        cal_context("GLOBAL RECEIVER NOISE");
+        cal_info("CONNECT 50 OHM / NO RF INPUT");
+        cal_hint("MEASURED PLAN REQUIRED");
         if(session_.owned||preview_||calibration_||usb_serial_active_input_handler||
            portapack::get_antenna_bias()){
             cal_status().set_text("USB BENCH BLOCKED");return;
@@ -749,10 +765,14 @@ private:
         if(link_only){
             cal_link_control().set_text("LINK STOP");
             cal_context("USB ONLY / NO RX");
+            cal_info("NO RF SOURCE");
+            cal_hint("HELLO / END ONLY");
             cal_status().set_text("USB LINK READY");
         }else{
             cal_usb_control().set_text("USB STOP");
             cal_context("100 MHz / RAW DBFS");
+            cal_info("LNA 16 / VGA 16 / AMP OFF");
+            cal_hint("WAITING FOR MEASURE");
             cal_status().set_text("USB BENCH READY");
         }
     }
@@ -770,17 +790,20 @@ private:
         bench_connected_=connected;
         if(bench_running_&&!session_.owned){
             bench_running_=false;bench_reply(rb::Invalid);
+            clear_bench_display();cal_hint("NO VALID SAMPLE");
             cal_status().set_text("USB RX FAILED");
         }
         if(!bench_pending_||bench_running_)return;
         bench_pending_=false;bench_tick_=chTimeNow();
         if(bench_request_.op==rb::Hello||bench_request_.op==rb::LinkHello){bench_reply(rb::Ready);return;}
         if(bench_request_.op==rb::End){
-            bench_reply(rb::Ended);disarm_bench();return;
+            bench_reply(rb::Ended);disarm_bench(true);return;
         }
+        clear_bench_display();cal_hint("MEASURE / NO SAMPLE YET");
         if(session_.owned||preview_||calibration_||portapack::get_antenna_bias()||
            portapack::receiver_model.rf_amp()){
-            bench_reply(rb::Invalid);return;
+            bench_reply(rb::Invalid);cal_status().set_text("USB RAW INVALID");
+            cal_hint("NO VALID SAMPLE");return;
         }
         // One fixed, documented reference geometry, no NRP1 response claim.
         auto& e=bench_entry_;e=pe::Entry{};
@@ -791,12 +814,15 @@ private:
         e.settings.audio=false;e.enabled=true;
         e.lna=16;e.vga=16;e.amp=false;e.rf={0,2,3};e.settle_ms=200;
         if(!pe::valid_gain(e)||!neptun_indicator::settings_validation::valid(e.settings,lo,hi)){
-            bench_reply(rb::Invalid);return;
+            bench_reply(rb::Invalid);cal_status().set_text("USB RAW INVALID");
+            cal_hint("NO VALID SAMPLE");return;
         }
         bench_running_=true;cal_status().set_text("USB RX MEASURE");
         if(!start_preview(e,&cal_port_)){
             bench_running_=false;bench_reply(rb::Invalid);
             if(session_.owned)stop_live();
+            clear_bench_display();cal_status().set_text("USB RAW INVALID");
+            cal_hint("NO VALID SAMPLE");
         }
     }
     void bench_complete(neptun_ipc::Identity id){
@@ -810,9 +836,16 @@ private:
             session_.capture.slice.start==rb::reference_hz-rb::width_hz/2&&
             session_.capture.slice.stop==rb::reference_hz+rb::width_hz/2&&rb::valid(v);
         stop_live();bench_running_=false;
-        bench_reply(good&&!session_.owned?rb::Raw:rb::Invalid,v);
-        cal_status().set_text(good&&!session_.owned?"USB RAW READY":"USB RAW INVALID");
+        const bool accepted=good&&!session_.owned;
+        bench_reply(accepted?rb::Raw:rb::Invalid,v);
+        bench_hold_=accepted&&neptun_indicator::presentation::finite(v.db10);
+        // stop_live cleared the old display. Publish only the scalar already
+        // copied into the reply, after RX/IPC ownership has been retired.
+        if(bench_hold_)cal_meter().present_raw(v.db10);
+        else clear_bench_display();
+        cal_status().set_text(accepted?"USB RAW READY":"USB RAW INVALID");
         cal_context("100 MHz / RAW DBFS");
+        cal_hint(bench_hold_?"HOLD / LAST SAMPLE / RX OFF":"NO VALID SAMPLE");
     }
     bool start_cal_context(PreviewPort* port){
         if(!calibration_||!calibration_->run.active()||session_.owned||preview_)return false;
@@ -1020,6 +1053,10 @@ private:
         if(bench_usb_){disarm_bench();return;}
         if(session_.owned){cal_confirmed_=false;stop_live();return;}
         if(!cal_confirmed_){
+            clear_bench_display();
+            cal_context("GLOBAL RECEIVER NOISE");
+            cal_info("CONNECT 50 OHM / NO RF INPUT");
+            cal_hint("MEASURED PLAN REQUIRED");
             cal_confirmed_=true;cal_status().set_text("CONNECT 50 OHM");
             cal_control().set_text("CONFIRM 50 OHM");return;
         }

@@ -4,7 +4,7 @@
 param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
       [switch]$LinkOnly,[switch]$ConfirmLink,
-      [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='20')
+      [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 function Get-BenchPlan([int]$Att) {

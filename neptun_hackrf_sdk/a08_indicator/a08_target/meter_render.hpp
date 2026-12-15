@@ -8,6 +8,18 @@ struct Frame {
     uint8_t count[2];
     bool available;
 };
+// Fixed raw dBFS display only. No new signal estimate: the number is
+// exactly the already accepted DB10 code. Upper bar spans -120..0 dBFS.
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline void raw_frame(Frame& f,int16_t db10){
+    f.available=presentation::finite(db10);
+    f.db[0]=f.available?db10:presentation::unavailable;
+    f.db[1]=presentation::unavailable;
+    f.count[0]=!f.available||db10<=-1200?0:db10>=0?60:uint8_t((int(db10)+1200)/20);
+    f.count[1]=0;f.rails=0;f.peaks=0;
+}
 inline bool equal(const Frame& a,const Frame& b){
     return a.db[0]==b.db[0]&&a.db[1]==b.db[1]&&a.rails==b.rails&&a.peaks==b.peaks&&
         a.count[0]==b.count[0]&&a.count[1]==b.count[1]&&a.available==b.available;

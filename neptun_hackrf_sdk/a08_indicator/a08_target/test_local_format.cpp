@@ -43,6 +43,19 @@ struct RfMock {
     void disable(){note('D');enabled=false;}
 };
 int main(){
+    // Raw display projection uses the exact DB10 reply code; every
+    // int16 code is exercised, with no measurement synthesis.
+    namespace mraw=neptun_indicator::meter_render;
+    for(int i=INT16_MIN;i<=INT16_MAX;++i){
+        mraw::Frame f;
+        mraw::raw_frame(f,int16_t(i));
+        const bool valid=neptun_indicator::presentation::finite(int16_t(i));
+        const unsigned count=!valid?0u:unsigned(std::max(0,std::min(60,(i+1200)/20)));
+        if(f.available!=valid||f.count[0]!=count||f.count[1]||f.rails||f.peaks||
+           f.db[0]!=(valid?int16_t(i):neptun_indicator::presentation::unavailable)||
+           f.db[1]!=neptun_indicator::presentation::unavailable)return EXIT_FAILURE;
+    }
+    std::puts("RFCAL_RAW_METER_HOST_PASS cases=65536");
     namespace rfctl=neptun_indicator::rf_lifecycle;
     RfMock rx;rfctl::Snapshot<RfMock::Mode> saved{};
     rfctl::save(rx,saved);
