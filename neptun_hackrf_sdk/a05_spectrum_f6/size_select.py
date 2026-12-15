@@ -84,7 +84,9 @@ def probes():
     if "-Os" not in args: raise RuntimeError("expected pinned -Os")
     out=pathlib.Path("/evidence");out.mkdir(exist_ok=True)
     rec=[]
+    # Resource recovery: two measured winners, not the exhausted flag sweep.
     for name,flags in VARIANTS:
+        if name not in ('f10f_dirty','f182_both_inline'):continue
         a=list(args);dest=out/(name+".o");a[a.index("-o")+1]=str(dest)
         a.extend(flags)
         with (out/(name+".log")).open("w") as log:

@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "F18.6 measured structural recovery and early admission",
+  "baseline": "283b8706181d8831e042e6dfeb5704d428d0161e",
+  "sdk_toolchain": "Existing CI86/93 PRALINE n_261211, GCC9.2.1 cached infra01",
+  "api_evidence": "CI93 M0 45432 M4 20700, deficit2648. CI86 raw41358 and linked42812; CI93 raw43962 linked45432. Actual ARM disassembly has 73 memcpy,59 memset relocations; not all redundant. Existing open_measurement call pattern uses csv_filename then f_open, 8 call sites. Same placement construction twice, legacy packet initialization twice, separate detail-line formatting. Two previous measured winning flag sets f10f_dirty and f182_both_inline retained; no new compiler or library.",
+  "memory_lifecycle": "One existing path formatter/open call, same exact mode and file collision semantics; native corruption never silently falls back. Shared scratch lifetime construction, same initialization and source geometry/validation. Legacy text/row packets share the same lifetime, retain exact byte checks, completion, ownership, and offset ordering. Shared detail row loop retains M1/M2 validity, H1/H2 delta, marker cache slots, row placement/colors, flags and strings; setup literals directly use existing local_view. No new permanent buffers, RF/DSP/SDK/ABI changes. Exact savings not yet demonstrated; candidate admitted to full qualification only after existing prelink and actual M4 extent indicate budget. No claim full recovery.",
+  "placement_review": "No linker or reserve changes. Existing size_select.py probes only two previously selected winners with unchanged eligibility and SHA gates. F7 diagnostic existing report includes recovery_admission based on actual M4 dynamic budget and estimated linked M0 raw+1470, actual isolated M4 _textend. Historical linked-minus-raw1454/1470; admission regression fixtures CI86 passes, CI92/93 rejected; 41300 remains a reference target, not a rigid gate; heuristic not a guarantee. Existing actual link/placement/ABI/import/physical65536/virtual43008/reserve2048 checks unchanged. No new tools.",
+  "test_plan": "All prior HOST/UBSan and source tests retained. Add positive+three negative source checks for exclusive create, fallback, detail selection; check exact render rows and path lifecycle before publishing. Actual pinned ARM object measurement and M4 extent; full build only if admission, hardware not tested.",
+  "rollback": "CI86 PPMA and CI93 source intact; no branch reset",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py"
+    }
+  ],
+  "reviews": {}
+}

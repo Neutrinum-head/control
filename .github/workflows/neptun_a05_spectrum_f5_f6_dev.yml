@@ -691,6 +691,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F18_4.json --report evidence/F18_4_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F18_5.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F18_5.json --report evidence/F18_5_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F18_6.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F18_6.json --report evidence/F18_6_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -1235,6 +1237,25 @@ jobs:
           assert "read_raw_header(got)&&got.matches(want)" in m
           assert "read_native_tile(" not in m
           print("F18.5 REUSE RAW READER / PROTECTED CAPTURE / SHARED PROJECTOR SOURCE PASS")
+          def f186_reuse(source):
+              return (source.count("::new(static_cast<void*>(&buffers_.scratch.incoming)) neptun_a05::SavedTrace{}")==1
+                  and source.count("auto& incoming=begin_incoming(c);")==2
+                  and "return f_open(&file,reinterpret_cast<const TCHAR*>(path),mode);" in source
+                  and "open_measurement(buffers_.record_file,candidate,2,FA_WRITE|FA_CREATE_NEW)" in source
+                  and "open_measurement(buffers_.record_file,file_no_,wide?1u:0u,FA_WRITE|FA_CREATE_NEW)" in source
+                  and "open_measurement(file,hold_raw_no_,1,FA_READ)" in source
+                  and "open_measurement(file,archive_no_,2,FA_READ)" in source
+                  and "if(rc!=FR_NO_FILE&&rc!=FR_NO_PATH)return rc;" in source
+                  and "const unsigned mask=row?24u:6u;" in source
+                  and "cached_line(hp,6+row,detail_y,std::string_view{l.data,l.len});" in source
+                  and "literal?local_view(literal):std::string_view{l.data,l.len}" in source
+                  and "if(!csv_rpc(packet,neptun_csv_wire::Feed,packet.data,n)||!cache_rows(packet.data+1,packet.n-1u)){finish_storage(false);return;}" in source
+                  and "if(!csv_rpc(packet,neptun_csv_wire::Load,packet.data,n+4)){finish_storage(false);return;}" in source)
+          assert f186_reuse(m)
+          assert not f186_reuse(m.replace("open_measurement(buffers_.record_file,candidate,2,FA_WRITE|FA_CREATE_NEW)","open_measurement(buffers_.record_file,candidate,2,FA_WRITE|FA_CREATE_ALWAYS)"))
+          assert not f186_reuse(m.replace("if(rc!=FR_NO_FILE&&rc!=FR_NO_PATH)return rc;",""))
+          assert not f186_reuse(m.replace("const unsigned mask=row?24u:6u;","const unsigned mask=6u;"))
+          print("F18.6 SHARED PATH / SCRATCH / PACKET / DISPLAY SOURCE PASS")
           print("F18.4 NATIVE SNAPSHOT / SHARED HOLD / EXACT PROJECTION SOURCE PASS")
 
 
@@ -1261,6 +1282,37 @@ jobs:
           assert all(not physical_event_only(b,symbols) for b in bad)
           assert not physical_event_only(p,symbols+"\nsynthetic_spectrum")
           print("F6 PHYSICAL RX AND CSV ONLY / LAB PRODUCER ABSENT; FINITE RECOVERY / NO ACTIVE RING GATE PASS (10 negative fixtures)")
+          PY
+      - name: F18 resource recovery admission (existing prelink + actual M4)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,sys,re
+          sys.path.insert(0,"neptun_hackrf_sdk/a05_spectrum_f6")
+          from adaptive_budget import VIRTUAL,PHYSICAL,RESERVE,CHECKSUM
+          p=pathlib.Path("evidence/F7_prelink_budget.json")
+          r=json.loads(p.read_text())
+          raw=r["raw_target_section_bytes"]
+          symbols=pathlib.Path("evidence/F6_M4_symbols.txt").read_text()
+          found=re.findall(r"^\s*\d+:\s+([0-9a-fA-F]+)\s+\d+\s+\S+\s+\S+\s+\S+\s+\S+\s+_textend\s*$",symbols,re.M)
+          assert len(found)==1,"missing/ambiguous actual M4 extent"
+          m4=int(found[0],16)
+          assert m4>=8 and m4%4==0,"M4 extent invalid"
+          # CI86/92/93 linked-minus-raw was 1454/1470/1470 B.
+          # A measured admission estimate, not a substitute for exact linking.
+          overhead=1470
+          def estimate(raw,m4):
+              allowed=min(VIRTUAL,PHYSICAL-RESERVE-CHECKSUM-m4)
+              predicted=(raw+overhead+3)//4*4
+              return allowed,predicted,predicted<=allowed
+          assert estimate(41358,20652)[2]  # known qualified CI86
+          assert not estimate(44118,20692)[2]  # CI92
+          assert not estimate(43962,20700)[2]  # CI93
+          allowed,predicted,admission=estimate(raw,m4)
+          r["recovery_admission"]={"raw":raw,"actual_m4_extent":m4,"allowed_linked_m0":allowed,"heuristic_linked_m0":predicted,"raw_reference_target":41300,"raw_admission_target":allowed-overhead,"overhead":overhead,"status":"ADMITTED" if admission else "RESOURCE_RECOVERY_REQUIRED"}
+          p.write_text(json.dumps(r,indent=2)+"\n")
+          print(json.dumps(r["recovery_admission"],indent=2))
+          assert admission,"RESOURCE_RECOVERY_REQUIRED: stop before full link; not a linked qualification"
           PY
       - name: Build F7 internal target with qualified image and no container network
         id: arm_build
