@@ -32,28 +32,18 @@ struct SavedTrace {
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
         add_key(marker_column(low(),high(),f),tile*2048u+bin,v);
     }
-    // Shared projection of genuine stored bins. A slice is validated before
-    // changing staging; the owning transaction validates the complete tile.
+    // Shared exact max-bin projection for raw tiles and compact-row archives.
+    // Caller validates the complete extent and level domain before entering.
+    __attribute__((noipa)) void project_run(uint32_t key,neptun_module::Frequency f,const uint8_t* bins,unsigned n){
+        const auto step=grid.step(),lo=low(),hi=high();
+        for(unsigned i=0;i<n&&f<hi;++i,f+=step)
+            if(f>=lo)add_key(marker_column(lo,hi,f),key+i,bins[i]);
+    }
     __attribute__((noipa)) bool project_slice(unsigned index,const neptun_module::Tile& t,unsigned first,const uint8_t* bins,unsigned n){
         if(!bins||first>grid.fft()||n>grid.fft()-first)return false;
         for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
-        unsigned k=first>t.first?first:t.first,end=first+n<t.end?first+n:t.end;
-        if(k>=end)return true;
-        auto f=grid.bin(t,k);const auto step=grid.step(),lo=low(),hi=high();
-        while(k<end&&f<lo){++k;f+=step;}
-        const uint64_t span=uint64_t(hi-lo),increment=uint64_t(step)*plot_width;
-        for(;k<end&&f<hi;){
-            const unsigned col=marker_column(lo,hi,f);
-            const uint64_t boundary=span*(col+1u);
-            uint64_t scaled=uint64_t(f-lo)*plot_width;
-            unsigned best=k;
-            do{
-                ++k;f+=step;scaled+=increment;
-                if(k>=end||scaled>=boundary)break;
-                if(bins[k-first]>bins[best-first])best=k;
-            }while(true);
-            add_key(col,index*2048u+best,bins[best-first]);
-        }
+        const unsigned k=first>t.first?first:t.first,end=first+n<t.end?first+n:t.end;
+        if(k<end)project_run(index*2048u+k,grid.bin(t,k),bins+(k-first),end-k);
         return true;
     }
     bool project_tile(unsigned index,const uint8_t* bins,unsigned n){
@@ -114,7 +104,7 @@ struct ArchiveRows {
     bool project(SavedTrace& t,uint32_t offset,const uint8_t* data,unsigned n)const{
         if(!data||offset>total||n>total-offset)return false;
         for(unsigned i=0;i<n;++i)if(data[i]>80)return false;
-        const auto step=t.grid.step(),lo=t.low(),hi=t.high();
+        const auto step=t.grid.step();
         auto f=first_frequency+offset*step;
         while(n){
             unsigned index=0,bin=first_bin+offset,available=first_count-offset;
@@ -125,7 +115,7 @@ struct ArchiveRows {
                 bin=(t.grid.fft()-stride)/2+within;available=stride-within;
             }
             const unsigned run=n<available?n:available;
-            for(unsigned j=0;j<run;++j,f+=step)if(f>=lo&&f<hi)t.add_key(marker_column(lo,hi,f),index*2048u+bin+j,data[j]);
+            t.project_run(index*2048u+bin,f,data,run);f+=run*step;
             offset+=run;data+=run;n-=run;
         }
         return true;

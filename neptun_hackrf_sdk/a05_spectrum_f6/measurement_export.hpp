@@ -54,19 +54,6 @@ __attribute__((noipa)) bool write_bin_line(Sink& sink,Line& l,uint8_t value){
     l.str(value==0?"FLOOR":value==80?"CEILING":"NONE");l.end();
     return l.ok&&sink(l.data,l.len);
 }
-// Single row serializer. Narrow v5 and wide v6/v7 retain their exact columns.
-template<class Sink>
-__attribute__((noipa)) bool write_spectral_row(Sink& sink,unsigned bin,int64_t hz,uint8_t value,
-        bool included,const int64_t* wide_head=nullptr,const uint32_t* wide_tail=nullptr){
-    Line l;
-    if(wide_head){l.field(wide_head[0]);}
-    l.field32(bin);
-    if(wide_head){l.field(wide_head[1]);}
-    l.field(hz);l.power(value);l.ch(',');
-    if(wide_tail){for(unsigned j=0;j<3;++j)l.field32(wide_tail[j]);}
-    else l.field32(included?1u:0u);
-    return write_bin_line(sink,l,value);
-}
 #if defined(NEPTUN_F10E_PACKED_METADATA)
 // 2-bit kind per word: 0 unsigned, 1 signed, 2 kHz, 3 half-kHz.
 // All metadata snapshots fit these exact domains; retain full int64 output.
@@ -188,7 +175,9 @@ __attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,co
     for(unsigned i=start;i<end;++i){
         const int32_t offset=neptun_config::bin_offset(c,i);
         const int32_t relative=int32_t(span_hz/2u)+offset;
-        if(!write_spectral_row(sink,i,center_hz+offset,bins[i],relative>=0&&uint32_t(relative)<span_hz))return false;
+        Line l;l.field32(i);l.field(center_hz+offset);
+        l.power(bins[i]);l.ch(',');l.field32(relative>=0&&uint32_t(relative)<span_hz?1u:0u);
+        if(!write_bin_line(sink,l,bins[i]))return false;
     }
     return end!=n||kv(sink,"END",n);
 }

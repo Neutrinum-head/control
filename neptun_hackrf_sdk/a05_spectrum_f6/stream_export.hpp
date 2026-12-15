@@ -14,6 +14,11 @@ struct CacheHeader {
         return neptun_mk::fnv_words(words,11);
     }
     bool matches(const CacheHeader& h)const{for(unsigned i=0;i<12;++i)if(words[i]!=h.words[i])return false;return true;}
+    static uint32_t extent(unsigned tiles,unsigned fft){return 48u+tiles*(16u+fft);}
+    bool valid_extent(uint64_t size)const{
+        return words[10]&&words[10]<=710u&&words[4]>=256u&&words[4]<=2048u&&
+            !(words[4]&(words[4]-1u))&&size==extent(words[10],words[4]);
+    }
     __attribute__((noipa)) bool decode(neptun_config::Channel& c,neptun_module::Grid& grid)const{
         if(words[0]!=0x3150534eu||words[11]!=digest())return false;
         c.start_khz=words[1];c.stop_khz=words[2];
@@ -78,12 +83,12 @@ public:
         if(!limit||partial_>t.end-t.first)return fail();
         if(partial_&&(part_first_!=first||part_last_!=last||part_tick_!=tick))return fail();
         part_first_=first;part_last_=last;part_tick_=tick;
-        const int64_t head[]={int64_t(index),t.center_hz};
-        const uint32_t tail[]={first,last,tick};
         for(unsigned k=t.first+partial_;k<t.end&&limit;++k,--limit,++partial_){
             const auto hz=int64_t((uint64_t(grid_->bin(t,k))+1024u)>>11u);
             const uint8_t v=bins[k];
-            if(!write_spectral_row(sink,k,hz,v,true,head,tail))return fail();
+            Line l;l.field(index);l.field32(k);l.field(t.center_hz);
+            l.field(hz);l.power(v);l.ch(',');l.field32(first);l.field32(last);l.field32(tick);
+            if(!write_bin_line(sink,l,v))return fail();
             if(!rows_||v>peak_level_){peak_level_=v;peak_hz_=hz;}
             ++rows_;
         }

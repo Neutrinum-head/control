@@ -153,6 +153,10 @@ int main(){
   neptun_config::Channel dc;neptun_module::Grid dg;
   assert(header.decode(dc,dg));assert(dg.count()==g.count()&&dc.fft_shift==c.fft_shift);
   // The direct projector owns its geometry; RPC Meta no longer populates it.
+  const uint64_t extent=48u+g.count()*(16u+g.fft());
+  assert(header.valid_extent(extent)&&!header.valid_extent(extent-1u)&&!header.valid_extent(extent+1u));
+  for(unsigned bad:{0u,128u,257u,4096u,UINT32_MAX}){auto h=header;h.words[4]=bad;assert(!h.valid_extent(extent));}
+  for(unsigned bad:{0u,711u,UINT32_MAX}){auto h=header;h.words[10]=bad;assert(!h.valid_extent(extent));}
   got.config=dc;got.grid=dg;got.rate=neptun_config::sample_rate(dc);
   assert(got.grid.fft()==g.fft()&&got.grid.step()==g.step()&&got.grid.low()==g.low()&&got.grid.high()==g.high());
   for(unsigned word=0;word<12;++word)for(unsigned bit=0;bit<32;++bit){
