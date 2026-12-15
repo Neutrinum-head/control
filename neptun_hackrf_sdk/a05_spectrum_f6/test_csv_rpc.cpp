@@ -145,5 +145,74 @@ int main(){
  // CSV header remains separate from RF status and config.
  neptun_config_wire::Request config{1,3,8,0};assert(neptun_config_wire::publish(mem,1,config));
  neptun_config_wire::Request recovered{};assert(neptun_config_wire::read(mem,1,recovered)&&recovered.blocks==8&&mem[tag]!=discriminator);
+ {
+  neptun_a05::SavedTrace want,got;want.reset();got.reset();
+  want.config=c;want.rate=neptun_config::sample_rate(c);want.grid=g;
+  assert(want.set_view(200000,600000));assert(got.set_view(200000,600000));
+  neptun_export::CacheHeader header;header.set(c,unsigned(g.count()));
+  neptun_config::Channel dc;neptun_module::Grid dg;
+  assert(header.decode(dc,dg));assert(dg.count()==g.count()&&dc.fft_shift==c.fft_shift);
+  for(unsigned word=0;word<12;++word)for(unsigned bit=0;bit<32;++bit){
+    auto bad_header=header;bad_header.words[word]^=uint32_t(1u)<<bit;
+    neptun_config::Channel invalid;neptun_module::Grid invalid_grid;assert(!bad_header.decode(invalid,invalid_grid));
+  }
+  {auto bad_header=header;bad_header.words[7]=256u+c.lna;bad_header.words[11]=bad_header.digest();
+   neptun_config::Channel invalid;neptun_module::Grid invalid_grid;assert(!bad_header.decode(invalid,invalid_grid));}
+  for(unsigned i=0;i<256;++i)bins[i]=uint8_t((i*31u)%81u);
+  Packet meta{};encode_meta(want,meta);assert(meta.n==28&&rpc(Begin,meta.data,meta.n));assert(!rpc(Finish));assert(!rpc(Meta));
+  assert(rpc(Begin,meta.data,meta.n));unsigned total=0;std::string packed;
+  for(unsigned index=0;index<g.count();++index){
+    neptun_module::Tile t{};assert(g.tile(index,t));
+    const uint32_t h=neptun_export::CacheTile::hash(index,index+1,7,bins,256);
+    auto split=neptun_export::CacheTile::hash_seed(index,index+1,7,256);
+    split=neptun_export::CacheTile::hash_bytes(split,bins,127);
+    split=neptun_export::CacheTile::hash_bytes(split,bins+127,129);assert(h==split);
+    assert(want.project_tile(index,bins,256));
+    for(unsigned k=t.first;k<t.end;){const unsigned n=t.end-k<128u?t.end-k:128u;assert(rpc(Feed,bins+k,n));packed.append(reinterpret_cast<const char*>(bins+k),n);total+=n;k+=n;}
+  }
+  assert(rpc(Finish)&&neptun_spectrum::get32(rx.data+1)==total);
+  assert(rpc(Meta)&&decode_meta(got,rx));
+  for(uint8_t page=0;page_size(page);++page)assert(rpc(Page,&page,1)&&decode_page(got,rx,page));
+  got.valid=want.valid=true;
+  for(unsigned x=0;x<neptun_a05::plot_width;++x){
+    assert(got.level[x]==want.level[x]);if(got.level[x]!=255)assert(got.key[x]==want.key[x]);
+  }
+  neptun_module::Peak ap{},expected{};assert(neptun_a05::saved_peak(got,ap));
+  neptun_module::Column columns[neptun_a05::plot_width]{};
+  for(unsigned x=0;x<neptun_a05::plot_width;++x)neptun_a05::read_saved_column(&got,x,columns[x]);
+  for(unsigned x=0;x<neptun_a05::plot_width;++x){
+    const auto f=got.low()+(got.high()-got.low())*x/neptun_a05::plot_width;
+    neptun_module::Peak a{},b{};const auto step=got.grid.step();
+    bool aa=false;
+    if(columns[x].valid&&columns[x].generation){a.sample=columns[x];a.column=x;aa=true;}
+    else if(neptun_core::nearest_marker(columns,neptun_a05::plot_width,f,a)){
+        const auto d=a.sample.frequency-f;aa=d>=-step/2&&d<=step/2;
+    }
+    const bool bb=neptun_a05::marker_sample_read(&got,neptun_a05::read_saved_column,x,f,step,b);
+    assert(aa==bb);if(aa)assert(a.column==b.column&&a.sample.frequency==b.sample.frequency&&a.sample.level==b.sample.level);
+    if(columns[x].valid&&(!expected.sample.valid||columns[x].level>expected.sample.level)){expected.sample=columns[x];expected.column=x;}
+  }
+  assert(ap.column==expected.column&&ap.sample.level==expected.sample.level&&ap.sample.frequency==expected.sample.frequency);
+  got.clear_levels();assert(!neptun_a05::saved_peak(got,ap));
+  service.release_cache();
+  uint8_t view[8];neptun_spectrum::put32(view,302000);neptun_spectrum::put32(view+4,305000);
+  assert(rpc(View,view,8)&&rx.n==9);
+  unsigned first=neptun_spectrum::get32(rx.data+1),end=neptun_spectrum::get32(rx.data+5);
+  assert(first<end&&end<=packed.size());
+  while(first<end){
+    uint8_t load[132];const unsigned n=end-first<128u?end-first:128u;
+    neptun_spectrum::put32(load,first);
+    for(unsigned j=0;j<n;++j)load[j+4]=uint8_t(packed[first+j]);
+    assert(rpc(Load,load,n+4));first+=n;
+  }
+  got.reset();want.clear_levels();assert(got.set_view(302000,305000)&&want.set_view(302000,305000));
+  assert(rpc(Meta)&&decode_meta(got,rx));
+  for(uint8_t page=0;page_size(page);++page)assert(rpc(Page,&page,1)&&decode_page(got,rx,page));
+  for(unsigned index=0;index<g.count();++index)assert(want.project_tile(index,bins,256));
+  for(unsigned x=0;x<neptun_a05::plot_width;++x){assert(got.level[x]==want.level[x]);if(got.level[x]!=255)assert(got.key[x]==want.key[x]);}
+  assert(rpc(Begin,meta.data,meta.n));uint8_t bad=81;assert(!rpc(Feed,&bad,1)&&!rpc(Meta)&&!rpc(Finish));
+  assert(rpc(Abort));
+ }
+ std::cout<<"F18 NATIVE HEADER / CHUNK HASH / RPC / ARCHIVE MARKER HOST PASS\n";
  std::cout<<"F6 M4 CSV RPC / LOCAL DECODER EQUIVALENCE HOST PASS\n";
 }

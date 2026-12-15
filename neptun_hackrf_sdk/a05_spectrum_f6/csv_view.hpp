@@ -9,8 +9,8 @@ struct SavedTrace {
     uint32_t rate{0},view_lo{0},view_hi{0};
     uint32_t key[plot_width]{};
     uint8_t level[plot_width]{};
-    bool valid{false};
-    __attribute__((noipa)) void reset(){valid=false;rate=0;view_lo=view_hi=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
+    bool valid{false},native{false};
+    __attribute__((noipa)) void reset(){valid=false;native=false;rate=0;view_lo=view_hi=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
     __attribute__((noipa)) neptun_module::Frequency frequency(unsigned x)const{
         neptun_module::Tile t{};
         return grid.tile(key[x]>>11,t)?grid.bin(t,key[x]&2047u):0;
@@ -267,9 +267,17 @@ private:
 #endif
 __attribute__((noipa)) inline bool read_saved_column(const void* source,unsigned x,neptun_module::Column& out){
     const auto& saved=*static_cast<const SavedTrace*>(source);
-    if(saved.level[x]==255)return false;
+    if(x>=plot_width||saved.level[x]>80)return false;
     out.frequency=saved.frequency(x);out.generation=1;out.level=saved.level[x];out.valid=true;
     return true;
+}
+__attribute__((noipa)) inline bool saved_peak(const SavedTrace& saved,neptun_module::Peak& out){
+    if(!saved.valid)return false;
+    unsigned best=plot_width;
+    for(unsigned x=0;x<plot_width;++x)
+        if(saved.level[x]<=80&&(best==plot_width||saved.level[x]>saved.level[best]))best=x;
+    if(best==plot_width)return false;
+    out.column=best;return read_saved_column(&saved,best,out.sample);
 }
 inline void saved_runs(const SavedTrace& saved,ColumnRun* runs,unsigned depth,unsigned h){
     raster_read(&saved,read_saved_column,runs,depth,h,saved.grid.step(),

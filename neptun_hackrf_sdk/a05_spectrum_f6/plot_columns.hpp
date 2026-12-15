@@ -66,16 +66,33 @@ F10E_MATH_ATTR inline unsigned marker_column(int64_t lo,int64_t hi,int64_t hz){
     while(a+1<b){const unsigned m=(a+b)/2;if(scaled>=span*m)a=m;else b=m;}
     return a;
 }
+using ReadColumn=bool(*)(const void*,unsigned,neptun_module::Column&);
+F10E_MATH_ATTR inline bool read_live_column(const void* source,unsigned x,neptun_module::Column& out){
+    out=static_cast<const neptun_module::Column*>(source)[x];return out.valid;
+}
 // Read a measured column, or a nearby genuine sparse bin within half a bin.
 // Never invent a level at an uncovered cursor.
-F10E_MATH_ATTR inline bool marker_sample(const neptun_module::Column* cols,unsigned cursor,
+F10E_MATH_ATTR inline bool marker_sample_read(const void* source,ReadColumn read,unsigned cursor,
                           neptun_module::Frequency requested,neptun_module::Frequency step,
                           neptun_module::Peak& out){
-    if(cursor>=plot_width)return false;
-    if(cols[cursor].valid&&cols[cursor].generation){out.sample=cols[cursor];out.column=cursor;return true;}
-    if(!neptun_core::nearest_marker(cols,plot_width,requested,out))return false;
-    const auto d=out.sample.frequency-requested;
-    return d>=-step/2&&d<=step/2;
+    if(cursor>=plot_width||!source)return false;
+    neptun_module::Column c{};
+    if(read(source,cursor,c)&&c.valid&&c.generation){out.sample=c;out.column=cursor;return true;}
+    if(requested<0)return false;
+    bool found=false;uint64_t distance=0;
+    for(unsigned x=0;x<plot_width;++x){
+        if(!read(source,x,c)||!c.valid||!c.generation||c.frequency<0)continue;
+        const uint64_t d=uint64_t(c.frequency>=requested?c.frequency-requested:requested-c.frequency);
+        if(!found||d<distance||(d==distance&&c.frequency<out.sample.frequency)){
+            out.sample=c;out.column=x;distance=d;found=true;
+        }
+    }
+    return found&&step>=0&&distance<=uint64_t(step/2);
+}
+inline bool marker_sample(const neptun_module::Column* cols,unsigned cursor,
+                          neptun_module::Frequency requested,neptun_module::Frequency step,
+                          neptun_module::Peak& out){
+    return marker_sample_read(cols,read_live_column,cursor,requested,step,out);
 }
 // Overlay priority: cursors remain visible even where they cross the trace.
 // IDs 3/4/5 map to yellow/magenta/green.
@@ -109,7 +126,6 @@ F10E_MATH_ATTR inline void raster_segment(ColumnRun* runs,unsigned x0,unsigned y
         runs[x0].add(y<previous?y:previous,y<previous?previous:y);
     }
 }
-using ReadColumn=bool(*)(const void*,unsigned,neptun_module::Column&);
 F10E_MATH_ATTR inline void raster_read(const void* source,ReadColumn read,ColumnRun* runs,unsigned depth,unsigned h,
                             neptun_module::Frequency step,bool dense){
     for(unsigned i=0;i<plot_width;++i)runs[i].reset();
@@ -123,9 +139,6 @@ F10E_MATH_ATTR inline void raster_read(const void* source,ReadColumn read,Column
         }else runs[x].add(y,y);
         prev=cur;prev_x=x;have=true;
     }
-}
-F10E_MATH_ATTR inline bool read_live_column(const void* source,unsigned x,neptun_module::Column& out){
-    out=static_cast<const neptun_module::Column*>(source)[x];return out.valid;
 }
 inline void raster_columns(const neptun_module::Column* columns,ColumnRun* runs,unsigned depth,unsigned h,
                            neptun_module::Frequency step,bool dense){

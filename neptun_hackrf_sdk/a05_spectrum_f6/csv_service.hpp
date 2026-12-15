@@ -60,18 +60,31 @@ public:
         last_=q.seq;r.seq=q.seq;r.op=q.op;r.n=1;r.data[0]=0;
         switch(q.op){
         case Begin:
-            if(q.n!=0&&q.n!=8)return true;
+            if(q.n!=0&&q.n!=8&&q.n!=28)return true;
             decoder_.restart();state_=0;written_=cached_=cache_first_=0;
-            if(q.n&&!trace_.set_view(neptun_spectrum::get32(q.data),neptun_spectrum::get32(q.data+4)))return true;
-            state_=1;r.data[0]=1;break;
+            if(q.n==28){
+                if(!trace_.set_view(neptun_spectrum::get32(q.data+20),neptun_spectrum::get32(q.data+24))||
+                   !decode_meta(trace_,q)||!neptun_config::wide(trace_.config)||
+                   trace_.rate!=neptun_config::sample_rate(trace_.config)||!rows_.setup(trace_.grid))return true;
+                trace_.clear_levels();state_=4;
+            }else{
+                if(q.n&&!trace_.set_view(neptun_spectrum::get32(q.data),neptun_spectrum::get32(q.data+4)))return true;
+                state_=1;
+            }
+            r.data[0]=1;break;
         case Feed:
-            if(state_==1&&q.n&&decoder_.feed(reinterpret_cast<const char*>(q.data),q.n,r.data+1,capacity-1)){
+            if(state_==4&&q.n&&rows_.project(trace_,written_,q.data,q.n)){
+                remember(written_,q.data,q.n);written_+=q.n;r.data[0]=1;
+            }else if(state_==1&&q.n&&decoder_.feed(reinterpret_cast<const char*>(q.data),q.n,r.data+1,capacity-1)){
                 const unsigned n=decoder_.emitted();r.n=uint8_t(n+1);r.data[0]=1;
                 remember(written_,r.data+1,n);written_+=n;
             }else state_=0;
             break;
         case Finish:
-            if(state_==1&&!q.n&&decoder_.finish()&&rows_.setup(trace_.grid)&&written_==rows_.total){state_=2;r.data[0]=1;r.n=5;neptun_spectrum::put32(r.data+1,written_);}else state_=0;
+            if((state_==4&&!q.n&&written_==rows_.total)||
+               (state_==1&&!q.n&&decoder_.finish()&&rows_.setup(trace_.grid)&&written_==rows_.total)){
+                trace_.valid=true;state_=2;r.data[0]=1;r.n=5;neptun_spectrum::put32(r.data+1,written_);
+            }else state_=0;
             break;
         case Meta:
             if(state_==2&&!q.n)encode_meta(trace_,r);

@@ -1,24 +1,46 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace neptun_export {
-// F9 staging: native little-endian 32-bit words, explicit sizes, no padding.
+// F18 native archive: versioned little-endian words, fixed 10 MHz wide stride, header digest; old F9 RAW remains separate.
 struct CacheHeader {
     uint32_t words[12];
     __attribute__((noipa)) void set(const neptun_config::Channel& c,unsigned tiles){
-        words[0]=0x3943534eu;words[1]=c.start_khz;words[2]=c.stop_khz;
+        words[0]=0x3150534eu;words[1]=c.start_khz;words[2]=c.stop_khz;
         words[3]=neptun_config::sample_rate(c);words[4]=neptun_config::fft_size(c);
         words[5]=c.hann;words[6]=c.average;words[7]=c.lna;words[8]=c.vga;
-        words[9]=c.amp;words[10]=tiles;words[11]=10000000u;
+        words[9]=c.amp;words[10]=tiles;words[11]=digest();
+    }
+    __attribute__((noipa)) uint32_t digest()const{
+        uint32_t h=2166136261u;
+        for(unsigned i=0;i<11;++i){auto x=words[i];for(unsigned k=0;k<4;++k){h=(h^uint8_t(x))*16777619u;x>>=8;}}
+        return h;
     }
     bool matches(const CacheHeader& h)const{for(unsigned i=0;i<12;++i)if(words[i]!=h.words[i])return false;return true;}
+    __attribute__((noipa)) bool decode(neptun_config::Channel& c,neptun_module::Grid& grid)const{
+        if(words[0]!=0x3150534eu||words[11]!=digest())return false;
+        c.start_khz=words[1];c.stop_khz=words[2];
+        unsigned shift=0;while(shift<3u&&(256u<<shift)!=words[4])++shift;
+        c.fft_shift=uint8_t(shift);c.hann=uint8_t(words[5]);c.average=uint8_t(words[6]);
+        c.lna=uint8_t(words[7]);c.vga=uint8_t(words[8]);c.amp=uint8_t(words[9]);
+        if(!neptun_config::valid_request(c)||!neptun_config::wide(c)||
+           !neptun_config::configure_grid(grid,c.start_khz,c.stop_khz,neptun_config::sample_rate(c),
+               neptun_config::fft_size(c),10000000u,0))return false;
+        CacheHeader want;want.set(c,unsigned(grid.count()));return grid.count()<=710u&&matches(want);
+    }
 };
 struct CacheTile {
     uint32_t index,seq,tick,digest;
-    static __attribute__((noipa)) uint32_t hash(uint32_t index,uint32_t seq,uint32_t tick,const uint8_t* bins,unsigned n){
+    static uint32_t hash_seed(uint32_t index,uint32_t seq,uint32_t tick,unsigned n){
         uint32_t h=2166136261u;const uint32_t v[]={index,seq,tick,n};
         for(auto x:v)for(unsigned k=0;k<4;++k){h=(h^uint8_t(x))*16777619u;x>>=8;}
+        return h;
+    }
+    static uint32_t hash_bytes(uint32_t h,const uint8_t* bins,unsigned n){
         for(unsigned k=0;k<n;++k)h=(h^bins[k])*16777619u;
         return h;
+    }
+    static __attribute__((noipa)) uint32_t hash(uint32_t index,uint32_t seq,uint32_t tick,const uint8_t* bins,unsigned n){
+        return hash_bytes(hash_seed(index,seq,tick,n),bins,n);
     }
     bool valid(unsigned i,const uint8_t* bins,unsigned n)const{
         return index==i&&seq&&digest==hash(index,seq,tick,bins,n);

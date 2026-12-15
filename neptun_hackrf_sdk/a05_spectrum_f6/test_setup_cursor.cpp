@@ -47,6 +47,9 @@ int main(){
  assert(!c.select(SetupCursor::count)&&c.index==SetupCursor::count-1);
  using namespace neptun_a05;
  assert(csv_index(u"F7_0000.csv")==0&&csv_index(u"f7_9999.CSV")==9999);
+ assert(csv_index(u"F7_0000.nsp")==csv_none&&csv_index(u"F7_0000.nsp",true)==0);
+ assert(csv_index(u"f7_9999.NSP",true)==9999&&csv_index(u"F7_1234.csv",true)==1234);
+ for(auto name:{u"F7_0000.raw",u"F7_0000.tmp",u"F7_0000.nspx",u"F7_000.nsp"})assert(csv_index(name,true)==csv_none);
  for(auto name:{u"",u"F7_",u"F7_012.csv",u"F7_01234.csv",u"F7_012x.csv",u"F7_1234.txt",u"F7_1234.csvx"})assert(csv_index(name)==csv_none);
  for(int direction:{-1,1}){
      for(unsigned anchor=0;anchor<10000;++anchor){

@@ -51,11 +51,13 @@ inline unsigned csv_first_candidate(unsigned n,int direction,bool browsing){
     if(!direction||!browsing)return n;
     return direction<0?(n?n-1:9999u):(n==9999u?0u:n+1);
 }
-template<class C> unsigned csv_index(const C* p){
+template<class C> unsigned csv_index(const C* p,bool native=false){
     if((p[0]|32)!='f'||p[1]!='7'||p[2]!='_')return csv_none;
     unsigned n=0;
     for(unsigned i=3;i<7;++i){if(p[i]<'0'||p[i]>'9')return csv_none;n=n*10+unsigned(p[i]-'0');}
-    if(p[7]!='.'||(p[8]|32)!='c'||(p[9]|32)!='s'||(p[10]|32)!='v'||p[11])return csv_none;
+    if(p[7]!='.')return csv_none;
+    if((p[8]|32)=='c'&&(p[9]|32)=='s'&&(p[10]|32)=='v'&&!p[11])return n;
+    if(!native||(p[8]|32)!='n'||(p[9]|32)!='s'||(p[10]|32)!='p'||p[11])return csv_none;
     return n;
 }
 inline unsigned csv_with_off(unsigned anchor,int direction,unsigned next){

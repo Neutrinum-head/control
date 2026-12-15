@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "component": "F18 native archive, source-aware markers, coarse zoom and startup identity",
+  "baseline": "21bf5f741bd5405d9c29447c8b9d3d13f41bc534",
+  "sdk_toolchain": "CI86 n_261211 PRALINE GCC9.2.1 unchanged",
+  "api_evidence": "CI86 run49492579483 M0 42812 M4 20652 checksum4 reserve2068. Reuse existing 48 B header and 16 B tile header, checked session cache, target-local CSV service, plot and input handlers.",
+  "memory_lifecycle": "Versioned NSP keeps existing 48-byte raw header extent, replaces implicit 10 MHz stride word with FNV header digest; reconstructed exact header, full extent and all tile index/seq/hash/domain before publishing; transaction scratch and cache only, HOLD bins untouched. Native 28-byte Begin and binary Feed reuses local RPC envelope and metadata/pages; preserve legacy text parser and existing cache View/Load. Exclusive native save, CSV export from HOLD; prefer NSP same-number representation, no fallback on corruption. Archive marker source only when primary trace absent, genuine bins, invalidate peak cache. Splash uses existing text cache and bounded private SD record; no personal data in repository. RF off until START.",
+  "placement_review": "Physical65536 virtual43008 reserve2048 unchanged. Combined source growth not yet qualified; actual linked budget/import/ABI/stack gates mandatory. No extra large buffers, bounded packet scratch.",
+  "test_plan": "Existing HOST/UBSan plus 384 single-bit native header mutations, recomputed-digest invalid controls, native name cases, independent legacy nearest-marker oracle, native View/Load cache miss, split hash, native feed/finish negative cases, viewport and markers, coarse zoom, source guards; full pinned ARM/ELF/MAP/ABI and controlled HW mandatory. No local pinned toolchain.",
+  "rollback": "CI86 commit 21bf5f741bd5405d9c29447c8b9d3d13f41bc534 and retained PPMA. No firmware writes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/setup_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/setup_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp"
+    }
+  ],
+  "reviews": {}
+}
