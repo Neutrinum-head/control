@@ -176,6 +176,10 @@ __attribute__((noipa)) inline void edit_draft(Channel& c,unsigned field,int d){
     else if(field==8){if(valid_request(c))move_span(c,d);}
     else if(valid_controls(c))edit_controls(c,field,d);
 }
+__attribute__((noipa)) inline bool same_acquisition(const Channel& a,const Channel& b){
+    return __builtin_memcmp(reinterpret_cast<const uint8_t*>(&a)+__builtin_offsetof(Channel,lna),
+                            reinterpret_cast<const uint8_t*>(&b)+__builtin_offsetof(Channel,lna),5)==0&&a.fft_shift==b.fft_shift;
+}
 __attribute__((noipa)) inline bool same_settings(const Channel& a,const Channel& b){
     return a.start_khz==b.start_khz&&a.stop_khz==b.stop_khz&&
         __builtin_memcmp(reinterpret_cast<const uint8_t*>(&a)+__builtin_offsetof(Channel,lna),

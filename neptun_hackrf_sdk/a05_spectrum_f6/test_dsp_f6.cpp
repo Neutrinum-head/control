@@ -39,7 +39,73 @@ static __attribute__((noinline)) void fft_previous_reference(neptun_measure_core
      }
 
 }
+// Positive-normal operation sequence reconstructed from CI82 ARM ELF
+// __ieee754_logf (0x4ab4) and __ieee754_log10f (0x49f4), explicit FMA
+// reproduces the target instruction order, not host libc's rounding.
+static float f17_float(uint32_t x){float r;std::memcpy(&r,&x,4);return r;}
+static uint32_t f17_bits(float x){uint32_t r;std::memcpy(&r,&x,4);return r;}
+static float f17_log(float x){
+    const uint32_t m=f17_bits(x)&0x7fffffu,adj=m+0x4afb20u;
+    const int k=int(f17_bits(x)>>23)-127+int(adj>>23);
+    const float z=f17_float(m|((adj&0x800000u)^0x3f800000u))-1.f;
+    const float hi=f17_float(0x3f317180),lo=f17_float(0x3717f7d1);
+    if(!((m+15u)&0x7ffff0u)){
+        if(z==0)return k?std::fma(float(k),hi,float(k)*lo):0.f;
+        const float r=(z*z)*std::fma(-z,f17_float(0x3eaaaaab),0.5f);
+        return k?std::fma(float(k),hi,-(std::fma(-float(k),lo,r)-z)):z-r;
+    }
+    const float s=z/(2.f+z),zz=s*s,w=zz*zz;
+    float a=std::fma(w,f17_float(0x3e178897),f17_float(0x3e3a3325));
+    float b=std::fma(w,f17_float(0x3e1cd04f),f17_float(0x3e638e29));
+    a=std::fma(a,w,f17_float(0x3e924925));b=std::fma(b,w,f17_float(0x3ecccccd));
+    float R=std::fma(b,w,std::fma(a,w,f17_float(0x3f2aaaab))*zz);
+    if(int32_t((0x35c288u-m)|(m-0x30a3d0u))>0){
+        const float h=(z*0.5f)*z;R+=h;
+        if(!k)return z-std::fma(-R,s,h);
+        return std::fma(float(k),hi,-((h-std::fma(R,s,float(k)*lo))-z));
+    }
+    if(!k)return std::fma(-(z-R),s,z);
+    return std::fma(float(k),hi,-(std::fma(z-R,s,-float(k)*lo)-z));
+}
+static unsigned f17_arm_boundary(float x){
+    if(!(x>1e-8f))return 0;
+    if(x>=1.f)return 80;
+    const uint32_t b=f17_bits(x);const int k=int(b>>23)-127;
+    const unsigned neg=k<0;const float y=float(k+int(neg));
+    float l=f17_log(f17_float((b&0x7fffffu)|((127u-neg)<<23)))*f17_float(0x3ede5bd9);
+    l=std::fma(y,f17_float(0x355427db),l);l=std::fma(y,f17_float(0x3e9a2080),l);
+    const float q=std::fma(10.f,l,80.f);return q>0?unsigned(q+0.5f):0;
+}
+static void f17_exact_quantizer_test(){
+    using namespace neptun_target;
+    unsigned checked=0;
+    for(unsigned i=0;i<80;++i){
+        const float t=level_threshold[i];
+        const uint32_t a=f17_bits(t*0.9989f),b=f17_bits(t*1.0011f),edge=exact_threshold_bits[i];
+        assert(edge>a&&edge<b);
+        assert(f17_arm_boundary(f17_float(edge-1u))==i&&f17_arm_boundary(f17_float(edge))==i+1);
+        for(uint32_t x=a;x<=b;++x){
+            const float p=f17_float(x);
+            assert(quantize_exact_target(p)==f17_arm_boundary(p));++checked;
+        }
+    }
+    // Every positive binary32 in the working interval, not merely the
+    // endpoints of each exponent bucket. Count the complete domain.
+    const uint32_t first=f17_bits(1e-8f)+1u,last=f17_bits(1.f);
+    unsigned full=0;
+    for(uint32_t x=first;x<last;++x){
+        const float p=f17_float(x);
+        assert(quantize_exact_target(p)==f17_arm_boundary(p));++full;
+    }
+    assert(full==223622024u);
+    checked+=full;
+    assert(quantize_exact_target(-1.f)==0&&quantize_exact_target(0.f)==0&&quantize_exact_target(1e-8f)==0);
+    assert(quantize_exact_target(1.f)==80&&quantize_exact_target(std::numeric_limits<float>::infinity())==80);
+    assert(quantize_exact_target(std::numeric_limits<float>::quiet_NaN())==0);
+    std::printf("F17.3 CI82 ARM INSTRUCTION MODEL / EXACT QUANTIZER PASS: %u inputs\n",checked);
+}
 int main(){
+ f17_exact_quantizer_test();
  unsigned checks=0;
  for(unsigned s=0;s<4;++s)for(unsigned w=0;w<3;++w)for(unsigned a=1;a<=8;a*=2){
     Request r{uint8_t(w),uint8_t(s),uint8_t(a),0};const unsigned n=size(r);

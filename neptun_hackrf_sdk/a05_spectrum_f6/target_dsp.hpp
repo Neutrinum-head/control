@@ -92,22 +92,41 @@ static constexpr uint8_t exponent_bounds[27][2]={
     {53,56},{56,59},{59,62},{62,65},{65,68},{68,71},{71,74},{74,77},{77,80}
 };
 static_assert(sizeof(float)==4,"binary32 target");
-// CI71 log10f returns this IEEE result for positive normal p.
-// Preserve original rounding, omit its unused domain-error wrapper.
+// CI82 Cortex-M4F/newlib GCC9.2.1 exact first binary32 input for each
+// integer decision. Derived from the positive-normal path of the linked
+// IEEE log10/logf and fused final 80+10*log10 operation. HOST keeps the
+// original libc oracle, since HOST and ARM rounding differ at boundaries.
+// CI82 log routines machine-byte SHA256:
+// 90ffd5c30f8fce65d4a5590248e347b9319c19e59cfcde06231016c8e4bff574
+static constexpr uint32_t exact_threshold_bits[80]={
+0x3240c2e4u, 0x3272ac0au, 0x3298c0c2u, 0x32c04e04u, 0x32f218e8u, 0x33186424u, 0x333fd95eu, 0x3371860du,
+0x339807bfu, 0x33bf650cu, 0x33f0f39du, 0x3417ab87u, 0x343ef0f3u, 0x34706185u, 0x34974f91u, 0x34be7d2du,
+0x34efcfb5u, 0x3516f3c8u, 0x353e09a1u, 0x356f3e4fu, 0x35969842u, 0x35bd9668u, 0x35eead2fu, 0x36163ce9u,
+0x363d2375u, 0x366e1c79u, 0x3695e1d2u, 0x36bcb0bau, 0x36ed8c09u, 0x371586f2u, 0x373c3e53u, 0x376cfc02u,
+0x37952c3eu, 0x37bbcc23u, 0x37ec6c41u, 0x3814d1ccu, 0x383b5a46u, 0x386bdce9u, 0x38947786u, 0x38bae8a0u,
+0x38eb4de3u, 0x39141d7fu, 0x393a7750u, 0x396abf2fu, 0x3993c3abu, 0x39ba063bu, 0x39ea30d3u, 0x3a136a14u,
+0x3a39956au, 0x3a69a2ccu, 0x3a9310aeu, 0x3ab924dfu, 0x3ae91524u, 0x3b12b77eu, 0x3b38b496u, 0x3b6887cau,
+0x3b925e84u, 0x3bb84499u, 0x3be7fac5u, 0x3c1205c0u, 0x3c37d4d8u, 0x3c676e18u, 0x3c91ad36u, 0x3cb7655fu,
+0x3ce6e1bau, 0x3d1154dau, 0x3d36f620u, 0x3d6655b5u, 0x3d90fcb7u, 0x3db6872eu, 0x3de5ca08u, 0x3e10a4cau,
+0x3e36187du, 0x3e653eafu, 0x3e904d14u, 0x3eb5aa10u, 0x3ee4b3a9u, 0x3f0ff592u, 0x3f353be6u, 0x3f6428f9u,
+};
+__attribute__((noinline,noclone)) inline uint8_t quantize_exact_target(float p){
+    if(!(p>1e-8f))return 0;
+    if(p>=1.f)return 80;
+    uint32_t b;std::memcpy(&b,&p,4);
+    // Positive binary32 values are unsigned-order preserving. Each exponent
+    // contains at most three boundaries. Same buckets as the original LUT.
+    const unsigned e=(b>>23)-100u;
+    unsigned lo=e?3u*e-1u:0u,hi=3u*e+2u;
+    while(lo<hi){const unsigned mid=(lo+hi)>>1;if(b<exact_threshold_bits[mid])hi=mid;else lo=mid+1;}
+    return uint8_t(lo);
+}
 #if defined(BASEBAND_neptun_memory)
 #if !defined(__ARM_PCS_VFP) || !defined(__NEWLIB__)
-#error F13 requires pinned hard-float newlib
+#error F17.3 requires pinned hard-float newlib baseline
 #endif
-extern "C" float __ieee754_log10f(float);
-#endif
-inline uint8_t quantize_boundary(float p){
-#if defined(BASEBAND_neptun_memory)
-    const float q=80.0f+10.0f*__ieee754_log10f(p);
-    return q>0.0f?static_cast<uint8_t>(q+0.5f):0u;
+inline uint8_t quantize_target(float p){return quantize_exact_target(p);}
 #else
-    return neptun_dsp::quantize(p);
-#endif
-}
 inline uint8_t quantize_target(float p){
     if(!(p>1e-8f))return 0;
     if(p>=1.0f)return 80;
@@ -123,9 +142,10 @@ inline uint8_t quantize_target(float p){
     // roundoff; use original rounding for all values within it.
     if((lo&&p<=level_threshold[lo-1]*1.001f)||
        (lo<80&&p>=level_threshold[lo]*0.999f))
-        return quantize_boundary(p);
+        return neptun_dsp::quantize(p);
     return uint8_t(lo);
 }
+#endif
 // Reuse Mayhem's actual FFT (radix-4 first pass, quarter-wave table,
 // direct float butterflies). Keep NEPTUN time-domain window, coherent gain,
 // 128 normalization, fftshift, linear power average and quantizer.

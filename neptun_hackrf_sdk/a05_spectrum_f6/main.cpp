@@ -280,6 +280,29 @@ public:
         last_top_=top;last_x_=x;last_h_=h;last_depth_=depth;render_valid_=true;
     }
 #endif
+#if defined(NEPTUN_F17_DETAIL_OUTLINE)
+    __attribute__((noipa)) void paint_details(const HeaderPaint& hp,int oy,bool have_first,bool have_second,const neptun_module::Peak& first,const neptun_module::Peak& second){
+        unsigned detail_y=oy+64;
+        if((markers_.mode&6)==6){
+            neptun_core::Delta delta{};
+            if(have_first&&have_second&&neptun_core::delta_marker(first,second,delta)){
+                neptun_export::Line l;
+                const bool neg=delta.frequency<0;
+                const uint64_t mag=uint64_t(neg?-delta.frequency:delta.frequency);
+                l.str("D ");neptun_a05::grouped_delta(l,neg?-int64_t((mag+1024u)>>11u):int64_t((mag+1024u)>>11u));l.ch(' ');
+                l.s64(delta.level_db);l.str("dB");
+                if(!delta.same_generation)l.ch('*');
+                if(!first.sample.level||first.sample.level==80||!second.sample.level||second.sample.level==80)l.ch('~');
+                cached_line(hp,6,detail_y,std::string_view{l.data,l.len});
+            }else cached_line(hp,6,detail_y,"DELTA NO DATA");
+            detail_y+=16;
+        }
+        if((markers_.mode&24)==24){
+            neptun_export::Line l;l.str("H1 ");l.s64(markers_.level);l.str(" H2 ");l.s64(markers_.level2);l.str(" D ");l.s64(int(markers_.level2)-markers_.level);l.str("dB");
+            cached_line(hp,7,detail_y,std::string_view{l.data,l.len});
+        }
+    }
+#endif
     void paint_live(Painter& p,const Rect& r){
         const int ox=r.left(),oy=r.top();
         const bool rx_fault=neptun_a05::rx_fault_message(render_.messages[0]);
@@ -339,6 +362,9 @@ public:
         char ref_label[]="REF F7_0000.csv RF DIFF";
         if(ref_trace_){neptun_mk::fixed_decimal(ref_label+7,4,ref_number_);if(ref_trace_->same_rf(channel_,rate))ref_label[15]=0;}
         cached_line(hp,4,oy+48,local_view(status?status:ref_trace_?ref_label:render_.messages[2][0]?render_.messages[2]:"SWT -- RATE --"),!rx_fault&&!status);
+#if defined(NEPTUN_F17_DETAIL_OUTLINE)
+        paint_details(hp,oy,have_first,have_second,first,second);
+#else
         unsigned detail_y=oy+64;
         if((markers_.mode&6)==6){
             neptun_core::Delta delta{};
@@ -358,6 +384,7 @@ public:
             neptun_export::Line l;l.str("H1 ");l.s64(markers_.level);l.str(" H2 ");l.s64(markers_.level2);l.str(" D ");l.s64(int(markers_.level2)-markers_.level);l.str("dB");
             cached_line(hp,7,detail_y,std::string_view{l.data,l.len});
         }
+#endif
         const bool dense=neptun_mk::dense_span(channel_.stop_khz-channel_.start_khz,rate,channel_.fft_shift);
         if(full||spectrum_dirty_){neptun_a05::raster_columns(render_.columns,render_.next_runs,depth,unsigned(h),step,dense);spectrum_dirty_=false;}
         const bool redraw_graph=full||reference_dirty_;
@@ -1600,8 +1627,7 @@ void M4LabView::flush_settings(){
 F10E_UI_ATTR void M4LabView::quick_apply(const neptun_config::Channel& c,const neptun_a05::Markers& m,bool resume){
     if(state_==LabState::Error||record_open_)return;
     if(hold_){
-        if(c.lna!=captured_config_.lna||c.vga!=captured_config_.vga||c.amp!=captured_config_.amp||
-           c.hann!=captured_config_.hann||c.fft_shift!=captured_config_.fft_shift||c.average!=captured_config_.average){set_note("START LIVE TO EDIT RF");return;}
+        if(!neptun_config::same_acquisition(c,captured_config_)){set_note("START LIVE TO EDIT RF");return;}
         if(c.start_khz!=channel_.start_khz||c.stop_khz!=channel_.stop_khz){
             if(saved_trace_.valid){if(archive_ready_)project_reference(c,m,false);else set_note("RESELECT CSV");}
             else project_hold(c,m);

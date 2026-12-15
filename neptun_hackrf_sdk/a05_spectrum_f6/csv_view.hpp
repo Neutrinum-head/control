@@ -19,8 +19,8 @@ struct SavedTrace {
     bool set_view(uint32_t lo,uint32_t hi){if(hi<=lo||hi>neptun_config::max_khz)return false;view_lo=lo;view_hi=hi;return true;}
     neptun_module::Frequency low()const{return view_hi?neptun_mk::khz_hz(view_lo)*neptun_module::units:grid.low();}
     neptun_module::Frequency high()const{return view_hi?neptun_mk::khz_hz(view_hi)*neptun_module::units:grid.high();}
-    bool view_matches(const neptun_config::Channel& c)const{return low()==neptun_mk::khz_hz(c.start_khz)*neptun_module::units&&high()==neptun_mk::khz_hz(c.stop_khz)*neptun_module::units;}
-    bool same_rf(const neptun_config::Channel& c,uint32_t fs)const{return rate==fs&&config.lna==c.lna&&config.vga==c.vga&&config.amp==c.amp&&config.hann==c.hann&&config.fft_shift==c.fft_shift&&config.average==c.average;}
+    bool view_matches(const neptun_config::Channel& c)const{return view_hi?(view_lo==c.start_khz&&view_hi==c.stop_khz):(grid.low()==neptun_mk::khz_hz(c.start_khz)*neptun_module::units&&grid.high()==neptun_mk::khz_hz(c.stop_khz)*neptun_module::units);}
+    bool same_rf(const neptun_config::Channel& c,uint32_t fs)const{return rate==fs&&neptun_config::same_acquisition(config,c);}
     __attribute__((noipa)) bool compatible(const neptun_config::Channel& c,uint32_t fs)const{
         const auto& a=config;
         return valid&&rate==fs&&a.start_khz==c.start_khz&&a.stop_khz==c.stop_khz&&a.lna==c.lna&&a.vga==c.vga&&

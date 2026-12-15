@@ -58,7 +58,11 @@
       "reference": null
     }
   ],
-  "reviews": {
-    "b09a172d3e3c1f9e94f27d7775c5ec3a1c04572987e70cb4a4790c4dff478734": "Explicit C linkage to verified pinned newlib hard-float IEEE log10f implementation; positive normal guard, original rounding and independent linked gate."
+  "reviews": {},
+  "retired_reviews": {
+    "b09a172d3e3c1f9e94f27d7775c5ec3a1c04572987e70cb4a4790c4dff478734": {
+      "original": "Explicit C linkage to verified pinned newlib hard-float IEEE log10f implementation; positive normal guard, original rounding and independent linked gate.",
+      "reason": "F17.3 removes the reviewed extern C declaration and linked IEEE log routines. The original exception is no longer present; scan still rejects all new or obsolete active findings. See PRE_CODE_F17_3.json and exact linked/host oracle gates."
+    }
   }
 }

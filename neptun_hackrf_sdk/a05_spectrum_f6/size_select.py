@@ -29,6 +29,10 @@ VARIANTS=(
  ("no_ipa_cp",("-fno-ipa-cp",)),
  ("no_ipa_sra_once",("-fno-ipa-sra","-fno-inline-functions-called-once")),
  ("no_tail_merge",("-fno-tree-tail-merge",)),
+ ("f17_detail",("-DNEPTUN_F17_DETAIL_OUTLINE",)),
+ ("f17_detail_no_dom",("-DNEPTUN_F17_DETAIL_OUTLINE","-fno-tree-dominator-opts")),
+ ("f17_detail_dirty",("-DNEPTUN_F17_DETAIL_OUTLINE","-fno-tree-dominator-opts","-DNEPTUN_F10E_COPY_CODEC","-DNEPTUN_F10E_IPA_UI","-DNEPTUN_F10E_IPA_STORAGE","-DNEPTUN_F10E_IPA_MATH","-DNEPTUN_F10F_DIRTY_OUTLINE")),
+ ("f17_detail_graph",("-DNEPTUN_F17_DETAIL_OUTLINE","-DNEPTUN_F10F_GRAPH_CONTEXT")),
  # Source-group competitors, using identical object inspection and gates.
  # Each define selects only a reviewed exact local implementation.
  *tuple((name,("-fno-tree-dominator-opts",)+tuple("-DNEPTUN_F10E_"+x for x in groups))
