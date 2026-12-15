@@ -59,7 +59,10 @@ inline bool scan(uint64_t size,void* ctx,Read read,Visitor visit){
 // Exact point is the inclusive left endpoint. An explicitly unavailable
 // field remains unavailable; never search past an invalid field.
 struct Bracket {
-    Cell left{},right{};
+    // Empty endpoints are represented by frequency zero, not Cell values.
+    // Zero-fill scratch instead of copying a nonzero aggregate constant
+    // from an anonymous .rodata pool in the external ARM image.
+    Cell left{0,0},right{0,0};
     uint16_t lo{},hi{};
     void observe(Key wanted,Key k,Cell c){
         if(k.gain!=wanted.gain||k.amp!=wanted.amp)return;

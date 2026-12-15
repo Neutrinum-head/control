@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstring>
 #include <cstdio>
+#include <initializer_list>
 namespace p=neptun_indicator::practical_cal;
 namespace c=neptun_indicator::private_codec;
 struct Memory{uint8_t bytes[48]{};unsigned cursor{};};
@@ -26,6 +27,11 @@ int main(int argc,char** argv){
     Memory m;row(m.bytes+24,1000,72,0,-128,-589);
     row(m.bytes+32,2000,72,0,-148,-609);
     row(m.bytes+40,3000,72,0,p::unavailable,-629);seal(m);
+    p::Bracket empty{};
+    for(const p::Key key: {p::Key{1,0,0},p::Key{60000,191,1}}){
+        const auto missing=empty.result(key);
+        assert(!missing.found&&!missing.interpolated&&missing.value.correction==p::unavailable&&missing.value.terminated_floor==p::unavailable);
+    }
     p::Match a;assert(p::lookup(sizeof m.bytes,&m,read,{1000,72,0},a)&&a.found&&!a.interpolated);
     assert(p::nominal_dbm(a.value,-472)==-600);
     m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{1500,72,0},a)&&a.interpolated);
