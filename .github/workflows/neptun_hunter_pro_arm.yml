@@ -33,7 +33,7 @@ jobs:
           git diff --exit-code 4932b5511a0b0c87876d4d59b194f4a3ac022858 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f2/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f3/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml'
           git diff --exit-code 35c3cc90bdf01258ad2e281c2c211f1bd03a9d59 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f3/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml'
           test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = "75215620d65e03d1a4e8df50b1d52fd801c96ca0"
-          echo '4666ee5c5e5e7aeadb67e283485ed6a82550ef89c9a5a64f62c23e7eafbc6d8c  neptun_hackrf_sdk/hunter_pro/hlog_f3/PRE_CODE_PLAN.json' | sha256sum -c
+          echo 'cfda30c56eb0d38ea7b2dead0034f81326eae66618fb86461c66397185a317e8  neptun_hackrf_sdk/hunter_pro/hlog_f3/PRE_CODE_PLAN.json' | sha256sum -c
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f3/PRE_CODE_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f3/PRE_CODE_PLAN.json --report evidence/hlog_f3_source_review.json
           git diff --exit-code 01d0af6428b02717e9049f9c92a4ca5283a9f13c -- . ':!neptun_hackrf_sdk/hunter_pro/**' ':!.github/workflows/neptun_hunter_pro_arm.yml'
@@ -87,6 +87,8 @@ jobs:
             if test "$san" = ubsan; then opts=(-fsanitize=undefined -fno-sanitize-recover=all); fi
             g++ -std=c++17 -O2 -Wall -Wextra -Werror "${opts[@]}" -I../hlog_f3 ../hlog_f3/test_common.cpp -o /tmp/hlog_f3_common
             /tmp/hlog_f3_common
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f3 ../hlog_f3/test_common.cpp -o /tmp/hlog_f3_common_m0_ns
+            /tmp/hlog_f3_common_m0_ns
             g++ -std=c++17 -O2 -Wall -Wextra -Werror "${opts[@]}" -Iaudit_f92/hlog/host_reference ../hlog_f3/test_cursor.cpp -o /tmp/hlog_f3_cursor
             /tmp/hlog_f3_cursor /tmp/neptun_hlog_f2.nhj /tmp/neptun_hlog_f2_empty.nhj
             g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f3/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference ../hlog_f3/test_browser.cpp -o /tmp/hlog_f3_browser

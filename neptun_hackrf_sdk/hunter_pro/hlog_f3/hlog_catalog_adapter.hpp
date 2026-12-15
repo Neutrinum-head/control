@@ -4,7 +4,7 @@
 #include "hlog_browser.hpp"
 #include "hlog_catalog.hpp"
 namespace ui::external_app::neptun_ui_lab {
-namespace catalog=::neptun::hlog;
+namespace catalog=neptun::hlog;
 struct ArchiveRow {catalog::CatalogKey key{};HlogPreview preview{};};
 class ArchiveCatalog {
 public:

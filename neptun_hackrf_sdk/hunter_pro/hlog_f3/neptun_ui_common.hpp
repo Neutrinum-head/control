@@ -3,7 +3,11 @@
 #pragma once
 #include <cstdint>
 #include <cstddef>
+#if defined(LPC43XX_M0) || defined(HP03_M0_NAMESPACE_TEST)
+namespace ui::external_app::neptun_ui_lab::neptun::ui_common {
+#else
 namespace neptun::ui_common {
+#endif
 constexpr uint16_t rgb565(uint32_t rgb) {
     return uint16_t(((rgb & 0xf80000u) >> 8) | ((rgb & 0x00fc00u) >> 5) | ((rgb & 0x0000f8u) >> 3));
 }

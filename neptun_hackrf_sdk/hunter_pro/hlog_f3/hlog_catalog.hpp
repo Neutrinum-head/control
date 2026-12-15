@@ -4,7 +4,11 @@
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+#if defined(LPC43XX_M0) || defined(HP03_M0_NAMESPACE_TEST)
+namespace ui::external_app::neptun_ui_lab::neptun::hlog {
+#else
 namespace neptun::hlog {
+#endif
 enum class Sort : uint8_t { newest, oldest };
 enum class Side : uint8_t { all, after, before, at_or_after };
 struct CatalogKey {

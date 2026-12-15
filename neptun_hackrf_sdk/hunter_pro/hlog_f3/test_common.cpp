@@ -9,6 +9,9 @@
 #include <random>
 #include <string>
 #include <vector>
+#ifdef HP03_M0_NAMESPACE_TEST
+namespace neptun=ui::external_app::neptun_ui_lab::neptun;
+#endif
 using namespace neptun::ui_common;
 using namespace neptun::hlog;
 struct Entry {CatalogKey key;uint32_t payload;};

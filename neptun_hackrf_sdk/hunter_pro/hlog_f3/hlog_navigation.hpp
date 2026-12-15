@@ -2,7 +2,11 @@
 // Pure navigation state: returning to a previous screen retains its external selection.
 #pragma once
 #include <cstdint>
+#if defined(LPC43XX_M0) || defined(HP03_M0_NAMESPACE_TEST)
+namespace ui::external_app::neptun_ui_lab::neptun::hlog {
+#else
 namespace neptun::hlog {
+#endif
 enum class Screen:uint8_t { files,info,records,history,tools,confirm,record_nav,count };
 class Navigation {
 public:

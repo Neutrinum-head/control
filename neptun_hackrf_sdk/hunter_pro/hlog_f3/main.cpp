@@ -14,7 +14,7 @@
 #include <cstring>
 #include <new>
 namespace ui::external_app::neptun_ui_lab {
-namespace uc=::neptun::ui_common;
+namespace uc=neptun::ui_common;
 namespace pal=uc::dark;
 using Mode=catalog::Screen;
 static constexpr size_t heap_reserve=2048;
