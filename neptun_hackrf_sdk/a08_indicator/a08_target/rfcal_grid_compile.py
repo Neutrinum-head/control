@@ -17,6 +17,8 @@ SDK = "5a2d755e436bfb364c1058334e7387ba322cc96a"
 FREQUENCIES = (10, 20, 50, 100, 200, 400, 800)
 GAINS = ((0, 0), (0, 32), (8, 0), (16, 0), (16, 16), (32, 0))
 ATT = (0, 3, 6, 10, 20, 30, 40)
+RESPONSE_CENTERS = (10,20,50,100,200,400,798)
+RESPONSE_OFFSETS = (-2000000,-1500000,-1000000,-750000,-625000,-500000,-375000,-250000,-125000,0,125000,250000,375000,500000,625000,750000,1000000,1500000,2000000)
 KEYS = ("SourceNominal", "AttDb", "RxNominal", "RawDBFS", "DB10",
         "Epoch", "Transaction", "Coverage", "Rails", "ADCsum", "ADCpeak")
 
@@ -85,10 +87,63 @@ def pair(off, a, b):
     require(5 <= step <= 10 and abs(y[0]-x[0]-step) <= 2, "relative slope")
     return x, y
 
+def compile_responses(responses, att, previous):
+    require(type(responses) is list and len(responses) == len(RESPONSE_CENTERS), "response inventory")
+    strong = str(plan(att)[1])
+    result = []
+    for ctx, center in zip(responses, RESPONSE_CENTERS):
+        fields(ctx, ("MHz","Lna","Vga","OffBefore","Points","CenterRepeat","OffAfter"))
+        require(all(type(ctx[k]) is int for k in ("MHz","Lna","Vga"))
+                and (ctx["MHz"],ctx["Lna"],ctx["Vga"]) == (center,16,16), "response context")
+        before, after, repeat = ctx["OffBefore"],ctx["OffAfter"],ctx["CenterRepeat"]
+        points = ctx["Points"]
+        require(type(points) is list and len(points) == len(RESPONSE_OFFSETS), "response offsets")
+        previous = sample(before, att, previous)
+        require(before["SourceNominal"] == "OFF", "response initial OFF")
+        for p, off in zip(points, RESPONSE_OFFSETS):
+            fields(p, ("OffsetHz","Observation"))
+            require(type(p["OffsetHz"]) is int and p["OffsetHz"] == off, "response offset order")
+            previous = sample(p["Observation"], att, previous)
+            require(p["Observation"]["SourceNominal"] == strong, "response fixed source level")
+        previous = sample(repeat, att, previous)
+        previous = sample(after, att, previous)
+        require(repeat["SourceNominal"] == strong and after["SourceNominal"] == "OFF", "response brackets")
+        require(abs(before["DB10"]-after["DB10"]) <= 10, "response background drift")
+        # Average bracket powers, not logarithms. Estimates below 10 dB
+        # SNR are censored, not zero-valued measurements or certified bounds.
+        n = (10**(before["DB10"]/100)+10**(after["DB10"]/100))/2
+        def estimate(r):
+            ratio = 10**(r["DB10"]/100)/n-1
+            if ratio < 10:
+                return None
+            return 10*math.log10(n*ratio)
+        ref = estimate(points[RESPONSE_OFFSETS.index(0)]["Observation"])
+        check = estimate(repeat)
+        stable = ref is not None and check is not None and abs(ref-check) <= 1
+        relative = []
+        for p in points:
+            value = estimate(p["Observation"])
+            relative.append(None if not stable or value is None else value-ref)
+        # Partial trapezoidal integral of RESOLVED adjacent samples only.
+        # Never infer missing tails, analog usable bandwidth or total ENBW.
+        integral, span = 0.0,0
+        for a,b,x,y in zip(RESPONSE_OFFSETS,RESPONSE_OFFSETS[1:],relative,relative[1:]):
+            if x is not None and y is not None:
+                integral += (b-a)*(10**(x/10)+10**(y/10))/2
+                span += b-a
+        result.append(dict(frequency_hz=center*1000000,lna_db=16,vga_db=16,
+                           center_stable=stable,offset_hz=list(RESPONSE_OFFSETS),
+                           relative_db10=[None if x is None else db10(x) for x in relative],
+                           resolved_span_hz=span,partial_integral_hz=round(integral) if span else None,
+                           total_enbw_qualified=False))
+    return result
+
 def compile_evidence(doc):
-    fields(doc, ("Schema","DeviceId","Board","SDK","Generator","AttDb","RateHz",
-                 "WidthHz","Amp","Dc","EndAck","OffAck","Contexts"))
-    require(doc["Schema"] == "NEPTUN_GRID_RAW_1" and doc["Board"] == "PRALINE"
+    keys = ("Schema","DeviceId","Board","SDK","Generator","AttDb","RateHz",
+            "WidthHz","Amp","Dc","EndAck","OffAck","Contexts")
+    extended = doc.get("Schema") == "NEPTUN_GRID_RAW_2"
+    fields(doc, keys+("Responses",) if extended else keys)
+    require(doc["Schema"] in ("NEPTUN_GRID_RAW_1","NEPTUN_GRID_RAW_2") and doc["Board"] == "PRALINE"
             and doc["SDK"] == SDK and doc["Generator"] == "tinySA4_v1.4-354-gd17726a", "identity")
     require(type(doc["DeviceId"]) is str and bool(doc["DeviceId"].strip()), "device ID")
     require(doc["EndAck"] is True and doc["OffAck"] is True, "session completion")
@@ -138,6 +193,7 @@ def compile_evidence(doc):
         else:
             require(levels[-1] == hi, "incomplete unqualified context")
         results.append(result)
+    responses = compile_responses(doc["Responses"],att,previous) if extended else []
     qualified = [r for r in results if r["status"] == "RELATIVE_PAIR"]
     # Frequency refinement proposals only. No interpolation is certified
     # without measurements at the proposed intermediate points.
@@ -165,7 +221,8 @@ def compile_evidence(doc):
                 physical_calibration_qualified=False,production_installable=False,
                 reference_plane="source nominal minus nominal external ATT; cable and source uncertainty unverified",
                 enbw_measured=False,terminated_noise_measured=False,
-                contexts=results,nominal_gain_transfers=transfers,proposed_midpoint_checks=midpoints)
+                contexts=results,nominal_gain_transfers=transfers,proposed_midpoint_checks=midpoints,
+                selected_band_response_drafts=responses)
 
 def fixture():
     # Synthetic fixture stays in memory and is never exportable.
@@ -222,6 +279,33 @@ def selftest():
         r["Epoch"]=i
     require(compile_evidence(d)["qualified_contexts"]==41,"incomplete coverage status")
     print("RFCAL_GRID_COMPILER_HOST_PASS 42 contexts, 14 rejection cases, explicit incomplete coverage")
+    # Synthetic response fixture: stable center, censored tails. Known
+    # 500 kHz rectangular resolved interval for independent integral check.
+    d=copy.deepcopy(doc)
+    d["Schema"]="NEPTUN_GRID_RAW_2"; d["Responses"]=[]
+    e=d["Contexts"][-1]["Observations"][-1]["Epoch"]
+    def raw(label, code):
+        nonlocal e
+        e+=1
+        return dict(SourceNominal=label,AttDb=0,RxNominal=None if label=="OFF" else int(label),
+                    RawDBFS=code/10,DB10=code,Epoch=e,Transaction=1,Coverage=2056,Rails=0,ADCsum=882,ADCpeak=13)
+    for center in RESPONSE_CENTERS:
+        before=raw("OFF",-589)
+        points=[dict(OffsetHz=x,Observation=raw("-50",-372 if abs(x)<=250000 else -589)) for x in RESPONSE_OFFSETS]
+        d["Responses"].append(dict(MHz=center,Lna=16,Vga=16,OffBefore=before,Points=points,
+                                   CenterRepeat=raw("-50",-372),OffAfter=raw("OFF",-589)))
+    result=compile_evidence(d)["selected_band_response_drafts"]
+    require(len(result)==7 and all(r["partial_integral_hz"]==500000
+            and r["resolved_span_hz"]==500000 and not r["total_enbw_qualified"]
+            and r["relative_db10"][0] is None for r in result),"partial response fixture")
+    d["Responses"][0]["Points"][0]["OffsetHz"]+=1
+    try:
+        compile_evidence(d)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("response offset corruption accepted")
+    print("RFCAL_RESPONSE_HOST_PASS 7 response contexts, censored tails, partial integral, offset rejection")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

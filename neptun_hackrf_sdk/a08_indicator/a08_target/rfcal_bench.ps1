@@ -82,6 +82,10 @@ function Get-GridContexts {
         }
     }
 }
+# Response sweep: source moves, receiver geometry stays fixed.
+# 798 MHz is used at the upper edge so all source points remain <=800 MHz.
+function Get-ResponseCenters { @(10,20,50,100,200,400,798) }
+function Get-ResponseOffsets { @(-2000000,-1500000,-1000000,-750000,-625000,-500000,-375000,-250000,-125000,0,125000,250000,375000,500000,625000,750000,1000000,1500000,2000000) }
 function Read-Reply([byte[]]$b,[uint32]$Seq,[byte]$Op,[byte]$Status) {
     if($b.Length -ne 48 -or [BitConverter]::ToUInt32($b,0) -ne 0x3152434e -or
        [BitConverter]::ToUInt32($b,4) -ne $Seq -or $b[9] -ne $Op -or
@@ -189,6 +193,14 @@ if($SelfTest){
     $rejected=$false
     try{$null=New-Request 1 5 100 32 2}catch{$rejected=$true}
     if(!$rejected){throw 'Excess grid gain accepted'}
+    $centers=@(Get-ResponseCenters);$offsets=@(Get-ResponseOffsets)
+    if($centers.Count -ne 7 -or $offsets.Count -ne 19 -or $offsets[9] -ne 0){throw 'Response inventory'}
+    foreach($c in $centers){
+        foreach($d in $offsets){
+            $f=[int64]$c*1000000+$d
+            if($f -lt 8000000 -or $f -gt 800000000){throw 'Response frequency bounds'}
+        }
+    }
     Write-Host '[PASS] Grid context inventory and packet layout' -ForegroundColor Green
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
     return
@@ -204,7 +216,7 @@ if($LinkOnly){
     }
 }else{
 if($Grid){
-    Write-Host '[PLAN] INTERNAL GRID: 42 contexts, 10..800 MHz, AMP OFF, total nominal gain <=32; no SD writes.' -ForegroundColor Cyan
+    Write-Host '[PLAN] INTERNAL GRID: 42 contexts plus 7 fixed-RX response sweeps, AMP OFF, total nominal gain <=32; no SD writes.' -ForegroundColor Cyan
     Write-Host '[PLAN] Grid Apply is reserved for an explicitly admitted integrated hardware audit.' -ForegroundColor Yellow
 }else{Write-Host '[PLAN] 100 MHz fixed conducted RX bench; raw dBFS only; no SD/calibration writes.' -ForegroundColor Cyan}
 $plan=Get-BenchPlan ([int]$AttDb)
@@ -260,6 +272,13 @@ function Invoke-Receiver([byte]$Op,[byte]$Status,[int]$MHz=0,[int]$Lna=0,[int]$V
     }
     if($n -ne 48){throw 'Receiver response timeout'}
     return (Read-Reply $r $script:seq $Op $Status)
+}
+function Set-BenchSourceFrequency([int64]$Hz) {
+    if($Hz -lt 8000000 -or $Hz -gt 800000000){throw 'Source frequency outside bounded internal grid'}
+    $null=Invoke-Generator 'output off'
+    $null=Invoke-Generator ("sweep cw "+$Hz)
+    $reply=Invoke-Generator 'sweep'
+    if($reply -notmatch ('(?m)^\s*'+$Hz+'\s+'+$Hz+'\s+\d+\s*$')){throw 'Grid CW readback mismatch'}
 }
 function Invoke-BenchSample([string]$Label) {
     if($Label -ne 'OFF'){
@@ -355,15 +374,36 @@ try{
     if($Grid){
         $gridResults=@()
         foreach($ctx in (Get-GridContexts)){
-            $null=Invoke-Generator 'output off'
             $hz=[int64]$ctx.MHz*1000000
-            $null=Invoke-Generator ("sweep cw "+$hz)
-            $reply=Invoke-Generator 'sweep'
-            if($reply -notmatch ('(?m)^\s*'+$hz+'\s+'+$hz+'\s+\d+\s*$')){throw 'Grid CW readback mismatch'}
+            Set-BenchSourceFrequency $hz
             Write-Host ("[GRID] {0} MHz LNA={1} VGA={2}" -f $ctx.MHz,$ctx.Lna,$ctx.Vga) -ForegroundColor Cyan
             $result=Invoke-AdaptiveContext -AllowIncomplete
             $gridResults+=[pscustomobject]@{MHz=$ctx.MHz;Lna=$ctx.Lna;Vga=$ctx.Vga;Qualified=$result.Qualified;Observations=$result.Observations}
             $observations+=$result.Observations
+        }
+        $responseResults=@()
+        foreach($center in (Get-ResponseCenters)){
+            # No change of receiver frequency/gain while sweeping the tone.
+            $ctx=[pscustomobject]@{MHz=$center;Lna=16;Vga=16}
+            $hz=[int64]$center*1000000
+            Set-BenchSourceFrequency $hz
+            $before=Invoke-BenchSample 'OFF'
+            Assert-AdaptiveRaw $before
+            $points=@()
+            foreach($offset in (Get-ResponseOffsets)){
+                Set-BenchSourceFrequency ($hz+$offset)
+                $on=Invoke-BenchSample ([string]$plan.Strong)
+                Assert-AdaptiveRaw $on
+                $points+=[pscustomobject]@{OffsetHz=$offset;Observation=$on}
+            }
+            Set-BenchSourceFrequency $hz
+            $repeat=Invoke-BenchSample ([string]$plan.Strong)
+            $after=Invoke-BenchSample 'OFF'
+            Assert-AdaptiveRaw $repeat
+            Assert-AdaptiveRaw $after
+            if([Math]::Abs($after.DB10-$before.DB10) -gt 10){throw 'Response background drift exceeds 1 dB'}
+            $responseResults+=[pscustomobject]@{MHz=$center;Lna=16;Vga=16;OffBefore=$before;Points=$points;CenterRepeat=$repeat;OffAfter=$after}
+            Write-Host ("[RESPONSE] {0} MHz: 19 offsets captured, raw only" -f $center) -ForegroundColor Cyan
         }
     }elseif($Adaptive){
         $result=Invoke-AdaptiveContext
@@ -391,7 +431,7 @@ finally{
 if(!$LinkOnly){
     if(!$offConfirmed){throw 'Final source RF OFF acknowledgment missing'}
     if($Grid){
-        $evidence=[ordered]@{Schema='NEPTUN_GRID_RAW_1';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';Generator='tinySA4_v1.4-354-gd17726a';AttDb=[int]$AttDb;RateHz=20000000;WidthHz=1000000;Amp=0;Dc=2;EndAck=$true;OffAck=$true;Contexts=$gridResults}
+        $evidence=[ordered]@{Schema='NEPTUN_GRID_RAW_2';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';Generator='tinySA4_v1.4-354-gd17726a';AttDb=[int]$AttDb;RateHz=20000000;WidthHz=1000000;Amp=0;Dc=2;EndAck=$true;OffAck=$true;Contexts=$gridResults;Responses=$responseResults}
         $json=$evidence|ConvertTo-Json -Depth 8
         $bytes=[Text.Encoding]::UTF8.GetBytes($json)
         $stream=[IO.File]::Open($EvidencePath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
