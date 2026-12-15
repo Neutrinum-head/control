@@ -4,7 +4,7 @@
 param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
       [switch]$LinkOnly,[switch]$ConfirmLink,[switch]$Adaptive,
-      [switch]$Grid,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$ConfirmTermination,
+      [switch]$Grid,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$QuickCheck,[switch]$ConfirmTermination,
       [string]$EvidencePath,[string]$DeviceId,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
@@ -72,7 +72,7 @@ function Put-U32([byte[]]$Bytes,[int]$Offset,[uint32]$Value) {
     [Array]::Copy([BitConverter]::GetBytes($Value),0,$Bytes,$Offset,4)
 }
 function New-Request([uint32]$Seq,[byte]$Op,[int]$MHz=0,[int]$Lna=0,[int]$Vga=0) {
-    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 9){throw 'Invalid request'}
+    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 10){throw 'Invalid request'}
     if($Op -eq 5){
         if($MHz -lt 10 -or $MHz -gt 800 -or $Lna -lt 0 -or $Lna % 8 -ne 0 -or
            $Vga -lt 0 -or $Vga % 2 -ne 0 -or ($Lna+$Vga) -gt 32){throw 'Invalid grid context'}
@@ -243,6 +243,7 @@ if($SelfTest){
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
     return
 }
+if($QuickCheck -and ($NoiseOnly -or $Grid -or $LinkOnly -or $Adaptive)){throw 'QuickCheck is a fixed reference bench mode'}
 if($Wide -and !$NoiseOnly){throw 'Wide is currently isolated terminated mode only'}
 if($NoiseOnly){
     if($Grid -or $LinkOnly -or $Adaptive -or $GeneratorPort -or $ConfirmBench -or $ConfirmGrid -or $ConfirmLink -or $AttDb -ne '0'){
@@ -456,7 +457,9 @@ try{
     $sourceIdentified=$true
     $null=Invoke-Generator 'output off'
     $rx=Open-Port $ReceiverPort
-    if($Grid){$null=Invoke-Receiver 6 1}else{$null=Invoke-Receiver 1 1}
+    if($Grid){$null=Invoke-Receiver 6 1}
+    elseif($QuickCheck){$null=Invoke-Receiver 10 1}
+    else{$null=Invoke-Receiver 1 1}
     Write-Host '[PASS] Receiver locally armed HELLO' -ForegroundColor Green
     foreach($cmd in @('mode output','output off','pause','output normal',
                        'sweep cw 100000000',('level '+$plan.Weak),'modulation off')){

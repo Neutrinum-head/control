@@ -4,6 +4,7 @@
 #include "profile_storage.hpp"
 #include "rf_observation.hpp"
 #include "spectral_selection.hpp"
+#include "practical_matrix.hpp"
 #include <memory>
 #include <new>
 namespace neptun_indicator::native_storage {
@@ -429,6 +430,13 @@ public:
     bool match_response_plan(const rfcal::PlanHeader& header,const rfcal::Table& table,uint64_t* starts){
         if(!open_plan())return false;
         const bool ok=rfcal::match_plan(header,table,starts,f_size(&file_),&file_,read);
+        return close()&&ok;
+    }
+    // Read only while RX is retired. Existing Store owns the FatFs file.
+    bool practical_lookup(practical_cal::Key key,practical_cal::Match& result){
+        unsigned missing=0;
+        if(!open_read(reinterpret_cast<const TCHAR*>(u"/NEPTUN/RF_CAL/CAL_MATRIX.BIN"),missing,0))return false;
+        const bool ok=practical_cal::lookup(f_size(&file_),&file_,read,key,result);
         return close()&&ok;
     }
     // Same FatFs owner, same read/write/sync/close helpers as profiles.

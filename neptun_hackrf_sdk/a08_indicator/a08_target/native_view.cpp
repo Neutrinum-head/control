@@ -70,14 +70,14 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     set_style(&small_);
 #if defined(NEPTUN_RF_CAL_ROLE)
     profile_.as_label();place(profile_,{4,4,232,24},heading_);
-    profile_.set_text("RF CAL / PLAN.BIN");
+    profile_.set_text("RF CAL / MATRIX");
     rows_[0].name.as_label();place(rows_[0].name,{4,34,232,20},small_);
     rows_[0].name.set_text("GLOBAL RECEIVER NOISE");
     rows_[0].frequency.as_label();place(rows_[0].frequency,{4,62,232,20},small_);
     rows_[0].frequency.set_text("CONNECT 50 OHM / NO RF INPUT");
     rows_[0].meter.set_parent_rect({0,100,240,30});add_child(&rows_[0].meter);
     rows_[1].frequency.as_label();place(rows_[1].frequency,{4,150,232,20},small_);
-    rows_[1].frequency.set_text("MEASURED PLAN REQUIRED");
+    rows_[1].frequency.set_text("USB CONTROLLER / CAL MATRIX");
     place_button(footer_[0],{4,240,232,32},18,heading_,this,selected);
     footer_[0].set_text("START CAL");
     place_button(footer_[1],{4,200,232,32},19,heading_,this,selected);

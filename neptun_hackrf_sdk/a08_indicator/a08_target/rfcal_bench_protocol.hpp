@@ -15,7 +15,7 @@ constexpr int16_t unavailable=INT16_MIN;
 constexpr uint64_t reference_hz=100000000ull;
 constexpr uint32_t rate_hz=20000000u, width_hz=1000000u;
 constexpr uint64_t tuned_hz=97500000ull;
-enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4,GridMeasure=5,GridHello=6,WideOff=7,WideOn=8,WideHello=9};
+enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4,GridMeasure=5,GridHello=6,WideOff=7,WideOn=8,WideHello=9,CheckHello=10};
 enum Status:uint8_t {Ready=1,Raw=2,Ended=3,Invalid=4};
 // New opt-in session, legacy packets and replies stay byte-identical.
 // Grid first envelope: integer MHz 10..800, AMP off, total nominal gain
@@ -42,7 +42,7 @@ inline bool context_valid(const Request& r){
 }
 inline bool decode(const uint8_t* b,Request& r){
     if(codec::get32(b)!=request_magic||!codec::get32(b+4)||
-       b[8]<Hello||b[8]>WideHello||
+       b[8]<Hello||b[8]>CheckHello||
        codec::get32(b+12)!=codec::checksum(b,12))return false;
     const Request next{codec::get32(b+4),b[8],uint16_t(unsigned(b[9])|(unsigned(b[10])<<8)),b[11]};
     if(!context_valid(next))return false;
@@ -73,11 +73,12 @@ public:
     void reset(bool link_only=false,bool wide_allowed=false){
         last_=0;mode_=0;link_only_=link_only;wide_allowed_=wide_allowed;
     }
+    bool checking()const{return mode_==CheckHello;}
     bool admit(Request r){
         if(!r.sequence||r.sequence<=last_||!context_valid(r))return false;
         // Wide mode requires independent local confirmation.
         if(!mode_){
-            if(link_only_?r.op!=LinkHello:(r.op!=Hello&&r.op!=GridHello&&
+            if(link_only_?r.op!=LinkHello:(r.op!=Hello&&r.op!=GridHello&&r.op!=CheckHello&&
                !(wide_allowed_&&r.op==WideHello)))return false;
             mode_=r.op;
         }else if(r.op!=End){

@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "practical_matrix.hpp"
+#include <cassert>
+#include <cstring>
+#include <cstdio>
+namespace p=neptun_indicator::practical_cal;
+namespace c=neptun_indicator::private_codec;
+struct Memory{uint8_t bytes[48]{};unsigned cursor{};};
+static bool read(void* v,uint8_t* b,size_t n){
+    auto& m=*static_cast<Memory*>(v);
+    if(n>sizeof m.bytes-m.cursor)return false;
+    std::memcpy(b,m.bytes+m.cursor,n);m.cursor+=n;return true;
+}
+static void row(uint8_t* b,unsigned f,unsigned g,unsigned a,int16_t k,int16_t n){
+    b[0]=uint8_t(f);b[1]=uint8_t(f>>8);b[2]=uint8_t(g);b[3]=uint8_t(a);
+    b[4]=uint8_t(k);b[5]=uint8_t(uint16_t(k)>>8);
+    b[6]=uint8_t(n);b[7]=uint8_t(uint16_t(n)>>8);
+}
+static void seal(Memory& m){
+    c::put32(m.bytes,p::magic);c::put32(m.bytes+4,3);
+    c::put32(m.bytes+8,c::checksum(m.bytes+24,24));
+    c::put32(m.bytes+12,p::rate);c::put32(m.bytes+16,p::sdk_tag);
+    c::put32(m.bytes+20,c::checksum(m.bytes,20));m.cursor=0;
+}
+int main(){
+    Memory m;row(m.bytes+24,1000,72,0,-128,-589);
+    row(m.bytes+32,2000,72,0,-148,-609);
+    row(m.bytes+40,3000,72,0,p::unavailable,-629);seal(m);
+    p::Match a;assert(p::lookup(sizeof m.bytes,&m,read,{1000,72,0},a)&&a.found&&!a.interpolated);
+    assert(p::nominal_dbm(a.value,-472)==-600);
+    m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{1500,72,0},a)&&a.interpolated);
+    assert(a.value.correction==-138&&a.value.terminated_floor==-599);
+    m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{2500,72,0},a)&&a.interpolated);
+    assert(a.value.correction==p::unavailable&&a.value.terminated_floor==-619);
+    m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{900,72,0},a)&&!a.found);
+    m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{1000,72,1},a)&&!a.found);
+    m.bytes[44]^=1;m.cursor=0;assert(!p::lookup(sizeof m.bytes,&m,read,{1000,72,0},a)&&!a.found);
+    m.bytes[44]^=1;row(m.bytes+40,2000,72,0,-148,-609);seal(m);
+    assert(!p::lookup(sizeof m.bytes,&m,read,{1000,72,0},a));
+    std::puts("RFCAL_NPM1_HOST_PASS exact/interpolated/unavailable, CRC/order rejection");
+}

@@ -45,6 +45,7 @@ namespace ui::external_app::neptun_indicator {
 #if defined(NEPTUN_RF_CAL_ROLE)
 #include "/sdk/a08_indicator/a08_target/rfcal_bench_protocol.hpp"
 namespace rb=neptun_indicator::rfcal_bench;
+namespace pc=neptun_indicator::practical_cal;
 #endif
 #include "/core_pin/core_audio/audio_client.hpp"
 namespace ctl=neptun_indicator::controller_audio;
@@ -800,7 +801,7 @@ private:
         }
         if(!bench_pending_||bench_running_)return;
         bench_pending_=false;bench_tick_=chTimeNow();
-        if(bench_request_.op==rb::Hello||bench_request_.op==rb::LinkHello||bench_request_.op==rb::GridHello||bench_request_.op==rb::WideHello){
+        if(bench_request_.op==rb::Hello||bench_request_.op==rb::LinkHello||bench_request_.op==rb::GridHello||bench_request_.op==rb::WideHello||bench_request_.op==rb::CheckHello){
             if(bench_request_.op==rb::GridHello||bench_request_.op==rb::WideHello){
                 cal_context("GRID / RAW DBFS");
                 cal_info(bench_request_.op==rb::WideHello?"WIDE / 50 OHM / HOST":"AMP OFF / HOST CONTEXT");
@@ -848,6 +849,7 @@ private:
         const auto& s=rx_state(0);const auto& d=s.diag;
         rb::Observation v{id.epoch,id.transaction,d.rate,d.sum_power,d.peak_power,
                           d.coverage,uint16_t(d.rails),s.band};
+        const bool check=bench_gate_.checking();
         const bool good=s.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&
             !s.rails&&tuned_context_matches()&&rb::valid(v);
         stop_live();bench_running_=false;
@@ -856,8 +858,24 @@ private:
         bench_hold_=accepted&&neptun_indicator::presentation::finite(v.db10);
         // stop_live cleared the old display. Publish only the scalar already
         // copied into the reply, after RX/IPC ownership has been retired.
-        if(bench_hold_)cal_meter().present_raw(v.db10);
-        else clear_bench_display();
+        if(bench_hold_){
+            cal_meter().present_raw(v.db10);
+            if(check){
+                if(!storage_)storage_.emplace(true);
+                pc::Match m{};
+                const pc::Key k{1000,72,0};
+                const bool ok=storage_->practical_lookup(k,m)&&m.found;
+                const int16_t dbm=ok?pc::nominal_dbm(m.value,v.db10):pc::unavailable;
+                if(dbm!=pc::unavailable){
+                    char number[8],line[16];
+                    neptun_indicator::local_format::decimal(dbm,number);
+                    line[0]='~';line[1]=' ';
+                    unsigned n=2;for(unsigned i=0;number[i];++i)line[n++]=number[i];
+                    line[n++]=' ';line[n++]='d';line[n++]='B';line[n++]='m';line[n]=0;
+                    cal_info(line);
+                }else cal_info("NO MATCHING MATRIX");
+            }
+        }else clear_bench_display();
         cal_status().set_text(accepted?"USB RAW READY":"USB RAW INVALID");
         if(!rb::grid(bench_request_))cal_context("100 MHz / RAW DBFS");
         cal_hint(bench_hold_?"HOLD / LAST SAMPLE / RX OFF":"NO VALID SAMPLE");
