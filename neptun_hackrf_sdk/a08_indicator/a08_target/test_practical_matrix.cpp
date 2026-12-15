@@ -22,7 +22,7 @@ static void seal(Memory& m){
     c::put32(m.bytes+12,p::rate);c::put32(m.bytes+16,p::sdk_tag);
     c::put32(m.bytes+20,c::checksum(m.bytes,20));m.cursor=0;
 }
-int main(){
+int main(int argc,char** argv){
     Memory m;row(m.bytes+24,1000,72,0,-128,-589);
     row(m.bytes+32,2000,72,0,-148,-609);
     row(m.bytes+40,3000,72,0,p::unavailable,-629);seal(m);
@@ -37,5 +37,12 @@ int main(){
     m.bytes[44]^=1;m.cursor=0;assert(!p::lookup(sizeof m.bytes,&m,read,{1000,72,0},a)&&!a.found);
     m.bytes[44]^=1;row(m.bytes+40,2000,72,0,-148,-609);seal(m);
     assert(!p::lookup(sizeof m.bytes,&m,read,{1000,72,0},a));
+    if(argc==2){
+        auto* f=std::fopen(argv[1],"rb");assert(f);
+        Memory cross{};assert(std::fread(cross.bytes,1,sizeof cross.bytes,f)==sizeof cross.bytes);
+        assert(std::fgetc(f)==EOF&&std::fclose(f)==0);
+        assert(p::lookup(sizeof cross.bytes,&cross,read,{1500,72,0},a)&&a.interpolated);
+        assert(a.value.correction==-138&&a.value.terminated_floor==-599);
+    }
     std::puts("RFCAL_NPM1_HOST_PASS exact/interpolated/unavailable, CRC/order rejection");
 }

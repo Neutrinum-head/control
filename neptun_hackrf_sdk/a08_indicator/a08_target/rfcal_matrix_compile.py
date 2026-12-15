@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Build compact practical matrix from independently validated raw evidence.
+
+Nominal approximate dBm and terminated integrated floor only. No ENBW.
+Output is exclusive-create staging file, never installed automatically.
+"""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import struct
+import rfcal_grid_compile as grid
+
+CODES=(1,2,5,10,20,50,100,200,500,1000,2000,4000,8000,12000,16000,20000,
+       23100,23200,23300,25700,25800,25900,30000,35000,40000,45000,50000,55000,60000)
+NA=-32768
+
+def require(ok,msg):
+    if not ok:
+        raise ValueError(msg)
+
+def checksum(b):
+    h=2166136261
+    for x in b:
+        h=((h^x)*16777619)&0xffffffff
+    return h
+
+def wide_noise(d,device):
+    grid.fields(d,("Schema","DeviceId","Board","SDK","RateHz","Dc","TerminationConfirmed","EndAck","Contexts"))
+    require(d["Schema"]=="NEPTUN_TERMINATED_WIDE_RAW_1" and d["DeviceId"]==device
+            and d["Board"]=="PRALINE" and d["SDK"]==grid.SDK,"wide identity")
+    require(type(d["RateHz"]) is int and d["RateHz"]==20000000 and type(d["Dc"]) is int and d["Dc"]==2
+            and d["TerminationConfirmed"] is True and d["EndAck"] is True,"wide context/termination")
+    expected=[(f,l,v,a) for f in CODES for a in (0,1) for l in range(0,41,8) for v in range(0,63,2)]
+    require(type(d["Contexts"]) is list and len(d["Contexts"])==len(expected),"wide inventory")
+    result={};previous=0
+    for x,key in zip(d["Contexts"],expected):
+        grid.fields(x,("Code","Lna","Vga","Amp","Stable","Observations"))
+        require(tuple(x[k] for k in ("Code","Lna","Vga","Amp"))==key
+                and all(type(x[k]) is int for k in ("Code","Lna","Vga","Amp")),"wide context order")
+        rows=x["Observations"]
+        require(type(rows) is list and len(rows)==32,"wide sample count")
+        for r in rows:
+            previous=grid.sample(r,0,previous)
+            require(r["SourceNominal"]=="OFF","wide noise is terminated only")
+        levels=sorted(r["DB10"] for r in rows)
+        stable=levels[-1]-levels[0]<=30
+        require(type(x["Stable"]) is bool and x["Stable"]==stable,"wide stability")
+        f,l,v,a=key
+        result[(f,a,(l//8)*32+v//2)]=math.trunc((levels[15]+levels[16])/2) if stable else NA
+    return result
+
+def encode(rows):
+    require(0<len(rows)<=60000,"matrix count")
+    b=bytearray()
+    for (f,a,g),(k,n) in sorted(rows.items()):
+        require(all(type(x) is int for x in (f,a,g,k,n))
+                and 1<=f<=60000 and 0<=a<=1 and 0<=g<192,"matrix key")
+        require((k==NA or -3000<=k<=3000) and (n==NA or -1600<=n<=31),"matrix value")
+        b+=struct.pack("<HBBhh",f,g,a,k,n)
+    head=struct.pack("<4sIIII",b"NPM1",len(rows),checksum(b),20000000,0x5a2d755e)
+    return head+struct.pack("<I",checksum(head))+b
+
+def build(raw_gain,raw_noise):
+    gain=json.loads(raw_gain) if raw_gain else None
+    noise=json.loads(raw_noise) if raw_noise else None
+    require(gain is not None or noise is not None,"no input evidence")
+    device=(gain or noise)["DeviceId"]
+    require(type(device) is str and bool(device.strip()) and device!="SYNTHETIC_SELFTEST","device ID")
+    rows={}
+    if gain is not None:
+        draft=grid.compile_evidence(gain)
+        for r in grid.practical_matrix(draft)["matrix_rows"]:
+            key=(r["frequency_hz"]//100000,0,r["lna_db"]//8*32+r["vga_db"]//2)
+            rows[key]=(NA if r["correction_db10"] is None else r["correction_db10"],NA)
+    if noise is not None:
+        require(noise["DeviceId"]==device,"noise device mismatch")
+        if noise["Schema"]=="NEPTUN_TERMINATED_WIDE_RAW_1":
+            floors=wide_noise(noise,device)
+        else:
+            refs=grid.compile_terminated(noise,device)
+            floors={(r["frequency_hz"]//100000,0,r["lna_db"]//8*32+r["vga_db"]//2):
+                    NA if r["integrated_floor_db10"] is None else r["integrated_floor_db10"] for r in refs}
+        for key,n in floors.items():
+            rows[key]=(rows.get(key,(NA,NA))[0],n)
+    return encode(rows),dict(device_id=device,rows=len(rows),
+        amplitude_rows=sum(k!=NA for k,n in rows.values()),noise_rows=sum(n!=NA for k,n in rows.values()),
+        gain_sha256=hashlib.sha256(raw_gain).hexdigest() if raw_gain else None,
+        noise_sha256=hashlib.sha256(raw_noise).hexdigest() if raw_noise else None)
+
+def selftest():
+    b=encode({(1000,0,72):(-128,-589),(2000,0,72):(-148,-609),(3000,0,72):(NA,-629)})
+    require(len(b)==48 and b[:4]==b"NPM1","layout")
+    require(struct.unpack_from("<HBBhh",b,24)==(1000,72,0,-128,-589),"cell")
+    require(checksum(b[24:])==struct.unpack_from("<I",b,8)[0],"digest")
+    for bad in ({},{(60001,0,0):(0,0)},{(1,0,192):(0,0)},{(1,0,0):(9999,0)}):
+        try:encode(bad)
+        except ValueError:pass
+        else:raise AssertionError("invalid row admitted")
+    try:build(json.dumps(grid.fixture()).encode(),None)
+    except ValueError:pass
+    else:raise AssertionError("synthetic input admitted")
+    print("RFCAL_MATRIX_COMPILER_HOST_PASS exact binary format and invalid input rejection")
+    return b
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--gain",type=Path);p.add_argument("--noise",type=Path)
+    p.add_argument("--output",type=Path);p.add_argument("--selftest",action="store_true")
+    p.add_argument("--fixture-output",type=Path)
+    a=p.parse_args()
+    if a.selftest:
+        require(not any((a.gain,a.noise,a.output)),"selftest mode")
+        b=selftest()
+        if a.fixture_output:
+            require(a.fixture_output.name.endswith(".synthetic.fixture"),"fixture suffix")
+            with a.fixture_output.open("xb") as f:f.write(b)
+        return
+    require(a.output and a.output.name=="CAL_MATRIX.BIN" and not a.fixture_output,"staging output name")
+    b,receipt=build(a.gain.read_bytes() if a.gain else None,a.noise.read_bytes() if a.noise else None)
+    with a.output.open("xb") as f:f.write(b)
+    require(a.output.read_bytes()==b,"matrix readback")
+    receipt["matrix_sha256"]=hashlib.sha256(b).hexdigest()
+    print(json.dumps(receipt,indent=2))
+    print("PRACTICAL MATRIX STAGED; physical calibration NOT QUALIFIED")
+
+if __name__=="__main__":
+    main()

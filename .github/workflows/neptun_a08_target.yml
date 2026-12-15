@@ -245,6 +245,8 @@ jobs:
           set -euo pipefail
           r=neptun_hackrf_sdk/a08_indicator/a08_target
           python3 "$r/rfcal_grid_compile.py" --selftest
+          matrix_fixture=$(mktemp -d)
+          python3 "$r/rfcal_matrix_compile.py" --selftest --fixture-output "$matrix_fixture/matrix.synthetic.fixture"
           python3 "$r/rfcal_stage_plan.py" --selftest
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin $flags "$r/test_rfcal_bench_protocol.cpp" -o /tmp/rfcal_bench
@@ -252,7 +254,7 @@ jobs:
             g++ -std=c++17 -Wall -Wextra -Werror $flags "$r/test_practical_cal.cpp" -o /tmp/practical_cal
             /tmp/practical_cal
             g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin $flags "$r/test_practical_matrix.cpp" -o /tmp/practical_matrix
-            /tmp/practical_matrix
+            /tmp/practical_matrix "$matrix_fixture/matrix.synthetic.fixture"
           done
   rfcal_host:
     if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["work/neptun-indicator-a08-integration","work/neptun-rf-cal"]'), github.event.pull_request.head.ref))
@@ -868,6 +870,7 @@ jobs:
           shutil.copyfile(ppma,out/"n-RF-CAL.bench-audit.ppma")
           shutil.copyfile("neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_bench.ps1",out/"rfcal_bench.ps1")
           shutil.copyfile("neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_grid_compile.py",out/"rfcal_grid_compile.py")
+          shutil.copyfile("neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_matrix_compile.py",out/"rfcal_matrix_compile.py")
           shutil.copyfile("neptun_hackrf_sdk/a08_indicator/a08_target/rf_plan.py",out/"rf_plan.py")
           shutil.copyfile("neptun_hackrf_sdk/a08_indicator/a08_target/rfcal_stage_plan.py",out/"rfcal_stage_plan.py")
           shutil.copyfile(src/"A08_combined_report.json",out/"A08_combined_report.json")
