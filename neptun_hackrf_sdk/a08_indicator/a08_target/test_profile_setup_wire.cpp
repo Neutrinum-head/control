@@ -10,12 +10,13 @@
 using namespace neptun_indicator;
 namespace cfg=profile_setup;
 int main(){
-    // Independent pre-HARMONY UI oracle, including invalid page fallback
-    // and extreme encoder inputs. All original wire tests remain.
+    // Independent FAST RESPONSE UI oracle: SET RF -> GENERAL -> LAST DIAG
+    // -> RX TIMING -> CAL -> SET RF; retired pages 4/8 return to SET RF.
+    // Profile navigation and all original wire/encoder tests remain.
     for(bool settings:{false,true})for(unsigned page=0;page<256;++page){
-        const auto old=settings?(page==0?1:page==1?8:page==8?3:page==3?4:page==4?9:page==9?5:0):
+        const auto expected=settings?(page==0?1:page==1?3:page==3?9:page==9?5:0):
             (page==7?6:page==6?0:page==0?2:7);
-        assert(neptun_indicator::menu_routes::next(settings,page)==unsigned(old));
+        assert(neptun_indicator::menu_routes::next(settings,page)==unsigned(expected));
     }
     for(int count=1;count<=32;++count)for(int v=0;v<count;++v){
         for(int d=-128;d<=128;++d)
