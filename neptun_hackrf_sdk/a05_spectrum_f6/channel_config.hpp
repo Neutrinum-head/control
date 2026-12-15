@@ -69,6 +69,9 @@ __attribute__((noipa)) inline unsigned rate_shift(const Channel& c){
     return shift;
 }
 inline uint32_t sample_rate(const Channel& c){return 20000000u>>rate_shift(c);}
+template<class G> __attribute__((noipa)) bool configure_archive_grid(G& g,const Channel& c,uint32_t rate){
+    return configure_grid(g,c.start_khz,c.stop_khz,rate,fft_size(c),wide(c)?10000000u:rate,0);
+}
 // PRALINE wide LIVE uses the stock analyzer's middle 3/4 of the complex band.
 // Keep full-bin CSV v6 geometry at 10 MHz and the qualified narrow path intact.
 inline bool fast_wide(const Channel& c,bool recording){return wide(c)&&!recording;}

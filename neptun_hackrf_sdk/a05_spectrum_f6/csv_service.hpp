@@ -22,8 +22,7 @@ __attribute__((noipa)) inline bool decode_meta(neptun_a05::SavedTrace& t,const P
     c.stop_khz=neptun_spectrum::get32(p.data+5);t.rate=neptun_spectrum::get32(p.data+9);
     neptun_config::read_controls(c,p.data+13);
     return valid_rate(t.rate)&&neptun_config::valid_request(c)&&
-        neptun_config::configure_grid(t.grid,c.start_khz,c.stop_khz,t.rate,neptun_config::fft_size(c),
-            neptun_config::wide(c)?10000000u:t.rate,0);
+        neptun_config::configure_archive_grid(t.grid,c,t.rate);
 }
 inline unsigned page_size(unsigned page){
     const unsigned start=page*page_columns;
@@ -73,8 +72,8 @@ public:
             }
             r.data[0]=1;break;
         case Feed:
-            if(state_==4&&q.n&&rows_.project(trace_,written_,q.data,q.n)){
-                remember(written_,q.data,q.n);written_+=q.n;r.data[0]=1;
+            if(state_==4&&q.n&&project_and_remember(written_,q.data,q.n)){
+                r.data[0]=1;
             }else if(state_==1&&q.n&&decoder_.feed(reinterpret_cast<const char*>(q.data),q.n,r.data+1,capacity-1)){
                 const unsigned n=decoder_.emitted();r.n=uint8_t(n+1);r.data[0]=1;
                 remember(written_,r.data+1,n);written_+=n;
@@ -126,8 +125,7 @@ public:
             break;
         case Load:
             if(state_==3&&q.n>4&&neptun_spectrum::get32(q.data)==next_&&q.n-4u<=end_-next_&&
-               rows_.project(trace_,next_,q.data+4,q.n-4u)){
-                remember(next_,q.data+4,q.n-4u);next_+=q.n-4u;
+               project_and_remember(next_,q.data+4,q.n-4u)){
                 if(next_==end_)state_=2;
                 r.data[0]=1;
             }else state_=0;
@@ -137,6 +135,10 @@ public:
         return true;
     }
 private:
+    __attribute__((noipa)) bool project_and_remember(uint32_t& offset,const uint8_t* data,unsigned n){
+        if(!rows_.project(trace_,offset,data,n))return false;
+        remember(offset,data,n);offset+=n;return true;
+    }
     void remember(uint32_t offset,const uint8_t* data,unsigned n){
         if(!cache_||offset<cache_first_||offset-cache_first_!=cached_||cached_>=capacity_)return;
         const unsigned count=n<capacity_-cached_?n:capacity_-cached_;

@@ -128,7 +128,7 @@ class SpectrumPlot final:public Widget {
 public:
     __attribute__((noipa)) SpectrumPlot(){set_parent_rect({4,0,232,276});set_focusable(true);}
     __attribute__((noipa)) void set_channel(const neptun_config::Channel& c){channel_=c;view_rate_=0;if(ref_trace_&&!ref_trace_->view_matches(c))reference_trace(nullptr);clear();}
-    void reference_trace(const neptun_a05::SavedTrace* p,unsigned n=0){if(!p&&!ref_trace_)return;ref_trace_=p;ref_number_=n;peak_state_=0;reference_dirty_=true;set_dirty();}
+    __attribute__((noipa)) void reference_trace(const neptun_a05::SavedTrace* p,unsigned n=0){if(!p&&!ref_trace_)return;ref_trace_=p;ref_number_=n;peak_state_=0;reference_dirty_=true;set_dirty();}
     bool has_reference()const{return ref_trace_!=nullptr;}
     bool restore_hold(const neptun_a05::SavedTrace& saved,const neptun_config::Channel& view){
         if(!saved.valid||!trace_.configure(saved.grid,render_.columns,live_width))return false;
@@ -141,7 +141,7 @@ public:
     bool configure_trace(const neptun_module::Grid& g){
         live_changed();return trace_.configure(g,render_.columns,live_width)&&trace_.begin_pass();
     }
-    void live_changed(){primary_trace_=true;spectrum_dirty_=true;peak_state_=0;set_dirty();}
+    __attribute__((noipa)) void live_changed(){primary_trace_=true;spectrum_dirty_=true;peak_state_=0;set_dirty();}
     __attribute__((noipa)) bool spectrum_peak(neptun_module::Peak& p,bool archive=false){
         if(!peak_state_)peak_state_=(archive?neptun_a05::saved_peak(*ref_trace_,cached_peak_):trace_.peak(cached_peak_))?2u:1u;
         if(peak_state_!=2)return false;
@@ -149,7 +149,7 @@ public:
     }
     bool splash_active()const{return splash_;}
     void focus_splash(){if(!has_focus())focus();}
-    void dismiss_splash(){splash_=false;clear_quick();invalidate();}
+    __attribute__((noipa)) void dismiss_splash(){splash_=false;clear_quick();invalidate();}
     void set_identity(const char* data){
         if(!data[0]||!data[29]||data[28]||data[57])return;
         for(unsigned i=0;i<58;++i)if(data[i]&&(uint8_t(data[i])<32u||uint8_t(data[i])>126u))return;
@@ -177,7 +177,7 @@ public:
     unsigned quick_id() const{return neptun_a05::visible_quick_field(quick_index_,markers_);}
     int take_delta(){const int d=quick_delta_;quick_delta_=0;return d;}
     bool take_edit(){const bool v=quick_edit_;quick_edit_=false;return v;}
-    void clear_quick(){quick_delta_=0;quick_edit_=false;}
+    __attribute__((noipa)) void clear_quick(){quick_delta_=0;quick_edit_=false;}
     F10E_UI_ATTR void set_quick_channel(const neptun_config::Channel& c){channel_=c;set_dirty();}
     bool on_touch(const TouchEvent e) override {
         if(splash_){if(e.type==TouchEvent::Type::End)dismiss_splash();return true;}
@@ -317,20 +317,22 @@ public:
     F10E_UI_ATTR void paint_splash(Painter& p,const Rect& r){
         p.fill_rectangle(r,Color::black());
         const int x=r.left(),y=r.top();
-        const Style white{style().font,Color::black(),Color::white()},cyan{style().font,Color::black(),Color::cyan()};
-        draw_literal(p,Point{x+92,y+12},cyan,"NEPTUN");
-        draw_literal(p,Point{x+84,y+44},white,"n-SPECTR");
-        draw_literal(p,Point{x+36,y+76},white,"RF SPECTRUM ANALYZER");
-        draw_literal(p,Point{x+52,y+96},cyan,"F18 / HackRF Pro");
-        draw_literal(p,Point{x+36,y+120},white,"LIVE / HOLD / ARCHIVE");
+        static constexpr char labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.splash_labels")))=
+            "NEPTUN\0n-SPECTR\0RF SPECTRUM ANALYZER\0F18 / HackRF Pro\0LIVE / HOLD / ARCHIVE\0DEVELOPED BY\0AUTHOR.BIN not set\0\0UKRAINE 2026\0PRESS ANY KEY / TOUCH";
+        static constexpr uint8_t positions[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.splash_positions")))=
+            {92,6,84,22,36,38,52,48,36,60,68,78,4,88,4,98,68,122,32,139};
+        const char* label=labels;
+        for(unsigned i=0;i<10;++i){
+            const char* text=label;
+            if(i==6&&render_.text_cache[0][0])text=render_.text_cache[0];
+            if(i==7)text=render_.text_cache[1];
+            const Style st{style().font,Color::black(),(0x289u&(1u<<i))?Color::cyan():Color::white()};
+            draw_literal(p,Point{x+positions[2*i],y+2*positions[2*i+1]},st,text);
+            label+=std::strlen(label)+1;
+        }
         p.fill_rectangle(Rect{x+12,y+144,208,1},Color::cyan());
-        draw_literal(p,Point{x+68,y+156},white,"DEVELOPED BY");
-        draw_literal(p,Point{x+4,y+176},white,render_.text_cache[0][0]?render_.text_cache[0]:"AUTHOR.BIN not set");
-        draw_literal(p,Point{x+4,y+196},cyan,render_.text_cache[1]);
         p.fill_rectangle(Rect{x+100,y+220,32,8},Color::blue());
         p.fill_rectangle(Rect{x+100,y+228,32,8},Color::yellow());
-        draw_literal(p,Point{x+68,y+244},white,"UKRAINE 2026");
-        draw_literal(p,Point{x+32,y+278},cyan,"PRESS ANY KEY / TOUCH");
     }
     void paint_live(Painter& p,const Rect& r){
         if(splash_){paint_splash(p,r);return;}

@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "F18.1 measured resource recovery - compact splash and shared archive geometry/projection",
+  "baseline": "988e10e5e4fcfa0a241ca8a98165ec8ac5a1f124",
+  "sdk_toolchain": "CI87 pinned n_261211 PRALINE GCC9.2.1 unchanged",
+  "api_evidence": "CI87 49643427871 verified evidence artifact16929911782 SHA256 286c43852c07b02b9a280790abe88f70350619948d13746c5054e15375c7536d CRC PASS. MAP M0 45360, M4 NME2.bin21188, physical deficit3064 to reserve2048. Object raw43902, paint_splash512, paint_live3292, load_settings372, begin_archive_job368; existing variants no qualified lower size. No budget change.",
+  "memory_lifecycle": "Same splash text/position/palette (10 rows checked), same private SD record and input, no extra buffer. Explicit shared transition functions preserve exact assignments. Shared archive grid helper performs identical validated geometry on M0/M4. Common binary projection+remember+offset helper preserves failure before mutation and completion checks. Existing CSV/NSP wire format, validations, RX/DMA, publication, DSP unchanged.",
+  "placement_review": "Explicit namespaced flash section for table literals. Actual linked size unknown, likely further recovery needed; physical65536 virtual43008 reserve2048 unchanged. Existing linked imports, relocation, ABI and all mandatory gates remain.",
+  "test_plan": "Existing full HOST/UBSan including F18 384 header corruption cases, native/CSV equivalence, View/Load, controls. Source checks compact splash and shared projection; positive plus two mutations. Compare actual linked size against CI87. No local pinned ARM toolchain or hardware.",
+  "rollback": "CI86 retained qualified PPMA; CI87 source baseline",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    }
+  ],
+  "reviews": {}
+}

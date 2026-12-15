@@ -23,8 +23,7 @@ struct CacheHeader {
         c.fft_shift=uint8_t(shift);c.hann=uint8_t(words[5]);c.average=uint8_t(words[6]);
         c.lna=uint8_t(words[7]);c.vga=uint8_t(words[8]);c.amp=uint8_t(words[9]);
         if(!neptun_config::valid_request(c)||!neptun_config::wide(c)||
-           !neptun_config::configure_grid(grid,c.start_khz,c.stop_khz,neptun_config::sample_rate(c),
-               neptun_config::fft_size(c),10000000u,0))return false;
+           !neptun_config::configure_archive_grid(grid,c,neptun_config::sample_rate(c)))return false;
         CacheHeader want;want.set(c,unsigned(grid.count()));return grid.count()<=710u&&matches(want);
     }
 };
