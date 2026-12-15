@@ -67,7 +67,7 @@ int main(){
     assert(!g.admit({5,b::GridMeasure,100,72}));
     for(unsigned code:{0u,1u,9u,10u,1000u,60000u,60001u,65535u})
         for(unsigned gain=0;gain<256;++gain)
-            for(unsigned op:{unsigned(b::WideOff),unsigned(b::WideOn)}){
+            for(unsigned op:{unsigned(b::WideOff),unsigned(b::WideOn),unsigned(b::WideBatchOff),unsigned(b::WideBatchOn)}){
                 request(p,100,uint8_t(op));
                 p[9]=uint8_t(code);p[10]=uint8_t(code>>8);p[11]=uint8_t(gain);
                 c::put32(p+12,c::checksum(p,12));
@@ -77,7 +77,8 @@ int main(){
                     assert(b::frequency(r)==uint64_t(code)*100000u);
                     assert(b::width(r)==(code<10?100000u:1000000u));
                     assert(b::lna(r)==8*(gain>>5)&&b::vga(r)==2*(gain&31));
-                    assert(b::amp(r)==(op==b::WideOn));
+                    assert(b::amp(r)==(op==b::WideOn||op==b::WideBatchOn));
+                    assert(b::batch(r)==(op==b::WideBatchOff||op==b::WideBatchOn));
                 }
             }
     g.reset();assert(!g.admit({1,b::WideHello}));
@@ -86,9 +87,38 @@ int main(){
     assert(!g.admit({2,b::GridMeasure,100,72}));
     assert(g.admit({2,b::WideOff,1,191}));
     assert(g.admit({3,b::WideOn,60000,191}));
-    assert(g.admit({4,b::End}));
+    assert(g.admit({4,b::WideBatchOff,1000,72}));
+    assert(g.admit({5,b::WideBatchOn,1000,72}));
+    assert(g.admit({6,b::End}));
+    g.reset();assert(g.admit({1,b::GridHello}));
+    assert(!g.admit({2,b::WideBatchOff,1000,72}));
+    g.reset(true,true);assert(g.admit({1,b::LinkHello}));
+    assert(!g.admit({2,b::WideBatchOn,1000,72}));
+    b::Batch batch;
+    assert(batch.retire(true,true)==b::Completion::Invalid);
+    batch.begin({1,b::WideOff,1000,72});
+    assert(batch.retire(true,false)==b::Completion::Final);
+    batch.begin({1,b::WideBatchOff,1000,72});
+    for(unsigned i=0;i<31;++i)assert(batch.retire(true,true)==b::Completion::Continue);
+    assert(batch.retire(true,false)==b::Completion::Final);
+    assert(batch.retire(true,true)==b::Completion::Invalid);
+    for(unsigned i=0;i<32;++i){
+        batch.begin({1,b::WideBatchOn,1000,72});
+        for(unsigned j=0;j<i;++j)assert(batch.retire(true,true)==b::Completion::Continue);
+        assert(batch.retire(false,true)==b::Completion::Invalid);
+        assert(batch.retire(true,true)==b::Completion::Invalid);
+    }
+    batch.begin({1,b::WideBatchOff,1000,72});
+    assert(batch.retire(true,false)==b::Completion::Invalid);
+    batch.begin({1,b::WideBatchOff,1000,72});batch.reset();
+    assert(batch.retire(true,true)==b::Completion::Invalid);
     uint8_t q[48];b::Observation v{7,3,b::rate_hz,2048,10,0x808,0,-500};
-    assert(b::valid(v));b::encode_reply(q,{11,b::Measure},b::Raw,v);
+    assert(b::valid(v)&&b::batch_valid(v));
+    v.db10=-1201;assert(!b::batch_valid(v));v.db10=-1200;assert(b::batch_valid(v));
+    v.db10=-149;assert(!b::batch_valid(v));v.db10=-150;assert(b::batch_valid(v));
+    v.peak=8192;assert(!b::batch_valid(v));v.peak=8191;assert(b::batch_valid(v));
+    v.db10=-500;v.peak=10;
+    b::encode_reply(q,{11,b::Measure},b::Raw,v);
     assert(c::get32(q)==b::reply_magic&&c::get32(q+4)==11&&q[8]==b::Raw&&q[9]==b::Measure);
     assert(q[10]==0x0c&&q[11]==0xfe&&c::get64(q+12)==7&&c::get32(q+20)==3);
     assert(c::get32(q+44)==c::checksum(q,44));

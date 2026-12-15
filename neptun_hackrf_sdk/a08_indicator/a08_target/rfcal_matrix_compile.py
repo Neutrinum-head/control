@@ -26,9 +26,26 @@ def checksum(b):
         h=((h^x)*16777619)&0xffffffff
     return h
 
+def noise_samples(rows,previous,batched):
+    require(type(rows) is list and len(rows)==32,"wide sample count")
+    epoch=None
+    transaction=0
+    for r in rows:
+        e=grid.sample(r,0,0 if batched else previous)
+        require(r["SourceNominal"]=="OFF","wide noise is terminated only")
+        if batched:
+            if epoch is None:
+                require(e>previous,"stale batch epoch")
+                epoch=e
+            require(e==epoch and r["Transaction"]>transaction,"mixed/replayed batch")
+            transaction=r["Transaction"]
+        else:
+            previous=e
+    return epoch if batched else previous
+
 def wide_noise(d,device):
     grid.fields(d,("Schema","DeviceId","Board","SDK","RateHz","Dc","TerminationConfirmed","EndAck","Contexts"))
-    require(d["Schema"]=="NEPTUN_TERMINATED_WIDE_RAW_1" and d["DeviceId"]==device
+    require(d["Schema"] in ("NEPTUN_TERMINATED_WIDE_RAW_1","NEPTUN_TERMINATED_WIDE_RAW_2") and d["DeviceId"]==device
             and d["Board"]=="PRALINE" and d["SDK"]==grid.SDK,"wide identity")
     require(type(d["RateHz"]) is int and d["RateHz"]==20000000 and type(d["Dc"]) is int and d["Dc"]==2
             and d["TerminationConfirmed"] is True and d["EndAck"] is True,"wide context/termination")
@@ -40,10 +57,7 @@ def wide_noise(d,device):
         require(tuple(x[k] for k in ("Code","Lna","Vga","Amp"))==key
                 and all(type(x[k]) is int for k in ("Code","Lna","Vga","Amp")),"wide context order")
         rows=x["Observations"]
-        require(type(rows) is list and len(rows)==32,"wide sample count")
-        for r in rows:
-            previous=grid.sample(r,0,previous)
-            require(r["SourceNominal"]=="OFF","wide noise is terminated only")
+        previous=noise_samples(rows,previous,d["Schema"]=="NEPTUN_TERMINATED_WIDE_RAW_2")
         levels=sorted(r["DB10"] for r in rows)
         stable=levels[-1]-levels[0]<=30
         require(type(x["Stable"]) is bool and x["Stable"]==stable,"wide stability")
@@ -76,7 +90,7 @@ def build(raw_gain,raw_noise):
             rows[key]=(NA if r["correction_db10"] is None else r["correction_db10"],NA)
     if noise is not None:
         require(noise["DeviceId"]==device,"noise device mismatch")
-        if noise["Schema"]=="NEPTUN_TERMINATED_WIDE_RAW_1":
+        if noise["Schema"] in ("NEPTUN_TERMINATED_WIDE_RAW_1","NEPTUN_TERMINATED_WIDE_RAW_2"):
             floors=wide_noise(noise,device)
         else:
             refs=grid.compile_terminated(noise,device)
@@ -101,7 +115,23 @@ def selftest():
     try:build(json.dumps(grid.fixture()).encode(),None)
     except ValueError:pass
     else:raise AssertionError("synthetic input admitted")
-    print("RFCAL_MATRIX_COMPILER_HOST_PASS exact binary format and invalid input rejection")
+    samples=[dict(SourceNominal="OFF",AttDb=0,RxNominal=None,RawDBFS=-59.5,
+                  DB10=-595,Epoch=17,Transaction=i+1,Coverage=2056,Rails=0,
+                  ADCsum=882,ADCpeak=13) for i in range(32)]
+    require(noise_samples(samples,16,True)==17,"batch identity")
+    for bad,previous in ((samples,17),(samples[:-1],16),
+        (samples[:16]+[dict(samples[16],Transaction=16)]+samples[17:],16),
+        (samples[:16]+[dict(samples[16],Epoch=18)]+samples[17:],16),
+        (samples[:16]+[dict(samples[16],Rails=1)]+samples[17:],16)):
+        try:noise_samples(bad,previous,True)
+        except ValueError:pass
+        else:raise AssertionError("invalid batch admitted")
+    singles=[dict(r,Epoch=i+17,Transaction=1) for i,r in enumerate(samples)]
+    require(noise_samples(singles,16,False)==48,"legacy single identity")
+    try:noise_samples(samples,16,False)
+    except ValueError:pass
+    else:raise AssertionError("batch accepted as legacy")
+    print("RFCAL_MATRIX_COMPILER_HOST_PASS exact binary format, batch identity and invalid input rejection")
     return b
 
 def main():

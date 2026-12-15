@@ -4,7 +4,7 @@
 param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
       [switch]$LinkOnly,[switch]$ConfirmLink,[switch]$Adaptive,
-      [switch]$Grid,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$QuickCheck,[switch]$ConfirmTermination,
+      [switch]$Grid,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$Batch,[switch]$QuickCheck,[switch]$ConfirmTermination,
       [string]$EvidencePath,[string]$DeviceId,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
@@ -61,6 +61,17 @@ function Get-TerminatedSummary($Rows) {
     $median=[int][Math]::Truncate(($levels[15]+$levels[16])/2.0)
     [pscustomobject]@{MedianDB10=$median;SpreadDB10=$spread;Stable=($spread -le 30)}
 }
+function Assert-BatchIdentity($Rows,[uint64]$Previous) {
+    if($Rows.Count -ne 32){throw 'Batch requires exactly 32 observations'}
+    [uint64]$epoch=$Rows[0].Epoch
+    if($epoch -le $Previous){throw 'Batch stale RX epoch'}
+    [uint32]$last=0
+    foreach($o in $Rows){
+        if($o.Epoch -ne $epoch -or $o.Transaction -le $last){throw 'Batch mixed epoch or replayed transaction'}
+        $last=$o.Transaction
+    }
+    return $epoch
+}
 function Get-Checksum([byte[]]$Bytes,[int]$Count) {
     [uint64]$h=2166136261
     for($i=0;$i -lt $Count;$i++){
@@ -72,11 +83,11 @@ function Put-U32([byte[]]$Bytes,[int]$Offset,[uint32]$Value) {
     [Array]::Copy([BitConverter]::GetBytes($Value),0,$Bytes,$Offset,4)
 }
 function New-Request([uint32]$Seq,[byte]$Op,[int]$MHz=0,[int]$Lna=0,[int]$Vga=0) {
-    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 10){throw 'Invalid request'}
+    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 12){throw 'Invalid request'}
     if($Op -eq 5){
         if($MHz -lt 10 -or $MHz -gt 800 -or $Lna -lt 0 -or $Lna % 8 -ne 0 -or
            $Vga -lt 0 -or $Vga % 2 -ne 0 -or ($Lna+$Vga) -gt 32){throw 'Invalid grid context'}
-    }elseif($Op -eq 7 -or $Op -eq 8){
+    }elseif($Op -in @(7,8,11,12)){
         if($MHz -lt 1 -or $MHz -gt 60000 -or $Lna -lt 0 -or $Lna -gt 40 -or $Lna % 8 -ne 0 -or
            $Vga -lt 0 -or $Vga -gt 62 -or $Vga % 2 -ne 0){throw 'Invalid wide context'}
     }elseif($MHz -or $Lna -or $Vga){throw 'Unexpected grid context'}
@@ -84,7 +95,7 @@ function New-Request([uint32]$Seq,[byte]$Op,[int]$MHz=0,[int]$Lna=0,[int]$Vga=0)
     Put-U32 $b 0 0x3142434e
     Put-U32 $b 4 $Seq
     $b[8]=$Op
-    if($Op -eq 5 -or $Op -eq 7 -or $Op -eq 8){$b[9]=[byte]($MHz -band 255);$b[10]=[byte]($MHz -shr 8);$b[11]=[byte](($Lna/8)*32+$Vga/2)}
+    if($Op -eq 5 -or $Op -in @(7,8,11,12)){$b[9]=[byte]($MHz -band 255);$b[10]=[byte]($MHz -shr 8);$b[11]=[byte](($Lna/8)*32+$Vga/2)}
     Put-U32 $b 12 (Get-Checksum $b 12)
     return ,$b
 }
@@ -237,7 +248,21 @@ if($SelfTest){
     Write-Host '[PASS] Terminated reference summary and rejection vectors' -ForegroundColor Green
     $wideContexts=@(Get-WideContexts)
     if($wideContexts.Count -ne 11136){throw 'Wide inventory'}
-    foreach($ctx in $wideContexts){$null=New-Request 1 (7+$ctx.Amp) $ctx.Code $ctx.Lna $ctx.Vga}
+    foreach($ctx in $wideContexts){$null=New-Request 1 (7+$ctx.Amp) $ctx.Code $ctx.Lna $ctx.Vga;$null=New-Request 1 (11+$ctx.Amp) $ctx.Code $ctx.Lna $ctx.Vga}
+    $batchRows=@(1..32|ForEach-Object {[pscustomobject]@{Epoch=7;Transaction=$_}})
+    if((Assert-BatchIdentity $batchRows 6) -ne 7){throw 'Batch identity vector'}
+    foreach($case in @('stale','replay','mixed','short')){
+        $batchRows=@(1..32|ForEach-Object {[pscustomobject]@{Epoch=7;Transaction=$_}})
+        $previous=6
+        if($case -eq 'stale'){$previous=7}
+        if($case -eq 'replay'){$batchRows[16].Transaction=16}
+        if($case -eq 'mixed'){$batchRows[16].Epoch=8}
+        if($case -eq 'short'){$batchRows=@($batchRows[0..30])}
+        $rejected=$false
+        try{$null=Assert-BatchIdentity $batchRows $previous}catch{$rejected=$true}
+        if(!$rejected){throw "Batch invalid identity accepted: $case"}
+    }
+    Write-Host '[PASS] Batch identity and rejection cases' -ForegroundColor Green
     Write-Host '[PASS] Wide terminated context inventory, 11136 contexts' -ForegroundColor Green
     Write-Host '[PASS] Grid context inventory and packet layout' -ForegroundColor Green
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
@@ -245,12 +270,14 @@ if($SelfTest){
 }
 if($QuickCheck -and ($NoiseOnly -or $Grid -or $LinkOnly -or $Adaptive)){throw 'QuickCheck is a fixed reference bench mode'}
 if($Wide -and !$NoiseOnly){throw 'Wide is currently isolated terminated mode only'}
+if($Batch -and (!$Wide -or !$NoiseOnly)){throw 'Batch is isolated Wide NoiseOnly only'}
 if($NoiseOnly){
     if($Grid -or $LinkOnly -or $Adaptive -or $GeneratorPort -or $ConfirmBench -or $ConfirmGrid -or $ConfirmLink -or $AttDb -ne '0'){
         throw 'NoiseOnly requires isolated receiver and no generator or ATT'
     }
     if($Wide){Write-Host '[PLAN] INTERNAL WIDE NOISE: direct 50 ohm termination, no generator, bias OFF; 11136 contexts, AMP OFF/ON. Local wide confirmation required.' -ForegroundColor Cyan}
     else{Write-Host '[PLAN] INTERNAL NOISE: direct 50 ohm termination, no generator connection, bias/AMP OFF. 42 contexts x 32 independent observations, raw integrated dBFS only.' -ForegroundColor Cyan}
+    if($Batch){Write-Host '[PLAN] INTERNAL BATCH: 32 separately retired observations per context, one RF owner; not hardware-qualified.' -ForegroundColor Cyan}
     if(!$Apply){Write-Host '[PASS] Noise DryRun: no ports opened' -ForegroundColor Green;return}
     if(!$ConfirmTermination -or $ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or !$EvidencePath -or [string]::IsNullOrWhiteSpace($DeviceId)){
         throw 'Noise Apply requires ConfirmTermination, receiver port, DeviceId and new EvidencePath'
@@ -320,13 +347,17 @@ function Invoke-Receiver([byte]$Op,[byte]$Status,[int]$MHz=0,[int]$Lna=0,[int]$V
     $script:seq++
     $b=New-Request $script:seq $Op $MHz $Lna $Vga
     $rx.Write($b,0,$b.Length)
-    [byte[]]$r=New-Object byte[] 48
-    $n=0;$t=[Diagnostics.Stopwatch]::StartNew()
-    while($n -lt 48 -and $t.ElapsedMilliseconds -lt 10000){
-        try{$n+=$rx.Read($r,$n,48-$n)}catch [TimeoutException]{}
+    $count=1
+    if($Op -in @(11,12)){$count=32}
+    for($i=0;$i -lt $count;$i++){
+        [byte[]]$r=New-Object byte[] 48
+        $n=0;$t=[Diagnostics.Stopwatch]::StartNew()
+        while($n -lt 48 -and $t.ElapsedMilliseconds -lt 10000){
+            try{$n+=$rx.Read($r,$n,48-$n)}catch [TimeoutException]{}
+        }
+        if($n -ne 48){throw 'Receiver response timeout'}
+        Read-Reply $r $script:seq $Op $Status
     }
-    if($n -ne 48){throw 'Receiver response timeout'}
-    return (Read-Reply $r $script:seq $Op $Status)
 }
 function Write-NewEvidence($Evidence) {
     $json=$Evidence|ConvertTo-Json -Depth 9
@@ -416,11 +447,18 @@ try{
         $noiseContexts=New-Object 'System.Collections.Generic.List[object]'
         foreach($ctx in $contexts){
             $rows=@()
+            if($Batch){
+                $batchRows=@(Invoke-Receiver (11+$ctx.Amp) 2 $ctx.Code $ctx.Lna $ctx.Vga)
+                $script:lastEpoch=Assert-BatchIdentity $batchRows $script:lastEpoch
+            }
             for($i=0;$i -lt 32;$i++){
-                if($Wide){$o=Invoke-Receiver (7+$ctx.Amp) 2 $ctx.Code $ctx.Lna $ctx.Vga}
-                else{$o=Invoke-Receiver 5 2 $ctx.MHz $ctx.Lna $ctx.Vga}
-                if($o.Epoch -le $script:lastEpoch){throw 'Stale RX epoch'}
-                $script:lastEpoch=$o.Epoch
+                if($Batch){$o=$batchRows[$i]}
+                else{
+                    if($Wide){$o=Invoke-Receiver (7+$ctx.Amp) 2 $ctx.Code $ctx.Lna $ctx.Vga}
+                    else{$o=Invoke-Receiver 5 2 $ctx.MHz $ctx.Lna $ctx.Vga}
+                    if($o.Epoch -le $script:lastEpoch){throw 'Stale RX epoch'}
+                    $script:lastEpoch=$o.Epoch
+                }
                 $row=[pscustomobject]@{SourceNominal='OFF';AttDb=0;RxNominal=$null;RawDBFS=$o.DB10/10.0;DB10=$o.DB10;Epoch=$o.Epoch;Transaction=$o.Transaction;Coverage=$o.Coverage;Rails=$o.Rails;ADCsum=$o.Sum;ADCpeak=$o.Peak}
                 Assert-AdaptiveRaw $row
                 $rows+=$row
@@ -437,6 +475,7 @@ try{
         $null=Invoke-Receiver 3 3
         $evidence=[ordered]@{Schema='NEPTUN_TERMINATED_RAW_1';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';RateHz=20000000;WidthHz=1000000;Amp=0;Dc=2;TerminationConfirmed=$true;EndAck=$true;Contexts=$noiseContexts}
         if($Wide){$evidence.Schema='NEPTUN_TERMINATED_WIDE_RAW_1';$evidence.Remove('Amp');$evidence.Remove('WidthHz')}
+        if($Batch){$evidence.Schema='NEPTUN_TERMINATED_WIDE_RAW_2'}
         Write-NewEvidence $evidence
         $stable=@($noiseContexts|Where-Object {$_.Stable}).Count
         Write-Host ("[PASS] terminated evidence transport: {0}/{1} stable; no PSD or physical calibration PASS" -f $stable,$noiseContexts.Count) -ForegroundColor Green

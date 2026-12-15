@@ -15,7 +15,7 @@ constexpr int16_t unavailable=INT16_MIN;
 constexpr uint64_t reference_hz=100000000ull;
 constexpr uint32_t rate_hz=20000000u, width_hz=1000000u;
 constexpr uint64_t tuned_hz=97500000ull;
-enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4,GridMeasure=5,GridHello=6,WideOff=7,WideOn=8,WideHello=9,CheckHello=10};
+enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4,GridMeasure=5,GridHello=6,WideOff=7,WideOn=8,WideHello=9,CheckHello=10,WideBatchOff=11,WideBatchOn=12};
 enum Status:uint8_t {Ready=1,Raw=2,Ended=3,Invalid=4};
 // New opt-in session, legacy packets and replies stay byte-identical.
 // Grid first envelope: integer MHz 10..800, AMP off, total nominal gain
@@ -26,9 +26,10 @@ struct Request {
 };
 // Wide mode keeps the 16-byte frame: 100 kHz frequency code,
 // full nominal gain byte, separate AMP operation.
-inline bool wide(const Request& r){return r.op==WideOff||r.op==WideOn;}
+inline bool batch(const Request& r){return r.op==WideBatchOff||r.op==WideBatchOn;}
+inline bool wide(const Request& r){return r.op==WideOff||r.op==WideOn||batch(r);}
 inline bool grid(const Request& r){return r.op==GridMeasure||wide(r);}
-inline bool amp(const Request& r){return r.op==WideOn;}
+inline bool amp(const Request& r){return r.op==WideOn||r.op==WideBatchOn;}
 inline unsigned lna(const Request& r){return grid(r)?8u*(r.gain>>5):16u;}
 inline unsigned vga(const Request& r){return grid(r)?2u*(r.gain&31u):16u;}
 inline uint64_t frequency(const Request& r){
@@ -42,12 +43,26 @@ inline bool context_valid(const Request& r){
 }
 inline bool decode(const uint8_t* b,Request& r){
     if(codec::get32(b)!=request_magic||!codec::get32(b+4)||
-       b[8]<Hello||b[8]>CheckHello||
+       b[8]<Hello||b[8]>WideBatchOn||
        codec::get32(b+12)!=codec::checksum(b,12))return false;
     const Request next{codec::get32(b+4),b[8],uint16_t(unsigned(b[9])|(unsigned(b[10])<<8)),b[11]};
     if(!context_valid(next))return false;
     r=next;return true;
 }
+// One bounded batch owns one RF context, but each block retires independently.
+enum class Completion:uint8_t {Invalid,Continue,Final};
+class Batch {
+    uint8_t remaining_{};
+public:
+    void reset(){remaining_=0;}
+    void begin(const Request& r){remaining_=batch(r)?32:1;}
+    Completion retire(bool good,bool tuned){
+        if(!remaining_||!good){reset();return Completion::Invalid;}
+        if(!--remaining_)return Completion::Final;
+        if(!tuned){reset();return Completion::Invalid;}
+        return Completion::Continue;
+    }
+};
 class Input {
     uint8_t bytes_[request_bytes]{};
     size_t used_{};
@@ -99,6 +114,8 @@ inline bool valid(const Observation& v){
            v.coverage==0x808u&&!v.rails&&v.db10!=unavailable&&
            v.peak<=32768u&&v.sum<=2048u*v.peak;
 }
+// Same conservative host headroom for every source-free batched block.
+inline bool batch_valid(const Observation& v){return valid(v)&&v.db10>=-1200&&v.db10<=-150&&v.peak<8192;}
 inline void encode_reply(uint8_t (&b)[reply_bytes],Request r,Status status,Observation v={}){
     if(status==Raw&&!valid(v)){status=Invalid;v={};}
     if(status!=Raw)v={};

@@ -45,16 +45,40 @@ function Invoke-Generator([string]$Command){
     throw "Unexpected simulated command: $Command"
 }
 '@
+$replacements['Get-WideContexts']=@'
+function Get-WideContexts {
+    [pscustomobject]@{Code=1000;Lna=16;Vga=16;Amp=0}
+    [pscustomobject]@{Code=1000;Lna=16;Vga=16;Amp=1}
+}
+'@
 $replacements['Invoke-Receiver']=@'
 function Invoke-Receiver([byte]$Op,[byte]$Status,[int]$MHz=0,[int]$Lna=0,[int]$Vga=0){
     $script:seq++
     $request=New-Request $script:seq $Op $MHz $Lna $Vga
     if($request[8] -ne $Op -or [BitConverter]::ToUInt32($request,12) -ne (Get-Checksum $request 12)){throw 'Request corruption'}
+    if($Op -in @(11,12)){
+        if(!$sim.Noise -or !$sim.Hello -or $sim.End -or $Status -ne 2){throw 'Invalid batch simulation state'}
+        $sim.Epoch++
+        for($i=1;$i -le 32;$i++){
+            if($sim.Failure -eq 'batch_short' -and $i -eq 32){break}
+            [byte[]]$frame=New-Object byte[] 48
+            Put-U32 $frame 0 0x3152434e;Put-U32 $frame 4 $script:seq
+            $frame[8]=2;$frame[9]=$Op
+            [Array]::Copy([BitConverter]::GetBytes([int16]-595),0,$frame,10,2)
+            [Array]::Copy([BitConverter]::GetBytes([uint64]$sim.Epoch),0,$frame,12,8)
+            $tx=$i;if($sim.Failure -eq 'batch_replay' -and $i -eq 17){$tx=16}
+            Put-U32 $frame 20 $tx;Put-U32 $frame 24 20000000
+            Put-U32 $frame 28 882;Put-U32 $frame 32 13;Put-U32 $frame 36 2056
+            Put-U32 $frame 44 (Get-Checksum $frame 44)
+            Read-Reply $frame $script:seq $Op $Status
+        }
+        return
+    }
     [byte[]]$b=New-Object byte[] 48
     Put-U32 $b 0 0x3152434e;Put-U32 $b 4 $script:seq
     $b[8]=$Status;$b[9]=$Op
     [int16]$db=-32768
-    if($Op -eq 6){
+    if($Op -in @(6,9)){
         if($sim.Hello -or $Status -ne 1 -or $sim.On){throw 'Invalid grid HELLO'}
         $sim.Hello=$true
     }elseif($Op -eq 5){
@@ -79,34 +103,39 @@ function Invoke-Receiver([byte]$Op,[byte]$Status,[int]$MHz=0,[int]$Lna=0,[int]$V
 }
 '@
 $edits=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$true)|Where-Object {$replacements.ContainsKey($_.Name)})
-if($edits.Count -ne 3){throw 'Mock seam inventory changed'}
+if($edits.Count -ne 4){throw 'Mock seam inventory changed'}
 foreach($edit in ($edits|Sort-Object {$_.Extent.StartOffset} -Descending)){
     $source=$source.Substring(0,$edit.Extent.StartOffset)+$replacements[$edit.Name]+$source.Substring($edit.Extent.EndOffset)
 }
 $controller=[scriptblock]::Create($source)
 $root=Join-Path ([IO.Path]::GetTempPath()) ('neptun-rfcal-synthetic-'+[Guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $root
-function Run-Scenario([string]$Name,[switch]$Noise,[string]$Failure=''){
+function Run-Scenario([string]$Name,[switch]$Noise,[switch]$Batch,[string]$Failure=''){
     $sim=[pscustomobject]@{Noise=[bool]$Noise;Failure=$Failure;On=$false;Level=-60;Frequency=[int64]100000000;Hello=$false;End=$false;Epoch=0;
         Ports=(New-Object 'System.Collections.Generic.List[string]');Commands=(New-Object 'System.Collections.Generic.List[string]')}
     $out=Join-Path $root ($Name+'.json')
     $params=@{Apply=$true;ReceiverPort='COM999';DeviceId='SYNTHETIC_SELFTEST';EvidencePath=$out}
-    if($Noise){$params.NoiseOnly=$true;$params.ConfirmTermination=$true}
+    if($Noise){$params.NoiseOnly=$true;$params.ConfirmTermination=$true;if($Batch){$params.Wide=$true;$params.Batch=$true}}
     else{$params.Grid=$true;$params.ConfirmGrid=$true;$params.ConfirmBench=$true;$params.GeneratorPort='COM998'}
     $err=$null
     try{& $controller @params | Out-Null}catch{$err=$_.Exception.Message}
     if($Failure){
-        if(!$err -or $err -notmatch 'Simulated|Final source RF OFF acknowledgment missing' -or (Test-Path -LiteralPath $out) -or $sim.On){
+        if(!$err -or $err -notmatch 'Simulated|Final source RF OFF acknowledgment missing|Batch' -or (Test-Path -LiteralPath $out) -or $sim.On){
             throw "Unsafe or unexpected failure result: $Name : $err"
         }
-        if($sim.Commands[$sim.Commands.Count-1] -ne 'output off'){throw 'No final OFF attempt'}
+        if($Noise){if($sim.Commands.Count -ne 0){throw 'Generator command in failed noise session'}}
+        elseif($sim.Commands[$sim.Commands.Count-1] -ne 'output off'){throw 'No final OFF attempt'}
         return
     }
     if($err){throw "Simulated $Name failed: $err"}
     if(!$sim.End -or $sim.On -or !(Test-Path -LiteralPath $out)){throw 'Incomplete simulated session'}
     $d=Get-Content -LiteralPath $out -Raw|ConvertFrom-Json
-    if($d.DeviceId -ne 'SYNTHETIC_SELFTEST' -or $d.Contexts.Count -ne 42){throw 'Evidence inventory'}
-    if($Noise){
+    $expected=42;if($Batch){$expected=2}
+    if($d.DeviceId -ne 'SYNTHETIC_SELFTEST' -or $d.Contexts.Count -ne $expected){throw 'Evidence inventory'}
+    if($Batch){
+        if($d.Schema -ne 'NEPTUN_TERMINATED_WIDE_RAW_2' -or $sim.Ports.Count -ne 1 -or $sim.Commands.Count -ne 0 -or $sim.Epoch -ne 2 -or
+           @($d.Contexts|Where-Object {$_.Observations.Count -ne 32 -or !$_.Stable}).Count){throw 'Batch orchestration'}
+    }elseif($Noise){
         if($sim.Ports.Count -ne 1 -or $sim.Commands.Count -ne 0 -or $sim.Epoch -ne 1344 -or
            @($d.Contexts|Where-Object {$_.Observations.Count -ne 32 -or !$_.Stable}).Count){throw 'Terminated orchestration'}
     }else{
@@ -118,6 +147,9 @@ function Run-Scenario([string]$Name,[switch]$Noise,[string]$Failure=''){
 try{
     Run-Scenario grid
     Run-Scenario noise -Noise
+    Run-Scenario batch -Noise -Batch
+    Run-Scenario batch_replay -Noise -Batch -Failure batch_replay
+    Run-Scenario batch_short -Noise -Batch -Failure batch_short
     Run-Scenario capture_fault -Failure capture
     Run-Scenario final_off_fault -Failure final_off
     # Independent validator processes actual controller-produced JSON.
@@ -128,10 +160,16 @@ try{
 import sys,json
 sys.path.insert(0,sys.argv[1])
 import rfcal_grid_compile as c
+import rfcal_matrix_compile as m
 from pathlib import Path
 p=Path(sys.argv[2])
 d=c.attach_terminated(c.compile_evidence(json.loads((p/"grid.json").read_bytes())),json.loads((p/"noise.json").read_bytes()))
 assert d["qualified_contexts"]==42 and d["terminated_reference_contexts"]==42 and len(d["selected_band_response_drafts"])==7 and not d["production_installable"]
+b=json.loads((p/"batch.json").read_bytes())
+previous=0
+for context in b["Contexts"]:
+    previous=m.noise_samples(context["Observations"],previous,True)
+assert previous==2
 print("RFCAL_CROSS_LANGUAGE_SESSION_PASS")
 '@ | Set-Content -LiteralPath $validator -Encoding ASCII
     & $python.Source $validator $PSScriptRoot $root

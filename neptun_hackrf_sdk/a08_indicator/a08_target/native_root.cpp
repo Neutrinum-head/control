@@ -184,6 +184,7 @@ private:
     std::optional<UsbSerialInputHandler> bench_usb_{};
     rb::Input bench_input_{};
     rb::Gate bench_gate_{};
+    rb::Batch bench_batch_{};
     rb::Request bench_request_{};
     pe::Entry bench_entry_{};
     systime_t bench_tick_{};
@@ -738,7 +739,7 @@ private:
         if(bench_running_&&session_.owned)stop_live();
         bench_running_=bench_pending_=bench_connected_=false;
         bench_usb_.reset();bench_owner_=nullptr;
-        bench_input_.reset();bench_gate_.reset();
+        bench_input_.reset();bench_gate_.reset();bench_batch_.reset();
         cal_usb_control().set_text("USB BENCH");
         cal_link_control().set_text("USB LINK");
         cal_control().set_text("START CAL");
@@ -763,7 +764,7 @@ private:
             cal_status().set_text("USB BENCH BLOCKED");return;
         }
         const bool wide_allowed=!link_only&&cal_confirmed_;
-        cal_confirmed_=false;bench_input_.reset();bench_gate_.reset(link_only,wide_allowed);
+        cal_confirmed_=false;bench_input_.reset();bench_gate_.reset(link_only,wide_allowed);bench_batch_.reset();
         bench_pending_=bench_running_=false;
         bench_connected_=portapack::usb_serial.serial_connected();
         bench_tick_=chTimeNow();bench_owner_=this;
@@ -795,7 +796,7 @@ private:
         }
         bench_connected_=connected;
         if(bench_running_&&!session_.owned){
-            bench_running_=false;bench_reply(rb::Invalid);
+            bench_running_=false;bench_batch_.reset();bench_reply(rb::Invalid);
             clear_bench_display();cal_hint("NO VALID SAMPLE");
             cal_status().set_text("USB RX FAILED");
         }
@@ -835,9 +836,10 @@ private:
             bench_reply(rb::Invalid);cal_status().set_text("USB RAW INVALID");
             cal_hint("NO VALID SAMPLE");return;
         }
+        bench_batch_.begin(bench_request_);
         bench_running_=true;cal_status().set_text("USB RX MEASURE");
         if(!start_preview(e,&cal_port_)){
-            bench_running_=false;bench_reply(rb::Invalid);
+            bench_running_=false;bench_batch_.reset();bench_reply(rb::Invalid);
             if(session_.owned)stop_live();
             clear_bench_display();cal_status().set_text("USB RAW INVALID");
             cal_hint("NO VALID SAMPLE");
@@ -851,9 +853,16 @@ private:
                           d.coverage,uint16_t(d.rails),s.band};
         const bool check=bench_gate_.checking();
         const bool good=s.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&
-            !s.rails&&tuned_context_matches()&&rb::valid(v);
+            !s.rails&&tuned_context_matches()&&rb::valid(v)&&
+            (!rb::batch(bench_request_)||rb::batch_valid(v));
+        const auto completed=bench_batch_.retire(good,session_.tuned);
+        if(completed==rb::Completion::Continue){
+            // Existing finite transaction is retired; do not restart RF or M4.
+            // Next dispatch uses the same original settle tick and readbacks.
+            bench_tick_=chTimeNow();bench_reply(rb::Raw,v);kick();return;
+        }
         stop_live();bench_running_=false;
-        const bool accepted=good&&!session_.owned;
+        const bool accepted=completed==rb::Completion::Final&&!session_.owned;
         bench_reply(accepted?rb::Raw:rb::Invalid,v);
         bench_hold_=accepted&&neptun_indicator::presentation::finite(v.db10);
         // stop_live cleared the old display. Publish only the scalar already
