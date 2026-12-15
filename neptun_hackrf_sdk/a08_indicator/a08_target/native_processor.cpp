@@ -18,6 +18,8 @@
 #include "pcm_native_output.hpp"
 #include "pcm_native_window.hpp"
 #include "native_fp32.hpp"
+// Native FP32 uses the exact Q31 converter independently of trial flags.
+#include "simple_spectral_q31.hpp"
 #endif
 #include <memory>
 #include <new>
