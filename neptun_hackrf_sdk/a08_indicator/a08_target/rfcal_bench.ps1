@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
-      [switch]$LinkOnly,[switch]$ConfirmLink,
+      [switch]$LinkOnly,[switch]$ConfirmLink,[switch]$Adaptive,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -19,6 +19,36 @@ function Get-BenchPlan([int]$Att) {
         throw 'Bench plan outside nominal source/RX envelope'
     }
     [pscustomobject]@{Att=$Att;Weak=$weak;Strong=$strong;Step=($strong-$weak)}
+}
+# Host-only control, bounded by the existing fixed 100 MHz plan.
+# These are conservative admission thresholds, not calibrated ADC limits.
+function Assert-AdaptiveRaw($O) {
+    if($O.DB10 -lt -1200 -or $O.DB10 -gt -150 -or
+       $O.Rails -ne 0 -or $O.ADCpeak -ge 8192){
+        throw 'Adaptive headroom/validity guard: stop without increasing level'
+    }
+}
+function Get-AdaptivePoint($Off,$On) {
+    Assert-AdaptiveRaw $Off
+    Assert-AdaptiveRaw $On
+    if($On.DB10 -lt ($Off.DB10-10)){throw 'Adaptive background changed or RX inconsistent'}
+    $p=[Math]::Pow(10.0,($On.DB10-$Off.DB10)/100.0)-1.0
+    if($p -le 0){
+        return [pscustomobject]@{Qualified=$false;SNR=$null;SignalDBFS=$null}
+    }
+    $snr=10.0*[Math]::Log10($p)
+    [pscustomobject]@{Qualified=($snr -ge 10.0);SNR=$snr;SignalDBFS=($Off.DB10/10.0+$snr)}
+}
+function Get-AdaptivePair($Off,$A,$B) {
+    $pa=Get-AdaptivePoint $Off $A
+    $pb=Get-AdaptivePoint $Off $B
+    if(!$pa.Qualified -or !$pb.Qualified){throw 'Adaptive pair below required SNR'}
+    $nom=[int]$B.SourceNominal-[int]$A.SourceNominal
+    $step=$pb.SignalDBFS-$pa.SignalDBFS
+    if($nom -lt 5 -or $nom -gt 10 -or [Math]::Abs($step-$nom) -gt 2.0){
+        throw 'Adaptive relative response inconsistent; no higher level permitted'
+    }
+    [pscustomobject]@{NominalStep=$nom;SignalStep=$step;WeakSNR=$pa.SNR;StrongSNR=$pb.SNR}
 }
 function Get-Checksum([byte[]]$Bytes,[int]$Count) {
     [uint64]$h=2166136261
@@ -110,11 +140,39 @@ if($SelfTest){
     $rejected=$false
     try{$null=Get-BenchPlan 15}catch{$rejected=$true}
     if(!$rejected){throw 'Unsupported ATT plan accepted'}
+    $off=[pscustomobject]@{DB10=-589;Rails=0;ADCpeak=5;SourceNominal='OFF'}
+    $a=[pscustomobject]@{DB10=-472;Rails=0;ADCpeak=13;SourceNominal='-60'}
+    $b=[pscustomobject]@{DB10=-372;Rails=0;ADCpeak=13;SourceNominal='-50'}
+    $p=Get-AdaptivePair $off $a $b
+    if($p.NominalStep -ne 10 -or [Math]::Abs($p.SignalStep-10.274554) -gt 0.02 -or $p.WeakSNR -lt 10){
+        throw 'Adaptive observed-vector mismatch'
+    }
+    $a.DB10=-551
+    if((Get-AdaptivePoint $off $a).Qualified){throw 'Weak signal wrongly qualified'}
+    $a.DB10=-589
+    if((Get-AdaptivePoint $off $a).Qualified){throw 'Equal background wrongly qualified'}
+    $a.DB10=-472
+    foreach($case in @('peak','rails','headroom','drift','slope','sentinel')){
+        $bad=[pscustomobject]@{DB10=-422;Rails=0;ADCpeak=13;SourceNominal='-55'}
+        switch($case){
+            peak {$bad.ADCpeak=8192}
+            rails {$bad.Rails=1}
+            headroom {$bad.DB10=-149}
+            drift {$bad.DB10=-600}
+            slope {$bad.DB10=-372}
+            sentinel {$bad.DB10=-32768}
+        }
+        $rejected=$false
+        try{$null=Get-AdaptivePair $off $a $bad}catch{$rejected=$true}
+        if(!$rejected){throw "Adaptive guard failed: $case"}
+    }
+    Write-Host '[PASS] Adaptive observation vector, noise and six rejection cases' -ForegroundColor Green
     Write-Host '[PASS] All 7 ATT plans and invalid ATT rejection' -ForegroundColor Green
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
     return
 }
 if($LinkOnly){
+    if($Adaptive){throw 'Adaptive requires conducted USB BENCH, not LinkOnly'}
     Write-Host '[PLAN] USB LINK only; no generator, no RX, no SD writes.' -ForegroundColor Cyan
     if(!$Apply){Write-Host '[PASS] Link DryRun: no ports opened' -ForegroundColor Green;return}
     if(!$ConfirmLink -or $ConfirmBench -or $GeneratorPort -or $ReceiverPort -notmatch '^COM[1-9][0-9]*$'){
@@ -125,7 +183,12 @@ Write-Host '[PLAN] 100 MHz fixed conducted RX bench; raw dBFS only; no SD/calibr
 $plan=Get-BenchPlan ([int]$AttDb)
 Write-Host ("[PLAN] Physical external ATT={0} dB nominal (0=DIRECT); operator must confirm actual connection." -f $plan.Att) -ForegroundColor Cyan
 Write-Host '[PLAN] 50 ohm shielded cable, no antenna, bias tee OFF; RF AMP OFF.' -ForegroundColor Cyan
-Write-Host ("[PLAN] source OFF, {0}, {1} dBm; nominal RX {2}, {3} dBm before cable loss; return RF OFF." -f $plan.Weak,$plan.Strong,($plan.Weak-$plan.Att),($plan.Strong-$plan.Att)) -ForegroundColor Cyan
+if($Adaptive){
+    Write-Host ("[PLAN] adaptive source OFF, start {0} dBm, increase by at most 5 dB, cap {1} dBm; nominal RX cap {2} dBm." -f $plan.Weak,$plan.Strong,($plan.Strong-$plan.Att)) -ForegroundColor Cyan
+    Write-Host '[PLAN] two points SNR >=10 dB, nominal step 5..10 dB, corrected step residual <=2 dB, final OFF background drift <=1 dB.' -ForegroundColor Cyan
+}else{
+    Write-Host ("[PLAN] source OFF, {0}, {1} dBm; nominal RX {2}, {3} dBm before cable loss; return RF OFF." -f $plan.Weak,$plan.Strong,($plan.Weak-$plan.Att),($plan.Strong-$plan.Att)) -ForegroundColor Cyan
+}
 if(!$Apply){Write-Host '[PASS] DryRun: no ports opened' -ForegroundColor Green;return}
 if(!$ConfirmBench -or $ConfirmLink -or $GeneratorPort -notmatch '^COM[1-9][0-9]*$' -or
    $ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or $GeneratorPort -eq $ReceiverPort){
@@ -166,6 +229,31 @@ function Invoke-Receiver([byte]$Op,[byte]$Status){
     if($n -ne 48){throw 'Receiver response timeout'}
     return (Read-Reply $r $script:seq $Op $Status)
 }
+function Invoke-BenchSample([string]$Label) {
+    if($Label -ne 'OFF'){
+        $level=[int]$Label
+        if($level -lt $plan.Weak -or $level -gt $plan.Strong -or ($level-$plan.Att) -gt -50){
+            throw 'Source level outside bounded bench plan'
+        }
+        $null=Invoke-Generator 'output off'
+        $null=Invoke-Generator ("level "+$Label)
+        $null=Invoke-Generator 'output on'
+    }
+    Start-Sleep -Milliseconds 500
+    $o=Invoke-Receiver 2 2
+    if($o.Epoch -le $script:lastEpoch){throw 'Stale RX epoch'}
+    $script:lastEpoch=$o.Epoch
+    $null=Invoke-Generator 'output off'
+    $rxNominal=$null
+    if($Label -ne 'OFF'){$rxNominal=[int]$Label-$plan.Att}
+    $observation=[pscustomobject]@{
+        SourceNominal=$Label;AttDb=$plan.Att;RxNominal=$rxNominal;RawDBFS=$o.DB10/10.0;DB10=$o.DB10
+        Epoch=$o.Epoch;Transaction=$o.Transaction;Coverage=$o.Coverage
+        Rails=$o.Rails;ADCsum=$o.Sum;ADCpeak=$o.Peak
+    }
+    Write-Host ("[RAW] Source={0} dBFS={1} epoch={2} rails={3}" -f $Label,$observation.RawDBFS,$o.Epoch,$o.Rails) -ForegroundColor Cyan
+    return $observation
+}
 $gen=$null;$rx=$null;$sourceIdentified=$false;$offConfirmed=$false;$script:seq=[uint32](Get-Random -Minimum 1000 -Maximum 2000000000)
 try{
     if($LinkOnly){
@@ -193,31 +281,46 @@ try{
     if($r -notmatch '(?m)^\s*100000000\s+100000000\s+\d+\s*$'){throw 'CW readback mismatch'}
     $null=Invoke-Generator 'resume'
     $observations=@()
-    [uint64]$lastEpoch=0
-    foreach($label in @('OFF',[string]$plan.Weak,[string]$plan.Strong)){
-        if($label -ne 'OFF'){
-            $null=Invoke-Generator 'output off'
-            $null=Invoke-Generator ("level "+$label)
-            $null=Invoke-Generator 'output on'
+    $script:lastEpoch=[uint64]0
+    $adaptivePair=$null
+    if($Adaptive){
+        $off=Invoke-BenchSample 'OFF'
+        $observations+=$off
+        Assert-AdaptiveRaw $off
+        $anchor=$null;$second=$null
+        for($level=$plan.Weak;;$level=[Math]::Min($plan.Strong,$level+5)){
+            $on=Invoke-BenchSample ([string]$level)
+            $observations+=$on
+            $point=Get-AdaptivePoint $off $on
+            if($point.Qualified){
+                Write-Host ("[INFO] Estimated SNR={0:F2} dB, corrected={1:F2} dBFS" -f $point.SNR,$point.SignalDBFS) -ForegroundColor Yellow
+                if($null -eq $anchor){$anchor=$on}
+                else{
+                    $adaptivePair=Get-AdaptivePair $off $anchor $on
+                    $second=$on
+                    break
+                }
+            }else{
+                if($null -ne $anchor){throw 'Adaptive SNR fell as source increased'}
+                Write-Host '[INFO] Insufficient SNR; next bounded step only if available' -ForegroundColor Yellow
+            }
+            if($level -ge $plan.Strong){break}
         }
-        Start-Sleep -Milliseconds 500
-        $o=Invoke-Receiver 2 2
-        if($o.Epoch -le $lastEpoch){throw 'Stale RX epoch'}
-        $lastEpoch=$o.Epoch
-        $null=Invoke-Generator 'output off'
-        $rxNominal=$null
-        if($label -ne 'OFF'){$rxNominal=[int]$label-$plan.Att}
-        $observation = [pscustomobject]@{
-            SourceNominal=$label;AttDb=$plan.Att;RxNominal=$rxNominal;RawDBFS=$o.DB10/10.0;DB10=$o.DB10
-            Epoch=$o.Epoch;Transaction=$o.Transaction;Coverage=$o.Coverage
-            Rails=$o.Rails;ADCsum=$o.Sum;ADCpeak=$o.Peak
+        if($null -eq $adaptivePair){throw 'No qualified adaptive pair within existing level envelope'}
+        $offAfter=Invoke-BenchSample 'OFF'
+        $observations+=$offAfter
+        Assert-AdaptiveRaw $offAfter
+        if([Math]::Abs($offAfter.DB10-$off.DB10) -gt 10){throw 'Adaptive OFF background drift exceeds 1 dB'}
+        $null=Get-AdaptivePair $offAfter $anchor $second
+        Write-Host ("[INFO] Adaptive pair nominal step={0} dB, corrected={1:F2} dB, SNR={2:F2}/{3:F2} dB; repeat OFF qualified" -f $adaptivePair.NominalStep,$adaptivePair.SignalStep,$adaptivePair.WeakSNR,$adaptivePair.StrongSNR) -ForegroundColor Yellow
+    }else{
+        foreach($label in @('OFF',[string]$plan.Weak,[string]$plan.Strong)){
+            $observations+=Invoke-BenchSample $label
         }
-        $observations += $observation
-        Write-Host ("[RAW] Source={0} dBFS={1} epoch={2} rails={3}" -f $label,$observation.RawDBFS,$o.Epoch,$o.Rails) -ForegroundColor Cyan
+        Write-Host ("[INFO] Nominal {0} dB source step; observed integrated dBFS step {1:F1} dB" -f $plan.Step,(($observations[2].DB10-$observations[1].DB10)/10.0)) -ForegroundColor Yellow
     }
     $null=Invoke-Receiver 3 3
     $observations|Format-Table -AutoSize
-    Write-Host ("[INFO] Nominal {0} dB source step; observed integrated dBFS step {1:F1} dB" -f $plan.Step,(($observations[2].DB10-$observations[1].DB10)/10.0)) -ForegroundColor Yellow
     Write-Host '[INFO] Raw observations only; not an amplitude or noise calibration PASS.' -ForegroundColor Yellow
 }
 finally{
@@ -232,5 +335,6 @@ finally{
 }
 if(!$LinkOnly){
     if(!$offConfirmed){throw 'Final source RF OFF acknowledgment missing'}
-    Write-Host '[PASS] coordinated raw observations; RF OFF ACK; physical calibration NOT QUALIFIED' -ForegroundColor Green
+    if($Adaptive){Write-Host '[PASS] bounded adaptive pair and background checks; RF OFF ACK; physical calibration NOT QUALIFIED' -ForegroundColor Green}
+    else{Write-Host '[PASS] coordinated raw observations; RF OFF ACK; physical calibration NOT QUALIFIED' -ForegroundColor Green}
 }
