@@ -8,6 +8,9 @@ import argparse
 import hashlib
 import json
 import math
+import os
+import tempfile
+import zipfile
 from pathlib import Path
 import struct
 import rfcal_grid_compile as grid
@@ -151,6 +154,25 @@ def build(raw_gain,raw_noise):
         gain_sha256=hashlib.sha256(raw_gain).hexdigest() if raw_gain else None,
         noise_sha256=hashlib.sha256(raw_noise).hexdigest() if raw_noise else None)
 
+def package(output, payload, receipt):
+    """Single durable staging container; never writes a live SD profile."""
+    require(output.name=="NEPTUN_CAL_MATRIX_STAGING.zip","staging package name")
+    require(receipt.get("physical_calibration_qualified") is False
+            and receipt.get("production_installable") is False,"staging scope")
+    require(receipt["matrix_sha256"]==hashlib.sha256(payload).hexdigest(),"matrix receipt digest")
+    manifest=(json.dumps(receipt,sort_keys=True,indent=2,allow_nan=False)+"\n").encode("utf-8")
+    entries={"CAL_MATRIX.BIN":payload,"MANIFEST.json":manifest}
+    # Exclusive creation: never replace any existing archive.
+    with output.open("xb") as f:
+        with zipfile.ZipFile(f,"w",compression=zipfile.ZIP_DEFLATED) as z:
+            for name,raw in entries.items():z.writestr(name,raw)
+        f.flush()
+        os.fsync(f.fileno())
+    with zipfile.ZipFile(output) as z:
+        require(z.testzip() is None and len(z.namelist())==len(entries)
+                and set(z.namelist())==set(entries),"staging inventory/CRC")
+        require(all(z.read(name)==raw for name,raw in entries.items()),"staging readback")
+
 def selftest():
     b=encode({(1000,0,72):(-128,-589),(2000,0,72):(-148,-609),(3000,0,72):(NA,-629)})
     require(len(b)==48 and b[:4]==b"NPM1","layout")
@@ -210,27 +232,50 @@ def selftest():
     try:build(json.dumps(wide).encode(),None)
     except ValueError:pass
     else:raise AssertionError("synthetic wide evidence exported")
-    print("RFCAL_MATRIX_COMPILER_HOST_PASS exact binary format, batch identity and invalid input rejection")
+    # Staging package test stays in a private temporary directory.
+    with tempfile.TemporaryDirectory() as tmp:
+        path=Path(tmp)/"NEPTUN_CAL_MATRIX_STAGING.zip"
+        receipt=dict(device_id="SYNTHETIC_SELFTEST",rows=3,
+                     physical_calibration_qualified=False,production_installable=False,
+                     matrix_sha256=hashlib.sha256(b).hexdigest())
+        package(path,b,receipt)
+        original=path.read_bytes()
+        try:package(path,b,receipt)
+        except FileExistsError:pass
+        else:raise AssertionError("staging overwrite")
+        require(path.read_bytes()==original,"staging old archive unchanged")
+        for bad in (dict(receipt,matrix_sha256="0"*64),dict(receipt,production_installable=True)):
+            try:package(path,b,bad)
+            except ValueError:pass
+            else:raise AssertionError("bad receipt admitted")
+    print("RFCAL_MATRIX_COMPILER_HOST_PASS exact binary format, batch identity, invalid input and staging package")
     return b
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--gain",type=Path);p.add_argument("--noise",type=Path)
-    p.add_argument("--output",type=Path);p.add_argument("--selftest",action="store_true")
+    p.add_argument("--output",type=Path);p.add_argument("--package",type=Path)
+    p.add_argument("--selftest",action="store_true")
     p.add_argument("--fixture-output",type=Path)
     a=p.parse_args()
     if a.selftest:
-        require(not any((a.gain,a.noise,a.output)),"selftest mode")
+        require(not any((a.gain,a.noise,a.output,a.package)),"selftest mode")
         b=selftest()
         if a.fixture_output:
             require(a.fixture_output.name.endswith(".synthetic.fixture"),"fixture suffix")
             with a.fixture_output.open("xb") as f:f.write(b)
         return
-    require(a.output and a.output.name=="CAL_MATRIX.BIN" and not a.fixture_output,"staging output name")
+    require(bool(a.output)!=bool(a.package) and not a.fixture_output,"choose one staging output")
+    require(not a.output or a.output.name=="CAL_MATRIX.BIN","staging output name")
+    require(not a.package or a.package.name=="NEPTUN_CAL_MATRIX_STAGING.zip","staging package name")
     b,receipt=build(a.gain.read_bytes() if a.gain else None,a.noise.read_bytes() if a.noise else None)
-    with a.output.open("xb") as f:f.write(b)
-    require(a.output.read_bytes()==b,"matrix readback")
     receipt["matrix_sha256"]=hashlib.sha256(b).hexdigest()
+    if a.package:
+        package(a.package,b,receipt)
+    else:
+        with a.output.open("xb") as f:
+            f.write(b);f.flush();os.fsync(f.fileno())
+        require(a.output.read_bytes()==b,"matrix readback")
     print(json.dumps(receipt,indent=2))
     print("PRACTICAL MATRIX STAGED; physical calibration NOT QUALIFIED")
 

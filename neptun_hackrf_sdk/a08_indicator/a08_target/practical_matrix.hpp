@@ -13,7 +13,9 @@ using Read=bool(*)(void*,uint8_t*,size_t);
 struct Key{uint16_t frequency;uint8_t gain,amp;}; // units 100 kHz
 struct Match{Cell value{};bool interpolated{},found{};};
 inline bool key_valid(Key k){return k.frequency&&k.frequency<=60000&&k.gain<192&&k.amp<=1;}
-inline uint32_t order(Key k){return uint32_t(k.frequency)*384u+k.amp*192u+k.gain;}
+// Lexicographic key: valid gain fits 8 bits and AMP fits one bit.
+// Holes in the rank are intentional; NPM1 wire order is unchanged.
+inline uint32_t order(Key k){return (uint32_t(k.frequency)<<9)|(uint32_t(k.amp)<<8)|k.gain;}
 inline uint16_t u16(const uint8_t* p){return uint16_t(unsigned(p[0])|(unsigned(p[1])<<8));}
 inline int16_t i16(const uint8_t* p){const auto v=u16(p);return int16_t(v<=32767?int(v):int(v)-65536);}
 inline bool valid_cell(Cell c){
@@ -74,7 +76,10 @@ struct Bracket {
         if(lo==wanted.frequency){out.value=left;out.found=true;}
         else if(lo&&hi&&hi-lo<=5000&&segment(lo)==segment(hi)){
             // By construction lo < wanted.frequency < hi.
-            out.value.correction=interpolate(left.correction,right.correction,wanted.frequency-lo,hi-lo);
+            // Do not interpolate nominal gain across the source waveform boundary.
+            // Terminated floor is independent of the generator.
+            out.value.correction=lo<=9000&&hi>9000?unavailable:
+                interpolate(left.correction,right.correction,wanted.frequency-lo,hi-lo);
             out.value.terminated_floor=interpolate(left.terminated_floor,right.terminated_floor,wanted.frequency-lo,hi-lo);
             out.interpolated=out.found=true;
         }
@@ -113,8 +118,9 @@ public:
         count_=n;return true;
     }
     bool get(Key key,Match& out)const{
-        out={};
-        for(unsigned i=0;i<count_;++i)if(order(keys_[i])==order(key)&&key_valid(key)){
+        out={};if(!key_valid(key))return false;
+        const auto rank=order(key);
+        for(unsigned i=0;i<count_;++i)if(order(keys_[i])==rank){
             out=values_[i];return true;
         }
         return false;

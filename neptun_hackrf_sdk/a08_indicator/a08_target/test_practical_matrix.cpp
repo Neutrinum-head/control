@@ -77,6 +77,24 @@ int main(int argc,char** argv){
         assert(p::lookup(sizeof m.bytes,&m,read,{uint16_t(edge),72,0},a)&&!a.found);
         m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{uint16_t(edge-2),72,0},a)&&a.found&&!a.interpolated);
     }
+    // Lexicographic key remains strictly ordered throughout gain and AMP.
+    for(unsigned f: {1u,10u,9000u,9001u,60000u}){
+        uint32_t prior=p::order({uint16_t(f),0,0});
+        for(unsigned a=0;a<2;++a)for(unsigned g=0;g<192;++g){
+            const auto rank=p::order({uint16_t(f),uint8_t(g),uint8_t(a)});
+            if(a||g)assert(rank>prior);
+            prior=rank;
+        }
+        if(f<60000)assert(prior<p::order({uint16_t(f+1),0,0}));
+    }
+    // 900 MHz source waveform transition affects K only, not terminated N.
+    row(m.bytes+24,8000,72,0,-128,-589);
+    row(m.bytes+32,12000,72,0,-148,-609);
+    row(m.bytes+40,13000,72,0,-150,-610);seal(m);
+    assert(p::lookup(sizeof m.bytes,&m,read,{9000,72,0},a)&&a.interpolated);
+    assert(a.value.correction==p::unavailable&&a.value.terminated_floor==-594);
+    m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{8000,72,0},a)&&a.found&&!a.interpolated);
+    assert(a.value.correction==-128);
     if(argc==2){
         auto* f=std::fopen(argv[1],"rb");assert(f);
         Memory cross{};assert(std::fread(cross.bytes,1,sizeof cross.bytes,f)==sizeof cross.bytes);
