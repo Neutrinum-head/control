@@ -5,11 +5,11 @@
 // transfer configuration. Finite real PCM only, no repeated/stretched
 // samples and no second DMA owner. Native qualification required.
 namespace neptun_audio {
-inline ToneStatus play_pcm(const int16_t* mono,unsigned count,bool exclusive_audio,bool clock_ready){
+// Same TX2 transfer and physical drain for generated TONE and real PCM.
+static __attribute__((noipa)) ToneStatus transfer_prepared(unsigned count){
     if(sticky_fault)return ToneStatus::Fault;
-    if(!mono||!count||count>samples||!exclusive_audio||!clock_ready)return ToneStatus::Rejected;
+    if(!count||count>samples)return ToneStatus::Rejected;
     if(!inactive()){sticky_fault=true;return ToneStatus::Fault;}
-    for(unsigned j=0;j<count;++j){const uint32_t v=uint16_t(mono[j]);pcm[j]=v|(v<<16);}
     const hw::channel::Control control{count,4,4,2,2,0,1,1,0,0,0,0,1};
     constexpr hw::channel::Config config{0,10,10,hw::FlowControl::MemoryToPeripheral_DMAControl,1,1,0,0,0};
     const hw::channel::LLI descriptor{reinterpret_cast<uint32_t>(pcm),reinterpret_cast<uint32_t>(&LPC_I2S0->TXFIFO),0,control};
@@ -32,5 +32,19 @@ inline ToneStatus play_pcm(const int16_t* mono,unsigned count,bool exclusive_aud
     while((LPC_I2S0->STATE&(15u<<16))&&chTimeNow()-began<MS2ST(20))chThdSleepMilliseconds(1);
     if(LPC_I2S0->STATE&(15u<<16)){sticky_fault=true;return ToneStatus::Fault;}
     return ToneStatus::Complete;
+}
+inline ToneStatus play_tone(uint32_t hz,bool exclusive_audio,bool clock_ready){
+    if(sticky_fault)return ToneStatus::Fault;
+    if(!exclusive_audio||!clock_ready||hz<100||hz>4000)return ToneStatus::Rejected;
+    if(!inactive()){sticky_fault=true;return ToneStatus::Fault;}
+    if(!render(pcm,hz,phase))return ToneStatus::Rejected;
+    return transfer_prepared(samples);
+}
+inline ToneStatus play_pcm(const int16_t* mono,unsigned count,bool exclusive_audio,bool clock_ready){
+    if(sticky_fault)return ToneStatus::Fault;
+    if(!mono||!count||count>samples||!exclusive_audio||!clock_ready)return ToneStatus::Rejected;
+    if(!inactive()){sticky_fault=true;return ToneStatus::Fault;}
+    for(unsigned j=0;j<count;++j){const uint32_t v=uint16_t(mono[j]);pcm[j]=v|(v<<16);}
+    return transfer_prepared(count);
 }
 }

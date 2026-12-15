@@ -9,6 +9,50 @@
 namespace neptun_indicator::pcm_window {
 namespace rx=neptun_rx;
 namespace hw=neptun_rx::dma_hw;
+// One native RX transaction boundary for both finite measurement and PCM.
+// The existing adapter owns the channel, IRQ flags and static IQ buffer.
+static __attribute__((noipa)) bool start_rx(const hw::channel::LLI& descriptor){
+    if(rx::ownership_fault||!rx::dma_inactive()){rx::ownership_fault=true;return false;}
+    if(!rx::initialized){rx::sgpio.init();rx::initialized=true;}
+    if(!rx::prepare_disabled_gate()){rx::gate_fault();return false;}
+    rx::sgpio.configure(baseband::Direction::Receive);rx::sgpio.streaming_disable();
+    asm volatile("dsb" ::: "memory");
+    if(!rx::disable_asserted()){rx::gate_fault();return false;}
+    constexpr hw::channel::Config cfg{0,0,0,hw::FlowControl::PeripheralToMemory_DMAControl,1,1,0,0,0};
+    chSysLock();
+    if(!rx::dma_inactive()){chSysUnlock();rx::ownership_fault=true;return false;}
+    rx::complete_irq=false;rx::error_irq=false;
+    rx::channel.configure(descriptor,cfg);rx::channel.set_handlers(rx::tc_handler,rx::err_handler);
+#if defined(PORTAPACK_BASEBAND_DMA_NO_SYNC)
+    LPC_GPDMA->SYNC|=1u;
+#endif
+    asm volatile("dmb" ::: "memory");rx::channel.enable();rx::sgpio.streaming_enable();chSysUnlock();
+    return true;
+}
+static __attribute__((noipa)) bool stop_rx(bool& done,bool& error){
+    chSysLock();rx::sgpio.streaming_disable();rx::channel.disable();
+    LPC_SGPIO->CTRL_ENABLE=0;chSysUnlock();
+    const auto at=chTimeNow();
+    while(!rx::dma_inactive()&&chTimeNow()-at<MS2ST(20))chThdSleepMilliseconds(1);
+    chSysLock();
+    const bool quiet=rx::dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&rx::disable_asserted();
+    done=rx::complete_irq;error=rx::error_irq||(LPC_GPDMA->INTERRSTAT&rx::channel_mask);
+    if(quiet){rx::channel.set_handlers(nullptr,nullptr);rx::channel.clear_interrupts();}
+    else rx::ownership_fault=true;
+    asm volatile("dsb" ::: "memory");chSysUnlock();return quiet;
+}
+static rx::CaptureStatus finite_capture(){
+    constexpr hw::channel::Control ctl{1024,0,0,2,2,0,1,0,1,0,0,0,1};
+    const hw::channel::LLI descriptor{reinterpret_cast<uint32_t>(&LPC_SGPIO->REG_SS[0]),
+        reinterpret_cast<uint32_t>(rx::samples),0,ctl};
+    if(!start_rx(descriptor))return rx::CaptureStatus::OwnershipFault;
+    const auto began=chTimeNow();
+    while(!rx::complete_irq&&!rx::error_irq&&chTimeNow()-began<MS2ST(100))chThdSleepMilliseconds(1);
+    bool done=false,error=false;
+    if(!stop_rx(done,error))return rx::CaptureStatus::OwnershipFault;
+    if(error)return rx::CaptureStatus::DmaError;
+    return done?rx::CaptureStatus::Complete:rx::CaptureStatus::NoData;
+}
 class NativeWindow {
     struct Storage {
         alignas(4) uint32_t ring[slots][chunk/2];
@@ -45,16 +89,9 @@ class NativeWindow {
         valid_+=batch.used;
     }
     bool stop(bool& done,bool& error){
-        chSysLock();rx::sgpio.streaming_disable();rx::channel.disable();
-        LPC_SGPIO->CTRL_ENABLE=0;chSysUnlock();
-        const auto at=chTimeNow();
-        while(!rx::dma_inactive()&&chTimeNow()-at<MS2ST(20))chThdSleepMilliseconds(1);
-        chSysLock();
-        const bool quiet=rx::dma_inactive()&&LPC_SGPIO->CTRL_ENABLE==0&&rx::disable_asserted();
-        done=rx::complete_irq;error=rx::error_irq||(LPC_GPDMA->INTERRSTAT&rx::channel_mask);
-        if(quiet){rx::channel.set_handlers(nullptr,nullptr);rx::channel.clear_interrupts();owned_=false;}
-        else rx::ownership_fault=true;
-        asm volatile("dsb" ::: "memory");chSysUnlock();return quiet;
+        const bool quiet=stop_rx(done,error);
+        if(quiet)owned_=false;
+        return quiet;
     }
 public:
     enum class Result:uint8_t{Complete,NoData,Fault};
@@ -86,13 +123,7 @@ public:
             if(chCoreStatus()+after<reserve){chHeapFree(raw);return Result::NoData;}
             storage_=::new(raw) Storage;
         }
-        if(!rx::initialized){rx::sgpio.init();rx::initialized=true;}
-        if(!rx::prepare_disabled_gate()){rx::gate_fault();return Result::Fault;}
-        rx::sgpio.configure(baseband::Direction::Receive);rx::sgpio.streaming_disable();
-        asm volatile("dsb" ::: "memory");
-        if(!rx::disable_asserted()){rx::gate_fault();return Result::Fault;}
         const unsigned total=chunks(rate);
-        constexpr hw::channel::Config cfg{0,0,0,hw::FlowControl::PeripheralToMemory_DMAControl,1,1,0,0,0};
         for(unsigned j=0;j<total;++j){
             const bool final=j+1==total;
             const hw::channel::Control ctl{length(rate,j)/2,0,0,2,2,0,1,0,1,0,0,0,final?1u:0u};
@@ -100,14 +131,8 @@ public:
                 reinterpret_cast<uint32_t>(storage_->ring[j&(slots-1u)]),
                 final?0u:reinterpret_cast<uint32_t>(&storage_->links[j+1]),ctl};
         }
-        chSysLock();
-        if(!rx::dma_inactive()){chSysUnlock();rx::ownership_fault=true;return Result::Fault;}
-        rx::complete_irq=false;rx::error_irq=false;
-        rx::channel.configure(storage_->links[0],cfg);rx::channel.set_handlers(rx::tc_handler,rx::err_handler);
-#if defined(PORTAPACK_BASEBAND_DMA_NO_SYNC)
-        LPC_GPDMA->SYNC|=1u;
-#endif
-        owned_=true;asm volatile("dmb" ::: "memory");rx::channel.enable();rx::sgpio.streaming_enable();chSysUnlock();
+        if(!start_rx(storage_->links[0]))return Result::Fault;
+        owned_=true;
         unsigned next=0,last=0;bool bad=false;
         const auto began=chTimeNow();
         while(!rx::complete_irq&&!rx::error_irq&&chTimeNow()-began<MS2ST(30)){

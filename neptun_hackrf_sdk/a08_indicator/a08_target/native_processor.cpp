@@ -114,11 +114,15 @@ public:
                tone->duration_ms!=10||!neptun_indicator::audio_ack::tone_ready(shared_memory.bb_data.data,512,id)){
                 fault_=true;return;
             }
+#if defined(NEPTUN_RF_CAL_ROLE)
             const bool played=neptun_audio::play(tone->freq,true,audio_clock_)==neptun_audio::ToneStatus::Complete;
             const auto began=chTimeNow();
             while(played&&(LPC_I2S0->STATE&(15u<<16))&&chTimeNow()-began<MS2ST(20))
                 chThdSleepMilliseconds(1);
             const bool drained=played&&neptun_audio::released()&&!(LPC_I2S0->STATE&(15u<<16));
+#else
+            const bool drained=neptun_audio::play_tone(tone->freq,true,audio_clock_)==neptun_audio::ToneStatus::Complete&&neptun_audio::released();
+#endif
             if(!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,tone->freq,drained)||!drained)
                 fault_=true;
             return;
@@ -333,7 +337,11 @@ private:
         uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
         for(unsigned block=0;block<blocks;++block){
         last_diag_={};const auto capture_start=chTimeNow();
+#if defined(NEPTUN_RF_CAL_ROLE)
         const auto status=neptun_rx::capture();
+#else
+        const auto status=pw::finite_capture();
+#endif
         const auto dsp_start=chTimeNow();
         capture_ms+=uint32_t(dsp_start-capture_start);
         if(status==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
