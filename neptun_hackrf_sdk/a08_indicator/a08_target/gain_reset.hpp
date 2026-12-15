@@ -19,21 +19,30 @@ __attribute__((noipa))
 #endif
 inline bool send(volatile uint8_t* b,size_t extent,w::Identity id,unsigned index,uint8_t marker){
     if(index>=8||(marker!=request&&marker!=ack)||!retired(b,extent,id))return false;
+#if defined(NEPTUN_RF_CAL_ROLE)
     uint8_t p[64];for(unsigned i=0;i<64;++i)p[i]=0;
     p[0]=marker;p[1]='N';p[2]='G';p[3]=1;p[4]=uint8_t(index);
     private_codec::put32(p+8,id.transaction);private_codec::put64(p+12,id.epoch);
     private_codec::put32(p+60,private_codec::checksum(p+1,59));
-    rf_diag::write_slot(b,p);return true;
+    rf_diag::write_slot(b,p);
+#else
+    rf_diag::write_control(b,id,marker,'G',uint8_t(index),0);
+#endif
+    return true;
 }
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
 inline bool receive(volatile uint8_t* b,size_t extent,w::Identity id,uint8_t marker,unsigned& index){
     uint8_t p[64];
+#if defined(NEPTUN_RF_CAL_ROLE)
     if((marker!=request&&marker!=ack)||!retired(b,extent,id)||!rf_diag::read_slot(b,extent,marker,p)||
        p[4]>=8||!private_codec::retired_header(p,id,'G'))return false;
     for(unsigned i=5;i<8;++i)if(p[i])return false;
     for(unsigned i=20;i<60;++i)if(p[i])return false;
+#else
+    if((marker!=request&&marker!=ack)||!rf_diag::read_control(b,extent,id,marker,'G',false,p)||p[4]>=8||p[5])return false;
+#endif
     index=p[4];return true;
 }
 }

@@ -409,15 +409,36 @@ private:
         for(size_t k=0;k<count&&!rx_enabled(j);++k){if(++j==count)j=0;}
         return j;
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // A serialized request/ack boundary; the two dialects retain their
+    // own status, payload, identity and one-shot checks.
+    __attribute__((noipa)) bool retired_exchange(neptun_ipc::Identity id,unsigned value,bool pcm){
+        auto* b=shared_memory.bb_data.data;
+        if(!image_idle())return false;
+        if(pcm){
+            if(!pc::send(b,512,id,pc::request,uint8_t(value)))return false;
+        }else if(controller_.state()!=gate::State::Ready||!gr::send(b,512,id,value,gr::request))return false;
+        baseband::spectrum_streaming_stop();
+        if(!image_idle())return false;
+        unsigned result=0;
+        if(!pcm)return gr::receive(b,512,id,gr::ack,result)&&result==value;
+        uint8_t mode=0;
+        return pc::receive(b,512,id,pc::ack,mode,result)&&mode==value;
+    }
+#endif
     __attribute__((noipa)) bool reset_gain(size_t j){
         if(!(reset_pending_&(1u<<j)))return true;
         const auto id=controller_.transaction_identity();
         if(id.transaction){
+#if defined(NEPTUN_RF_CAL_ROLE)
             unsigned ack_index=0;
             if(!image_idle()||controller_.state()!=gate::State::Ready||
                !gr::send(shared_memory.bb_data.data,512,id,j,gr::request))return false;
             baseband::spectrum_streaming_stop();
             if(!image_idle()||!gr::receive(shared_memory.bb_data.data,512,id,gr::ack,ack_index)||ack_index!=j)return false;
+#else
+            if(!retired_exchange(id,j,false))return false;
+#endif
         }
         reset_pending_&=uint8_t(~(1u<<j));return true;
     }
@@ -563,12 +584,7 @@ private:
         // valid M0 context and freshness checks used for TONE.
         if(fresh&&capture.pcm){
             const auto began=chTimeNow();
-            if(!session_.audio_ready||!image_idle()||
-               !pc::send(shared_memory.bb_data.data,512,id,pc::request,capture.pcm)){fail_live();return false;}
-            baseband::spectrum_streaming_stop();
-            uint8_t mode=0;unsigned frames=0;
-            if(!image_idle()||!pc::receive(shared_memory.bb_data.data,512,id,pc::ack,mode,frames)||
-               mode!=capture.pcm){fail_live();return false;}
+            if(!session_.audio_ready||!retired_exchange(id,capture.pcm,true)){fail_live();return false;}
             timing_.audio_ticks=chTimeNow()-began;
         }
         if(!preview_){

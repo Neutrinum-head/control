@@ -13,7 +13,7 @@ constexpr unsigned bytes=w::completion_bytes;
 constexpr uint8_t request=0xb1;
 static_assert(bytes==32&&offset==480&&offset+bytes==512,"CORE slot layout");
 static_assert(w::window_offset+w::request_offset+w::request_bytes<=offset,"no Request overlap");
-#if defined(__ARM_ARCH_6M__)
+#if defined(__ARM_ARCH_6M__) || (defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE))
 #define NEPTUN_RX_SHARED __attribute__((noipa))
 #else
 #define NEPTUN_RX_SHARED

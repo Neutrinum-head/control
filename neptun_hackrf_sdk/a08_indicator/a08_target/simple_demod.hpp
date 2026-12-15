@@ -8,7 +8,9 @@ enum class Mode:uint8_t {Off, AM, FM};
 // Output: signed PCM at nominal 24 kHz; boxcar decimation (monitor quality).
 // Never join across a capture gap. The owner may publish only after the
 // entire block has passed its existing validation and DMA retirement.
-class Demod {
+template<uint32_t FixedRate=0>
+class BasicDemod {
+    static_assert(FixedRate==0||FixedRate==384000,"qualified fixed clock");
     uint32_t rate_{},phase_{},count_{};
     float sum_{},weight_{},pi_{},pq_{},pp_{},gain_{},dc_{};
     Mode mode_{Mode::Off};
@@ -20,6 +22,7 @@ public:
         previous_=dc_valid_=false;
         if((mode!=Mode::AM&&mode!=Mode::FM)||
            (rate!=384000&&rate!=2500000&&rate!=5000000&&rate!=10000000&&rate!=20000000))return false;
+        if constexpr(FixedRate){if(rate!=FixedRate)return false;}
         rate_=rate;mode_=mode;
         // FM full-scale nominal deviation 75 kHz. No per-sample trig.
         gain_=float(rate)*(32767.0f/471238.898f);
@@ -41,10 +44,17 @@ public:
             }
             pi_=i;pq_=q;pp_=p;previous_=true;
         }
-        ++count_;phase_+=output_rate;
-        if(phase_<rate_)return true;
-        phase_-=rate_;
-        const float x=mode_==Mode::AM?sum_/float(count_):weight_>0?(sum_/weight_)*gain_:0.0f;
+        ++count_;
+        if constexpr(FixedRate==384000){
+            // 384000/24000 is exactly 16; no generic phase accumulator.
+            if(count_<16)return true;
+        }else{
+            phase_+=output_rate;
+            if(phase_<rate_)return true;
+            phase_-=rate_;
+        }
+        const float gain=FixedRate?float(FixedRate)*(32767.0f/471238.898f):gain_;
+        const float x=mode_==Mode::AM?sum_/float(count_):weight_>0?(sum_/weight_)*gain:0.0f;
         sum_=weight_=0;count_=0;
         // Simple DC removal on the output clock, about 20 Hz cutoff.
         // Each finite block starts independently, with no fabricated tail.
@@ -54,7 +64,9 @@ public:
         ready=true;return true;
     }
 };
-static_assert(sizeof(Demod)<=48,"bounded demod state");
+using Demod=BasicDemod<0>;
+using WindowDemod=BasicDemod<384000>;
+static_assert(sizeof(Demod)<=48&&sizeof(WindowDemod)<=48,"bounded demod state");
 // Private finite-visit staging. Read is unavailable until all expected
 // samples are processed and the caller certifies the original measurement.
 // No hardware ownership or audio DMA is inferred from this object.

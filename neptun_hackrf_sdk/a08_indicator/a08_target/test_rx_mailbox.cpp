@@ -65,6 +65,21 @@ int main(){
         assert(!std::memcmp(b,prefix,sizeof prefix));
     }
 #if !defined(NEPTUN_RF_CAL_ROLE)
+    // Compare common encoding against an independently written legacy byte layout.
+    for(uint8_t type:{uint8_t('G'),uint8_t('P'),uint8_t('R'),uint8_t('T')})
+        for(unsigned value=0;value<256;++value){
+            uint8_t a[64]{},z[64]{};
+            const Identity id{epoch+value,0x10203040u+value};
+            const uint8_t marker=uint8_t(0xa8+(value&7u)),aux=uint8_t(value^0x55);
+            const uint32_t word=0x12345678u+value;
+            private_codec::encode_retired(a,id,marker,type,uint8_t(value),aux,word);
+            z[0]=marker;z[1]='N';z[2]=type;z[3]=1;z[4]=uint8_t(value);z[5]=aux;
+            for(unsigned j=0;j<4;++j){z[8+j]=uint8_t(id.transaction>>(8*j));z[20+j]=uint8_t(word>>(8*j));}
+            for(unsigned j=0;j<8;++j)z[12+j]=uint8_t(id.epoch>>(8*j));
+            const uint32_t crc=neptun_ipc::checksum(z+1,59);
+            for(unsigned j=0;j<4;++j)z[60+j]=uint8_t(crc>>(8*j));
+            assert(!std::memcmp(a,z,sizeof a));
+        }
     // New dialect: keep all 201 legacy transactions above unchanged.
     unsigned pcm_checks=0;
     for(uint8_t mode:{uint8_t(1),uint8_t(2)})for(unsigned frames=0;frames<=pcm_control::max_frames;++frames){

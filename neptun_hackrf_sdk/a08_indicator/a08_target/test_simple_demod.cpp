@@ -36,6 +36,27 @@ int main(){
             assert(!d.push(32,0,1024,8192,y,ready));++cases;
         }
     }
+    // Fixed 384k native window kernel must remain sample-for-sample exact.
+    unsigned fixed_checks=0;
+    for(Mode mode:{Mode::AM,Mode::FM}){
+        Demod ref;WindowDemod fixed;
+        assert(!fixed.begin(mode,5000000));
+        for(unsigned pass=0;pass<8;++pass){
+            assert(ref.begin(mode,384000)&&fixed.begin(mode,384000));
+            for(unsigned j=0;j<38400+pass;++j){
+                const float i=float(int((j*37u+pass)%201u)-100),q=float(int((j*53u+3*pass)%201u)-100);
+                const float p=i*i+q*q;
+                const uint32_t env=uint32_t(std::sqrt(p)*256+0.5f);
+                int16_t a=0,b=0;bool ra=false,rb=false;
+                assert(ref.push(i,q,p,env,a,ra)&&fixed.push(i,q,p,env,b,rb));
+                assert(ra==rb&&a==b);++fixed_checks;
+            }
+            int16_t a=0,b=0;bool ra=true,rb=true;
+            assert(!ref.push(0,0,-1,0,a,ra)&&!fixed.push(0,0,-1,0,b,rb)&&!ra&&!rb);
+            assert(!ref.push(0,0,0,0,a,ra)&&!fixed.push(0,0,0,0,b,rb));
+        }
+    }
+    std::printf("PCM_FIXED_CLOCK_EXACT_PASS checks=%u\\n",fixed_checks);
     unsigned visits=0;
     for(unsigned fs:{2500000u,5000000u,10000000u,20000000u})
         for(Mode mode:{Mode::AM,Mode::FM}){

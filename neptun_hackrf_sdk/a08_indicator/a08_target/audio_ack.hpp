@@ -10,10 +10,14 @@ namespace w=neptun_ipc;
 constexpr uint8_t committed=0xa8;
 constexpr size_t size=64;
 inline void encode(uint8_t (&p)[size],w::Identity id,uint32_t hz,bool ok){
+#if defined(NEPTUN_RF_CAL_ROLE)
     for(size_t i=0;i<size;++i)p[i]=0;
     p[1]='N';p[2]='T';p[3]=1;p[4]=ok?1:2;
     private_codec::put32(p+8,id.transaction);private_codec::put64(p+12,id.epoch);private_codec::put32(p+20,hz);
     private_codec::put32(p+60,private_codec::checksum(p+1,59));p[0]=committed;
+#else
+    private_codec::encode_retired(p,id,committed,'T',ok?1:2,0,hz);
+#endif
 }
 inline bool valid(const uint8_t (&p)[size],w::Identity id,uint32_t hz){
     if(!id.epoch||!id.transaction||hz<100||hz>4000||p[0]!=committed||
@@ -24,6 +28,9 @@ inline bool valid(const uint8_t (&p)[size],w::Identity id,uint32_t hz){
 }
 // A completed capture may already have retired its request into a checked
 // diagnostic record. Neither path authorizes sound on NoData or wrong identity.
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__))
+__attribute__((noipa))
+#endif
 inline bool tone_ready(volatile uint8_t* b,size_t extent,w::Identity id){
     if(!b||extent!=512||!id.epoch||!id.transaction)return false;
     w::SharedWindow wire(b,extent);

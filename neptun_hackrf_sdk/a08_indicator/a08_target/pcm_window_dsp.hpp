@@ -25,7 +25,7 @@ struct Batch {int16_t pcm[21];unsigned first{},used{};};
 // AM/FM discriminator at 24 kHz. This is monitor quality, not a calibrated
 // band measurement. No duplicate processing of the indicator's IQ block.
 class Decoder {
-    simple_demod::Demod demod_{};
+    simple_demod::WindowDemod demod_{};
     simple_demod::Mode mode_{simple_demod::Mode::Off};
     uint32_t rate_{},next_{},skip_{},phase_{},frame_{};
     int32_t sum_i_{},sum_q_{},shift_{};

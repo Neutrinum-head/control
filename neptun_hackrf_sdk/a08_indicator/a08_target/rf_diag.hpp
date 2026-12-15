@@ -8,7 +8,7 @@
 namespace neptun_indicator::rf_diag {
 namespace w=neptun_ipc;
 // Only called by the serialized owner after transport retirement.
-#if defined(__ARM_ARCH_6M__)
+#if defined(__ARM_ARCH_6M__) || (defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE))
 #define NEPTUN_SLOT_SHARED __attribute__((noipa))
 #else
 #define NEPTUN_SLOT_SHARED
@@ -77,7 +77,7 @@ inline bool valid(const Stats& s){
         ((!s.noise_candidate&&!s.noise_bw_hz)||(s.noise_candidate&&s.noise_bw_hz&&s.noise_bw_hz<=2u*s.rate))&&
         (s.rate==5000000||s.rate==10000000||s.rate==20000000);
 }
-#if defined(__ARM_ARCH_6M__) || (defined(__ARM_ARCH_7EM__) && defined(NEPTUN_A09_SHARED))
+#if defined(__ARM_ARCH_6M__) || (defined(__ARM_ARCH_7EM__) && (defined(NEPTUN_A09_SHARED) || !defined(NEPTUN_RF_CAL_ROLE)))
 __attribute__((noipa))
 #endif
 inline bool completion_status(const w::SharedWindow& wire,w::Identity id,uint8_t& status){
@@ -85,6 +85,30 @@ inline bool completion_status(const w::SharedWindow& wire,w::Identity id,uint8_t
     if(!wire.snapshot(w::Kind::Completion,id,done,sizeof done))return false;
     status=done[24];return true;
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Both commands have the same checked transport, reserved bytes and identity.
+// G permits any retired non-Fault completion; P requires Complete.
+#if defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline bool read_control(volatile uint8_t* b,size_t extent,w::Identity id,uint8_t marker,uint8_t type,bool require_complete,uint8_t (&p)[64]){
+    if(!b||extent!=512||!w::valid(id))return false;
+    w::SharedWindow wire(b,extent);
+    uint8_t status=0;
+    if(!completion_status(wire,id,status)||status==uint8_t(w::Status::Fault)||
+       (require_complete&&status!=uint8_t(w::Status::Complete))||
+       !read_slot(b,extent,marker,p)||!private_codec::retired_header(p,id,type)||p[6]||p[7])return false;
+    for(unsigned i=20;i<60;++i)if(p[i])return false;
+    return true;
+}
+#if defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline void write_control(volatile uint8_t* b,w::Identity id,uint8_t marker,uint8_t type,uint8_t value,uint8_t aux){
+    uint8_t p[64];private_codec::encode_retired(p,id,marker,type,value,aux,0);
+    write_slot(b,p);
+}
+#endif
 // A distinct empty retirement record carries the qualified identity and
 // status when no ADC/overload record exists. No hardware inference here:
 // the serialized M4 owner must establish physical quiescence first.
@@ -103,10 +127,14 @@ inline bool publish_empty(volatile uint8_t* b,size_t extent,w::Identity id){
     uint8_t status=0,p[64];
     if(!completion_status(wire,id,status)||status==uint8_t(w::Status::Fault)||
        !wire.snapshot(w::Kind::Request,id,p,sizeof p))return false;
+#if defined(NEPTUN_RF_CAL_ROLE)
     for(unsigned i=0;i<64;++i)p[i]=0;
     p[0]=empty_marker;p[1]='N';p[2]='R';p[3]=1;p[4]=status;
     private_codec::put32(p+8,id.transaction);private_codec::put64(p+12,id.epoch);
     private_codec::put32(p+60,private_codec::checksum(p+1,59));
+#else
+    private_codec::encode_retired(p,id,empty_marker,'R',status,0,0);
+#endif
     write_slot(b,p);return true;
 }
 inline bool completion(const w::SharedWindow& wire,w::Identity id){

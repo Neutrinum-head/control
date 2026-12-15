@@ -34,5 +34,13 @@ NEPTUN_CODEC_SHARED inline bool retired_header(const uint8_t (&p)[64],w::Identit
     return p[1]=='N'&&p[2]==type&&p[3]==1&&get32(p+8)==id.transaction&&
         get64(p+12)==id.epoch&&get32(p+60)==checksum(p+1,59);
 }
+// Exact existing retired control record, shared by G/P/R/T encoders.
+// No change to marker-last commit, field offsets, identity or checksum.
+NEPTUN_CODEC_SHARED inline void encode_retired(uint8_t (&p)[64],w::Identity id,uint8_t marker,uint8_t type,uint8_t value,uint8_t aux,uint32_t word){
+    for(unsigned i=0;i<64;++i)p[i]=0;
+    p[0]=marker;p[1]='N';p[2]=type;p[3]=1;p[4]=value;p[5]=aux;
+    put32(p+8,id.transaction);put64(p+12,id.epoch);put32(p+20,word);
+    put32(p+60,checksum(p+1,59));
+}
 #undef NEPTUN_CODEC_SHARED
 }
