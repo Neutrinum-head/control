@@ -15,14 +15,28 @@ constexpr int16_t unavailable=INT16_MIN;
 constexpr uint64_t reference_hz=100000000ull;
 constexpr uint32_t rate_hz=20000000u, width_hz=1000000u;
 constexpr uint64_t tuned_hz=97500000ull;
-enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4};
+enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4,GridMeasure=5,GridHello=6};
 enum Status:uint8_t {Ready=1,Raw=2,Ended=3,Invalid=4};
-struct Request {uint32_t sequence{};uint8_t op{};};
+// New opt-in session, legacy packets and replies stay byte-identical.
+// Grid first envelope: integer MHz 10..800, AMP off, total nominal gain
+// <= the already exercised 32 dB. No claim of calibrated gain.
+struct Request {
+    uint32_t sequence{};uint8_t op{};
+    uint16_t mhz{};uint8_t gain{};
+};
+inline unsigned lna(const Request& r){return r.op==GridMeasure?8u*(r.gain>>5):16u;}
+inline unsigned vga(const Request& r){return r.op==GridMeasure?2u*(r.gain&31u):16u;}
+inline uint32_t frequency(const Request& r){return r.op==GridMeasure?uint32_t(r.mhz)*1000000u:uint32_t(reference_hz);}
+inline bool grid_valid(const Request& r){
+    return r.mhz>=10&&r.mhz<=800&&lna(r)<=32&&lna(r)+vga(r)<=32;
+}
 inline bool decode(const uint8_t* b,Request& r){
     if(codec::get32(b)!=request_magic||!codec::get32(b+4)||
-       b[8]<Hello||b[8]>LinkHello||b[9]||b[10]||b[11]||
+       b[8]<Hello||b[8]>GridHello||
        codec::get32(b+12)!=codec::checksum(b,12))return false;
-    r={codec::get32(b+4),b[8]};return true;
+    const Request next{codec::get32(b+4),b[8],uint16_t(unsigned(b[9])|(unsigned(b[10])<<8)),b[11]};
+    if(next.op==GridMeasure?!grid_valid(next):(next.mhz||next.gain))return false;
+    r=next;return true;
 }
 class Input {
     uint8_t bytes_[request_bytes]{};
@@ -43,15 +57,17 @@ public:
 };
 class Gate {
     uint32_t last_{};
-    bool hello_{},link_only_{};
+    bool hello_{},link_only_{},grid_{};
 public:
-    void reset(bool link_only=false){last_=0;hello_=false;link_only_=link_only;}
+    void reset(bool link_only=false){last_=0;hello_=false;link_only_=link_only;grid_=false;}
     bool admit(Request r){
         if(!r.sequence||r.sequence<=last_)return false;
         // Local mode selection is authoritative; host cannot elevate it.
         if(!hello_){
-            if(r.op!=(link_only_?LinkHello:Hello))return false;
-        }else if(r.op!=End&&(link_only_||r.op!=Measure))return false;
+            if(link_only_?r.op!=LinkHello:(r.op!=Hello&&r.op!=GridHello))return false;
+            grid_=r.op==GridHello;
+        }else if(r.op!=End&&(link_only_||r.op!=(grid_?GridMeasure:Measure)))return false;
+        if(r.op==GridMeasure?!grid_valid(r):(r.mhz||r.gain))return false;
         last_=r.sequence;hello_=r.op!=End;return true;
     }
 };

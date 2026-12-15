@@ -486,8 +486,12 @@ private:
         // Bench is a fixed conducted context, not a measured response plan.
         // Recheck bias, analog bandwidth and fixed gain before/after DMA.
         if(bench_running_&&(portapack::get_antenna_bias()||
-            rx.baseband_bandwidth()!=12000000u||g.lna!=16||g.vga!=16||
-            e.amp||rx_state(cap.index).range.automatic))return false;
+            rx.baseband_bandwidth()!=12000000u||g.lna!=rb::lna(bench_request_)||
+            g.vga!=rb::vga(bench_request_)||e.amp||e.rf.dc!=2||
+            cap.rate!=rb::rate_hz||cap.center!=rb::frequency(bench_request_)-rb::rate_hz/8||
+            cap.slice.start!=rb::frequency(bench_request_)-rb::width_hz/2||
+            cap.slice.stop!=rb::frequency(bench_request_)+rb::width_hz/2||
+            rx_state(cap.index).range.automatic))return false;
         if(calibration_){
             const auto& p=calibration_->point();const auto& k=p.context;
             // All plan geometry and gain must match the immutable entry.
@@ -795,7 +799,13 @@ private:
         }
         if(!bench_pending_||bench_running_)return;
         bench_pending_=false;bench_tick_=chTimeNow();
-        if(bench_request_.op==rb::Hello||bench_request_.op==rb::LinkHello){bench_reply(rb::Ready);return;}
+        if(bench_request_.op==rb::Hello||bench_request_.op==rb::LinkHello||bench_request_.op==rb::GridHello){
+            if(bench_request_.op==rb::GridHello){
+                cal_context("GRID / RAW DBFS");
+                cal_info("AMP OFF / HOST CONTEXT");
+            }
+            bench_reply(rb::Ready);return;
+        }
         if(bench_request_.op==rb::End){
             bench_reply(rb::Ended);disarm_bench(true);return;
         }
@@ -808,11 +818,17 @@ private:
         // One fixed, documented reference geometry, no NRP1 response claim.
         auto& e=bench_entry_;e=pe::Entry{};
         e.settings.profile_generation=1;e.settings.id=1;
-        assign_cal_range(e,int64_t(rb::reference_hz-rb::width_hz/2),
-                         int64_t(rb::reference_hz+rb::width_hz/2));
+        const auto hz=rb::frequency(bench_request_);
+        assign_cal_range(e,int64_t(hz-rb::width_hz/2),
+                         int64_t(hz+rb::width_hz/2));
         e.settings.max_age_us=1000000;e.settings.mode=pe::c::Mode::Manual;
         e.settings.audio=false;e.enabled=true;
-        e.lna=16;e.vga=16;e.amp=false;e.rf={0,2,3};e.settle_ms=200;
+        e.lna=uint8_t(rb::lna(bench_request_));e.vga=uint8_t(rb::vga(bench_request_));
+        e.amp=false;e.rf={0,2,3};e.settle_ms=200;
+        if(bench_request_.op==rb::GridMeasure){
+            const auto frequency=pe::format_rf_hz(hz);
+            cal_context(frequency.data);
+        }
         if(!pe::valid_gain(e)||!neptun_indicator::settings_validation::valid(e.settings,lo,hi)){
             bench_reply(rb::Invalid);cal_status().set_text("USB RAW INVALID");
             cal_hint("NO VALID SAMPLE");return;
@@ -832,9 +848,7 @@ private:
         rb::Observation v{id.epoch,id.transaction,d.rate,d.sum_power,d.peak_power,
                           d.coverage,uint16_t(d.rails),s.band};
         const bool good=s.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&
-            !s.rails&&session_.capture.center==rb::tuned_hz&&
-            session_.capture.slice.start==rb::reference_hz-rb::width_hz/2&&
-            session_.capture.slice.stop==rb::reference_hz+rb::width_hz/2&&rb::valid(v);
+            !s.rails&&tuned_context_matches()&&rb::valid(v);
         stop_live();bench_running_=false;
         const bool accepted=good&&!session_.owned;
         bench_reply(accepted?rb::Raw:rb::Invalid,v);
@@ -844,7 +858,7 @@ private:
         if(bench_hold_)cal_meter().present_raw(v.db10);
         else clear_bench_display();
         cal_status().set_text(accepted?"USB RAW READY":"USB RAW INVALID");
-        cal_context("100 MHz / RAW DBFS");
+        if(bench_request_.op!=rb::GridMeasure)cal_context("100 MHz / RAW DBFS");
         cal_hint(bench_hold_?"HOLD / LAST SAMPLE / RX OFF":"NO VALID SAMPLE");
     }
     bool start_cal_context(PreviewPort* port){

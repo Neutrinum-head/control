@@ -4,6 +4,7 @@
 param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
       [switch]$LinkOnly,[switch]$ConfirmLink,[switch]$Adaptive,
+      [switch]$Grid,[switch]$ConfirmGrid,[string]$EvidencePath,[string]$DeviceId,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -60,14 +61,26 @@ function Get-Checksum([byte[]]$Bytes,[int]$Count) {
 function Put-U32([byte[]]$Bytes,[int]$Offset,[uint32]$Value) {
     [Array]::Copy([BitConverter]::GetBytes($Value),0,$Bytes,$Offset,4)
 }
-function New-Request([uint32]$Seq,[byte]$Op) {
-    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 4){throw 'Invalid request'}
+function New-Request([uint32]$Seq,[byte]$Op,[int]$MHz=0,[int]$Lna=0,[int]$Vga=0) {
+    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 6){throw 'Invalid request'}
+    if($Op -eq 5){
+        if($MHz -lt 10 -or $MHz -gt 800 -or $Lna -lt 0 -or $Lna % 8 -ne 0 -or
+           $Vga -lt 0 -or $Vga % 2 -ne 0 -or ($Lna+$Vga) -gt 32){throw 'Invalid grid context'}
+    }elseif($MHz -or $Lna -or $Vga){throw 'Unexpected grid context'}
     [byte[]]$b=New-Object byte[] 16
     Put-U32 $b 0 0x3142434e
     Put-U32 $b 4 $Seq
     $b[8]=$Op
+    if($Op -eq 5){$b[9]=[byte]($MHz -band 255);$b[10]=[byte]($MHz -shr 8);$b[11]=[byte](($Lna/8)*32+$Vga/2)}
     Put-U32 $b 12 (Get-Checksum $b 12)
     return ,$b
+}
+function Get-GridContexts {
+    foreach($mhz in @(10,20,50,100,200,400,800)){
+        foreach($gain in @(0,16,32,64,72,128)){
+            [pscustomobject]@{MHz=$mhz;Lna=8*($gain -shr 5);Vga=2*($gain -band 31)}
+        }
+    }
 }
 function Read-Reply([byte[]]$b,[uint32]$Seq,[byte]$Op,[byte]$Status) {
     if($b.Length -ne 48 -or [BitConverter]::ToUInt32($b,0) -ne 0x3152434e -or
@@ -168,9 +181,20 @@ if($SelfTest){
     }
     Write-Host '[PASS] Adaptive observation vector, noise and six rejection cases' -ForegroundColor Green
     Write-Host '[PASS] All 7 ATT plans and invalid ATT rejection' -ForegroundColor Green
+    $gridPacket=New-Request 0x12345678 5 800 16 16
+    if($gridPacket[9] -ne 32 -or $gridPacket[10] -ne 3 -or $gridPacket[11] -ne 72){throw 'Grid packet layout'}
+    $contexts=@(Get-GridContexts)
+    if($contexts.Count -ne 42){throw 'Grid context inventory'}
+    foreach($ctx in $contexts){$null=New-Request 1 5 $ctx.MHz $ctx.Lna $ctx.Vga}
+    $rejected=$false
+    try{$null=New-Request 1 5 100 32 2}catch{$rejected=$true}
+    if(!$rejected){throw 'Excess grid gain accepted'}
+    Write-Host '[PASS] Grid context inventory and packet layout' -ForegroundColor Green
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
     return
 }
+if($Grid -and $LinkOnly){throw 'Grid requires conducted USB BENCH'}
+if(!$Grid -and ($ConfirmGrid -or $EvidencePath -or $DeviceId)){throw 'Grid arguments require Grid'}
 if($LinkOnly){
     if($Adaptive){throw 'Adaptive requires conducted USB BENCH, not LinkOnly'}
     Write-Host '[PLAN] USB LINK only; no generator, no RX, no SD writes.' -ForegroundColor Cyan
@@ -179,11 +203,14 @@ if($LinkOnly){
         throw 'Link Apply requires ConfirmLink, receiver port only and no ConfirmBench'
     }
 }else{
-Write-Host '[PLAN] 100 MHz fixed conducted RX bench; raw dBFS only; no SD/calibration writes.' -ForegroundColor Cyan
+if($Grid){
+    Write-Host '[PLAN] INTERNAL GRID: 42 contexts, 10..800 MHz, AMP OFF, total nominal gain <=32; no SD writes.' -ForegroundColor Cyan
+    Write-Host '[PLAN] Grid Apply is reserved for an explicitly admitted integrated hardware audit.' -ForegroundColor Yellow
+}else{Write-Host '[PLAN] 100 MHz fixed conducted RX bench; raw dBFS only; no SD/calibration writes.' -ForegroundColor Cyan}
 $plan=Get-BenchPlan ([int]$AttDb)
 Write-Host ("[PLAN] Physical external ATT={0} dB nominal (0=DIRECT); operator must confirm actual connection." -f $plan.Att) -ForegroundColor Cyan
 Write-Host '[PLAN] 50 ohm shielded cable, no antenna, bias tee OFF; RF AMP OFF.' -ForegroundColor Cyan
-if($Adaptive){
+if($Adaptive -or $Grid){
     Write-Host ("[PLAN] adaptive source OFF, start {0} dBm, increase by at most 5 dB, cap {1} dBm; nominal RX cap {2} dBm." -f $plan.Weak,$plan.Strong,($plan.Strong-$plan.Att)) -ForegroundColor Cyan
     Write-Host '[PLAN] two points SNR >=10 dB, nominal step 5..10 dB, corrected step residual <=2 dB, final OFF background drift <=1 dB.' -ForegroundColor Cyan
 }else{
@@ -193,6 +220,11 @@ if(!$Apply){Write-Host '[PASS] DryRun: no ports opened' -ForegroundColor Green;r
 if(!$ConfirmBench -or $ConfirmLink -or $GeneratorPort -notmatch '^COM[1-9][0-9]*$' -or
    $ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or $GeneratorPort -eq $ReceiverPort){
     throw 'Apply requires distinct COM ports and explicit ConfirmBench'
+}
+if($Grid){
+    if(!$ConfirmGrid -or !$EvidencePath -or [string]::IsNullOrWhiteSpace($DeviceId)){throw 'Grid requires explicit ConfirmGrid, DeviceId and new EvidencePath'}
+    if([IO.Path]::GetExtension($EvidencePath) -ne '.json' -or (Test-Path -LiteralPath $EvidencePath)){throw 'Grid evidence must be a new JSON file'}
+    $EvidencePath=[IO.Path]::GetFullPath($EvidencePath)
 }
 }
 function Open-Port([string]$Name){
@@ -217,9 +249,9 @@ function Invoke-Generator([string]$Command){
     Start-Sleep -Milliseconds 500
     return $reply
 }
-function Invoke-Receiver([byte]$Op,[byte]$Status){
+function Invoke-Receiver([byte]$Op,[byte]$Status,[int]$MHz=0,[int]$Lna=0,[int]$Vga=0){
     $script:seq++
-    $b=New-Request $script:seq $Op
+    $b=New-Request $script:seq $Op $MHz $Lna $Vga
     $rx.Write($b,0,$b.Length)
     [byte[]]$r=New-Object byte[] 48
     $n=0;$t=[Diagnostics.Stopwatch]::StartNew()
@@ -240,7 +272,8 @@ function Invoke-BenchSample([string]$Label) {
         $null=Invoke-Generator 'output on'
     }
     Start-Sleep -Milliseconds 500
-    $o=Invoke-Receiver 2 2
+    if($Grid){$o=Invoke-Receiver 5 2 $ctx.MHz $ctx.Lna $ctx.Vga}
+    else{$o=Invoke-Receiver 2 2}
     if($o.Epoch -le $script:lastEpoch){throw 'Stale RX epoch'}
     $script:lastEpoch=$o.Epoch
     $null=Invoke-Generator 'output off'
@@ -254,36 +287,8 @@ function Invoke-BenchSample([string]$Label) {
     Write-Host ("[RAW] Source={0} dBFS={1} epoch={2} rails={3}" -f $Label,$observation.RawDBFS,$o.Epoch,$o.Rails) -ForegroundColor Cyan
     return $observation
 }
-$gen=$null;$rx=$null;$sourceIdentified=$false;$offConfirmed=$false;$script:seq=[uint32](Get-Random -Minimum 1000 -Maximum 2000000000)
-try{
-    if($LinkOnly){
-        $rx=Open-Port $ReceiverPort
-        $null=Invoke-Receiver 4 1
-        $null=Invoke-Receiver 3 3
-        Write-Host '[PASS] USB LINK HELLO/END; no RF command sent' -ForegroundColor Green
-        return
-    }
-    $gen=Open-Port $GeneratorPort
-    $v=Invoke-Generator 'version'
-    if($v -notmatch 'tinySA4_v1\.4-354-gd17726a' -or $v -notmatch 'HW Version:V0\.5\.4 max2871'){
-        throw 'Generator firmware/hardware does not match qualified USB baseline'
-    }
-    $sourceIdentified=$true
-    $null=Invoke-Generator 'output off'
-    $rx=Open-Port $ReceiverPort
-    $null=Invoke-Receiver 1 1
-    Write-Host '[PASS] Receiver locally armed HELLO' -ForegroundColor Green
-    foreach($cmd in @('mode output','output off','pause','output normal',
-                       'sweep cw 100000000',('level '+$plan.Weak),'modulation off')){
-        $null=Invoke-Generator $cmd
-    }
-    $r=Invoke-Generator 'sweep'
-    if($r -notmatch '(?m)^\s*100000000\s+100000000\s+\d+\s*$'){throw 'CW readback mismatch'}
-    $null=Invoke-Generator 'resume'
-    $observations=@()
-    $script:lastEpoch=[uint64]0
-    $adaptivePair=$null
-    if($Adaptive){
+function Invoke-AdaptiveContext([switch]$AllowIncomplete) {
+    $observations=@();$adaptivePair=$null
         $off=Invoke-BenchSample 'OFF'
         $observations+=$off
         Assert-AdaptiveRaw $off
@@ -306,13 +311,63 @@ try{
             }
             if($level -ge $plan.Strong){break}
         }
-        if($null -eq $adaptivePair){throw 'No qualified adaptive pair within existing level envelope'}
+        if($null -eq $adaptivePair -and !$AllowIncomplete){throw 'No qualified adaptive pair within existing level envelope'}
         $offAfter=Invoke-BenchSample 'OFF'
         $observations+=$offAfter
         Assert-AdaptiveRaw $offAfter
         if([Math]::Abs($offAfter.DB10-$off.DB10) -gt 10){throw 'Adaptive OFF background drift exceeds 1 dB'}
+        if($null -ne $adaptivePair){
         $null=Get-AdaptivePair $offAfter $anchor $second
         Write-Host ("[INFO] Adaptive pair nominal step={0} dB, corrected={1:F2} dB, SNR={2:F2}/{3:F2} dB; repeat OFF qualified" -f $adaptivePair.NominalStep,$adaptivePair.SignalStep,$adaptivePair.WeakSNR,$adaptivePair.StrongSNR) -ForegroundColor Yellow
+        }
+        return [pscustomobject]@{Observations=$observations;Pair=$adaptivePair;Qualified=($null -ne $adaptivePair)}
+
+}
+$gen=$null;$rx=$null;$sourceIdentified=$false;$offConfirmed=$false;$script:seq=[uint32](Get-Random -Minimum 1000 -Maximum 2000000000)
+try{
+    if($LinkOnly){
+        $rx=Open-Port $ReceiverPort
+        $null=Invoke-Receiver 4 1
+        $null=Invoke-Receiver 3 3
+        Write-Host '[PASS] USB LINK HELLO/END; no RF command sent' -ForegroundColor Green
+        return
+    }
+    $gen=Open-Port $GeneratorPort
+    $v=Invoke-Generator 'version'
+    if($v -notmatch 'tinySA4_v1\.4-354-gd17726a' -or $v -notmatch 'HW Version:V0\.5\.4 max2871'){
+        throw 'Generator firmware/hardware does not match qualified USB baseline'
+    }
+    $sourceIdentified=$true
+    $null=Invoke-Generator 'output off'
+    $rx=Open-Port $ReceiverPort
+    if($Grid){$null=Invoke-Receiver 6 1}else{$null=Invoke-Receiver 1 1}
+    Write-Host '[PASS] Receiver locally armed HELLO' -ForegroundColor Green
+    foreach($cmd in @('mode output','output off','pause','output normal',
+                       'sweep cw 100000000',('level '+$plan.Weak),'modulation off')){
+        $null=Invoke-Generator $cmd
+    }
+    $r=Invoke-Generator 'sweep'
+    if($r -notmatch '(?m)^\s*100000000\s+100000000\s+\d+\s*$'){throw 'CW readback mismatch'}
+    $null=Invoke-Generator 'resume'
+    $observations=@()
+    $script:lastEpoch=[uint64]0
+    $adaptivePair=$null
+    if($Grid){
+        $gridResults=@()
+        foreach($ctx in (Get-GridContexts)){
+            $null=Invoke-Generator 'output off'
+            $hz=[int64]$ctx.MHz*1000000
+            $null=Invoke-Generator ("sweep cw "+$hz)
+            $reply=Invoke-Generator 'sweep'
+            if($reply -notmatch ('(?m)^\s*'+$hz+'\s+'+$hz+'\s+\d+\s*$')){throw 'Grid CW readback mismatch'}
+            Write-Host ("[GRID] {0} MHz LNA={1} VGA={2}" -f $ctx.MHz,$ctx.Lna,$ctx.Vga) -ForegroundColor Cyan
+            $result=Invoke-AdaptiveContext -AllowIncomplete
+            $gridResults+=[pscustomobject]@{MHz=$ctx.MHz;Lna=$ctx.Lna;Vga=$ctx.Vga;Qualified=$result.Qualified;Observations=$result.Observations}
+            $observations+=$result.Observations
+        }
+    }elseif($Adaptive){
+        $result=Invoke-AdaptiveContext
+        $observations=$result.Observations
     }else{
         foreach($label in @('OFF',[string]$plan.Weak,[string]$plan.Strong)){
             $observations+=Invoke-BenchSample $label
@@ -335,6 +390,16 @@ finally{
 }
 if(!$LinkOnly){
     if(!$offConfirmed){throw 'Final source RF OFF acknowledgment missing'}
-    if($Adaptive){Write-Host '[PASS] bounded adaptive pair and background checks; RF OFF ACK; physical calibration NOT QUALIFIED' -ForegroundColor Green}
+    if($Grid){
+        $evidence=[ordered]@{Schema='NEPTUN_GRID_RAW_1';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';Generator='tinySA4_v1.4-354-gd17726a';AttDb=[int]$AttDb;RateHz=20000000;WidthHz=1000000;Amp=0;Dc=2;EndAck=$true;OffAck=$true;Contexts=$gridResults}
+        $json=$evidence|ConvertTo-Json -Depth 8
+        $bytes=[Text.Encoding]::UTF8.GetBytes($json)
+        $stream=[IO.File]::Open($EvidencePath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush()}finally{$stream.Dispose()}
+        if([IO.File]::ReadAllText($EvidencePath) -cne $json){throw 'Evidence readback mismatch'}
+        $qualified=@($gridResults|Where-Object {$_.Qualified}).Count
+        Write-Host ("[INFO] Grid completed: {0}/{1} relative pairs; others remain unqualified; raw evidence saved; no calibration profile." -f $qualified,$gridResults.Count) -ForegroundColor Yellow
+        Write-Host '[PASS] grid capture transport and RF OFF ACK; physical calibration NOT QUALIFIED' -ForegroundColor Green
+    }elseif($Adaptive){Write-Host '[PASS] bounded adaptive pair and background checks; RF OFF ACK; physical calibration NOT QUALIFIED' -ForegroundColor Green}
     else{Write-Host '[PASS] coordinated raw observations; RF OFF ACK; physical calibration NOT QUALIFIED' -ForegroundColor Green}
 }

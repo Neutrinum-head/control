@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 namespace b=neptun_indicator::rfcal_bench;
 namespace c=neptun_indicator::private_codec;
 static void request(uint8_t (&p)[16],uint32_t seq,uint8_t op){
@@ -45,6 +46,25 @@ int main(){
     for(unsigned i=0;i<128;++i){
         p[i/8]^=uint8_t(1u<<(i%8));assert(!b::decode(p,r));p[i/8]^=uint8_t(1u<<(i%8));
     }
+    // Every representable gain byte and MHz field tested independently.
+    for(unsigned mhz:{0u,9u,10u,100u,800u,801u,65535u}){
+        for(unsigned gain=0;gain<256;++gain){
+            request(p,100,b::GridMeasure);
+            p[9]=uint8_t(mhz);p[10]=uint8_t(mhz>>8);p[11]=uint8_t(gain);
+            c::put32(p+12,c::checksum(p,12));
+            const bool expected=mhz>=10&&mhz<=800&&8*(gain>>5)+2*(gain&31)<=32;
+            assert(b::decode(p,r)==expected);
+            if(expected)assert(b::frequency(r)==mhz*1000000u&&b::lna(r)==8*(gain>>5)&&b::vga(r)==2*(gain&31));
+        }
+    }
+    g.reset(true);assert(!g.admit({1,b::GridHello}));assert(g.admit({1,b::LinkHello}));
+    assert(!g.admit({2,b::GridMeasure,100,72}));assert(g.admit({2,b::End}));
+    g.reset();assert(g.admit({1,b::Hello}));assert(!g.admit({2,b::GridMeasure,100,72}));
+    assert(g.admit({2,b::End}));g.reset();assert(g.admit({1,b::GridHello}));
+    assert(!g.admit({2,b::Measure}));assert(!g.admit({2,b::GridMeasure,801,72}));
+    assert(g.admit({2,b::GridMeasure,100,72}));assert(!g.admit({2,b::GridMeasure,200,72}));
+    assert(g.admit({3,b::GridMeasure,800,128}));assert(g.admit({4,b::End}));
+    assert(!g.admit({5,b::GridMeasure,100,72}));
     uint8_t q[48];b::Observation v{7,3,b::rate_hz,2048,10,0x808,0,-500};
     assert(b::valid(v));b::encode_reply(q,{11,b::Measure},b::Raw,v);
     assert(c::get32(q)==b::reply_magic&&c::get32(q+4)==11&&q[8]==b::Raw&&q[9]==b::Measure);
