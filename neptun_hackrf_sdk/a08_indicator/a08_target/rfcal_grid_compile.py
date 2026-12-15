@@ -224,6 +224,53 @@ def compile_evidence(doc):
                 contexts=results,nominal_gain_transfers=transfers,proposed_midpoint_checks=midpoints,
                 selected_band_response_drafts=responses)
 
+def compile_terminated(doc, device_id):
+    fields(doc, ("Schema","DeviceId","Board","SDK","RateHz","WidthHz","Amp","Dc",
+                 "TerminationConfirmed","EndAck","Contexts"))
+    require(doc["Schema"]=="NEPTUN_TERMINATED_RAW_1" and doc["DeviceId"]==device_id
+            and doc["Board"]=="PRALINE" and doc["SDK"]==SDK,"terminated identity")
+    require(doc["TerminationConfirmed"] is True and doc["EndAck"] is True,"termination/END")
+    for k,v in (("RateHz",20000000),("WidthHz",1000000),("Amp",0),("Dc",2)):
+        require(type(doc[k]) is int and doc[k]==v,"terminated geometry")
+    expected=[(f,l,v) for f in FREQUENCIES for l,v in GAINS]
+    contexts=doc["Contexts"]
+    require(type(contexts) is list and len(contexts)==len(expected),"terminated context inventory")
+    result=[];previous=0
+    for ctx,key in zip(contexts,expected):
+        fields(ctx,("MHz","Lna","Vga","Stable","Observations"))
+        require(all(type(ctx[k]) is int for k in ("MHz","Lna","Vga"))
+                and (ctx["MHz"],ctx["Lna"],ctx["Vga"])==key,"terminated context")
+        rows=ctx["Observations"]
+        require(type(rows) is list and len(rows)==32,"terminated count")
+        for row in rows:
+            previous=sample(row,0,previous)
+            require(row["SourceNominal"]=="OFF","terminated source must be absent")
+        levels=sorted(row["DB10"] for row in rows)
+        spread=levels[-1]-levels[0]
+        stable=spread<=30
+        require(type(ctx["Stable"]) is bool and ctx["Stable"]==stable,"terminated stability mismatch")
+        result.append(dict(frequency_hz=key[0]*1000000,lna_db=key[1],vga_db=key[2],
+            stable=stable,integrated_floor_db10=math.trunc((levels[15]+levels[16])/2) if stable else None,
+            spread_db10=spread,samples=32))
+    return result
+
+def attach_terminated(draft, noise):
+    references=compile_terminated(noise,draft["device_id"])
+    for r,n in zip(draft["contexts"],references):
+        require(all(r[k]==n[k] for k in ("frequency_hz","lna_db","vga_db")),"draft/termination context")
+        # Difference of two integrated dBFS levels, exact same geometry.
+        # Not signal-only SNR, not absolute input-referred noise or PSD.
+        floor=n["integrated_floor_db10"]
+        r["terminated_integrated_floor_db10"]=floor
+        r["terminated_spread_db10"]=n["spread_db10"]
+        r["source_off_excess_db10"]=None if floor is None else math.trunc(
+            (r["off_before_db10"]+r["off_after_db10"])/2)-floor
+    draft["terminated_reference_contexts"]=sum(n["stable"] for n in references)
+    draft["terminated_integrated_reference_measured"]=True
+    draft["termination_is_operator_confirmed"]=True
+    # Keep existing noise-density admission false.
+    return draft
+
 def fixture():
     # Synthetic fixture stays in memory and is never exportable.
     rows=[]
@@ -306,15 +353,45 @@ def selftest():
     else:
         raise AssertionError("response offset corruption accepted")
     print("RFCAL_RESPONSE_HOST_PASS 7 response contexts, censored tails, partial integral, offset rejection")
+    # Isolated terminated fixture. No synthetic data are written to disk.
+    noise=dict(Schema="NEPTUN_TERMINATED_RAW_1",DeviceId=doc["DeviceId"],Board="PRALINE",SDK=SDK,
+               RateHz=20000000,WidthHz=1000000,Amp=0,Dc=2,TerminationConfirmed=True,EndAck=True,Contexts=[])
+    e=0
+    for f in FREQUENCIES:
+        for l,v in GAINS:
+            obs=[]
+            for i in range(32):
+                obs.append(raw("OFF",-600+i%11))
+            noise["Contexts"].append(dict(MHz=f,Lna=l,Vga=v,Stable=True,Observations=obs))
+    joined=attach_terminated(compile_evidence(doc),noise)
+    require(joined["terminated_reference_contexts"]==42 and
+            joined["contexts"][0]["terminated_integrated_floor_db10"]==-595 and
+            joined["contexts"][0]["source_off_excess_db10"]==6 and
+            not joined["production_installable"],"terminated join")
+    for change in (
+        lambda x:x.update(DeviceId="WRONG"),
+        lambda x:x.update(TerminationConfirmed=False),
+        lambda x:x["Contexts"][0]["Observations"].pop(),
+        lambda x:x["Contexts"][0].update(Stable=False),
+        lambda x:x["Contexts"][0]["Observations"][1].update(Epoch=1)):
+        bad=copy.deepcopy(noise);change(bad)
+        try:
+            attach_terminated(compile_evidence(doc),bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid terminated evidence accepted")
+    print("RFCAL_TERMINATED_HOST_PASS 1344 observations, exact context join, five rejection cases")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("evidence",type=Path,nargs="?")
     p.add_argument("output",type=Path,nargs="?")
     p.add_argument("--selftest",action="store_true")
+    p.add_argument("--terminated",type=Path)
     args=p.parse_args()
     if args.selftest:
-        require(args.evidence is None and args.output is None,"selftest does not write")
+        require(args.evidence is None and args.output is None and args.terminated is None,"selftest does not write")
         selftest()
         return
     require(args.evidence and args.output and args.output.name=="DRAFT_RESPONSE.json","draft output only")
@@ -323,6 +400,10 @@ def main():
     require(source.get("DeviceId")!="SYNTHETIC_SELFTEST","synthetic evidence")
     draft=compile_evidence(source)
     draft["evidence_sha256"]=hashlib.sha256(raw).hexdigest()
+    if args.terminated:
+        raw_noise=args.terminated.read_bytes()
+        attach_terminated(draft,json.loads(raw_noise))
+        draft["terminated_evidence_sha256"]=hashlib.sha256(raw_noise).hexdigest()
     data=(json.dumps(draft,indent=2,allow_nan=False)+"\n").encode("utf-8")
     with args.output.open("xb") as f:
         f.write(data)

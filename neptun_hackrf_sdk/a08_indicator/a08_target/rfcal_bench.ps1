@@ -4,7 +4,8 @@
 param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
       [switch]$LinkOnly,[switch]$ConfirmLink,[switch]$Adaptive,
-      [switch]$Grid,[switch]$ConfirmGrid,[string]$EvidencePath,[string]$DeviceId,
+      [switch]$Grid,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$ConfirmTermination,
+      [string]$EvidencePath,[string]$DeviceId,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -50,6 +51,15 @@ function Get-AdaptivePair($Off,$A,$B) {
         throw 'Adaptive relative response inconsistent; no higher level permitted'
     }
     [pscustomobject]@{NominalStep=$nom;SignalStep=$step;WeakSNR=$pa.SNR;StrongSNR=$pb.SNR}
+}
+# Integrated selected-band terminated reference. Median in dB domain
+# is a representative reference, not a PSD, NF or analog ENBW estimate.
+function Get-TerminatedSummary($Rows) {
+    if($Rows.Count -ne 32){throw 'Terminated context requires 32 observations'}
+    $levels=@($Rows|ForEach-Object {Assert-AdaptiveRaw $_;[int]$_.DB10}|Sort-Object)
+    $spread=$levels[31]-$levels[0]
+    $median=[int][Math]::Truncate(($levels[15]+$levels[16])/2.0)
+    [pscustomobject]@{MedianDB10=$median;SpreadDB10=$spread;Stable=($spread -le 30)}
 }
 function Get-Checksum([byte[]]$Bytes,[int]$Count) {
     [uint64]$h=2166136261
@@ -201,13 +211,36 @@ if($SelfTest){
             if($f -lt 8000000 -or $f -gt 800000000){throw 'Response frequency bounds'}
         }
     }
+    $noiseRows=@(0..31|ForEach-Object {[pscustomobject]@{DB10=(-600+($_ % 11));Rails=0;ADCpeak=8}})
+    $noise=Get-TerminatedSummary $noiseRows
+    if(!$noise.Stable -or $noise.SpreadDB10 -ne 10 -or $noise.MedianDB10 -ne -595){throw 'Terminated median vector'}
+    $noiseRows[31].DB10=-550
+    if((Get-TerminatedSummary $noiseRows).Stable){throw 'Unstable termination accepted'}
+    $rejected=$false
+    try{$null=Get-TerminatedSummary @($noiseRows[0])}catch{$rejected=$true}
+    if(!$rejected){throw 'Short noise context accepted'}
+    Write-Host '[PASS] Terminated reference summary and rejection vectors' -ForegroundColor Green
     Write-Host '[PASS] Grid context inventory and packet layout' -ForegroundColor Green
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
     return
 }
-if($Grid -and $LinkOnly){throw 'Grid requires conducted USB BENCH'}
-if(!$Grid -and ($ConfirmGrid -or $EvidencePath -or $DeviceId)){throw 'Grid arguments require Grid'}
-if($LinkOnly){
+if($NoiseOnly){
+    if($Grid -or $LinkOnly -or $Adaptive -or $GeneratorPort -or $ConfirmBench -or $ConfirmGrid -or $ConfirmLink -or $AttDb -ne '0'){
+        throw 'NoiseOnly requires isolated receiver and no generator or ATT'
+    }
+    Write-Host '[PLAN] INTERNAL NOISE: direct 50 ohm termination, no generator connection, bias/AMP OFF. 42 contexts x 32 independent observations, raw integrated dBFS only.' -ForegroundColor Cyan
+    if(!$Apply){Write-Host '[PASS] Noise DryRun: no ports opened' -ForegroundColor Green;return}
+    if(!$ConfirmTermination -or $ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or !$EvidencePath -or [string]::IsNullOrWhiteSpace($DeviceId)){
+        throw 'Noise Apply requires ConfirmTermination, receiver port, DeviceId and new EvidencePath'
+    }
+    if([IO.Path]::GetExtension($EvidencePath) -ne '.json' -or (Test-Path -LiteralPath $EvidencePath)){throw 'Noise evidence must be a new JSON file'}
+    $EvidencePath=[IO.Path]::GetFullPath($EvidencePath)
+}elseif($ConfirmTermination){throw 'ConfirmTermination requires NoiseOnly'}
+elseif($Grid -and $LinkOnly){throw 'Grid requires conducted USB BENCH'}
+elseif(!$Grid -and ($ConfirmGrid -or $EvidencePath -or $DeviceId)){throw 'Grid arguments require Grid'}
+if($NoiseOnly){
+    # Admission above is independent of source-mode plans.
+}elseif($LinkOnly){
     if($Adaptive){throw 'Adaptive requires conducted USB BENCH, not LinkOnly'}
     Write-Host '[PLAN] USB LINK only; no generator, no RX, no SD writes.' -ForegroundColor Cyan
     if(!$Apply){Write-Host '[PASS] Link DryRun: no ports opened' -ForegroundColor Green;return}
@@ -272,6 +305,13 @@ function Invoke-Receiver([byte]$Op,[byte]$Status,[int]$MHz=0,[int]$Lna=0,[int]$V
     }
     if($n -ne 48){throw 'Receiver response timeout'}
     return (Read-Reply $r $script:seq $Op $Status)
+}
+function Write-NewEvidence($Evidence) {
+    $json=$Evidence|ConvertTo-Json -Depth 9
+    $bytes=[Text.Encoding]::UTF8.GetBytes($json)
+    $stream=[IO.File]::Open($EvidencePath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush()}finally{$stream.Dispose()}
+    if([IO.File]::ReadAllText($EvidencePath) -cne $json){throw 'Evidence readback mismatch'}
 }
 function Set-BenchSourceFrequency([int64]$Hz) {
     if($Hz -lt 8000000 -or $Hz -gt 800000000){throw 'Source frequency outside bounded internal grid'}
@@ -344,6 +384,34 @@ function Invoke-AdaptiveContext([switch]$AllowIncomplete) {
 }
 $gen=$null;$rx=$null;$sourceIdentified=$false;$offConfirmed=$false;$script:seq=[uint32](Get-Random -Minimum 1000 -Maximum 2000000000)
 try{
+    if($NoiseOnly){
+        # No generator port is opened in this branch. User confirms actual
+        # termination; software cannot infer a physical 50 ohm load.
+        $rx=Open-Port $ReceiverPort
+        $null=Invoke-Receiver 6 1
+        $script:lastEpoch=[uint64]0
+        $noiseContexts=@()
+        foreach($ctx in (Get-GridContexts)){
+            $rows=@()
+            for($i=0;$i -lt 32;$i++){
+                $o=Invoke-Receiver 5 2 $ctx.MHz $ctx.Lna $ctx.Vga
+                if($o.Epoch -le $script:lastEpoch){throw 'Stale RX epoch'}
+                $script:lastEpoch=$o.Epoch
+                $row=[pscustomobject]@{SourceNominal='OFF';AttDb=0;RxNominal=$null;RawDBFS=$o.DB10/10.0;DB10=$o.DB10;Epoch=$o.Epoch;Transaction=$o.Transaction;Coverage=$o.Coverage;Rails=$o.Rails;ADCsum=$o.Sum;ADCpeak=$o.Peak}
+                Assert-AdaptiveRaw $row
+                $rows+=$row
+            }
+            $summary=Get-TerminatedSummary $rows
+            $noiseContexts+=[pscustomobject]@{MHz=$ctx.MHz;Lna=$ctx.Lna;Vga=$ctx.Vga;Stable=$summary.Stable;Observations=$rows}
+            Write-Host ("[NOISE] {0} MHz LNA={1} VGA={2}: median={3:F1} dBFS, spread={4:F1} dB, stable={5}" -f $ctx.MHz,$ctx.Lna,$ctx.Vga,($summary.MedianDB10/10.0),($summary.SpreadDB10/10.0),$summary.Stable) -ForegroundColor Cyan
+        }
+        $null=Invoke-Receiver 3 3
+        $evidence=[ordered]@{Schema='NEPTUN_TERMINATED_RAW_1';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';RateHz=20000000;WidthHz=1000000;Amp=0;Dc=2;TerminationConfirmed=$true;EndAck=$true;Contexts=$noiseContexts}
+        Write-NewEvidence $evidence
+        $stable=@($noiseContexts|Where-Object {$_.Stable}).Count
+        Write-Host ("[PASS] terminated evidence transport: {0}/{1} stable; no PSD or physical calibration PASS" -f $stable,$noiseContexts.Count) -ForegroundColor Green
+        return
+    }
     if($LinkOnly){
         $rx=Open-Port $ReceiverPort
         $null=Invoke-Receiver 4 1
@@ -425,18 +493,15 @@ finally{
     }
     if($rx){if($rx.IsOpen){$rx.Close()};$rx.Dispose()}
     if($gen){if($gen.IsOpen){$gen.Close()};$gen.Dispose()}
-    if($LinkOnly){Write-Host '[CHECK] Receiver USB LINK OFF; EXIT manually.' -ForegroundColor Yellow}
+    if($NoiseOnly){Write-Host '[CHECK] Verify USB BENCH OFF; keep generator disconnected.' -ForegroundColor Yellow}
+    elseif($LinkOnly){Write-Host '[CHECK] Receiver USB LINK OFF; EXIT manually.' -ForegroundColor Yellow}
     else{Write-Host '[CHECK] Verify source RF OFF and receiver USB BENCH OFF manually.' -ForegroundColor Yellow}
 }
 if(!$LinkOnly){
     if(!$offConfirmed){throw 'Final source RF OFF acknowledgment missing'}
     if($Grid){
         $evidence=[ordered]@{Schema='NEPTUN_GRID_RAW_2';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';Generator='tinySA4_v1.4-354-gd17726a';AttDb=[int]$AttDb;RateHz=20000000;WidthHz=1000000;Amp=0;Dc=2;EndAck=$true;OffAck=$true;Contexts=$gridResults;Responses=$responseResults}
-        $json=$evidence|ConvertTo-Json -Depth 8
-        $bytes=[Text.Encoding]::UTF8.GetBytes($json)
-        $stream=[IO.File]::Open($EvidencePath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-        try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush()}finally{$stream.Dispose()}
-        if([IO.File]::ReadAllText($EvidencePath) -cne $json){throw 'Evidence readback mismatch'}
+        Write-NewEvidence $evidence
         $qualified=@($gridResults|Where-Object {$_.Qualified}).Count
         Write-Host ("[INFO] Grid completed: {0}/{1} relative pairs; others remain unqualified; raw evidence saved; no calibration profile." -f $qualified,$gridResults.Count) -ForegroundColor Yellow
         Write-Host '[PASS] grid capture transport and RF OFF ACK; physical calibration NOT QUALIFIED' -ForegroundColor Green
