@@ -127,7 +127,7 @@ static constexpr char rf_labels[]=
     "GAP/SET ms\0"
     "CAP/DSP ms\0"
     "LAST Fs Hz\0"
-    "RECOVERED\0"
+    "REC/PCM n\0"
     "DIAG TIME >\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
 static constexpr uint16_t rf_label_offsets[]={0,56,115,200,218,253,326,382};
@@ -285,7 +285,11 @@ private:
         }
         if(!state.timing_valid){b.set_text("---");return;}
         const auto& t=state.timing;
-        if(i==5){number(b,t[5]);return;}
+        if(i==5){
+            if(t[5]>>8){char pair[22];neptun_indicator::local_format::unsigned_pair(pair,t[5]&255u,(t[5]>>8)-1u);b.set_text(pair);}
+            else number(b,t[5]);
+            return;
+        }
         if(i==1){
             char pair[10];
             neptun_indicator::local_format::timing_pair(t[2],t[6],pair);

@@ -63,6 +63,7 @@ class NativeWindow {
     Storage* storage_{};
     int16_t output_[frames];
     unsigned valid_{};
+    Playable playable_{};
     bool owned_{};
     bool progress(unsigned total,unsigned& current)const{
         if(rx::complete_irq){current=total;return true;}
@@ -86,7 +87,7 @@ class NativeWindow {
     void commit(Decoder& state,const Decoder& trial,const Batch& batch){
         state=trial;
         for(unsigned j=0;j<batch.used;++j)output_[batch.first+j]=batch.pcm[j];
-        valid_+=batch.used;
+        valid_+=batch.used;playable_.append(batch.first,batch.used);
     }
     bool stop(bool& done,bool& error){
         const bool quiet=stop_rx(done,error);
@@ -101,9 +102,10 @@ public:
     }
     bool released()const{return !owned_&&!rx::ownership_fault;}
     unsigned valid_frames()const{return valid_;}
-    const int16_t* data()const{return output_;}
+    unsigned play_frames()const{return playable_.size();}
+    const int16_t* data()const{return output_+playable_.first;}
     Result capture(simple_demod::Mode mode,uint32_t rate,int32_t shift){
-        valid_=0;for(auto& v:output_)v=0;
+        valid_=0;playable_={};
         Decoder state;
         if(!state.begin(mode,rate,shift))return Result::NoData;
         if(owned_||rx::ownership_fault||!rx::dma_inactive())return Result::Fault;
@@ -153,14 +155,15 @@ public:
         bool done=false,error=false;
         // Snapshot final TC/error under lock after quiescence and before
         // interrupt cleanup; do not miss an error at the stop boundary.
-        if(!stop(done,error)||bad){valid_=0;return Result::Fault;}
-        if(!done||error){valid_=0;return Result::NoData;}
+        if(!stop(done,error)||bad){valid_=0;playable_={};return Result::Fault;}
+        if(!done||error){valid_=0;playable_={};return Result::NoData;}
         const unsigned first=first_safe(total,total);
         if(next<first)next=first;
         for(;next<total;++next){
             Decoder trial=state;Batch batch{};
             if(decode(trial,batch,rate,next))commit(state,trial,batch);
         }
+        playable_.shape(output_,mode==simple_demod::Mode::AM);
         return valid_?Result::Complete:Result::NoData;
     }
 };

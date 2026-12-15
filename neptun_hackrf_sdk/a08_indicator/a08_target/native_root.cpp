@@ -424,7 +424,7 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
     // A serialized request/ack boundary; the two dialects retain their
     // own status, payload, identity and one-shot checks.
-    __attribute__((noipa)) bool retired_exchange(neptun_ipc::Identity id,unsigned value,bool pcm){
+    __attribute__((noipa)) bool retired_exchange(neptun_ipc::Identity id,unsigned value,bool pcm,unsigned* received=nullptr){
         auto* b=shared_memory.bb_data.data;
         if(!image_idle())return false;
         if(pcm){
@@ -435,7 +435,9 @@ private:
         unsigned result=0;
         if(!pcm)return gr::receive(b,512,id,gr::ack,result)&&result==value;
         uint8_t mode=0;
-        return pc::receive(b,512,id,pc::ack,mode,result)&&mode==value;
+        if(!pc::receive(b,512,id,pc::ack,mode,result)||mode!=value)return false;
+        if(received)*received=result;
+        return true;
     }
 #endif
     __attribute__((noipa)) bool reset_gain(size_t j){
@@ -607,9 +609,10 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
         // Playback is a separate retired-slot command, only after the same
         // valid M0 context and freshness checks used for TONE.
+        unsigned pcm_valid=256; // no new PCM observation
         if(fresh&&capture.pcm){
             const auto began=chTimeNow();
-            if(!session_.audio_ready||!retired_exchange(id,capture.pcm,true)){fail_live();return false;}
+            if(!session_.audio_ready||!retired_exchange(id,capture.pcm,true,&pcm_valid)){fail_live();return false;}
             timing_.audio_ticks=chTimeNow()-began;
         }
         if(!preview_){
@@ -658,7 +661,14 @@ private:
         timing_.last_finish_tick=chTimeNow();timing_.have_finish=true;
         state.timing[1]=started-timing_.issue_end_tick;
         state.timing[2]=timing_.last_finish_tick-started;
+        #if defined(NEPTUN_RF_CAL_ROLE)
         state.timing[5]=recovered?1:0;
+        #else
+        // Preserve latest actual PCM coverage across non-PCM visits in
+        // this session. High byte = count+1 (0 means not observed).
+        const uint32_t previous=state.timing_valid?state.timing[5]&0xff00u:0;
+        state.timing[5]=(recovered?1u:0u)|(pcm_valid<=240?(pcm_valid+1u)<<8:previous);
+        #endif
         state.timing[6]=timing_.audio_ticks;
         state.timing_valid=true;
         return true;

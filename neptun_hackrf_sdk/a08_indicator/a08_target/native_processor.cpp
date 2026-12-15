@@ -233,7 +233,8 @@ private:
         const auto captured=pcm_.capture(static_cast<sd::Mode>(mode),pcm_rate_,pcm_shift_);
         if(captured==pw::NativeWindow::Result::Fault||!pcm_.released()){fault_=true;return;}
         const unsigned valid=captured==pw::NativeWindow::Result::Complete?pcm_.valid_frames():0;
-        if(valid&&neptun_audio::play_pcm(pcm_.data(),pw::frames,true,audio_clock_)!=neptun_audio::ToneStatus::Complete){
+        const unsigned play=valid?pcm_.play_frames():0;
+        if(play&&neptun_audio::play_pcm(pcm_.data(),play,true,audio_clock_)!=neptun_audio::ToneStatus::Complete){
             fault_=true;return;
         }
         pcm_mode_=0;pcm_rate_=0;

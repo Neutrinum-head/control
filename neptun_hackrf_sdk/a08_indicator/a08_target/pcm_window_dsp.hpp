@@ -54,20 +54,39 @@ public:
         if(start!=next_)gap(start);
         out.first=frame_;
         const unsigned rate_k=rate_/1000u;
-        for(unsigned j=0;j<n;++j){
-            const unsigned pos=start+j;
-            const auto v=read(j);
+        unsigned j=0;
+        // Skip to the next complete PCM frame after a discontinuity.
+        // Retain the original rail check even for discarded prefix IQ.
+        while(j<n&&start+j<skip_){
+            const auto v=read(j++);
             if(v.i<=-128||v.i>=127||v.q<=-128||v.q>=127)return false;
-            if(pos<skip_)continue;
-            int32_t i=v.i,q=v.q;
-            if(shift_){
-                const unsigned ph=(shift_>0?pos:0u-pos)&7u;
-                if(ph&1u){const int32_t x=(i+q)*181;q=(q-i)*181;i=x;}
-                else{i*=256;q*=256;}
-                if(ph&2u){const int32_t x=i;i=q;q=-x;}
-                if(ph&4u){i=-i;q=-q;}
+        }
+        while(j<n){
+            const unsigned until=(rate_k-phase_+383u)/384u;
+            const unsigned take=until<n-j?until:n-j;
+            const unsigned stop=j+take;
+            // One phase/decimation decision per group rather than per IQ.
+            // Zero-offset is the common path; no rotation branch inside it.
+            if(!shift_){
+                for(;j<stop;++j){
+                    const auto v=read(j);
+                    if(v.i<=-128||v.i>=127||v.q<=-128||v.q>=127)return false;
+                    sum_i_+=v.i;sum_q_+=v.q;
+                }
+            }else{
+                for(;j<stop;++j){
+                    const auto v=read(j);
+                    if(v.i<=-128||v.i>=127||v.q<=-128||v.q>=127)return false;
+                    const unsigned pos=start+j,ph=(shift_>0?pos:0u-pos)&7u;
+                    int32_t i=v.i,q=v.q;
+                    if(ph&1u){const int32_t x=(i+q)*181;q=(q-i)*181;i=x;}
+                    else{i*=256;q*=256;}
+                    if(ph&2u){const int32_t x=i;i=q;q=-x;}
+                    if(ph&4u){i=-i;q=-q;}
+                    sum_i_+=i;sum_q_+=q;
+                }
             }
-            sum_i_+=i;sum_q_+=q;++count_;phase_+=384u;
+            count_+=take;phase_+=384u*take;
             if(phase_<rate_k)continue;
             phase_-=rate_k;
             const float inv=1.0f/float(count_*(shift_?256u:1u));
@@ -82,6 +101,42 @@ public:
             }
         }
         next_=start+n;return true;
+    }
+};
+// Only contiguous real PCM is eligible for playback. Never join
+// discontinuities, replay stale samples or stretch the audio clock.
+// The existing 240-frame buffer is reused; no extra audio allocation.
+struct Playable {
+    uint16_t tail{},run{},first{},best{};
+    void append(unsigned at,unsigned n){
+        if(!n)return;
+        if(at!=tail)run=0;
+        tail=uint16_t(at+n);run=uint16_t(run+n);
+        if(run>best){best=run;first=uint16_t(tail-run);}
+    }
+    unsigned size()const{return best>=120?best:0;}
+    void shape(int16_t* pcm,bool am)const{
+        const unsigned n=size();
+        if(!n)return;
+        pcm+=first;
+        unsigned gain=1;
+        if(am){
+            unsigned peak=0;
+            for(unsigned j=0;j<n;++j){
+                const int32_t v=pcm[j];
+                const unsigned magnitude=unsigned(v<0?-v:v);
+                if(magnitude>peak)peak=magnitude;
+            }
+            // Bounded AM gain only, no amplification of near silence.
+            if(peak>=32)while(gain<4&&peak*gain<=4096)gain*=2;
+        }
+        // 16-frame linear ramps (0.67 ms at 24 kHz), zero endpoints.
+        // The positive gain bound guarantees int16 range.
+        for(unsigned j=0;j<n;++j){
+            unsigned ramp=j<n-1-j?j:n-1-j;
+            if(ramp>16)ramp=16;
+            pcm[j]=int16_t(int32_t(pcm[j])*int32_t(gain*ramp)/16);
+        }
     }
 };
 static_assert(max_chunks==(200000u+chunk-1)/chunk,"finite descriptor capacity");
