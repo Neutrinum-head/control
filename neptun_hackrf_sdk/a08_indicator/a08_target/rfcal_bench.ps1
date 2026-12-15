@@ -6,6 +6,7 @@ param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$LinkOnly,[switch]$ConfirmLink,[switch]$Adaptive,
       [switch]$Grid,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$Batch,[switch]$QuickCheck,[switch]$ConfirmTermination,
       [string]$EvidencePath,[string]$DeviceId,
+      [switch]$IntegratedCal,[string]$OutputDirectory,[string]$PythonExe,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -152,6 +153,70 @@ function Read-Reply([byte[]]$b,[uint32]$Seq,[byte]$Op,[byte]$Status) {
     }
     return $o
 }
+# Reuse admitted transport modes. Wide Noise remains source-free.
+if($IntegratedCal){
+    if($SelfTest -or $NoiseOnly -or $Wide -or $Batch -or $Grid -or $LinkOnly -or
+       $Adaptive -or $QuickCheck -or $ConfirmBench -or $ConfirmGrid -or
+       $ConfirmLink -or $ConfirmTermination -or $EvidencePath){
+        throw 'IntegratedCal is separate; no mixed modes or preconfirmed physical steps'
+    }
+    $null=Get-BenchPlan ([int]$AttDb)
+    Write-Host '[PLAN] INTEGRATED CAL: wide terminated noise, bounded conducted grid, matrix compilation and staging verification.' -ForegroundColor Cyan
+    Write-Host '[LIMIT] Partial amplitude coverage (42 contexts); no SD activation or hardware qualification.' -ForegroundColor Yellow
+    if(!$Apply){Write-Host '[PASS] IntegratedCal DryRun: no ports, files or external process opened' -ForegroundColor Green;return}
+    if($ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or
+       $GeneratorPort -notmatch '^COM[1-9][0-9]*$' -or $ReceiverPort -eq $GeneratorPort -or
+       [string]::IsNullOrWhiteSpace($DeviceId) -or $DeviceId -eq 'SYNTHETIC_SELFTEST' -or
+       !$OutputDirectory -or !$PythonExe){
+        throw 'Apply requires distinct COM ports, device label, existing output directory and explicit existing Python executable'
+    }
+    $dir=[IO.Path]::GetFullPath($OutputDirectory)
+    if(![IO.Directory]::Exists($dir)){throw 'Output directory must exist'}
+    $noisePath=Join-Path $dir 'NOISE_RAW.json'
+    $gainPath=Join-Path $dir 'GAIN_RAW.json'
+    $packagePath=Join-Path $dir 'NEPTUN_CAL_MATRIX_STAGING.zip'
+    foreach($file in @($noisePath,$gainPath,$packagePath)){
+        if(Test-Path -LiteralPath $file){throw "Preserve existing result: $file"}
+    }
+    $python=[IO.Path]::GetFullPath($PythonExe)
+    if(![IO.File]::Exists($python) -or [IO.Path]::GetExtension($python) -ne '.exe'){
+        throw 'Existing Python executable path required; no dependency installation'
+    }
+    $compiler=Join-Path $PSScriptRoot 'rfcal_matrix_compile.py'
+    $gridCompiler=Join-Path $PSScriptRoot 'rfcal_grid_compile.py'
+    if(![IO.File]::Exists($compiler) -or ![IO.File]::Exists($gridCompiler)){
+        throw 'Existing matrix and grid compiler files required'
+    }
+    & $python -c 'import sys; assert sys.version_info >= (3, 8)'
+    if($LASTEXITCODE -ne 0){throw 'Python 3.8+ required'}
+    & $python $compiler --selftest
+    if($LASTEXITCODE -ne 0){throw 'Matrix compiler selftest failed'}
+    Write-Host '[STEP 1/3] Generator disconnected; receiver bias OFF; connect 50 ohm terminator and locally arm WIDE NOISE.' -ForegroundColor Cyan
+    if((Read-Host 'Type TERMINATED after verifying actual connection and local receiver admission') -cne 'TERMINATED'){
+        throw 'Terminated acquisition not confirmed'
+    }
+    $noiseArgs=@{ReceiverPort=$ReceiverPort;NoiseOnly=$true;Wide=$true;Batch=$true;
+        ConfirmTermination=$true;Apply=$true;DeviceId=$DeviceId;EvidencePath=$noisePath}
+    & $PSCommandPath @noiseArgs
+    if(![IO.File]::Exists($noisePath)){throw 'Noise evidence missing; no gain phase'}
+    Write-Host '[STEP 2/3] Verify receiver USB BENCH OFF and source RF OFF. Replace termination with shielded conducted source and verified attenuation. Locally arm ordinary USB BENCH, NOT wide noise.' -ForegroundColor Cyan
+    if((Read-Host 'Type CONDUCTED after verifying source OFF, bias OFF, physical attenuation and local receiver admission') -cne 'CONDUCTED'){
+        throw 'Conducted acquisition not confirmed; noise evidence retained'
+    }
+    $gainArgs=@{GeneratorPort=$GeneratorPort;ReceiverPort=$ReceiverPort;Grid=$true;
+        ConfirmGrid=$true;ConfirmBench=$true;Apply=$true;DeviceId=$DeviceId;
+        EvidencePath=$gainPath;AttDb=$AttDb}
+    & $PSCommandPath @gainArgs
+    if(![IO.File]::Exists($gainPath)){throw 'Gain evidence missing; no profile'}
+    Write-Host '[STEP 3/3] Verify and compile retained evidence into a staging package.' -ForegroundColor Cyan
+    & $python $compiler --gain $gainPath --noise $noisePath --package $packagePath
+    if($LASTEXITCODE -ne 0){throw 'Matrix compiler failed; raw evidence retained'}
+    & $python $compiler --verify-package $packagePath --device-id $DeviceId
+    if($LASTEXITCODE -ne 0){throw 'Independent package verification failed; do not install'}
+    Write-Host '[PASS] Integrated staging workflow; PARTIAL amplitude coverage, no SD activation, HARDWARE CAL NOT QUALIFIED.' -ForegroundColor Green
+    return
+}
+if($OutputDirectory -or $PythonExe){throw 'OutputDirectory and PythonExe require IntegratedCal'}
 if($SelfTest){
     $b=New-Request 0x12345678 1
     if([BitConverter]::ToString($b) -ne '4E-43-42-31-78-56-34-12-01-00-00-00-F6-29-16-AC'){
@@ -363,7 +428,7 @@ function Write-NewEvidence($Evidence) {
     $json=$Evidence|ConvertTo-Json -Depth 9
     $bytes=[Text.Encoding]::UTF8.GetBytes($json)
     $stream=[IO.File]::Open($EvidencePath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-    try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush()}finally{$stream.Dispose()}
+    try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush($true)}finally{$stream.Dispose()}
     if([IO.File]::ReadAllText($EvidencePath) -cne $json){throw 'Evidence readback mismatch'}
 }
 function Set-BenchSourceFrequency([int64]$Hz) {

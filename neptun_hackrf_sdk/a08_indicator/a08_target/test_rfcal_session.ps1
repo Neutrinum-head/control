@@ -7,6 +7,19 @@ param()
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $path=Join-Path $PSScriptRoot 'rfcal_bench.ps1'
+# Dry-run and pre-hardware admission of the actual outer workflow.
+& $path -IntegratedCal
+foreach($invalid in @(
+    @{IntegratedCal=$true;Wide=$true},
+    @{IntegratedCal=$true;ConfirmBench=$true},
+    @{IntegratedCal=$true;Apply=$true},
+    @{OutputDirectory='unused'}
+)){
+    $rejected=$false
+    try{& $path @invalid}catch{$rejected=$true}
+    if(!$rejected){throw 'IntegratedCal mixed or incomplete admission accepted'}
+}
+Write-Host '[PASS] IntegratedCal DryRun and four pre-hardware admission cases' -ForegroundColor Green
 $source=[IO.File]::ReadAllText($path)
 $tokens=$null;$parseErrors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$parseErrors)
