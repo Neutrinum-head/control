@@ -723,7 +723,7 @@ private:
             }
         }
     }
-    void bench_reply(rb::Status status,rb::Observation v={}){
+    __attribute__((noipa)) void bench_reply(rb::Status status,rb::Observation v={}){
         if(!bench_usb_)return;
         uint8_t response[rb::reply_bytes];
         rb::encode_reply(response,bench_request_,status,v);
@@ -733,6 +733,11 @@ private:
     }
     void clear_bench_display(){
         bench_hold_=false;cal_meter().present(empty_record());
+    }
+    __attribute__((noipa)) void bench_idle_text(){
+        cal_context("GLOBAL RECEIVER NOISE");
+        cal_info("CONNECT 50 OHM / NO RF INPUT");
+        cal_hint("MEASURED PLAN REQUIRED");
     }
     void disarm_bench(bool completed=false){
         if(!bench_usb_)return;
@@ -748,17 +753,13 @@ private:
             cal_hint("HOLD / LAST SAMPLE / RX OFF");
         }else{
             clear_bench_display();
-            cal_context("GLOBAL RECEIVER NOISE");
-            cal_info("CONNECT 50 OHM / NO RF INPUT");
-            cal_hint("MEASURED PLAN REQUIRED");
+            bench_idle_text();
         }
     }
     void arm_bench(bool link_only){
         if(bench_usb_){disarm_bench();return;}
         clear_bench_display();
-        cal_context("GLOBAL RECEIVER NOISE");
-        cal_info("CONNECT 50 OHM / NO RF INPUT");
-        cal_hint("MEASURED PLAN REQUIRED");
+        bench_idle_text();
         if(session_.owned||preview_||calibration_||usb_serial_active_input_handler||
            portapack::get_antenna_bias()){
             cal_status().set_text("USB BENCH BLOCKED");return;
@@ -788,6 +789,19 @@ private:
     static __attribute__((noipa)) void assign_cal_range(pe::Entry& e,int64_t start,int64_t stop){
         e.settings.range.start=start;e.settings.range.stop=stop;
     }
+    // Shared fixed manual entry initialization, preserving caller geometry/gain.
+    static __attribute__((noipa)) void prepare_cal_entry(pe::Entry& e){
+        e.settings.profile_generation=1;e.settings.id=1;
+        e.settings.max_age_us=1000000;e.settings.mode=pe::c::Mode::Manual;
+        e.settings.audio=false;e.enabled=true;e.settle_ms=200;
+    }
+    __attribute__((noipa)) void bench_invalid_display(){
+        cal_status().set_text("USB RAW INVALID");
+        cal_hint("NO VALID SAMPLE");
+    }
+    __attribute__((noipa)) void bench_reject(){
+        bench_reply(rb::Invalid);bench_invalid_display();
+    }
     void service_bench(){
         if(!bench_usb_)return;
         const bool connected=portapack::usb_serial.serial_connected();
@@ -815,34 +829,29 @@ private:
         clear_bench_display();cal_hint("MEASURE / NO SAMPLE YET");
         if(session_.owned||preview_||calibration_||portapack::get_antenna_bias()||
            portapack::receiver_model.rf_amp()){
-            bench_reply(rb::Invalid);cal_status().set_text("USB RAW INVALID");
-            cal_hint("NO VALID SAMPLE");return;
+            bench_reject();return;
         }
         // One fixed, documented reference geometry, no NRP1 response claim.
         auto& e=bench_entry_;e=pe::Entry{};
-        e.settings.profile_generation=1;e.settings.id=1;
+        prepare_cal_entry(e);
         const auto hz=rb::frequency(bench_request_);
         const auto width=rb::width(bench_request_);
         assign_cal_range(e,int64_t(hz-width/2),int64_t(hz+width/2));
-        e.settings.max_age_us=1000000;e.settings.mode=pe::c::Mode::Manual;
-        e.settings.audio=false;e.enabled=true;
         e.lna=uint8_t(rb::lna(bench_request_));e.vga=uint8_t(rb::vga(bench_request_));
-        e.amp=rb::amp(bench_request_);e.rf={0,2,3};e.settle_ms=200;
+        e.amp=rb::amp(bench_request_);e.rf={0,2,3};
         if(rb::grid(bench_request_)){
             const auto frequency=pe::format_rf_hz(hz);
             cal_context(frequency.data);
         }
         if(!pe::valid_gain(e)||!neptun_indicator::settings_validation::valid(e.settings,lo,hi)){
-            bench_reply(rb::Invalid);cal_status().set_text("USB RAW INVALID");
-            cal_hint("NO VALID SAMPLE");return;
+            bench_reject();return;
         }
         bench_batch_.begin(bench_request_);
         bench_running_=true;cal_status().set_text("USB RX MEASURE");
         if(!start_preview(e,&cal_port_)){
             bench_running_=false;bench_batch_.reset();bench_reply(rb::Invalid);
             if(session_.owned)stop_live();
-            clear_bench_display();cal_status().set_text("USB RAW INVALID");
-            cal_hint("NO VALID SAMPLE");
+            clear_bench_display();bench_invalid_display();
         }
     }
     void bench_complete(neptun_ipc::Identity id){
@@ -853,8 +862,8 @@ private:
                           d.coverage,uint16_t(d.rails),s.band};
         const bool check=bench_gate_.checking();
         const bool good=s.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&
-            !s.rails&&tuned_context_matches()&&rb::valid(v)&&
-            (!rb::batch(bench_request_)||rb::batch_valid(v));
+            !s.rails&&tuned_context_matches()&&
+            (rb::batch(bench_request_)?rb::batch_valid(v):rb::valid(v));
         const auto completed=bench_batch_.retire(good,session_.tuned);
         if(completed==rb::Completion::Continue){
             // Existing finite transaction is retired; do not restart RF or M4.
@@ -895,11 +904,10 @@ private:
         const auto& point=c.point();const auto& k=point.context;
         if(!c.run.next()||!neptun_indicator::rf_observation::same(k,*c.run.next()))return false;
         auto& e=c.entry;
-        e.settings.profile_generation=1;e.settings.id=1;
+        prepare_cal_entry(e);
         assign_cal_range(e,int64_t(point.start),int64_t(point.start+k.width));
-        e.settings.max_age_us=1000000;e.settings.mode=pe::c::Mode::Manual;e.settings.audio=false;
-        e.enabled=true;e.lna=k.lna;e.vga=k.vga;e.amp=k.amp!=0;e.rf=point.rf();
-        e.settle_ms=200;c.attempts=0;
+        e.lna=k.lna;e.vga=k.vga;e.amp=k.amp!=0;e.rf=point.rf();
+        c.attempts=0;
         if(!pe::valid_gain(e)||!neptun_indicator::settings_validation::valid(e.settings,lo,hi))return false;
         port->status->set_text("CAL ACQUIRE");
         const auto frequency=pe::format_rf_hz(k.center);
