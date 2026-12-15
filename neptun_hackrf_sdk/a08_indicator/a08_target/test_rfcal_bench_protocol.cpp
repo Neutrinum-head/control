@@ -65,6 +65,28 @@ int main(){
     assert(g.admit({2,b::GridMeasure,100,72}));assert(!g.admit({2,b::GridMeasure,200,72}));
     assert(g.admit({3,b::GridMeasure,800,128}));assert(g.admit({4,b::End}));
     assert(!g.admit({5,b::GridMeasure,100,72}));
+    for(unsigned code:{0u,1u,9u,10u,1000u,60000u,60001u,65535u})
+        for(unsigned gain=0;gain<256;++gain)
+            for(unsigned op:{unsigned(b::WideOff),unsigned(b::WideOn)}){
+                request(p,100,uint8_t(op));
+                p[9]=uint8_t(code);p[10]=uint8_t(code>>8);p[11]=uint8_t(gain);
+                c::put32(p+12,c::checksum(p,12));
+                const bool expected=code>=1&&code<=60000&&gain<192;
+                assert(b::decode(p,r)==expected);
+                if(expected){
+                    assert(b::frequency(r)==uint64_t(code)*100000u);
+                    assert(b::width(r)==(code<10?100000u:1000000u));
+                    assert(b::lna(r)==8*(gain>>5)&&b::vga(r)==2*(gain&31));
+                    assert(b::amp(r)==(op==b::WideOn));
+                }
+            }
+    g.reset();assert(!g.admit({1,b::WideHello}));
+    g.reset(true,true);assert(!g.admit({1,b::WideHello}));
+    g.reset(false,true);assert(g.admit({1,b::WideHello}));
+    assert(!g.admit({2,b::GridMeasure,100,72}));
+    assert(g.admit({2,b::WideOff,1,191}));
+    assert(g.admit({3,b::WideOn,60000,191}));
+    assert(g.admit({4,b::End}));
     uint8_t q[48];b::Observation v{7,3,b::rate_hz,2048,10,0x808,0,-500};
     assert(b::valid(v));b::encode_reply(q,{11,b::Measure},b::Raw,v);
     assert(c::get32(q)==b::reply_magic&&c::get32(q+4)==11&&q[8]==b::Raw&&q[9]==b::Measure);

@@ -487,10 +487,10 @@ private:
         // Recheck bias, analog bandwidth and fixed gain before/after DMA.
         if(bench_running_&&(portapack::get_antenna_bias()||
             rx.baseband_bandwidth()!=12000000u||g.lna!=rb::lna(bench_request_)||
-            g.vga!=rb::vga(bench_request_)||e.amp||e.rf.dc!=2||
-            cap.rate!=rb::rate_hz||cap.center!=rb::frequency(bench_request_)-rb::rate_hz/8||
-            cap.slice.start!=rb::frequency(bench_request_)-rb::width_hz/2||
-            cap.slice.stop!=rb::frequency(bench_request_)+rb::width_hz/2||
+            g.vga!=rb::vga(bench_request_)||e.amp!=rb::amp(bench_request_)||e.rf.dc!=2||
+            cap.rate!=rb::rate_hz||cap.center!=bp::tune(e.settings.range.start,e.settings.range.stop,e.rf)||
+            cap.slice.start!=uint64_t(e.settings.range.start)||
+            cap.slice.stop!=uint64_t(e.settings.range.stop)||
             rx_state(cap.index).range.automatic))return false;
         if(calibration_){
             const auto& p=calibration_->point();const auto& k=p.context;
@@ -761,7 +761,8 @@ private:
            portapack::get_antenna_bias()){
             cal_status().set_text("USB BENCH BLOCKED");return;
         }
-        cal_confirmed_=false;bench_input_.reset();bench_gate_.reset(link_only);
+        const bool wide_allowed=!link_only&&cal_confirmed_;
+        cal_confirmed_=false;bench_input_.reset();bench_gate_.reset(link_only,wide_allowed);
         bench_pending_=bench_running_=false;
         bench_connected_=portapack::usb_serial.serial_connected();
         bench_tick_=chTimeNow();bench_owner_=this;
@@ -799,10 +800,10 @@ private:
         }
         if(!bench_pending_||bench_running_)return;
         bench_pending_=false;bench_tick_=chTimeNow();
-        if(bench_request_.op==rb::Hello||bench_request_.op==rb::LinkHello||bench_request_.op==rb::GridHello){
-            if(bench_request_.op==rb::GridHello){
+        if(bench_request_.op==rb::Hello||bench_request_.op==rb::LinkHello||bench_request_.op==rb::GridHello||bench_request_.op==rb::WideHello){
+            if(bench_request_.op==rb::GridHello||bench_request_.op==rb::WideHello){
                 cal_context("GRID / RAW DBFS");
-                cal_info("AMP OFF / HOST CONTEXT");
+                cal_info(bench_request_.op==rb::WideHello?"WIDE / 50 OHM / HOST":"AMP OFF / HOST CONTEXT");
             }
             bench_reply(rb::Ready);return;
         }
@@ -819,13 +820,13 @@ private:
         auto& e=bench_entry_;e=pe::Entry{};
         e.settings.profile_generation=1;e.settings.id=1;
         const auto hz=rb::frequency(bench_request_);
-        assign_cal_range(e,int64_t(hz-rb::width_hz/2),
-                         int64_t(hz+rb::width_hz/2));
+        const auto width=rb::width(bench_request_);
+        assign_cal_range(e,int64_t(hz-width/2),int64_t(hz+width/2));
         e.settings.max_age_us=1000000;e.settings.mode=pe::c::Mode::Manual;
         e.settings.audio=false;e.enabled=true;
         e.lna=uint8_t(rb::lna(bench_request_));e.vga=uint8_t(rb::vga(bench_request_));
-        e.amp=false;e.rf={0,2,3};e.settle_ms=200;
-        if(bench_request_.op==rb::GridMeasure){
+        e.amp=rb::amp(bench_request_);e.rf={0,2,3};e.settle_ms=200;
+        if(rb::grid(bench_request_)){
             const auto frequency=pe::format_rf_hz(hz);
             cal_context(frequency.data);
         }
@@ -858,7 +859,7 @@ private:
         if(bench_hold_)cal_meter().present_raw(v.db10);
         else clear_bench_display();
         cal_status().set_text(accepted?"USB RAW READY":"USB RAW INVALID");
-        if(bench_request_.op!=rb::GridMeasure)cal_context("100 MHz / RAW DBFS");
+        if(!rb::grid(bench_request_))cal_context("100 MHz / RAW DBFS");
         cal_hint(bench_hold_?"HOLD / LAST SAMPLE / RX OFF":"NO VALID SAMPLE");
     }
     bool start_cal_context(PreviewPort* port){
@@ -1070,7 +1071,7 @@ private:
             clear_bench_display();
             cal_context("GLOBAL RECEIVER NOISE");
             cal_info("CONNECT 50 OHM / NO RF INPUT");
-            cal_hint("MEASURED PLAN REQUIRED");
+            cal_hint("USB BENCH = WIDE NOISE");
             cal_confirmed_=true;cal_status().set_text("CONNECT 50 OHM");
             cal_control().set_text("CONFIRM 50 OHM");return;
         }

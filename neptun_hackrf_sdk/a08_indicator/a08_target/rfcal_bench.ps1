@@ -4,7 +4,7 @@
 param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
       [switch]$LinkOnly,[switch]$ConfirmLink,[switch]$Adaptive,
-      [switch]$Grid,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$ConfirmTermination,
+      [switch]$Grid,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$ConfirmTermination,
       [string]$EvidencePath,[string]$DeviceId,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
@@ -72,16 +72,19 @@ function Put-U32([byte[]]$Bytes,[int]$Offset,[uint32]$Value) {
     [Array]::Copy([BitConverter]::GetBytes($Value),0,$Bytes,$Offset,4)
 }
 function New-Request([uint32]$Seq,[byte]$Op,[int]$MHz=0,[int]$Lna=0,[int]$Vga=0) {
-    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 6){throw 'Invalid request'}
+    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 9){throw 'Invalid request'}
     if($Op -eq 5){
         if($MHz -lt 10 -or $MHz -gt 800 -or $Lna -lt 0 -or $Lna % 8 -ne 0 -or
            $Vga -lt 0 -or $Vga % 2 -ne 0 -or ($Lna+$Vga) -gt 32){throw 'Invalid grid context'}
+    }elseif($Op -eq 7 -or $Op -eq 8){
+        if($MHz -lt 1 -or $MHz -gt 60000 -or $Lna -lt 0 -or $Lna -gt 40 -or $Lna % 8 -ne 0 -or
+           $Vga -lt 0 -or $Vga -gt 62 -or $Vga % 2 -ne 0){throw 'Invalid wide context'}
     }elseif($MHz -or $Lna -or $Vga){throw 'Unexpected grid context'}
     [byte[]]$b=New-Object byte[] 16
     Put-U32 $b 0 0x3142434e
     Put-U32 $b 4 $Seq
     $b[8]=$Op
-    if($Op -eq 5){$b[9]=[byte]($MHz -band 255);$b[10]=[byte]($MHz -shr 8);$b[11]=[byte](($Lna/8)*32+$Vga/2)}
+    if($Op -eq 5 -or $Op -eq 7 -or $Op -eq 8){$b[9]=[byte]($MHz -band 255);$b[10]=[byte]($MHz -shr 8);$b[11]=[byte](($Lna/8)*32+$Vga/2)}
     Put-U32 $b 12 (Get-Checksum $b 12)
     return ,$b
 }
@@ -89,6 +92,18 @@ function Get-GridContexts {
     foreach($mhz in @(10,20,50,100,200,400,800)){
         foreach($gain in @(0,16,32,64,72,128)){
             [pscustomobject]@{MHz=$mhz;Lna=8*($gain -shr 5);Vga=2*($gain -band 31)}
+        }
+    }
+}
+# Wide terminated matrix nodes (frequency in 100 kHz units).
+function Get-WideContexts {
+    foreach($code in @(1,2,5,10,20,50,100,200,500,1000,2000,4000,8000,12000,16000,20000,23100,23200,23300,25700,25800,25900,30000,35000,40000,45000,50000,55000,60000)){
+        foreach($amp in 0,1){
+            foreach($lna in 0,8,16,24,32,40){
+                for($vga=0;$vga -le 62;$vga+=2){
+                    [pscustomobject]@{Code=$code;Lna=$lna;Vga=$vga;Amp=$amp}
+                }
+            }
         }
     }
 }
@@ -220,15 +235,21 @@ if($SelfTest){
     try{$null=Get-TerminatedSummary @($noiseRows[0])}catch{$rejected=$true}
     if(!$rejected){throw 'Short noise context accepted'}
     Write-Host '[PASS] Terminated reference summary and rejection vectors' -ForegroundColor Green
+    $wideContexts=@(Get-WideContexts)
+    if($wideContexts.Count -ne 11136){throw 'Wide inventory'}
+    foreach($ctx in $wideContexts){$null=New-Request 1 (7+$ctx.Amp) $ctx.Code $ctx.Lna $ctx.Vga}
+    Write-Host '[PASS] Wide terminated context inventory, 11136 contexts' -ForegroundColor Green
     Write-Host '[PASS] Grid context inventory and packet layout' -ForegroundColor Green
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
     return
 }
+if($Wide -and !$NoiseOnly){throw 'Wide is currently isolated terminated mode only'}
 if($NoiseOnly){
     if($Grid -or $LinkOnly -or $Adaptive -or $GeneratorPort -or $ConfirmBench -or $ConfirmGrid -or $ConfirmLink -or $AttDb -ne '0'){
         throw 'NoiseOnly requires isolated receiver and no generator or ATT'
     }
-    Write-Host '[PLAN] INTERNAL NOISE: direct 50 ohm termination, no generator connection, bias/AMP OFF. 42 contexts x 32 independent observations, raw integrated dBFS only.' -ForegroundColor Cyan
+    if($Wide){Write-Host '[PLAN] INTERNAL WIDE NOISE: direct 50 ohm termination, no generator, bias OFF; 11136 contexts, AMP OFF/ON. Local wide confirmation required.' -ForegroundColor Cyan}
+    else{Write-Host '[PLAN] INTERNAL NOISE: direct 50 ohm termination, no generator connection, bias/AMP OFF. 42 contexts x 32 independent observations, raw integrated dBFS only.' -ForegroundColor Cyan}
     if(!$Apply){Write-Host '[PASS] Noise DryRun: no ports opened' -ForegroundColor Green;return}
     if(!$ConfirmTermination -or $ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or !$EvidencePath -or [string]::IsNullOrWhiteSpace($DeviceId)){
         throw 'Noise Apply requires ConfirmTermination, receiver port, DeviceId and new EvidencePath'
@@ -388,13 +409,15 @@ try{
         # No generator port is opened in this branch. User confirms actual
         # termination; software cannot infer a physical 50 ohm load.
         $rx=Open-Port $ReceiverPort
-        $null=Invoke-Receiver 6 1
+        if($Wide){$null=Invoke-Receiver 9 1;$contexts=Get-WideContexts}
+        else{$null=Invoke-Receiver 6 1;$contexts=Get-GridContexts}
         $script:lastEpoch=[uint64]0
-        $noiseContexts=@()
-        foreach($ctx in (Get-GridContexts)){
+        $noiseContexts=New-Object 'System.Collections.Generic.List[object]'
+        foreach($ctx in $contexts){
             $rows=@()
             for($i=0;$i -lt 32;$i++){
-                $o=Invoke-Receiver 5 2 $ctx.MHz $ctx.Lna $ctx.Vga
+                if($Wide){$o=Invoke-Receiver (7+$ctx.Amp) 2 $ctx.Code $ctx.Lna $ctx.Vga}
+                else{$o=Invoke-Receiver 5 2 $ctx.MHz $ctx.Lna $ctx.Vga}
                 if($o.Epoch -le $script:lastEpoch){throw 'Stale RX epoch'}
                 $script:lastEpoch=$o.Epoch
                 $row=[pscustomobject]@{SourceNominal='OFF';AttDb=0;RxNominal=$null;RawDBFS=$o.DB10/10.0;DB10=$o.DB10;Epoch=$o.Epoch;Transaction=$o.Transaction;Coverage=$o.Coverage;Rails=$o.Rails;ADCsum=$o.Sum;ADCpeak=$o.Peak}
@@ -402,11 +425,17 @@ try{
                 $rows+=$row
             }
             $summary=Get-TerminatedSummary $rows
-            $noiseContexts+=[pscustomobject]@{MHz=$ctx.MHz;Lna=$ctx.Lna;Vga=$ctx.Vga;Stable=$summary.Stable;Observations=$rows}
-            Write-Host ("[NOISE] {0} MHz LNA={1} VGA={2}: median={3:F1} dBFS, spread={4:F1} dB, stable={5}" -f $ctx.MHz,$ctx.Lna,$ctx.Vga,($summary.MedianDB10/10.0),($summary.SpreadDB10/10.0),$summary.Stable) -ForegroundColor Cyan
+            if($Wide){
+                $noiseContexts.Add([pscustomobject]@{Code=$ctx.Code;Lna=$ctx.Lna;Vga=$ctx.Vga;Amp=$ctx.Amp;Stable=$summary.Stable;Observations=$rows})
+                Write-Host ("[NOISE] {0} Hz LNA={1} VGA={2} AMP={3}: stable={4}" -f ([int64]$ctx.Code*100000),$ctx.Lna,$ctx.Vga,$ctx.Amp,$summary.Stable) -ForegroundColor Cyan
+            }else{
+                $noiseContexts.Add([pscustomobject]@{MHz=$ctx.MHz;Lna=$ctx.Lna;Vga=$ctx.Vga;Stable=$summary.Stable;Observations=$rows})
+                Write-Host ("[NOISE] {0} MHz LNA={1} VGA={2}: median={3:F1} dBFS, spread={4:F1} dB, stable={5}" -f $ctx.MHz,$ctx.Lna,$ctx.Vga,($summary.MedianDB10/10.0),($summary.SpreadDB10/10.0),$summary.Stable) -ForegroundColor Cyan
+            }
         }
         $null=Invoke-Receiver 3 3
         $evidence=[ordered]@{Schema='NEPTUN_TERMINATED_RAW_1';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';RateHz=20000000;WidthHz=1000000;Amp=0;Dc=2;TerminationConfirmed=$true;EndAck=$true;Contexts=$noiseContexts}
+        if($Wide){$evidence.Schema='NEPTUN_TERMINATED_WIDE_RAW_1';$evidence.Remove('Amp');$evidence.Remove('WidthHz')}
         Write-NewEvidence $evidence
         $stable=@($noiseContexts|Where-Object {$_.Stable}).Count
         Write-Host ("[PASS] terminated evidence transport: {0}/{1} stable; no PSD or physical calibration PASS" -f $stable,$noiseContexts.Count) -ForegroundColor Green

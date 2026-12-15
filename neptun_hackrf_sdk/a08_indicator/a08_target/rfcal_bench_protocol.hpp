@@ -15,7 +15,7 @@ constexpr int16_t unavailable=INT16_MIN;
 constexpr uint64_t reference_hz=100000000ull;
 constexpr uint32_t rate_hz=20000000u, width_hz=1000000u;
 constexpr uint64_t tuned_hz=97500000ull;
-enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4,GridMeasure=5,GridHello=6};
+enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4,GridMeasure=5,GridHello=6,WideOff=7,WideOn=8,WideHello=9};
 enum Status:uint8_t {Ready=1,Raw=2,Ended=3,Invalid=4};
 // New opt-in session, legacy packets and replies stay byte-identical.
 // Grid first envelope: integer MHz 10..800, AMP off, total nominal gain
@@ -24,18 +24,28 @@ struct Request {
     uint32_t sequence{};uint8_t op{};
     uint16_t mhz{};uint8_t gain{};
 };
-inline unsigned lna(const Request& r){return r.op==GridMeasure?8u*(r.gain>>5):16u;}
-inline unsigned vga(const Request& r){return r.op==GridMeasure?2u*(r.gain&31u):16u;}
-inline uint32_t frequency(const Request& r){return r.op==GridMeasure?uint32_t(r.mhz)*1000000u:uint32_t(reference_hz);}
-inline bool grid_valid(const Request& r){
-    return r.mhz>=10&&r.mhz<=800&&lna(r)<=32&&lna(r)+vga(r)<=32;
+// Wide mode keeps the 16-byte frame: 100 kHz frequency code,
+// full nominal gain byte, separate AMP operation.
+inline bool wide(const Request& r){return r.op==WideOff||r.op==WideOn;}
+inline bool grid(const Request& r){return r.op==GridMeasure||wide(r);}
+inline bool amp(const Request& r){return r.op==WideOn;}
+inline unsigned lna(const Request& r){return grid(r)?8u*(r.gain>>5):16u;}
+inline unsigned vga(const Request& r){return grid(r)?2u*(r.gain&31u):16u;}
+inline uint64_t frequency(const Request& r){
+    return wide(r)?uint64_t(r.mhz)*100000u:r.op==GridMeasure?uint64_t(r.mhz)*1000000u:reference_hz;
+}
+inline uint32_t width(const Request& r){return wide(r)&&r.mhz<10?100000u:width_hz;}
+inline bool context_valid(const Request& r){
+    if(wide(r))return r.mhz&&r.mhz<=60000&&r.gain<192;
+    if(r.op==GridMeasure)return r.mhz>=10&&r.mhz<=800&&lna(r)+vga(r)<=32;
+    return !r.mhz&&!r.gain;
 }
 inline bool decode(const uint8_t* b,Request& r){
     if(codec::get32(b)!=request_magic||!codec::get32(b+4)||
-       b[8]<Hello||b[8]>GridHello||
+       b[8]<Hello||b[8]>WideHello||
        codec::get32(b+12)!=codec::checksum(b,12))return false;
     const Request next{codec::get32(b+4),b[8],uint16_t(unsigned(b[9])|(unsigned(b[10])<<8)),b[11]};
-    if(next.op==GridMeasure?!grid_valid(next):(next.mhz||next.gain))return false;
+    if(!context_valid(next))return false;
     r=next;return true;
 }
 class Input {
@@ -57,18 +67,24 @@ public:
 };
 class Gate {
     uint32_t last_{};
-    bool hello_{},link_only_{},grid_{};
+    uint8_t mode_{};
+    bool link_only_{},wide_allowed_{};
 public:
-    void reset(bool link_only=false){last_=0;hello_=false;link_only_=link_only;grid_=false;}
+    void reset(bool link_only=false,bool wide_allowed=false){
+        last_=0;mode_=0;link_only_=link_only;wide_allowed_=wide_allowed;
+    }
     bool admit(Request r){
-        if(!r.sequence||r.sequence<=last_)return false;
-        if(r.op==GridMeasure?!grid_valid(r):(r.mhz||r.gain))return false;
-        // Local mode selection is authoritative; host cannot elevate it.
-        if(!hello_){
-            if(link_only_?r.op!=LinkHello:(r.op!=Hello&&r.op!=GridHello))return false;
-            grid_=r.op==GridHello;
-        }else if(r.op!=End&&(link_only_||r.op!=(grid_?GridMeasure:Measure)))return false;
-        last_=r.sequence;hello_=r.op!=End;return true;
+        if(!r.sequence||r.sequence<=last_||!context_valid(r))return false;
+        // Wide mode requires independent local confirmation.
+        if(!mode_){
+            if(link_only_?r.op!=LinkHello:(r.op!=Hello&&r.op!=GridHello&&
+               !(wide_allowed_&&r.op==WideHello)))return false;
+            mode_=r.op;
+        }else if(r.op!=End){
+            if(mode_==LinkHello)return false;
+            if(mode_==WideHello?!wide(r):r.op!=(mode_==GridHello?GridMeasure:Measure))return false;
+        }
+        last_=r.sequence;if(r.op==End)mode_=0;return true;
     }
 };
 struct Observation {
