@@ -127,6 +127,27 @@ int main(){
         }
         for(unsigned j=0;j<6;++j)if((mask&pcm)&(1u<<j))assert(served[j]);else assert(!served[j]);
     }
+    // All IQ8 pairs in either packed half; compare against #750 scalar
+    // extraction, and preserve the exact rail rejection predicate.
+    for(unsigned w=0;w<=65535u;++w){
+        const int i=int(w&255u),q=int(w>>8);
+        for(unsigned half=0;half<2;++half){
+            const auto v=pw::unpack(half?w<<16:w,half);
+            assert(v.i==(i>=128?i-256:i)&&v.q==(q>=128?q-256:q));
+            assert((unsigned(int(v.i)+127)>253u||unsigned(int(v.q)+127)>253u)==
+                   (v.i<=-128||v.i>=127||v.q<=-128||v.q>=127));
+        }
+    }
+    // All possible peak magnitudes and every AM gain threshold, with
+    // original R1 bounded gain rule as independent reference.
+    for(unsigned peak=0;peak<=32768u;++peak){
+        int16_t pcm[pw::frames];for(auto& v:pcm)v=int16_t(-int32_t(peak));
+        pw::Playable run;run.append(0,pw::frames);run.shape(pcm,true);
+        unsigned gain=1;
+        if(peak>=32)while(gain<4&&peak*gain<=4096)gain*=2;
+        assert(pcm[16]==-int32_t(peak*gain)&&pcm[0]==0&&pcm[239]==0);
+    }
+    std::puts("PCM_COMPACT_EQUIVALENCE_PASS unpack=131072 gain=32769");
     unsigned shaped=0;
     // Exhaust every contiguous run length/location, and split/gap cases.
     for(unsigned first=0;first<pw::frames;++first)for(unsigned n=1;n<=pw::frames-first;++n){

@@ -77,10 +77,8 @@ class NativeWindow {
     bool decode(Decoder& trial,Batch& batch,uint32_t rate,unsigned block){
         const volatile uint32_t* src=storage_->ring[block&(slots-1u)];
         asm volatile("dmb" ::: "memory");
-        const bool ok=trial.feed(block*chunk,length(rate,block),[src](unsigned j){
-            const uint32_t w=src[j>>1]>>((j&1u)*16u);
-            const int32_t i=int32_t(w&255u),q=int32_t((w>>8)&255u);
-            return IQ{int16_t(i>=128?i-256:i),int16_t(q>=128?q-256:q)};
+        const bool ok=trial.feed(block*chunk,length(rate,block),[src](unsigned j) __attribute__((always_inline)) {
+            return unpack(src[j>>1],j);
         },batch);
         asm volatile("dmb" ::: "memory");return ok;
     }

@@ -20,6 +20,16 @@ inline bool admitted(unsigned block,unsigned before,unsigned after,unsigned tota
     return block<before&&before<=after&&after<=total&&block>=first_safe(after,total);
 }
 struct IQ {int16_t i,q;};
+// Signed IQ8 expansion without conditional sign branches. The xor and
+// subtract are defined for every byte, including both ADC rails.
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((always_inline))
+#endif
+inline IQ unpack(uint32_t w,unsigned j){
+    w>>=(j&1u)*16u;
+    return {int16_t(int32_t((w&255u)^128u)-128),
+            int16_t(int32_t(((w>>8)&255u)^128u)-128)};
+}
 struct Batch {int16_t pcm[21];unsigned first{},used{};};
 // Audio-only window: a cheap rational boxcar to 384 kHz, then the same
 // AM/FM discriminator at 24 kHz. This is monitor quality, not a calibrated
@@ -59,32 +69,26 @@ public:
         // Retain the original rail check even for discarded prefix IQ.
         while(j<n&&start+j<skip_){
             const auto v=read(j++);
-            if(v.i<=-128||v.i>=127||v.q<=-128||v.q>=127)return false;
+            if(unsigned(int(v.i)+127)>253u||unsigned(int(v.q)+127)>253u)return false;
         }
         while(j<n){
             const unsigned until=(rate_k-phase_+383u)/384u;
             const unsigned take=until<n-j?until:n-j;
             const unsigned stop=j+take;
-            // One phase/decimation decision per group rather than per IQ.
-            // Zero-offset is the common path; no rotation branch inside it.
-            if(!shift_){
-                for(;j<stop;++j){
-                    const auto v=read(j);
-                    if(v.i<=-128||v.i>=127||v.q<=-128||v.q>=127)return false;
-                    sum_i_+=v.i;sum_q_+=v.q;
-                }
-            }else{
-                for(;j<stop;++j){
-                    const auto v=read(j);
-                    if(v.i<=-128||v.i>=127||v.q<=-128||v.q>=127)return false;
+            // Single shared accumulation body, no duplicate raw-reader
+            // or rail checks. The phase decision remains per group.
+            for(;j<stop;++j){
+                const auto v=read(j);
+                if(unsigned(int(v.i)+127)>253u||unsigned(int(v.q)+127)>253u)return false;
+                int32_t i=v.i,q=v.q;
+                if(shift_){
                     const unsigned pos=start+j,ph=(shift_>0?pos:0u-pos)&7u;
-                    int32_t i=v.i,q=v.q;
                     if(ph&1u){const int32_t x=(i+q)*181;q=(q-i)*181;i=x;}
                     else{i*=256;q*=256;}
                     if(ph&2u){const int32_t x=i;i=q;q=-x;}
                     if(ph&4u){i=-i;q=-q;}
-                    sum_i_+=i;sum_q_+=q;
                 }
+                sum_i_+=i;sum_q_+=q;
             }
             count_+=take;phase_+=384u*take;
             if(phase_<rate_k)continue;
@@ -128,7 +132,7 @@ struct Playable {
                 if(magnitude>peak)peak=magnitude;
             }
             // Bounded AM gain only, no amplification of near silence.
-            if(peak>=32)while(gain<4&&peak*gain<=4096)gain*=2;
+            if(peak>=32)gain=peak<=2048?4u:peak<=4096?2u:1u;
         }
         // 16-frame linear ramps (0.67 ms at 24 kHz), zero endpoints.
         // The positive gain bound guarantees int16 range.

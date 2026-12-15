@@ -54,7 +54,7 @@ public:
             phase_-=rate_;
         }
         const float gain=FixedRate?float(FixedRate)*(32767.0f/471238.898f):gain_;
-        const float x=mode_==Mode::AM?sum_/float(count_):weight_>0?(sum_/weight_)*gain:0.0f;
+        const float x=mode_==Mode::AM?(FixedRate?sum_*0.0625f:sum_/float(count_)):weight_>0?(sum_/weight_)*gain:0.0f;
         sum_=weight_=0;count_=0;
         // Simple DC removal on the output clock, about 20 Hz cutoff.
         // Each finite block starts independently, with no fabricated tail.
