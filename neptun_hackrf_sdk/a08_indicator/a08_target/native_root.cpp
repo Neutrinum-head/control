@@ -129,7 +129,8 @@ private:
         size_t index{};
         systime_t settle_tick{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        uint8_t pcm{};
+        uint8_t pcm{},blocks{};
+        bool whole_band{};
 #endif
     };
     struct SessionState {
@@ -453,8 +454,8 @@ private:
         if(!reset_gain(j)){fail_live();return;}
         const auto& s=e.settings;
         const auto slice=bp::slice(s.range.start,s.range.stop,rx_state(j).cursor,e.rf);
-        const auto rf=bp::effective_visit(slice.stop-slice.start,e.rf,
-            bp::fast_visit(s.mode==pe::c::Mode::Manual,s.range.start,s.range.stop,slice.start,slice.stop));
+        const bool fast_visit=bp::fast_visit(s.mode==pe::c::Mode::Manual,s.range.start,s.range.stop,slice.start,slice.stop);
+        const auto rf=bp::effective_visit(slice.stop-slice.start,e.rf,fast_visit);
         const auto center=bp::tune(slice.start,slice.stop,rf);
         const auto rate=bp::sample_rate(rf);
         auto& rx=portapack::receiver_model;
@@ -479,6 +480,10 @@ private:
         session_.capture.slice=slice;session_.capture.center=center;session_.capture.rate=rate;
         session_.capture.index=j;session_.tuned=true;
 #if !defined(NEPTUN_RF_CAL_ROLE)
+        // Immutable visit geometry belongs to the tuned request. It is
+        // reused for the retired coverage check and scheduler decision.
+        session_.capture.blocks=uint8_t(bp::visit_blocks(rf,fast_visit));
+        session_.capture.whole_band=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop);
         // Keep the already elapsed settle period only when the serialized
         // RF model was unchanged. The first prime and every real RF change
         // use the original configured delay; no reduction of SETTLE.
@@ -562,9 +567,14 @@ private:
         // Snapshot the retired request before collect may emit a tone ACK.
         uint16_t measured_rails=0;
         rd::Stats discarded{};
+#if defined(NEPTUN_RF_CAL_ROLE)
         const bool fast=bp::fast_visit(s.mode==pe::c::Mode::Manual,s.range.start,s.range.stop,slice.start,slice.stop);
+        const unsigned blocks=bp::visit_blocks(e.rf,fast);
+#else
+        const unsigned blocks=capture.blocks;
+#endif
         if(!aa::collect_retired(shared_memory.bb_data.data,512,id,rate,publish?state.diag:discarded,
-                               measured_rails,publish?bp::visit_blocks(e.rf,fast):0))
+                               measured_rails,publish?blocks:0))
             return false;
         if(publish&&!tuned_context_matches())return false;
         if(!controller_.pending_sound(publish&&!preview_&&s.audio
@@ -617,7 +627,11 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
         else state.peaks.flash.reset();
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
         const bool whole_band=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop);
+#else
+        const bool whole_band=capture.whole_band;
+#endif
         const bool changed=state.range.observe(e.lna,e.vga,state.diag.rate==rate,fresh,state.rails,state.diag.peak_power);
         if(changed){clear_channel(j);reset_pending_|=uint8_t(1u<<j);}
         state.cursor=bp::advance(slice,s.range.stop);
@@ -920,20 +934,23 @@ private:
         if(c==Command::Settings){edit(enabled_from(session_.page),true);return;}
         if(active_.count!=neptun_indicator::native_storage::channel_slots||j>=active_.count)return;
         if(c==Command::Select){edit(j);return;}
-        if(c==Command::AutoGain||c==Command::FixedGain){
-            const bool on=c==Command::AutoGain;
+        const bool gain=c==Command::AutoGain||c==Command::FixedGain;
+        const bool on=c==Command::AutoGain;
+        if(gain){
             if(on&&banks_.active()[j].settings.mode!=pe::c::Mode::Manual){
                 status("AR: MANUAL MODE",session_.running,true);return;
             }
             if(on==runtime_[j].range.automatic)return;
-            if(!drain_capture(true)){fail_live();return;}
+        }else if(active_.revision==UINT64_MAX||(c!=Command::Enable&&c!=Command::Audio))return;
+        // All three live mutations retire exactly one prior request
+        // before any profile, gain or audio state can change.
+        if(!drain_capture(true)){fail_live();return;}
+        if(gain){
             runtime_[j].range.mode(on);clear_channel(j);
             if(session_.owned){reset_pending_|=uint8_t(1u<<j);if(session_.capture.index==j)session_.tuned=false;}
             refresh();queue_next();return;
         }
-        if(active_.revision==UINT64_MAX)return;
         if(c==Command::Enable){
-            if(!drain_capture(true)){fail_live();return;}
             auto& e=banks_.active()[j];
             e.enabled=!e.enabled;clear_reading(j,true);
             // Disabled intervals must not carry a rolling MANUAL average.
@@ -942,9 +959,7 @@ private:
                 if(session_.capture.index==j)session_.tuned=false;
             }
         }
-        else if(c==Command::Audio){
-            // Drain the immutable prior request before changing its mode.
-            if(!drain_capture(true)){fail_live();return;}
+        else{
             auto& on=banks_.active()[j].settings.audio;
             auto& mode=pcm_modes_[j];
             if(!on){on=true;mode=0;}
@@ -953,7 +968,6 @@ private:
                 refresh();queue_next();return; // no profile write for a session-only choice
             }else{on=false;mode=0;pcm_schedule_.reset();}
         }
-        else return;
         ++active_.revision;dirty_=true;save_profile();refresh();queue_next();
     }
 #else

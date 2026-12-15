@@ -246,7 +246,11 @@ private:
         }
         auto& c=states_[index];
         // Do not reset the slice cursor; M0 and M4 advance it together.
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(!c.state.configure(c.state.settings(),0,7000000000LL)){
+#else
+        if(!c.state.reset_measurement()){
+#endif
             fault_=true;return;
         }
         c.pulse.reset();

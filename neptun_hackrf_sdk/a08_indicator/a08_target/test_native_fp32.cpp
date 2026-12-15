@@ -61,6 +61,36 @@ int main(){
     }
     std::printf("A09_NATIVE_SETUP_INTEGER_PROOF_PASS spans=%llu configs=%llu\n",
         (unsigned long long)spans,(unsigned long long)configs);
+    // Verify the same prepared config reset contract, including fresh
+    // epoch, retained running state, and exact rejected unconfigured path.
+    {
+        f::State before,after;
+        assert(!after.reset_measurement());
+        assert(before.configure(seed,0,7000000000LL)&&before.set_running(true));
+        assert(after.configure(seed,0,7000000000LL)&&after.set_running(true));
+        for(unsigned i=0;i<4096;++i){
+            const auto prev=after.ticket();
+            assert(before.configure(before.settings(),0,7000000000LL));
+            assert(after.reset_measurement());
+            const auto a=before.ticket(),b=after.ticket();
+            assert(a.epoch==b.epoch&&a.id==b.id&&a.profile_generation==b.profile_generation&&b.epoch==prev.epoch+1);
+        }
+        // Independent wire checks on the common projection, including
+        // zero-power sentinel and half-step neighbors on narrow scales.
+        f::Scale32 scale;assert(scale.prepare(seed.avg_scale));
+        for(int k=-14000;k<=1000;++k){
+            const float db=float(k)*0.01f;
+            int16_t q=0;uint32_t count=0;
+            const auto expected=f::db10(db);
+            for(unsigned bit=0;bit<2;++bit){
+                const auto mask=f::project_bar(db,scale,q,count,bit);
+                assert(mask==(17u<<bit)&&q==expected&&count==scale.count(db));
+            }
+        }
+        int16_t q=1;uint32_t count=1;
+        assert(f::project_bar(-std::numeric_limits<float>::infinity(),scale,q,count,0)==0&&q==0&&count==0);
+        std::puts("A09_NATIVE_SHARED_PROJECTION_RESET_PASS");
+    }
     unsigned checks=0;
     for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
         channel::Settings cfg{};

@@ -90,6 +90,18 @@ inline pv::Db10 db10(float db){
     const int32_t n=int32_t(q+(q>=0?0.5f:-0.5f));
     return n>=pv::finite_min&&n<=pv::finite_max?pv::Db10(n):pv::unavailable;
 }
+// The two indicators have the same wire validity and scale rules.
+// Share the projection body rather than duplicating it inside measure().
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline uint32_t project_bar(float level,const Scale32& scale,int16_t& db,uint32_t& count,unsigned bit){
+    db=db10(level);count=0;
+    if(!pv::finite(db)){db=0;return 0;}
+    const auto n=scale.count(level);
+    if(n>60u)return 1u<<bit;
+    count=n;return (17u<<bit);
+}
 class State {
 public:
     bool configure(const ch::Settings& s,neptun_core::Hz lo,neptun_core::Hz hi){
@@ -99,6 +111,15 @@ public:
         const auto* s=checked.get(lo,hi);return s&&apply(*s);
     }
     const ch::Settings& settings()const{return settings_;}
+    // Gain reset cannot mutate the owned configuration; reuse the
+    // previously validated and prepared coefficients, advance the epoch
+    // and clear exactly the same observation/policy state as configure().
+    bool reset_measurement(){
+        if(!configured_||epoch_==UINT64_MAX)return false;
+        ++epoch_;
+        sequence_=end_us_=0;background_=reference_=reference_seconds_=0;
+        learning_=frozen_=outside_=false;return true;
+    }
     bool set_running(bool on){
         if(on&&(!configured_||(!running_&&epoch_==UINT64_MAX)))return false;
         if(running_!=on){running_=on;if(epoch_!=UINT64_MAX)++epoch_;sequence_=end_us_=0;learning_=false;outside_=false;}
@@ -142,7 +163,11 @@ public:
         const float excess=context.pulse?context.pulse->update(fn::pulse_excess(b.peak_power,b.count,b.sum_envelope),
                                                                stamp.end_us,settings_.max_age_us,config_):0;
         const float act=fn::dbfs(std::max(activity,excess*excess));
-        const float absolute=fn::dbfs(power);
+        // COMPUTE ONCE: one log of the observation for absolute and
+        // relative projections. Preserve zero-power sentinel semantics.
+        const float power_log=power>0?fn::log2_positive(power):0.0f;
+        const float absolute=power>0?3.01029995664f*(power_log-14.0f):
+            -std::numeric_limits<float>::infinity();
         float primary=absolute,comparison=0;bool compare=false;
         if(settings_.mode==ch::Mode::Auto){
             if(context.qualified_background&&power>0){
@@ -151,7 +176,7 @@ public:
                     background_+=(power-background_)*fn::weight(dt/tau);
                 }else background_=power;
             }
-            primary=background_>0?(power>0?fn::relative(power,background_):absolute):
+            primary=background_>0?(power>0?3.01029995664f*(power_log-fn::log2_positive(background_)):absolute):
                 std::numeric_limits<float>::quiet_NaN();
         }
         if(settings_.mode==ch::Mode::Guard){
@@ -163,7 +188,7 @@ public:
                 }
             }
             compare=frozen_&&reference_>0&&power>0;
-            if(compare)comparison=fn::relative(power,reference_);
+            if(compare)comparison=3.01029995664f*(power_log-fn::log2_positive(reference_));
             // Finite captures have no cross-gap hysteresis, as in the
             // original finite comparison policy. Bias the uncertain
             // 0.0002 dB boundary toward alarm, never toward inside.
@@ -172,19 +197,14 @@ public:
         result={};result.profile=t.profile_generation;result.channel=t.id;result.sequence=sequence;
         result.end_ticks=stamp.end_ticks;result.ticks_per_second=stamp.ticks_per_second;
         result.quality=1;result.unit=settings_.mode==ch::Mode::Auto?3:1;
-        result.primary_db10=db10(primary);result.secondary_db10=db10(act);
-        result.absolute_db10=settings_.mode==ch::Mode::Auto?db10(absolute):result.primary_db10;
-        if(pv::finite(result.primary_db10)){
-            result.valid_mask|=1u;
-            result.primary_count=config_.avg.count(primary);
-            if(result.primary_count<=60u)result.valid_mask|=16u;else result.primary_count=0;
-        }else result.primary_db10=0;
-        if(pv::finite(result.secondary_db10)){
-            result.valid_mask|=2u;
-            result.secondary_count=config_.act.count(act);
-            if(result.secondary_count<=60u)result.valid_mask|=32u;else result.secondary_count=0;
-        }else result.secondary_db10=0;
-        if(pv::finite(result.absolute_db10))result.valid_mask|=4u;else result.absolute_db10=0;
+        result.valid_mask=project_bar(primary,config_.avg,result.primary_db10,result.primary_count,0)|
+            project_bar(act,config_.act,result.secondary_db10,result.secondary_count,1);
+        // In non-AUTO modes primary and absolute are identical. Copy the
+        // validity bit, not the zero-filled sentinel field.
+        if(settings_.mode==ch::Mode::Auto){
+            result.absolute_db10=db10(absolute);
+            if(pv::finite(result.absolute_db10))result.valid_mask|=4u;else result.absolute_db10=0;
+        }else if(result.valid_mask&1u){result.absolute_db10=result.primary_db10;result.valid_mask|=4u;}
         if(compare){
             result.comparison_db10=db10(comparison);
             if(pv::finite(result.comparison_db10))result.valid_mask|=8u;else result.comparison_db10=0;
@@ -202,9 +222,8 @@ private:
         // Reject unrepresentable custom values explicitly; never silently
         // narrow, clamp, or relax the immutable binary64 setup contract.
         if(!c.prepare(s))return false;
-        config_=c;settings_=s;configured_=true;++epoch_;
-        sequence_=end_us_=0;background_=reference_=reference_seconds_=0;
-        learning_=frozen_=outside_=false;return true;
+        config_=c;settings_=s;configured_=true;
+        return reset_measurement();
     }
     ch::Settings settings_{};
     Config32 config_{};
