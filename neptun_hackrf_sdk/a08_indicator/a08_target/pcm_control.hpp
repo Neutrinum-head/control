@@ -10,7 +10,7 @@ constexpr unsigned max_frames=240;
 inline bool pending(const volatile uint8_t* b){
     return b&&b[w::window_offset+w::request_offset]==request;
 }
-#if defined(__ARM_ARCH_6M__)
+#if defined(__ARM_ARCH_6M__) && defined(NEPTUN_RF_CAL_ROLE)
 __attribute__((noipa))
 #endif
 inline bool receive(volatile uint8_t* b,size_t extent,w::Identity id,uint8_t marker,uint8_t& mode,unsigned& frames){
@@ -24,11 +24,9 @@ inline bool receive(volatile uint8_t* b,size_t extent,w::Identity id,uint8_t mar
     for(unsigned i=20;i<60;++i)if(p[i])return false;
     mode=p[4];frames=p[5];return true;
 #else
-    uint8_t p[64];
-    if((marker!=request&&marker!=ack)||
-       !rf_diag::read_control(b,extent,id,marker,'P',true,p)||
-       p[4]<1||p[4]>2||p[5]>max_frames||(marker==request&&p[5]))return false;
-    mode=p[4];frames=p[5];return true;
+    unsigned result=rf_diag::read_command(b,extent,id,marker,true);
+    if(!result)return false;
+    --result;mode=uint8_t(result);frames=result>>8;return true;
 #endif
 }
 #if defined(__ARM_ARCH_6M__)

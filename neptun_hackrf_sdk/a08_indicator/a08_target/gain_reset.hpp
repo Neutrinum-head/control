@@ -30,19 +30,21 @@ inline bool send(volatile uint8_t* b,size_t extent,w::Identity id,unsigned index
 #endif
     return true;
 }
-#if defined(__ARM_ARCH_6M__)
+#if defined(__ARM_ARCH_6M__) && defined(NEPTUN_RF_CAL_ROLE)
 __attribute__((noipa))
 #endif
 inline bool receive(volatile uint8_t* b,size_t extent,w::Identity id,uint8_t marker,unsigned& index){
-    uint8_t p[64];
 #if defined(NEPTUN_RF_CAL_ROLE)
+    uint8_t p[64];
     if((marker!=request&&marker!=ack)||!retired(b,extent,id)||!rf_diag::read_slot(b,extent,marker,p)||
        p[4]>=8||!private_codec::retired_header(p,id,'G'))return false;
     for(unsigned i=5;i<8;++i)if(p[i])return false;
     for(unsigned i=20;i<60;++i)if(p[i])return false;
-#else
-    if((marker!=request&&marker!=ack)||!rf_diag::read_control(b,extent,id,marker,'G',false,p)||p[4]>=8||p[5])return false;
-#endif
     index=p[4];return true;
+#else
+    const unsigned result=rf_diag::read_command(b,extent,id,marker,false);
+    if(!result)return false;
+    index=result-1u;return true;
+#endif
 }
 }

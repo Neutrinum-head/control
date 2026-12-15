@@ -2,6 +2,9 @@
 #include "audio_ack.hpp"
 #include "rf_diag.hpp"
 #include "gain_reset.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "pcm_control.hpp"
+#endif
 #include <cstring>
 #include <initializer_list>
 #include "ipc_transaction.hpp"
@@ -219,6 +222,43 @@ int main(){
     assert(!g::receive(shared,sizeof shared,id,g::ack,index));
     assert(producer.complete(Status::DmaError,nullptr,true)&&client.collect(true,r,status));
     assert(g::send(shared,sizeof shared,id,1,g::request)&&g::receive(shared,sizeof shared,id,g::request,index)&&index==1);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // Real wire/identity/CRC checks against independent payload predicates.
+    namespace pcm=neptun_indicator::pcm_control;
+    uint8_t audio_mode=99;unsigned frames=999;
+    d::write_control(shared,id,pcm::ack,'P',1,240);
+    assert(!pcm::receive(shared,sizeof shared,id,pcm::ack,audio_mode,frames)&&audio_mode==99&&frames==999);
+    assert(client.submit(request)&&producer.accept(got));id=client.identity();
+    ++r.sequence;assert(producer.complete(Status::Complete,&r,true)&&client.collect(true,r,status));
+    unsigned command_checks=0;
+    for(uint8_t marker:{g::request,g::ack,pcm::request,pcm::ack}){
+        const bool is_pcm=marker==pcm::request||marker==pcm::ack;
+        for(unsigned v=0;v<256;++v)for(unsigned aux=0;aux<256;++aux){
+            d::write_control(shared,id,marker,is_pcm?'P':'G',uint8_t(v),uint8_t(aux));
+            const bool expected=is_pcm?(v>=1&&v<=2&&aux<=240&&(marker==pcm::ack||!aux)):(v<8&&!aux);
+            index=99;audio_mode=99;frames=999;
+            if(is_pcm){
+                assert(pcm::receive(shared,sizeof shared,id,marker,audio_mode,frames)==expected);
+                assert(audio_mode==(expected?v:99)&&frames==(expected?aux:999));
+                assert(!g::receive(shared,sizeof shared,id,marker,index)&&index==99);
+            }else{
+                assert(g::receive(shared,sizeof shared,id,marker,index)==expected);
+                assert(index==(expected?v:99));
+                assert(!pcm::receive(shared,sizeof shared,id,marker,audio_mode,frames)&&audio_mode==99&&frames==999);
+            }
+            ++command_checks;
+        }
+    }
+    d::write_control(shared,id,pcm::ack,'P',2,240);
+    for(unsigned i=0;i<64;++i){
+        shared[256+i]^=1;audio_mode=99;frames=999;
+        assert(!pcm::receive(shared,sizeof shared,id,pcm::ack,audio_mode,frames)&&audio_mode==99&&frames==999);
+        shared[256+i]^=1;
+    }
+    assert(!pcm::receive(shared,sizeof shared,{id.epoch+1,id.transaction},pcm::ack,audio_mode,frames));
+    assert(pcm::receive(shared,sizeof shared,id,pcm::ack,audio_mode,frames)&&audio_mode==2&&frames==240);
+    std::printf("A09_R3_SHARED_COMMAND_HOST_PASS cases=%u\n",command_checks);
+#endif
     namespace pc=neptun_indicator::private_codec;
     uint64_t rng=0x9e3779b97f4a7c15ULL;
     for(unsigned j=0;j<4096;++j){

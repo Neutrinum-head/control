@@ -37,11 +37,11 @@ struct Batch {int16_t pcm[21];unsigned first{},used{};};
 class Decoder {
     simple_demod::WindowDemod demod_{};
     simple_demod::Mode mode_{simple_demod::Mode::Off};
-    uint32_t rate_{},next_{},skip_{},phase_{},frame_{};
+    uint32_t rate_k_{},next_{},skip_{},phase_{},frame_{};
     int32_t sum_i_{},sum_q_{},shift_{};
     unsigned count_{};
     void gap(unsigned start){
-        const unsigned k=rate_/1000u;
+        const unsigned k=rate_k_;
         frame_=(start*24u+k-1u)/k;
         skip_=(frame_*k+23u)/24u;
         phase_=(skip_*384u)%k;
@@ -53,17 +53,18 @@ public:
         mode_=simple_demod::Mode::Off;
         if(!rate_valid(rate)||(shift!=0&&shift!=256&&shift!=-256)||
            (mode!=simple_demod::Mode::AM&&mode!=simple_demod::Mode::FM))return false;
-        mode_=mode;rate_=rate;shift_=shift;gap(0);return true;
+        mode_=mode;rate_k_=rate/1000u;shift_=shift;gap(0);return true;
     }
     // Work on a local copy of Decoder and Batch. The DMA owner commits
     // both only after the source block remains immutable through the read.
     template<class Reader>
     bool feed(unsigned start,unsigned n,Reader read,Batch& out){
         out.used=0;
-        if(mode_==simple_demod::Mode::Off||!n||n>chunk||start>samples(rate_)||n>samples(rate_)-start||start<next_)return false;
+        const unsigned total=rate_k_*10u;
+        if(mode_==simple_demod::Mode::Off||!n||n>chunk||start>total||n>total-start||start<next_)return false;
         if(start!=next_)gap(start);
         out.first=frame_;
-        const unsigned rate_k=rate_/1000u;
+        const unsigned rate_k=rate_k_;
         unsigned j=0;
         // Skip to the next complete PCM frame after a discontinuity.
         // Retain the original rail check even for discarded prefix IQ.

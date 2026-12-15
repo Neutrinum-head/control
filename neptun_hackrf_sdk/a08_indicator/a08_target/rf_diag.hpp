@@ -89,7 +89,7 @@ inline bool completion_status(const w::SharedWindow& wire,w::Identity id,uint8_t
 // Both commands have the same checked transport, reserved bytes and identity.
 // G permits any retired non-Fault completion; P requires Complete.
 #if defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__)
-__attribute__((noipa))
+__attribute__((always_inline))
 #endif
 inline bool read_control(volatile uint8_t* b,size_t extent,w::Identity id,uint8_t marker,uint8_t type,bool require_complete,uint8_t (&p)[64]){
     if(!b||extent!=512||!w::valid(id))return false;
@@ -100,6 +100,22 @@ inline bool read_control(volatile uint8_t* b,size_t extent,w::Identity id,uint8_
        !read_slot(b,extent,marker,p)||!private_codec::retired_header(p,id,type)||p[6]||p[7])return false;
     for(unsigned i=20;i<60;++i)if(p[i])return false;
     return true;
+}
+// Shared checked command receiver. Return packed payload plus one, or zero
+// on rejection. No output is exposed before identity/status/checksum checks.
+#if defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__)
+__attribute__((noipa))
+#endif
+inline unsigned read_command(volatile uint8_t* b,size_t extent,w::Identity id,uint8_t marker,bool pcm){
+    const bool request=marker==(pcm?0xae:0xab);
+    if(!request&&marker!=(pcm?0xaf:0xac))return 0;
+    uint8_t p[64];
+    if(!read_control(b,extent,id,marker,pcm?'P':'G',pcm,p))return 0;
+    const unsigned v=p[4],a=p[5];
+    if(pcm){
+        if(v<1||v>2||a>240||(request&&a))return 0;
+    }else if(v>=8||a)return 0;
+    return 1u+v+(a<<8);
 }
 #if defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__)
 __attribute__((noipa))

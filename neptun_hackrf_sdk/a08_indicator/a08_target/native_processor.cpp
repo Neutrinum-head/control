@@ -221,13 +221,18 @@ private:
     uint32_t pcm_rate_{};
     int32_t pcm_shift_{};
     uint8_t pcm_mode_{};
+    // Evaluate the common retirement boundary afresh for each command.
+    // Never cache physical DMA/codec quiescence across a transaction.
+    __attribute__((noipa)) bool retired_quiet()const{
+        return producer_.state()==ipc::State::Ready&&neptun_rx::dma_inactive()&&
+               neptun_audio::released()&&!(LPC_I2S0->STATE&(15u<<16));
+    }
     void play_visit(){
         const ipc::Identity id{epoch_,transaction_};
         uint8_t mode=0;unsigned ignored=0;
         const bool rx_idle=!(LPC_GPDMA->CH[portapack::i2s0_rx_gpdma_channel_number].CONFIG&((1u<<0)|(1u<<17)));
         if(!configured_||!audio_clock_||!rx_idle||!deferred_.idle()||
-           producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
-           !neptun_audio::released()||(LPC_I2S0->STATE&(15u<<16))||
+           !retired_quiet()||
            !pc::receive(shared_memory.bb_data.data,512,id,pc::request,mode,ignored)||
            mode!=pcm_mode_){fault_=true;return;}
         const auto captured=pcm_.capture(static_cast<sd::Mode>(mode),pcm_rate_,pcm_shift_);
@@ -246,8 +251,13 @@ private:
 #endif
     void reset_gain(){
         const ipc::Identity id{epoch_,transaction_};unsigned index=0;
-        if(!states_||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
+        if(!states_||
+#if defined(NEPTUN_RF_CAL_ROLE)
+           producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
            !neptun_audio::released()||(LPC_I2S0->STATE&(15u<<16))||
+#else
+           !retired_quiet()||
+#endif
            !gr::receive(shared_memory.bb_data.data,512,id,gr::request,index)||index>=count_){
             fault_=true;return;
         }
