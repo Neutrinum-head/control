@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "F18.3 unified binary archive LOAD and shared CSV serialization",
+  "baseline": "5fca2e1a9e29cd3e61653ddfbf1eef63cbe79d31",
+  "sdk_toolchain": "CI89 pinned PRALINE n_261211 GCC9.2.1",
+  "api_evidence": "CI89 artifact16931638398 size27234305 SHA256 36d1b00d9a7564bf7f2b87f72d65fed517e11784dc61bb24406477eec4276896 independently checked CRC PASS. MAP M0 45080, NME2 21164, combined66248, deficit2760 to 2048 reserve. Object43610, relocation reachability from app entry: only 42 B unreachable (3 sections), no dead-code solution. Previous fine tuning recovered only28B.",
+  "memory_lifecycle": "Native Begin state4 sets full exact expected row interval. Common checked LOAD uses explicit offset, same row projector/cache as View. Initial native state4 cannot publish Meta/Page until explicit Finish count validated; legacy CSV Feed and Finish unchanged. M0 uses shared bounded packet load and forward-safe slice (data at/above payload+4), cache_rows before transport; full header, sequence, byte domain, checksum and ownership checks unchanged. Shared V5/V6/V7 row serializer retains exact column order, both legacy independent reference tests and new independent V7 oracle. No format, SDK, ABI or RF changes.",
+  "placement_review": "All current physical65536, virtual43008 and mandatory reserve2048 retained; actual savings unknown. No local pinned ARM compiler; use actual CI ELF/MAP and existing full qualification. Do not treat source change as resource PASS.",
+  "test_plan": "Existing HOST/UBSan and all source gates, native explicit offset and premature finish, reject old Feed/invalid byte, projection equivalence, independent v5/v6/v7 byte oracle and 3 negative source guards; full ARM qualification; no PPMA until PASS.",
+  "rollback": "CI86 qualified artifact unchanged; source baseline CI89.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp"
+    }
+  ],
+  "reviews": {}
+}

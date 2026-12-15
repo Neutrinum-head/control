@@ -160,6 +160,13 @@ int main(){
    neptun_config::Channel invalid;neptun_module::Grid invalid_grid;assert(!bad_header.decode(invalid,invalid_grid));}
   for(unsigned i=0;i<256;++i)bins[i]=uint8_t((i*31u)%81u);
   Packet meta{};encode_meta(want,meta);assert(meta.n==28&&rpc(Begin,meta.data,meta.n));assert(!rpc(Finish));assert(!rpc(Meta));
+  auto native_load=[&](unsigned off,const uint8_t* p,unsigned n){
+    uint8_t load[132];assert(n<=128u);neptun_spectrum::put32(load,off);
+    for(unsigned i=0;i<n;++i)load[4+i]=p[i];
+    return rpc(Load,load,n+4);
+  };
+  assert(rpc(Begin,meta.data,meta.n));assert(!native_load(1,bins,1)&&!rpc(Meta));
+  assert(rpc(Begin,meta.data,meta.n));assert(!rpc(Feed,bins,1)&&!rpc(Meta));
   assert(rpc(Begin,meta.data,meta.n));unsigned total=0;std::string packed;
   for(unsigned index=0;index<g.count();++index){
     neptun_module::Tile t{};assert(g.tile(index,t));
@@ -168,9 +175,9 @@ int main(){
     split=neptun_export::CacheTile::hash_bytes(split,bins,127);
     split=neptun_export::CacheTile::hash_bytes(split,bins+127,129);assert(h==split);
     assert(want.project_tile(index,bins,256));
-    for(unsigned k=t.first;k<t.end;){const unsigned n=t.end-k<128u?t.end-k:128u;assert(rpc(Feed,bins+k,n));packed.append(reinterpret_cast<const char*>(bins+k),n);total+=n;k+=n;}
+    for(unsigned k=t.first;k<t.end;){const unsigned n=t.end-k<128u?t.end-k:128u;assert(native_load(total,bins+k,n));packed.append(reinterpret_cast<const char*>(bins+k),n);total+=n;k+=n;}
   }
-  assert(rpc(Finish)&&neptun_spectrum::get32(rx.data+1)==total);
+  assert(!rpc(Meta));assert(rpc(Finish)&&neptun_spectrum::get32(rx.data+1)==total);
   assert(rpc(Meta)&&decode_meta(got,rx));
   for(uint8_t page=0;page_size(page);++page)assert(rpc(Page,&page,1)&&decode_page(got,rx,page));
   got.valid=want.valid=true;
@@ -210,7 +217,7 @@ int main(){
   for(uint8_t page=0;page_size(page);++page)assert(rpc(Page,&page,1)&&decode_page(got,rx,page));
   for(unsigned index=0;index<g.count();++index)assert(want.project_tile(index,bins,256));
   for(unsigned x=0;x<neptun_a05::plot_width;++x){assert(got.level[x]==want.level[x]);if(got.level[x]!=255)assert(got.key[x]==want.key[x]);}
-  assert(rpc(Begin,meta.data,meta.n));uint8_t bad=81;assert(!rpc(Feed,&bad,1)&&!rpc(Meta)&&!rpc(Finish));
+  assert(rpc(Begin,meta.data,meta.n));uint8_t bad=81;assert(!native_load(0,&bad,1)&&!rpc(Meta)&&!rpc(Finish));
   assert(rpc(Abort));
  }
  {

@@ -565,6 +565,7 @@ private:
     bool open_hold_raw();
     bool read_hold_tile(unsigned n);
     bool read_native_tile();
+    bool load_binary_rows(neptun_csv_wire::Packet& packet,uint32_t offset,const uint8_t* data,unsigned n);
     void hold_error(const char* note);
     bool export_cache();
     void storage_step();
@@ -1472,6 +1473,15 @@ F10E_STORAGE_ATTR bool M4LabView::read_hold_tile(unsigned n){
     return read_exact(buffers_.cache_input,&tile,sizeof(tile))&&
         read_exact(buffers_.cache_input,buffers_.captured_bins,n)&&tile.valid(export_index_,buffers_.captured_bins,n);
 }
+// Shared bounded binary LOAD for initial NSP and indexed TMP projection.
+__attribute__((noipa)) bool M4LabView::load_binary_rows(neptun_csv_wire::Packet& packet,uint32_t offset,const uint8_t* data,unsigned n){
+    if(!n||n>neptun_a05::archive_block_size)return false;
+    // Sources are disjoint, or at/above packet.data+4 in the native input.
+    // Forward copy preserves all overlapping included slices.
+    for(unsigned i=0;i<n;++i)packet.data[4+i]=data[i];
+    neptun_spectrum::put32(packet.data,offset);
+    return csv_rpc(packet,neptun_csv_wire::Load,packet.data,n+4u);
+}
 // One bounded tile transaction. Preserve HOLD samples in the separate capture buffer.
 F10E_STORAGE_ATTR bool M4LabView::read_native_tile(){
     auto& g=buffers_.scratch.incoming.grid;auto& tile=buffers_.export_tile;
@@ -1482,13 +1492,14 @@ F10E_STORAGE_ATTR bool M4LabView::read_native_tile(){
     neptun_csv_wire::Packet packet{};
     constexpr unsigned count=128u;
     for(unsigned k=0;k<n;k+=count){
-        if(!read_exact(buffers_.cache_input,packet.data,count))return false;
-        h=neptun_export::CacheTile::hash_bytes(h,packet.data,count);
-        for(unsigned i=0;i<count;++i)if(packet.data[i]>80)return false;
+        if(!read_exact(buffers_.cache_input,packet.data+4,count))return false;
+        h=neptun_export::CacheTile::hash_bytes(h,packet.data+4,count);
+        for(unsigned i=0;i<count;++i)if(packet.data[4+i]>80)return false;
         const unsigned a=k<span.first?span.first:k,b=k+count<span.end?k+count:span.end;
         if(a<b){
-            const auto* included=packet.data+a-k;
-            if(!cache_rows(included,b-a)||!csv_rpc(packet,neptun_csv_wire::Feed,included,b-a))return false;
+            const auto* included=packet.data+4+(a-k);
+            const unsigned offset=archive_rows_;
+            if(!cache_rows(included,b-a)||!load_binary_rows(packet,offset,included,b-a))return false;
         }
     }
     if(h!=tile.digest)return false;
@@ -1511,10 +1522,9 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
             constexpr unsigned size=neptun_a05::archive_block_size;
             auto& block=buffers_.archive_block;
             if(!read_exact(buffers_.cache_input,&block,sizeof(block))||block.digest!=block.hash(archive_pos_/size)){finish_storage(false);return;}
-            neptun_csv_wire::Packet packet{};neptun_spectrum::put32(packet.data,archive_pos_);
+            neptun_csv_wire::Packet packet{};
             const unsigned n=archive_end_-archive_pos_<size?archive_end_-archive_pos_:size;
-            std::memcpy(packet.data+4,block.bins,n);
-            if(!csv_rpc(packet,neptun_csv_wire::Load,packet.data,n+4)){finish_storage(false);return;}
+            if(!load_binary_rows(packet,archive_pos_,block.bins,n)){finish_storage(false);return;}
             archive_pos_+=n;if(archive_pos_==archive_end_){finish_storage(true);return;}
         }else if(reading&&native_read_){
             if(!read_native_tile()){finish_storage(false);return;}

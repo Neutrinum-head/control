@@ -30,6 +30,30 @@ int main(){
     assert(stream.begin(sa,g,c)&&prior.begin(sb,g,c));
     for(unsigned i=0;i<g.count();++i){assert(stream.append(sa,i,bins,256,2*i+1,2*i+2,100));assert(prior.append(sb,i,bins,256,2*i+1,2*i+2,100));}
     assert(stream.finish(sa)&&prior.finish(sb)&&a==b);
+    // V7 differs in version and singleton seq; compare every generated row
+    // with the independent reference's V6 output after substituting the version
+    // and acquisition sequences. Existing full V5/V6 reference tests above remain.
+    a.clear();b.clear();
+    assert((stream.begin<decltype(sa),true>(sa,g,c))&&prior.begin(sb,g,c));
+    for(unsigned i=0;i<g.count();++i){
+        assert((stream.append<decltype(sa),true>(sa,i,bins,256,i+1,i+1,100)));
+        assert(prior.append(sb,i,bins,256,2*i+1,2*i+2,100));
+    }
+    assert(stream.finish(sa)&&prior.finish(sb));
+    auto expected=b;auto version=expected.find("CSV,6");assert(version!=std::string::npos);expected[version+4]='7';
+    // Replace both sequence fields with the corresponding singleton tile sequence.
+    auto start=expected.find("tile,bin,center_hz,nominal_hz,dbfs,first_seq,last_seq,m4_tick,limit\r\n");assert(start!=std::string::npos);
+    start=expected.find('\n',start)+1;
+    while(start<expected.size()&&expected[start]>='0'&&expected[start]<='9'){
+        auto p=start;for(unsigned k=0;k<5;++k){p=expected.find(',',p);assert(p!=std::string::npos);++p;}
+        const auto q=expected.find(',',p),end=expected.find(',',q+1);
+        assert(q!=std::string::npos&&end!=std::string::npos);
+        const auto singleton=std::to_string((std::stoul(expected.substr(p,q-p))+1u)/2u);
+        expected.replace(p,end-p,singleton+","+singleton);
+        start=expected.find('\n',start)+1;
+    }
+    assert(a==expected);
+    std::cout<<"F18.3 V7 SHARED ROW INDEPENDENT BYTE ORACLE PASS\n";
     uint64_t r=1;for(unsigned i=0;i<30000;++i){
         r=(r*1664525u+1013904223u)%10000000000ULL;
         const int64_t v=i&1?-int64_t(r):int64_t(r);

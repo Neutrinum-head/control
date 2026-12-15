@@ -65,22 +65,21 @@ public:
                 if(!trace_.set_view(neptun_spectrum::get32(q.data+20),neptun_spectrum::get32(q.data+24))||
                    !decode_meta(trace_,q)||!neptun_config::wide(trace_.config)||
                    trace_.rate!=neptun_config::sample_rate(trace_.config)||!rows_.setup(trace_.grid))return true;
-                trace_.clear_levels();state_=4;
+                trace_.clear_levels();next_=0;end_=rows_.total;state_=4;
             }else{
                 if(q.n&&!trace_.set_view(neptun_spectrum::get32(q.data),neptun_spectrum::get32(q.data+4)))return true;
                 state_=1;
             }
             r.data[0]=1;break;
         case Feed:
-            if(state_==4&&q.n&&project_and_remember(written_,q.data,q.n)){
-                r.data[0]=1;
-            }else if(state_==1&&q.n&&decoder_.feed(reinterpret_cast<const char*>(q.data),q.n,r.data+1,capacity-1)){
+            if(state_==1&&q.n&&decoder_.feed(reinterpret_cast<const char*>(q.data),q.n,r.data+1,capacity-1)){
                 const unsigned n=decoder_.emitted();r.n=uint8_t(n+1);r.data[0]=1;
                 remember(written_,r.data+1,n);written_+=n;
             }else state_=0;
             break;
         case Finish:
-            if((state_==4&&!q.n&&written_==rows_.total)||
+            if(state_==4)written_=next_;
+            if((state_==4&&!q.n&&next_==end_&&written_==rows_.total)||
                (state_==1&&!q.n&&decoder_.finish()&&rows_.setup(trace_.grid)&&written_==rows_.total)){
                 trace_.valid=true;state_=2;r.data[0]=1;r.n=5;neptun_spectrum::put32(r.data+1,written_);
             }else state_=0;
@@ -124,9 +123,9 @@ public:
             }
             break;
         case Load:
-            if(state_==3&&q.n>4&&neptun_spectrum::get32(q.data)==next_&&q.n-4u<=end_-next_&&
+            if((state_==3||state_==4)&&q.n>4&&neptun_spectrum::get32(q.data)==next_&&q.n-4u<=end_-next_&&
                project_and_remember(next_,q.data+4,q.n-4u)){
-                if(next_==end_)state_=2;
+                if(next_==end_&&state_==3)state_=2;
                 r.data[0]=1;
             }else state_=0;
             break;

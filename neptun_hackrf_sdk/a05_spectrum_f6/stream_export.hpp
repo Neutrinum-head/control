@@ -78,12 +78,12 @@ public:
         if(!limit||partial_>t.end-t.first)return fail();
         if(partial_&&(part_first_!=first||part_last_!=last||part_tick_!=tick))return fail();
         part_first_=first;part_last_=last;part_tick_=tick;
+        const int64_t head[]={int64_t(index),t.center_hz};
+        const uint32_t tail[]={first,last,tick};
         for(unsigned k=t.first+partial_;k<t.end&&limit;++k,--limit,++partial_){
             const auto hz=int64_t((uint64_t(grid_->bin(t,k))+1024u)>>11u);
             const uint8_t v=bins[k];
-            Line l;l.field(index);l.field32(k);l.field(t.center_hz);
-            l.field(hz);l.power(v);l.ch(',');l.field32(first);l.field32(last);l.field32(tick);
-            if(!write_bin_line(sink,l,v))return fail();
+            if(!write_spectral_row(sink,k,hz,v,true,head,tail))return fail();
             if(!rows_||v>peak_level_){peak_level_=v;peak_hz_=hz;}
             ++rows_;
         }
