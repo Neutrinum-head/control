@@ -271,6 +271,32 @@ def attach_terminated(draft, noise):
     # Keep existing noise-density admission false.
     return draft
 
+def practical_matrix(draft):
+    """Independent amplitude/noise table. No ENBW or NRP1 prerequisite.
+    Offset is input nominal dBm minus noise-subtracted tone dBFS.
+    Use on the same normalized power metric and RF/DSP geometry only.
+    Noise is the terminated integrated reference, not noise density.
+    """
+    rows=[]
+    for r in draft["contexts"]:
+        k=r.get("nominal_offset_db10") if r["status"]=="RELATIVE_PAIR" else None
+        floor=r.get("terminated_integrated_floor_db10")
+        rows.append(dict(frequency_hz=r["frequency_hz"],lna_db=r["lna_db"],vga_db=r["vga_db"],
+                         amp=0,correction_db10=k,noise_dbfs_db10=floor,
+                         noise_equivalent_dbm_db10=None if floor is None or k is None else floor+k,
+                         correction_spread_db10=r.get("offset_spread_db10"),
+                         noise_spread_db10=r.get("terminated_spread_db10")))
+    return dict(schema="NEPTUN_PRACTICAL_MATRIX_1",device_id=draft["device_id"],sdk=draft["sdk"],
+                scope="nominal source reference, measured points only; not a metrological calibration",
+                rate_hz=20000000,width_hz=1000000,dc=2,rf_bandwidth_hz=12000000,
+                power_metric="selected_band_integrated_dbfs",
+                offset_definition="nominal_input_dbm_minus_signal_dbfs",
+                units="signed tenths of dB; null means unavailable",
+                nominal_att_db=draft["att_db_nominal"],
+                matrix_rows=rows,
+                physical_calibration_qualified=False,
+                target_installable=False)
+
 def fixture():
     # Synthetic fixture stays in memory and is never exportable.
     rows=[]
@@ -382,6 +408,21 @@ def selftest():
         else:
             raise AssertionError("invalid terminated evidence accepted")
     print("RFCAL_TERMINATED_HOST_PASS 1344 observations, exact context join, five rejection cases")
+    m=practical_matrix(joined)
+    require(len(m["matrix_rows"])==42 and not m["target_installable"],"matrix scope")
+    first=m["matrix_rows"][0]
+    require(first["correction_db10"] is not None and first["noise_dbfs_db10"]==-595
+            and first["noise_equivalent_dbm_db10"]==first["correction_db10"]-595,"independent matrix values")
+    # An unavailable amplitude correction must not erase a valid noise reference.
+    missing=copy.deepcopy(joined)
+    missing["contexts"][0]["status"]="INSUFFICIENT_SNR"
+    row=practical_matrix(missing)["matrix_rows"][0]
+    require(row["correction_db10"] is None and row["noise_dbfs_db10"]==-595
+            and row["noise_equivalent_dbm_db10"] is None,"independent noise availability")
+    # No terminated file is also legitimate for a nominal amplitude-only matrix.
+    row=practical_matrix(compile_evidence(doc))["matrix_rows"][0]
+    require(row["correction_db10"] is not None and row["noise_dbfs_db10"] is None,"independent amplitude")
+    print("RFCAL_PRACTICAL_MATRIX_HOST_PASS independent offset and noise, no ENBW dependency")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -394,7 +435,7 @@ def main():
         require(args.evidence is None and args.output is None and args.terminated is None,"selftest does not write")
         selftest()
         return
-    require(args.evidence and args.output and args.output.name=="DRAFT_RESPONSE.json","draft output only")
+    require(args.evidence and args.output and args.output.name in ("DRAFT_RESPONSE.json","CAL_MATRIX.json"),"draft or practical matrix output only")
     raw=args.evidence.read_bytes()
     source=json.loads(raw)
     require(source.get("DeviceId")!="SYNTHETIC_SELFTEST","synthetic evidence")
@@ -404,7 +445,13 @@ def main():
         raw_noise=args.terminated.read_bytes()
         attach_terminated(draft,json.loads(raw_noise))
         draft["terminated_evidence_sha256"]=hashlib.sha256(raw_noise).hexdigest()
-    data=(json.dumps(draft,indent=2,allow_nan=False)+"\n").encode("utf-8")
+    output=draft
+    if args.output.name=="CAL_MATRIX.json":
+        output=practical_matrix(draft)
+        output["evidence_sha256"]=draft["evidence_sha256"]
+        if args.terminated:
+            output["terminated_evidence_sha256"]=draft["terminated_evidence_sha256"]
+    data=(json.dumps(output,indent=2,allow_nan=False)+"\n").encode("utf-8")
     with args.output.open("xb") as f:
         f.write(data)
     require(args.output.read_bytes()==data,"readback")
