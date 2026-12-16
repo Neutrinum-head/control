@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "component": "HLOG F4.3 advanced search, exact bounded-memory archive analytics and direct row redraw",
+  "baseline": "86dae9e20fd37cf7057e284d64c0b5b61aa660a6",
+  "sdk_toolchain": "Unchanged CI48 SDK n_261211 PRALINE GCC 9.2.1, SDK 5a2d755e436bfb364c1058334e7387ba322cc96a. CI48 ZIP SHA256 f60bbe405b849293c6114281a713c214336e2dfc31e72b1a8f146e31f7570790 verified, code 30632 bytes, View 11880.",
+  "api_evidence": "Reuse original Painter, DisplayFrameSync, FatFs source and ArchiveReader. Existing fixed-width font and exact inclusive NHJ filter contract. No new SDK imports or persistent writes. Direct row overwrite pads all 30 character cells; original graphics ABI retained.",
+  "memory_lifecycle": "Ranker retains smallest 32 distinct keys above monotone watermark per pass; all three TOP10 metrics computed together. 2032 B HOST core. Only validated closed files committed, unknown width does not match inversion, STOP hides incomplete ranking, per-pass file-content/name CRC-derived fingerprints check for archive change (not cryptographic snapshot). Count distinct monotonic DSP frames per exact kHz per session; fail closed on invalid ordering. Reuse existing source, no scratch files. Retain View <=14336, heap reserve 2048 and code reserve >=2048. Actual ARM footprint and SD performance pending.",
+  "placement_review": "No linker/compiler changes. All target code in existing M0 namespace. Source review only existing version override. Preserve original placement/import gates. Direct row path removes duplicated full-width clear and avoids redundant RTC conversion during ranking when RTC disabled. Resource acceptance requires measured ARM output; further structural recovery may be needed.",
+  "test_plan": "Four local UBSan -Os/-O2 default and M0 namespace ranking runs, 1173 reference comparisons per run; existing F2 through F4.2 regression suites unchanged. Add actual NHJ/FatFs ranking, NOT boundaries and unknown, STOP and bad footer, UI color/layout and drilldown test, no writes. Full ARM qualification including >=2048 code reserve; HW separate.",
+  "rollback": "CI48 commit 86dae9e20fd37cf7057e284d64c0b5b61aa660a6 run 49857115616 artifact 17028436823; F4.2 HLOG dc7f31ae6de0bffd89bf2c52de4cb8446a6cfddbcd418a8f51c9b065c1065a19. Preserve exact CI48.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43/hlog_rank.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43/test_rank.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43/hlog_search_core.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_search_core.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43/hlog_search.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_search.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43/main.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f42/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43/test_ui_f43.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f42/test_ui_f42.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43/test_rank_scan.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "7994ac3cb2c78cd2757ca227e6ff00524aeaf35a950b009b43102dc2636adbdc": "Existing virtual title/focus signatures unchanged; only displayed version literal changes. Full target qualification retained."
+  }
+}
