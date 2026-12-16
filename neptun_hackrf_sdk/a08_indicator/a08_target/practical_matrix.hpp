@@ -17,6 +17,29 @@ inline bool key_valid(Key k){return k.frequency&&k.frequency<=70000&&k.gain<192&
 // Lexicographic key: valid gain fits 8 bits and AMP fits one bit.
 // Holes in the rank are intentional; NPM1 wire order is unchanged.
 inline uint32_t order(Key k){return (uint32_t(k.frequency)<<9)|(uint32_t(k.amp)<<8)|k.gain;}
+// Ordered v2 standalone noise sweep; exactly the PC compiler inventory.
+constexpr uint32_t noise_nodes[]={1,2,5,10,20,50,100,200,500,1000,2000,4000,8000,12000,16000,20000,
+    23100,23200,23300,25700,25800,25900,30000,35000,40000,45000,50000,55000,60000,65000,70000};
+constexpr unsigned noise_count=sizeof(noise_nodes)/sizeof(noise_nodes[0])*384u;
+inline Key noise_key(unsigned i){
+    if(i>=noise_count)return {};
+    return {noise_nodes[i/384u],uint8_t(i%192u),uint8_t((i/192u)&1u)};
+}
+struct NoiseSamples{
+    int16_t levels[32]{};
+    unsigned count{};
+    bool add(int16_t v){
+        if(count==32||v< -1200||v> -150)return false;
+        unsigned i=count++;
+        while(i&&levels[i-1]>v){levels[i]=levels[i-1];--i;}
+        levels[i]=v;return true;
+    }
+    int16_t result()const{
+        return count==32&&int(levels[31])-levels[0]<=30?
+            int16_t((int(levels[15])+levels[16])/2):unavailable;
+    }
+    void reset(){count=0;}
+};
 inline uint16_t u16(const uint8_t* p){return uint16_t(unsigned(p[0])|(unsigned(p[1])<<8));}
 inline int16_t i16(const uint8_t* p){const auto v=u16(p);return int16_t(v<=32767?int(v):int(v)-65536);}
 inline bool valid_cell(Cell c){

@@ -433,6 +433,50 @@ public:
         return close()&&ok;
     }
     // Read only while RX is retired. Existing Store owns the FatFs file.
+    // Dedicated scratch profile, never an active A/B slot. A zero header
+    // deliberately makes a cancelled/incomplete capture unreadable.
+    bool noise_begin(){
+        if(noise_open_||fault_||!open_write(noise_path()))return false;
+        noise_open_=true;noise_rows_=0;noise_digest_=2166136261u;
+        uint8_t header[practical_cal::header_bytes]{};
+        if(write(&file_,header,sizeof header))return true;
+        noise_cancel();return false;
+    }
+    bool noise_append(int16_t floor){
+        namespace pc=practical_cal;
+        if(!noise_open_||noise_rows_>=pc::noise_count||
+           !pc::valid_cell({pc::unavailable,floor}))return false;
+        const auto k=pc::noise_key(noise_rows_);
+        uint8_t row[pc::row_bytes];
+        row[0]=uint8_t(k.frequency);row[1]=uint8_t(k.frequency>>8);
+        row[2]=k.gain;row[3]=uint8_t(k.amp|((k.frequency>>16)<<1));
+        row[4]=0;row[5]=0x80;
+        row[6]=uint8_t(uint16_t(floor));row[7]=uint8_t(uint16_t(floor)>>8);
+        if(!write(&file_,row,sizeof row))return false;
+        noise_digest_=pc::digest(noise_digest_,row,sizeof row);
+        ++noise_rows_;return true;
+    }
+    void noise_cancel(){
+        if(noise_open_){noise_open_=false;close();}
+    }
+    bool noise_finish(){
+        namespace pc=practical_cal;
+        if(!noise_open_||noise_rows_!=pc::noise_count){noise_cancel();return false;}
+        uint8_t header[pc::header_bytes];
+        private_codec::put32(header,pc::extended_magic);
+        private_codec::put32(header+4,noise_rows_);
+        private_codec::put32(header+8,noise_digest_);
+        private_codec::put32(header+12,pc::rate);
+        private_codec::put32(header+16,pc::sdk_tag);
+        private_codec::put32(header+20,private_codec::checksum(header,20));
+        const bool ok=f_lseek(&file_,0)==FR_OK&&write(&file_,header,sizeof header);
+        noise_open_=false;
+        if(!finish_write(ok))return false;
+        unsigned missing=0;
+        if(!open_read(noise_path(),missing,0))return false;
+        const bool valid=pc::validate_matrix(f_size(&file_),this,read_owned);
+        return close()&&valid;
+    }
     bool practical_lookup(practical_cal::Key key,practical_cal::Match& result){
         unsigned missing=0;
         if(!open_read(reinterpret_cast<const TCHAR*>(u"/NEPTUN/RF_CAL/CAL_MATRIX.BIN"),missing,0)){
@@ -573,6 +617,9 @@ public:
     }
 private:
     FIL file_{};
+    bool noise_open_{};
+    unsigned noise_rows_{};uint32_t noise_digest_{};
+    static const TCHAR* noise_path(){return reinterpret_cast<const TCHAR*>(u"/NEPTUN/RF_CAL/NOISE_NEW.BIN");}
     unsigned slot_{1},bank_{},missing_{};
     bool fault_{},writable_{true},recovery_{};
     TCHAR filename_[40]{};

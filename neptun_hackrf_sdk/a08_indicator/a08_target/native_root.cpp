@@ -164,21 +164,10 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
     PreviewPort cal_port_{};
     bool cal_confirmed_{},gain_pending_{};
-    // Allocated only during a guided GLOBAL CAL session; no second
-    // RX owner and no permanent multi-context M4 state allocation.
-    using CalContext=neptun_indicator::rf_observation::Context;
-    using CalValue=neptun_indicator::rf_observation::Calibration;
-    struct CalState {
-        ns::rfcal::Plan plan;
-        ns::cal_heap::Array<CalValue> storage;
-        ns::rfcal::Table active{},staged{},readback{};
-        ns::CalibrationRun run;
-        pe::Entry entry{};
-        unsigned attempts{};
-        const ns::rfcal::PlanPoint& point()const{return plan.points[run.completed()];}
-    };
-    ns::cal_heap::Object<CalState> calibration_{};
-    bool cal_transition_{};
+    // Autonomous NPM2 noise sweep reuses the same single USB/RX entry.
+    bool local_noise_{},cal_transition_{};
+    unsigned noise_index_{};
+    pc::NoiseSamples noise_samples_{};
     // Locally armed diagnostic bridge. No persistent calibration writes.
     inline static ControllerView* bench_owner_{};
     std::optional<UsbSerialInputHandler> bench_usb_{};
@@ -190,7 +179,7 @@ private:
     systime_t bench_tick_{};
     bool bench_pending_{},bench_running_{},bench_connected_{},bench_hold_{};
     size_t rx_count()const{return preview_?1:0;}
-    bool source_ready()const{return preview_&&(calibration_||bench_running_)&&rx_entries_;}
+    bool source_ready()const{return preview_&&(local_noise_||bench_running_)&&rx_entries_;}
 #else
     static_assert(capacity>neptun_indicator::native_storage::channel_slots,"preview runtime slot");
     size_t rx_count()const{return preview_?1:active_.count;}
@@ -369,10 +358,6 @@ private:
             // Live setup retains metrics for immediate SND/MUT toggles.
             // Preview and CAL are silent; no unused LOG/EXP tone work.
             ps::Identity id{controller_.epoch()+1,uint32_t(j),uint32_t(count),true,e.rf};
-#if defined(NEPTUN_RF_CAL_ROLE)
-            if(calibration_){id.usable_hz=calibration_->point().usable;
-                id.response_id=calibration_->point().context.response_id;}
-#endif
             if(!ni::setup_controlled(controller_,id,e.settings,session_.owned,!preview_)){
                 fail_live();return;
             }
@@ -383,7 +368,7 @@ private:
         }
 #if defined(NEPTUN_RF_CAL_ROLE)
         auto initial=session_.saved_rf;
-        if(bench_running_)initial.gain={0,0,false};
+        if(bench_running_||local_noise_)initial.gain={0,0,false};
         rfctl::start(rx,initial);
 #else
         rfctl::start(rx,session_.saved_rf);
@@ -439,7 +424,9 @@ private:
             port->meter->present(empty_record());
 #if defined(NEPTUN_RF_CAL_ROLE)
             port->control->set_text("START CAL");
-            if(!cal_transition_){calibration_.reset();port->status->set_text("CAL CANCELLED");}
+            if(local_noise_&&!cal_transition_){
+                local_noise_=false;storage_->noise_cancel();port->status->set_text("CAL CANCELLED");
+            }
 #else
             port->control->set_text("PREVIEW");
 #endif
@@ -521,26 +508,14 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
         // Bench is a fixed conducted context, not a measured response plan.
         // Recheck bias, analog bandwidth and fixed gain before/after DMA.
-        if(bench_running_&&(portapack::get_antenna_bias()||
+        if((bench_running_||local_noise_)&&(portapack::get_antenna_bias()||
             rx.baseband_bandwidth()!=12000000u||g.lna!=rb::lna(bench_request_)||
             g.vga!=rb::vga(bench_request_)||e.amp!=rb::amp(bench_request_)||e.rf.dc!=2||
             cap.rate!=rb::rate_hz||cap.center!=bp::tune(e.settings.range.start,e.settings.range.stop,e.rf)||
             cap.slice.start!=uint64_t(e.settings.range.start)||
             cap.slice.stop!=uint64_t(e.settings.range.stop)||
             rx_state(cap.index).range.automatic))return false;
-        if(calibration_){
-            const auto& p=calibration_->point();const auto& k=p.context;
-            // All plan geometry and gain must match the immutable entry.
-            // Re-read actual model state at BOTH dispatch and retirement.
-            // The subsequent CAL consumer uses this accepted context;
-            // it never reconstructs an independent RF observation.
-            if(cap.slice.start!=p.start||cap.slice.stop!=p.start+k.width||
-               cap.center!=k.center||cap.rate!=k.rate||
-               bp::filter_width(cap.slice.stop-cap.slice.start,e.rf)!=k.width||
-               g.lna!=k.lna||g.vga!=k.vga||e.amp!=(k.amp!=0)||
-               e.rf.dc!=k.dc||rx_state(cap.index).range.automatic||
-               rx.baseband_bandwidth()!=p.rf_bandwidth)return false;
-        }
+
 #endif
         return rfctl::matches(rx,cap.center,cap.rate,{g.lna,g.vga,e.amp});
     }
@@ -557,11 +532,6 @@ private:
         if(!session_.tuned){stop_live();return;}
         const auto& e=rx_entry(session_.capture.index);
         const auto& s=e.settings;
-#if defined(NEPTUN_RF_CAL_ROLE)
-        if(calibration_&&portapack::receiver_model.baseband_bandwidth()!=calibration_->point().rf_bandwidth){
-            end_cal("CAL RF MISMATCH",false);return;
-        }
-#endif
         if(!tuned_context_matches()||!clock_now(timing_.capture_begin)){fail_live();return;}
         const auto delay=rc::settle_remaining(chTimeNow(),session_.capture.settle_tick,MS2ST(e.settle_ms));
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
@@ -662,7 +632,7 @@ private:
         if(!finish_capture(session_.running,recovered)){fail_live();return;}
 #if defined(NEPTUN_RF_CAL_ROLE)
         if(session_.running&&bench_running_){bench_complete(id);return;}
-        if(session_.running&&calibration_&&cal_step(id))return;
+        if(session_.running&&local_noise_&&cal_step(id))return;
 #endif
         // One retired transaction may issue exactly one next request.
         // The M4 completion remains deferred; no loop or new RX owner.
@@ -817,7 +787,7 @@ private:
         if(bench_usb_){disarm_bench();return;}
         clear_bench_display();
         bench_idle_text();
-        if(session_.owned||preview_||calibration_||usb_serial_active_input_handler||
+        if(session_.owned||preview_||local_noise_||usb_serial_active_input_handler||
            portapack::get_antenna_bias()){
             cal_status().set_text("USB BENCH BLOCKED");return;
         }
@@ -868,6 +838,17 @@ private:
     __attribute__((noipa)) void bench_reject(){
         bench_reply(rb::Invalid);bench_invalid_display();
     }
+    __attribute__((noipa)) bool prepare_bench_entry(){
+        auto& e=bench_entry_;e=pe::Entry{};
+        prepare_cal_entry(e);
+        const auto hz=rb::frequency(bench_request_);
+        const auto width=rb::width(bench_request_);
+        assign_cal_range(e,int64_t(hz-width/2),int64_t(hz+width/2));
+        e.lna=uint8_t(rb::lna(bench_request_));e.vga=uint8_t(rb::vga(bench_request_));
+        e.amp=rb::amp(bench_request_);e.rf={0,2,3};
+        if(rb::grid(bench_request_))show_cal_frequency(hz);
+        return cal_entry_valid(e);
+    }
     void service_bench(){
         if(!bench_usb_)return;
         const bool connected=portapack::usb_serial.serial_connected();
@@ -893,25 +874,14 @@ private:
             bench_reply(rb::Ended);disarm_bench(true);return;
         }
         clear_bench_display();cal_hint("MEASURE / NO SAMPLE YET");
-        if(session_.owned||preview_||calibration_||portapack::get_antenna_bias()||
+        if(session_.owned||preview_||local_noise_||portapack::get_antenna_bias()||
            portapack::receiver_model.rf_amp()){
             bench_reject();return;
         }
-        // One fixed, documented reference geometry, no NRP1 response claim.
-        auto& e=bench_entry_;e=pe::Entry{};
-        prepare_cal_entry(e);
-        const auto hz=rb::frequency(bench_request_);
-        const auto width=rb::width(bench_request_);
-        assign_cal_range(e,int64_t(hz-width/2),int64_t(hz+width/2));
-        e.lna=uint8_t(rb::lna(bench_request_));e.vga=uint8_t(rb::vga(bench_request_));
-        e.amp=rb::amp(bench_request_);e.rf={0,2,3};
-        if(rb::grid(bench_request_))show_cal_frequency(hz);
-        if(!cal_entry_valid(e)){
-            bench_reject();return;
-        }
+        if(!prepare_bench_entry()){bench_reject();return;}
         bench_batch_.begin(bench_request_);
         bench_running_=true;cal_status().set_text("USB RX MEASURE");
-        if(!start_preview(e,&cal_port_)){
+        if(!start_preview(bench_entry_,&cal_port_)){
             bench_running_=false;bench_batch_.reset();bench_reply(rb::Invalid);
             if(session_.owned)stop_live();
             clear_bench_display();bench_invalid_display();
@@ -961,84 +931,47 @@ private:
         if(!rb::grid(bench_request_))cal_context("100 MHz / RAW DBFS");
         cal_hint(bench_hold_?"HOLD / LAST SAMPLE / RX OFF":"NO VALID SAMPLE");
     }
-    bool start_cal_context(PreviewPort* port){
-        if(!calibration_||!calibration_->run.active()||session_.owned||preview_)return false;
-        auto& c=*calibration_;
-        const auto& point=c.point();const auto& k=point.context;
-        if(!c.run.next()||!neptun_indicator::rf_observation::same(k,*c.run.next()))return false;
-        auto& e=c.entry;
-        prepare_cal_entry(e);
-        assign_cal_range(e,int64_t(point.start),int64_t(point.start+k.width));
-        e.lna=k.lna;e.vga=k.vga;e.amp=k.amp!=0;e.rf=point.rf();
-        c.attempts=0;
-        if(!cal_entry_valid(e))return false;
-        port->status->set_text("CAL ACQUIRE");
-        show_cal_frequency(k.center);
-        return start_preview(e,port);
+    bool start_cal_context(){
+        const auto key=pc::noise_key(noise_index_);
+        if(!pc::key_valid(key)||session_.owned||preview_)return false;
+        bench_request_={1,uint8_t(key.amp?rb::WideBatchOn:rb::WideBatchOff),key.frequency,key.gain};
+        noise_samples_.reset();
+        if(!prepare_bench_entry())return false;
+        cal_status().set_text("NOISE ACQUIRE");
+        if(!start_preview(bench_entry_,&cal_port_))return false;
+        cal_control().set_text("STOP CAL");return true;
     }
-    bool begin_cal(PreviewPort* port){
-        if(!port->status||session_.owned||preview_||calibration_||controller_.epoch()==UINT64_MAX)return false;
+    bool begin_cal(PreviewPort*){
+        if(session_.owned||preview_||local_noise_||portapack::get_antenna_bias()||
+           portapack::receiver_model.rf_amp())return false;
         if(!storage_)storage_.emplace(true);
-        auto c=ns::cal_heap::object<CalState>();
-        if(!c||!storage_->load_response_plan(c->plan)){port->status->set_text("CAL PLAN FAIL");return false;}
-        const unsigned n=c->plan.count;
-        c->storage=ns::cal_heap::array<CalValue>(3u*n);
-        if(!c->storage){port->status->set_text("CAL NO MEMORY");return false;}
-        auto* data=c->storage.get();
-        c->active={data,0,n,0};c->staged={data+n,0,n,0};c->readback={data+2u*n,0,n,0};
-        storage_->load_calibration(c->active,c->readback);
-        if(!c->run.begin_from(*storage_,c->active,c->staged,c->readback,c->plan.points.get(),n,
-                              controller_.epoch()+1,true,30,true)){
-            port->status->set_text("CAL STORAGE FAIL");return false;
-        }
-        calibration_=std::move(c);
-        if(start_cal_context(port))return true;
-        if(!session_.owned){calibration_.reset();port->status->set_text("CAL START FAIL");}
-        return false;
-    }
-    void end_cal(const char* reason,bool commit){
-        auto* port=preview_;
-        cal_transition_=true;stop_live();cal_transition_=false;
-        if(session_.owned)return;
-        if(commit)reason=calibration_->run.commit(true)?"CAL SAVED":"CAL SD FAIL";
-        calibration_.reset();
-        if(port){port->requested=port->active=false;port->status->set_text(reason);}
+        if(!storage_->noise_begin()){cal_status().set_text("CAL SD FAIL");return false;}
+        noise_index_=0;local_noise_=true;
+        if(start_cal_context())return true;
+        local_noise_=false;storage_->noise_cancel();
+        cal_status().set_text("CAL START FAIL");return false;
     }
     bool cal_step(neptun_ipc::Identity id){
-        namespace ro=neptun_indicator::rf_observation;
-        namespace an=neptun_indicator::adaptive_noise;
-        using R=ns::CalibrationRun::Result;
-        auto& c=*calibration_;
         const auto& state=rx_state(0);const auto& d=state.diag;
-        // Sole caller is on_capture after finish_capture(true) succeeded.
-        // The exact context passed tuned_context_matches before dispatch
-        // and again after physical retirement. CAL is fixed gain; no
-        // audio command or range update can modify that accepted context.
-        const auto& actual=c.point().context;
+        const rb::Observation v{id.epoch,id.transaction,d.rate,d.sum_power,d.peak_power,
+            d.coverage,uint16_t(d.rails),state.band};
         const bool good=state.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&
-            d.rate==actual.rate&&rd::full_coverage(d.coverage)&&!state.rails&&
-            d.noise_candidate&&d.noise_bw_hz;
-        const unsigned bits=d.noise_candidate&65535u;
-        const int16_t density=int16_t(bits<=32767u?int(bits):int(bits)-65536);
-        const ro::NoiseFrame frame{{actual,id.epoch,id.transaction,state.rails,good},
-            {good?an::Status::Ready:an::Status::Invalid,good?density:an::unavailable},
-            state.record.row.absolute,false};
-        const auto result=c.run.observe(frame);
-        if(result==R::Complete){end_cal("CAL SAVED",true);return true;}
-        if(result==R::ContextComplete){
-            auto* port=preview_;
-            cal_transition_=true;stop_live();cal_transition_=false;
-            if(session_.owned)return true;
-            if(controller_.epoch()!=UINT64_MAX&&c.run.rebind(controller_.epoch()+1,true)&&start_cal_context(port))return true;
-            if(!session_.owned){calibration_.reset();port->requested=port->active=false;
-                port->status->set_text("CAL NEXT FAIL");}
-            return true;
+            !state.rails&&tuned_context_matches()&&rb::batch_valid(v)&&noise_samples_.add(v.db10);
+        if(good&&noise_samples_.count<32&&session_.tuned)return false;
+        const bool complete=good&&noise_samples_.count==32;
+        const auto floor=noise_samples_.result();
+        cal_transition_=true;stop_live();cal_transition_=false;
+        if(session_.owned)return true;
+        if(complete&&storage_->noise_append(floor)){
+            if(++noise_index_==pc::noise_count){
+                local_noise_=false;
+                cal_status().set_text(storage_->noise_finish()?"NOISE FILE SAVED":"CAL SD FAIL");
+                cal_hint("STAGED NPM2 / NOT ACTIVE");return true;
+            }
+            if(start_cal_context())return true;
         }
-        if(++c.attempts>=256){end_cal("CAL UNSTABLE",false);return true;}
-        char progress[]="CAL 00/32";
-        const unsigned n=c.run.samples();progress[4]=char('0'+n/10);progress[5]=char('0'+n%10);
-        preview_->status->set_text(progress);
-        return false;
+        local_noise_=false;storage_->noise_cancel();
+        cal_status().set_text("NOISE CAL FAILED");return true;
     }
 #endif
 #if !defined(NEPTUN_RF_CAL_ROLE)

@@ -15,8 +15,8 @@ using UINT=unsigned;
 enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR,FR_EXIST,FR_NO_PATH};
 constexpr unsigned FA_READ=1,FA_WRITE=2,FA_CREATE_ALWAYS=8;
 struct FIL {unsigned slot{};size_t pos{};bool writing{},open{};};
-static std::vector<uint8_t> files[52];
-static bool exists[52]{},dirs[4]{},sync_fail{},close_fail{},mkdir_fail{};
+static std::vector<uint8_t> files[53];
+static bool exists[53]{},dirs[4]{},sync_fail{},close_fail{},mkdir_fail{};
 static FRESULT f_mkdir(const TCHAR* path){
     if(mkdir_fail)return FR_DISK_ERR;
     const std::u16string_view n(path);
@@ -29,7 +29,8 @@ static size_t budget=std::numeric_limits<size_t>::max();
 static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     const std::u16string_view name(path);
     unsigned s=0;
-    if(name==u"/NEPTUN/RF_CAL/MATRIX_A.BIN"){if(!dirs[3])return FR_NO_PATH;s=48;}
+    if(name==u"/NEPTUN/RF_CAL/NOISE_NEW.BIN"){if(!dirs[3])return FR_NO_PATH;s=52;}
+    else if(name==u"/NEPTUN/RF_CAL/MATRIX_A.BIN"){if(!dirs[3])return FR_NO_PATH;s=48;}
     else if(name==u"/NEPTUN/RF_CAL/MATRIX_B.BIN"){if(!dirs[3])return FR_NO_PATH;s=49;}
     else if(name==u"/NEPTUN/RF_CAL/MATRIX_A.OK"){if(!dirs[3])return FR_NO_PATH;s=50;}
     else if(name==u"/NEPTUN/RF_CAL/MATRIX_B.OK"){if(!dirs[3])return FR_NO_PATH;s=51;}
@@ -69,7 +70,13 @@ static FRESULT f_write(FIL* f,const void* data,UINT n,UINT* done){
     if(!f->open||!f->writing)return FR_DISK_ERR;
     const size_t count=std::min<size_t>(n,budget);
     auto& v=files[f->slot];const auto* p=static_cast<const uint8_t*>(data);
-    v.insert(v.end(),p,p+count);f->pos+=count;budget-=count;*done=UINT(count);return FR_OK;
+    if(f->pos+count>v.size())v.resize(f->pos+count);
+    if(count)std::memcpy(v.data()+f->pos,p,count);
+    f->pos+=count;budget-=count;*done=UINT(count);return FR_OK;
+}
+static FRESULT f_lseek(FIL* f,size_t pos){
+    if(!f->open||pos>files[f->slot].size())return FR_DISK_ERR;
+    f->pos=pos;return FR_OK;
 }
 static FRESULT f_sync(FIL* f){return f->open&&!sync_fail?FR_OK:FR_DISK_ERR;}
 static FRESULT f_close(FIL* f){if(close_fail||!f->open)return FR_DISK_ERR;f->open=false;return FR_OK;}
@@ -81,7 +88,7 @@ static pe::Profile profile(pe::Entry* entries,uint64_t rev){
     pe::Profile p{};p.entries=entries;p.capacity=1;p.generation=1;p.revision=rev;
     assert(p.name.assign("Lab"));return p;
 }
-static void reset(){for(unsigned i=0;i<52;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
+static void reset(){for(unsigned i=0;i<53;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
 int main(int argc,char** argv){
     // Optional cross-language synthetic fixture, never an SD deployment file.
     if(argc==2){
@@ -104,6 +111,30 @@ int main(int argc,char** argv){
         return 0;
     }
     assert(argc==1);
+    {
+        namespace pc=neptun_indicator::practical_cal;
+        reset();ns::Store store(true);
+        pc::NoiseSamples samples;
+        for(int i=31;i>=0;--i)assert(samples.add(int16_t(-600+i%3)));
+        assert(samples.result()==-599&&!samples.add(-600));
+        samples.reset();assert(!samples.add(-149)&&samples.count==0);
+        for(unsigned i=0;i<32;++i)assert(samples.add(i? -600:-650));
+        assert(samples.result()==pc::unavailable);
+        assert(pc::noise_count==11904&&pc::noise_key(0).frequency==1&&
+            pc::noise_key(11903).frequency==70000&&pc::noise_key(11903).gain==191);
+        assert(store.noise_begin()&&store.noise_append(-589));
+        store.noise_cancel();assert(files[52].size()==32&&files[52][0]==0);
+        assert(store.noise_begin());
+        for(unsigned i=0;i<pc::noise_count;++i)assert(store.noise_append(i==0?pc::unavailable:-589));
+        assert(!store.noise_append(-589)&&store.noise_finish());
+        assert(files[52].size()==95256&&files[52][3]=='2');
+        assert(!exists[47]&&!exists[48]&&!exists[49]);
+        assert(store.noise_begin());budget=3;
+        assert(!store.noise_append(-589));store.noise_cancel();
+        budget=std::numeric_limits<size_t>::max();
+        assert(files[52][0]==0&&!exists[47]&&!exists[48]);
+        std::puts("RFCAL_AUTONOMOUS_NOISE_STORE_HOST_PASS 11904 contexts, cancellation and short write");
+    }
     {
         namespace pc=neptun_indicator::practical_cal;
         namespace wire=neptun_indicator::private_codec;
