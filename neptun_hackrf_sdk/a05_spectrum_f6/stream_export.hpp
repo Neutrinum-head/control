@@ -72,14 +72,16 @@ public:
            !literal(sink,"tile,bin,center_hz,nominal_hz,dbfs,first_seq,last_seq,m4_tick,limit\r\n"))return false;
         grid_=&g;active_=true;return true;
     }
-    template<class Sink,bool Bulk=false>
+    template<class Sink,bool Bulk=false,bool Owned=false>
     __attribute__((noipa)) bool append(Sink& sink,uint64_t index,const uint8_t* bins,unsigned count,
                 uint32_t first,uint32_t last,uint32_t tick,unsigned limit=UINT32_MAX,const ExportLease* lease=nullptr,uint32_t token=0){
         neptun_module::Tile t{};
         if(!active_||index!=next_||!grid_->tile(index,t)||!bins||count!=grid_->fft()||
            count<128||count%128u||!first||last<first||last-first!=(Bulk?0u:count/128u-1u)||
            (last_seq_&&(last_seq_==UINT32_MAX||first!=last_seq_+1u)))return fail();
-        if(lease){if(!lease->matches(token,bins,count,first,tick,uint32_t(index)))return fail();}
+        if constexpr(Owned){
+            if(!lease||!lease->matches(token,bins,count,first,tick,uint32_t(index)))return fail();
+        }else if(lease){if(!lease->matches(token,bins,count,first,tick,uint32_t(index)))return fail();}
         else for(unsigned k=0;k<count;++k)if(bins[k]>80)return fail();
         if(!limit||partial_>t.end-t.first)return fail();
         if(partial_&&(part_first_!=first||part_last_!=last||part_tick_!=tick))return fail();

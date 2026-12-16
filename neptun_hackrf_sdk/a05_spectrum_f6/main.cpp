@@ -111,6 +111,23 @@ struct FileSink {
     }
 };
 // Bounded Hz-to-kHz rounding without a new 64-bit division import.
+#if defined(NEPTUN_F187_FIELD_PAINTER)
+// Shared physical field drawing; exact legacy QUICK/SET colours and positions.
+// QUICK fills the entire 116x16 cell; SET only highlights its value rectangle.
+static __attribute__((noipa)) void draw_field(Painter& p,const Font& font,int x,int y,
+    int vx,unsigned vw,bool selected,bool quick,std::string_view title,std::string_view value){
+    const Color bg=quick&&selected?Color::dark_cyan():Color::black();
+    const Style label{font,bg,quick&&selected?Color::white():Color::cyan()};
+    if(quick){
+        p.fill_rectangle(Rect{x,y,116,16},bg);
+        vx=x+int(title.size())*font.char_width();
+    }
+    p.draw_string(Point{x,y},label,title);
+    if(!quick&&selected)p.fill_rectangle(Rect{vx,y,int(vw),16},Color::yellow());
+    const Style val{font,!quick&&selected?Color::yellow():bg,!quick&&selected?Color::black():Color::yellow()};
+    p.draw_string(Point{vx,y},val,value);
+}
+#endif
 static uint32_t marker_khz(uint64_t hz){
     hz+=500u;
     if(hz>=4000000000ULL)return 4000000u+uint32_t(hz-4000000000ULL)/1000u;
@@ -254,6 +271,10 @@ public:
         render_.quick_cache[ordinal]=hz;
         if(selected)quick_selected_|=mask;else quick_selected_&=~mask;
         const char* name=neptun_a05::quick_label(ordinal);
+#if defined(NEPTUN_F187_FIELD_PAINTER)
+        char digits[11];const unsigned n=format_number(hz,digits);
+        draw_field(p,style().font,x,y,0,0,selected,true,local_view(name),std::string_view{digits,n});
+#else
         const Color bg=selected?Color::dark_cyan():Color::black();
         const auto& font=style().font;
         const Style label{font,bg,selected?Color::white():Color::cyan()};
@@ -263,6 +284,7 @@ public:
         const int end=x+int(title.size())*font.char_width();
         char digits[11];const unsigned n=format_number(hz,digits);
         p.draw_string(Point{end,y},value,std::string_view{digits,n});
+#endif
     }
 #if defined(NEPTUN_F10F_GRAPH_CONTEXT)
     struct GraphPaint {int x,top,h;unsigned depth,ap,m1,m2,horizontal,horizontal2,peak_col,peak_top;bool full;};
@@ -334,8 +356,11 @@ public:
         unsigned marker_cols[2],have=0;
         for(unsigned i=0;i<2;++i){
             const int64_t hz=i?markers_.b_hz:markers_.a_hz;
-            marker_cols[i]=neptun_a05::marker_column(lo,hi,hz);
-            if((mode&(2u<<i))&&neptun_a05::marker_sample_read(source,read,marker_cols[i],hz*neptun_module::units,marker_step,peaks[i+1]))have|=1u<<i;
+            marker_cols[i]=neptun_a05::no_row;
+            if(mode&(2u<<i)){
+                marker_cols[i]=neptun_a05::marker_column(lo,hi,hz);
+                if(neptun_a05::marker_sample_read(source,read,marker_cols[i],hz*neptun_module::units,marker_step,peaks[i+1]))have|=1u<<i;
+            }
         }
         const bool have_first=have&1u,have_second=have&2u;
         const bool found=have_ap||have;
@@ -718,7 +743,7 @@ __attribute__((noipa)) void M4LabView::button_selected(Button& b){
     }
     else if(&b==&start_button&&!setup_){if(live_running_)stop();else start();}
 }
-void M4LabView::visibility(){
+__attribute__((noipa)) void M4LabView::visibility(){
     const bool keypad=plot.keypad_active();
     plot.invalidate();
     const bool show_setup=setup_&&!keypad;
@@ -1159,8 +1184,10 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
     const auto& o=owner_;const auto& c=o.channel_;
     const auto& font=style().font;
     const Style label{font,Color::black(),Color::cyan()};
+#if !defined(NEPTUN_F187_FIELD_PAINTER)
     const Style value{font,Color::black(),Color::yellow()};
     const Style active{font,Color::yellow(),Color::black()};
+#endif
     p.fill_rectangle(r,Color::black());
     neptun_export::Line l;
     l.str("SET RF OFF RBW ");l.u32((neptun_config::enbw_millihz(o.hold_?o.captured_config_:c)+500u)/1000u);l.str(" Hz");
@@ -1169,7 +1196,9 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
         const unsigned id=C::field_at(i);
         const int left=x+(C::right(i)?116:0),top=y+16+int(C::row(i))*16;
         const int vx=left+(C::pair(i)?64:144),vw=C::pair(i)?52:88;
+#if !defined(NEPTUN_F187_FIELD_PAINTER)
         p.draw_string(Point{left,top},label,local_view(neptun_a05::setup_label(i)));
+#endif
         l.len=0;
         const char* literal=nullptr;
         const unsigned bit=neptun_a05::marker_bit(id);
@@ -1179,9 +1208,13 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
         else if(id==11)literal="UNCAL";
         else literal="--";
         const bool selected=i==o.setup_cursor_.index&&has_focus();
+#if defined(NEPTUN_F187_FIELD_PAINTER)
+        draw_field(p,font,left,top,vx,unsigned(vw),selected,false,local_view(neptun_a05::setup_label(i)),literal?local_view(literal):std::string_view{l.data,l.len});
+#else
         if(selected)p.fill_rectangle(Rect{vx,top,vw,16},Color::yellow());
         const auto& st=selected?active:value;
         p.draw_string(Point{vx,top},st,literal?local_view(literal):std::string_view{l.data,l.len});
+#endif
     }
 }
 void M4LabView::setup_queue(int d){
@@ -1616,13 +1649,13 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
                 const unsigned n=grid_.fft();
                 ok=recording_.partial()||read_hold_tile(n);
                 if(ok&&!recording_.partial()){ok=export_lease_.acquire(buffers_.captured_bins,n,buffers_.export_tile.seq,buffers_.export_tile.tick,export_index_);export_token_=export_lease_.token();}
-                if(ok)ok=recording_.append<FileSink,true>(sink,export_index_,buffers_.captured_bins,n,
+                if(ok)ok=recording_.append<FileSink,true,true>(sink,export_index_,buffers_.captured_bins,n,
                     buffers_.export_tile.seq,buffers_.export_tile.seq,buffers_.export_tile.tick,64,&export_lease_,export_token_);
                 if(ok&&!recording_.partial()){export_lease_.release();export_token_=0;++export_index_;}
             }else{
                 ok=captured_valid_;
                 if(ok&&!export_index_){ok=export_lease_.acquire(buffers_.captured_bins,export_count,captured_.seq,captured_.tick,0);export_token_=export_lease_.token();}
-                if(ok)ok=neptun_export::encode<FileSink,false>(sink,captured_config_,captured_,buffers_.captured_bins,&captured_diag_,nullptr,export_index_,64,&export_lease_,export_token_);
+                if(ok)ok=neptun_export::encode<FileSink,false,true>(sink,captured_config_,captured_,buffers_.captured_bins,&captured_diag_,nullptr,export_index_,64,&export_lease_,export_token_);
                 export_index_+=64;
             }
             if(!ok||!sink.flush()){finish_storage(false);return;}

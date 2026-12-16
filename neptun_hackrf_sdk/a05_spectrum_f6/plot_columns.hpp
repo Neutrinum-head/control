@@ -43,7 +43,7 @@ __attribute__((noipa))
 inline ColumnRun dirty_rows(const ColumnRun& old,const ColumnRun& next,unsigned h,bool full,
                             unsigned old_v,unsigned new_v,unsigned old_h,unsigned new_h,unsigned old_tick,unsigned new_tick){
     ColumnRun d;d.reset();
-    if(full||old_v!=new_v){d.add(0,h-1);return d;}
+    if(full||old_v!=new_v)return {0,uint8_t(h-1)};
     if(!old.same(next)){
         if(old.lo!=no_row)d.add(old.lo,old.hi);
         if(next.lo!=no_row)d.add(next.lo,next.hi);
@@ -164,7 +164,7 @@ __attribute__((noipa)) void paint_column(Pixel* out,const Pixel* ink,const Colum
     if(!vgrid)for(unsigned q=1;q<4;++q){
         const unsigned y=q*(h-1)/4u;fill_span(out,ink[GridInk],y,y,dirty);
     }
-    if(ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
+    if(!reference_top&&ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
     if(live.lo!=no_row)fill_span(out,ink[archived?ReferenceInk:LiveInk],live.lo,live.hi,dirty);
     if(reference_top&&ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
     if(tick!=no_row)fill_span(out,ink[PeakInk],tick,tick+5,dirty);

@@ -23,9 +23,10 @@ int main(){
     std::string a,b;auto sa=[&](const char* p,unsigned n){a.append(p,n);return true;};auto sb=[&](const char* p,unsigned n){b.append(p,n);return true;};
     assert(neptun_export::encode(sa,c,f,bins));
     neptun_export::ExportLease lease;assert(lease.acquire(bins,2048,f.seq,f.tick,0));const auto token=lease.token();
-    assert(!neptun_export::encode(sb,c,f,bins,nullptr,nullptr,0,64,&lease,token+1));assert(b.empty());
-    for(unsigned k=0;k<2048;k+=64)assert(neptun_export::encode(sb,c,f,bins,nullptr,nullptr,k,64,&lease,token));
-    assert(a==b);lease.release();assert(!neptun_export::encode(sb,c,f,bins,nullptr,nullptr,0,64,&lease,token));
+    assert((!neptun_export::encode<decltype(sb),true,true>(sb,c,f,bins,nullptr,nullptr,0,64,nullptr,token)));assert(b.empty());
+    assert((!neptun_export::encode<decltype(sb),true,true>(sb,c,f,bins,nullptr,nullptr,0,64,&lease,token+1)));assert(b.empty());
+    for(unsigned k=0;k<2048;k+=64)assert((neptun_export::encode<decltype(sb),true,true>(sb,c,f,bins,nullptr,nullptr,k,64,&lease,token)));
+    assert(a==b);lease.release();assert((!neptun_export::encode<decltype(sb),true,true>(sb,c,f,bins,nullptr,nullptr,0,64,&lease,token)));
     // Actual parser and SavedTrace using target specialization. The oracle
     // maps each genuine bin with 64-bit exact arithmetic, independently.
     neptun_a05::SavedTrace saved;neptun_a05::CsvDecoder decoder(saved);assert(decoder.feed(a.data(),unsigned(a.size()))&&decoder.finish());
@@ -39,7 +40,7 @@ int main(){
     for(unsigned i=0;i<g.count();++i){
         assert((full.append<decltype(sa),true>(sa,i,bins,2048,i+1,i+1,99)));
         assert(lease.acquire(bins,2048,i+1,99,i));const auto tok=lease.token();
-        do{assert((sliced.append<decltype(sb),true>(sb,i,bins,2048,i+1,i+1,99,64,&lease,tok)));}while(sliced.partial());
+        do{assert((sliced.append<decltype(sb),true,true>(sb,i,bins,2048,i+1,i+1,99,64,&lease,tok)));}while(sliced.partial());
         lease.release();
     }
     assert(full.finish(sa)&&sliced.finish(sb)&&a==b);

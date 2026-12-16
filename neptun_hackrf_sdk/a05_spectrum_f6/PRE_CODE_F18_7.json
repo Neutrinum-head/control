@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "component": "F18.7 integrated MCO/UI resource admission",
+  "baseline": "77c242c0587d7eff175c80b306b41b61c4b4f7b8",
+  "sdk_toolchain": "Existing n_261211 PRALINE GCC9.2.1 cached infra01. Existing two measured flags retained; two scoped source probes.",
+  "api_evidence": "CI94 actual raw M0 43868, actual isolated M4 20700, heuristic linked M0 45340, deficit2556. ARM M0 open_keypad 704 includes eight Widget::hidden relocations duplicating visibility 328. paint_live2856, finish_live1756, ctor1220, finish_storage1172, sample1100. Actual artifact16941721313 independently SHA256/CRC checked. New source competitor needs actual GCC measurement.",
+  "memory_lifecycle": "Shared field painter optionally unifies QUICK/SET drawing while preserving positions, labels, foreground/background, focus and selected values. Visibility outlined once. Disabled markers need no coordinate mapping. Reference-top render skips overwritten initial reference pixels. PRALINE Grid quotient/remainder computed once with bounded exact arithmetic; width205 domain proves generic overflow divide unnecessary. Export Owned template requires matching nonnull lease/token; generic APIs keep previous validation. No RF/DMA/IPC or external format change; optional direct native path measured only, never automatically selected.",
+  "placement_review": "Existing physical65536 virtual43008 reserve2048 checksum4 and all historic import/placement/ABI/admission/linked gates unchanged. New field painter only competes under same eligibility, direct NSP excluded from selection. No new permanent buffers or tooling. Candidate final sizes unknown.",
+  "test_plan": "Retain all HOST/UBSan, byte oracles, raster tests, exact source negative gates, F187 integration and lease tests with owned null/stale rejection; actual pinned M0 probes and M4 linked image, full link only on admission. No hardware claim.",
+  "rollback": "Parent F18.7 integration commit and F18.6 retained, CI86 PPMA rollback matching firmware.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f187_integration.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_f187_integration.cpp"
+    }
+  ],
+  "reviews": {}
+}

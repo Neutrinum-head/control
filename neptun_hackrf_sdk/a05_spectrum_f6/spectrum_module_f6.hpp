@@ -27,12 +27,13 @@ public:
            !usable||usable>rate||rate%1000u||usable%1000u||
            fft<256u||fft>2048u||(fft&(fft-1u)))return false;
         const uint32_t w=usable/1000u,fs=rate/1000u;
-        if((w*fft)%fs||((rate<<3u)/(fft>>8u))%16u)return false;
-        const uint32_t span=hi-lo,tiles=1u+(span-1u)/w;
-        lo_=lo;hi_=hi;width_=w;fft_=fft;step_=(rate<<3u)/(fft>>8u)/16u;
-        edge_=int32_t(lo*2u)-int32_t(w-1u-(span-1u)%w);
-        const unsigned used=w*fft/fs;
-        first_=(fft-used+1u)/2u;end_=first_+used;count_=tiles;return true;
+        const uint32_t numerator=w*fft,used=numerator/fs;
+        const uint32_t phase=(rate<<3u)/(fft>>8u);
+        if(numerator-used*fs||phase%16u)return false;
+        const uint32_t span=hi-lo,whole=(span-1u)/w;
+        lo_=lo;hi_=hi;width_=w;fft_=fft;step_=phase/16u;
+        edge_=int32_t(lo*2u)-int32_t(w-1u-(span-1u-whole*w));
+        first_=(fft-used+1u)/2u;end_=first_+used;count_=whole+1u;return true;
     }
     uint64_t count() const{return count_;}
     unsigned fft() const{return fft_;}
@@ -201,11 +202,14 @@ class Trace {
 public:
     __attribute__((noipa)) bool configure(const Grid& grid,Column* columns,size_t width){
         collecting_=false;columns_=nullptr;width_=0;complete_=false;generation_=0;
-        #if defined(NEPTUN_F187_PRALINE_GEOMETRY)
-        if(width!=205)return false;
-#endif
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+        // A valid PRALINE Grid is bounded by 7.1 GHz and 205 columns:
+        // 7100000 * 2048000 * 205 < UINT64_MAX, by construction.
+        if(width!=205||!grid.count()||!columns)return false;
+#else
         if(!grid.count()||!columns||!width||
            uint64_t(width)>UINT64_MAX/uint64_t(grid.high()-grid.low()))return false;
+#endif
         grid_=grid;columns_=columns;width_=width;plan_valid_=false;
         for(size_t i=0;i<width_;++i)columns_[i]=Column{};
         return true;
