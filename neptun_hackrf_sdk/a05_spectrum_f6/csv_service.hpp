@@ -22,7 +22,8 @@ __attribute__((noipa)) inline bool decode_meta(neptun_a05::SavedTrace& t,const P
     c.stop_khz=neptun_spectrum::get32(p.data+5);t.rate=neptun_spectrum::get32(p.data+9);
     neptun_config::read_controls(c,p.data+13);
     return valid_rate(t.rate)&&neptun_config::valid_request(c)&&
-        neptun_config::configure_archive_grid(t.grid,c,t.rate);
+        neptun_config::configure_grid(t.grid,c.start_khz,c.stop_khz,t.rate,neptun_config::fft_size(c),
+            neptun_config::wide(c)?10000000u:t.rate,0);
 }
 inline unsigned page_size(unsigned page){
     const unsigned start=page*page_columns;
@@ -40,11 +41,7 @@ __attribute__((noipa)) inline bool decode_page(neptun_a05::SavedTrace& t,const P
             neptun_module::Tile tile{};
             const unsigned bin=k&2047u;
             if(v>80||!t.grid.tile(k>>11,tile)||bin<tile.first||bin>=tile.end||
-#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
-                neptun_a05::marker_column(t.low(),t.high(),t.grid.key_frequency(k))!=x)return false;
-#else
                 neptun_a05::marker_column(t.low(),t.high(),t.grid.bin(tile,bin))!=x)return false;
-#endif
         }
         t.key[x]=k;t.level[x]=v;
     }

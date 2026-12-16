@@ -199,12 +199,5 @@ int main(){
   assert(!edit_setup_value<false>(p,rr,mm,11,1,true,-1)&&!rr.enabled);
  }
  std::cout<<"F17.2 TARGET SET / LEGACY ORACLE EQUIVALENCE PASS\n";
- {neptun_config::Channel p;Markers m;p.start_khz=0;p.stop_khz=7000000;p.step_khz=1000;
-  assert(adjust_quick(p,m,15,-3,0,7000000,10,true)&&p.stop_khz-p.start_khz==875000);
-  assert(adjust_quick(p,m,15,3,0,7000000,10,true)&&p.start_khz==0&&p.stop_khz==7000000);
-  assert(adjust_quick(p,m,15,-32,0,7000000,10,true)&&p.stop_khz-p.start_khz==10);
-  assert(!adjust_quick(p,m,15,-1,0,7000000,10,true));
- }
- std::cout<<"F18 ARCHIVE COARSE ZOOM / EXACT LIMITS PASS\n";
  std::cout<<"F6_CONTROLS_RATE_CAL_HOST_PASS\\n";
 }

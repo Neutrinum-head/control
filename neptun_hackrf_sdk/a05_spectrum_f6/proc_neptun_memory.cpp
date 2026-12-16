@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#define NEPTUN_F187_PRALINE_GEOMETRY
 #include "event_m4.hpp"
 #include "baseband_processor.hpp"
 #include "portapack_shared_memory.hpp"

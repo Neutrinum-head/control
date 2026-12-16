@@ -10,16 +10,6 @@
 #endif
 #endif
 namespace neptun_mk {
-// Nonvolatile storage FNV-1a, byte order explicit for persistent formats.
-F10E_MATH_ATTR inline uint32_t fnv_bytes(uint32_t h,const uint8_t* p,unsigned n){
-    for(unsigned i=0;i<n;++i)h=(h^p[i])*16777619u;
-    return h;
-}
-F10E_MATH_ATTR inline uint32_t fnv_words(const uint32_t* p,unsigned n){
-    uint32_t h=2166136261u;
-    for(unsigned i=0;i<n;++i){auto x=p[i];for(unsigned k=0;k<4;++k){h=(h^uint8_t(x))*16777619u;x>>=8;}}
-    return h;
-}
 // Exact kHz conversion: 125*k fits uint32 up to 34,359,738 kHz.
 // Retain the generic result for every uint32 argument, not just RF inputs.
 F10E_MATH_ATTR inline int64_t khz_hz(uint32_t k){

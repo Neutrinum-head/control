@@ -175,7 +175,7 @@ F10E_MATH_ATTR inline bool span_step(neptun_config::Channel& c,int sign){
 // Bounded encoder geometry. Width is preserved while panning; zoom shifts
 // the center only as needed to fit the original capture or RF domain.
 inline int32_t bound_view(int32_t v,int32_t lo,int32_t hi){return v<lo?lo:v>hi?hi:v;}
-F10E_MATH_ATTR inline bool adjust_view(neptun_config::Channel& c,unsigned id,int delta,uint32_t low,uint32_t high,uint32_t minimum,bool coarse=false){
+F10E_MATH_ATTR inline bool adjust_view(neptun_config::Channel& c,unsigned id,int delta,uint32_t low,uint32_t high,uint32_t minimum){
     if(high<=low||high>neptun_config::max_khz||!minimum)return false;
     const int32_t lo=int32_t(low),hi=int32_t(high),available=hi-lo;
     const int32_t smallest=minimum>uint32_t(available)?available:int32_t(minimum);
@@ -186,27 +186,18 @@ F10E_MATH_ATTR inline bool adjust_view(neptun_config::Channel& c,unsigned id,int
     else if(id==1)b=bound_view(b+change,a+smallest,hi);
     else if(id==8){a=bound_view(a+change,lo,hi-width);b=a+width;}
     else if(id==15){
-        int32_t w=bound_view(width+change,smallest,available);
-        if(coarse){
-            w=width;const int32_t step=int32_t(c.step_khz);
-            for(unsigned i=0;i<unsigned(delta>0?delta:-delta);++i){
-                const int32_t next=bound_view(w>2*step?(delta>0?w*2:w/2):w+(delta>0?step:-step),smallest,available);
-                if(next==w)break;
-                w=next;
-            }
-        }
-        const int32_t twice=a+b;
+        const int32_t w=bound_view(width+change,smallest,available),twice=a+b;
         a=bound_view((twice-w+(twice&1))/2,lo,hi-w);b=a+w;
     }else return false;
     if(c.start_khz==uint32_t(a)&&c.stop_khz==uint32_t(b))return false;
     c.start_khz=uint32_t(a);c.stop_khz=uint32_t(b);return true;
 }
 F10E_MATH_ATTR inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int delta,
-    uint32_t lo=0,uint32_t hi=neptun_config::max_khz,uint32_t minimum=neptun_config::min_span,bool coarse=false){
+    uint32_t lo=0,uint32_t hi=neptun_config::max_khz,uint32_t minimum=neptun_config::min_span){
     if(id>=field_count||!quick_field(id)||!neptun_config::valid_request(c)||!delta)return false;
     if(delta>32)delta=32;else if(delta< -32)delta=-32;
     if(id==0||id==1||id==8||id==15){
-        if(!adjust_view(c,id,delta,lo,hi,minimum,coarse))return false;
+        if(!adjust_view(c,id,delta,lo,hi,minimum))return false;
         keep_markers_visible(c,m);return true;
     }
     const int sign=delta>0?1:-1;

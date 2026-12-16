@@ -26,7 +26,9 @@ __attribute__((noipa)) inline void put64(uint8_t* p,uint64_t v){put32(p,uint32_t
 __attribute__((noipa)) inline uint64_t get64(const uint8_t* p){return uint64_t(get32(p))|(uint64_t(get32(p+4))<<32);}
 #endif
 __attribute__((noipa)) inline uint32_t record_checksum(const uint8_t* bytes,unsigned size){
-    return neptun_mk::fnv_bytes(2166136261u,bytes,size);
+    uint32_t h=2166136261u;
+    for(unsigned i=0;i<size;++i){h^=bytes[i];h*=16777619u;}
+    return h;
 }
 inline uint32_t settings_checksum(const SettingsRecord& r){
     return record_checksum(r.bytes,52);

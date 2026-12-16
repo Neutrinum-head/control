@@ -30,11 +30,6 @@ VARIANTS=(
  ("no_ipa_sra_once",("-fno-ipa-sra","-fno-inline-functions-called-once")),
  ("no_tail_merge",("-fno-tree-tail-merge",)),
  ("f17_detail",("-DNEPTUN_F17_DETAIL_OUTLINE",)),
- ("f182_marker_inline",("-DNEPTUN_F18_MARKER_INLINE",)),
- ("f182_keypad_inline",("-DNEPTUN_F18_KEYPAD_INLINE",)),
- ("f182_both_inline",("-DNEPTUN_F18_MARKER_INLINE","-DNEPTUN_F18_KEYPAD_INLINE")),
- ("f182_graph",("-DNEPTUN_F10F_GRAPH_CONTEXT",)),
- ("f182_graph_marker_inline",("-DNEPTUN_F10F_GRAPH_CONTEXT","-DNEPTUN_F18_MARKER_INLINE")),
  ("f17_detail_no_dom",("-DNEPTUN_F17_DETAIL_OUTLINE","-fno-tree-dominator-opts")),
  ("f17_detail_dirty",("-DNEPTUN_F17_DETAIL_OUTLINE","-fno-tree-dominator-opts","-DNEPTUN_F10E_COPY_CODEC","-DNEPTUN_F10E_IPA_UI","-DNEPTUN_F10E_IPA_STORAGE","-DNEPTUN_F10E_IPA_MATH","-DNEPTUN_F10F_DIRTY_OUTLINE")),
  ("f17_detail_graph",("-DNEPTUN_F17_DETAIL_OUTLINE","-DNEPTUN_F10F_GRAPH_CONTEXT")),
@@ -79,21 +74,12 @@ VARIANTS=(
         )),
 )
 
-# F18.7 source-level competitors, not a repeated flag sweep. Direct NSP is
-# measured but cannot win automatically: source availability differs.
-VARIANTS += (
- ("f187_fields",next(v for n,v in VARIANTS if n=="f182_both_inline")+("-DNEPTUN_F187_FIELD_PAINTER",)),
- ("f187_direct_diagnostic",next(v for n,v in VARIANTS if n=="f182_both_inline")+("-DNEPTUN_F187_DIRECT_NSP",)),
-)
-
 def probes():
     row,args,cwd,src,_=command(pathlib.Path("/havoc"))
     if "-Os" not in args: raise RuntimeError("expected pinned -Os")
     out=pathlib.Path("/evidence");out.mkdir(exist_ok=True)
     rec=[]
-    # Resource recovery: two measured winners, not the exhausted flag sweep.
     for name,flags in VARIANTS:
-        if name not in ('f10f_dirty','f182_both_inline'):continue
         a=list(args);dest=out/(name+".o");a[a.index("-o")+1]=str(dest)
         a.extend(flags)
         with (out/(name+".log")).open("w") as log:
@@ -136,9 +122,7 @@ def choose():
                 and not imp.intersection({"_ZN5radio20set_tuning_frequencyExb","__aeabi_lasr"}))
         except (ValueError,RuntimeError,subprocess.CalledProcessError) as e:
             row["error"]=str(e)
-    for r in rows:
-        if r["name"]=="f187_direct_diagnostic":r["diagnostic_only"]=True
-    eligible=[r for r in rows if r["eligible"] and not r.get("diagnostic_only",False)]
+    eligible=[r for r in rows if r["eligible"]]
     selected=min(eligible,key=lambda r:(r["raw_bytes"]+r["align_bound"],len(r["flags"]))) if eligible else None
     report=dict(status="SELECTED" if selected else "NO_ELIGIBLE_VARIANT",selected=selected,variants=rows,
         scope="Prelink size heuristic only. Exact selected build still passes original import, placement, ABI and linked gates.")
