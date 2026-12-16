@@ -492,10 +492,7 @@ public:
     bool read_import(practical_cal::Active& a){
         a={};unsigned missing=0;
         if(noise_open_||!open_read(import_path(true),missing,0))return false;
-        uint8_t marker[practical_cal::active_bytes];
-        const bool ok=f_size(&file_)==sizeof marker&&read(&file_,marker,sizeof marker)&&
-            practical_cal::decode_active(marker,a)&&a.binding.revision==1;
-        if(close()&&ok)return true;
+        if(read_active_marker(a)&&a.binding.revision==1)return true;
         a={};return false;
     }
     // Only a stopped, locally confirmed owner may invoke this. Compare
@@ -553,14 +550,29 @@ public:
                         practical_cal::Binding& binding){
         namespace pc=practical_cal;
         client.reset();binding={};
+        // Validate each bank exactly once. Only a newer candidate needs
+        // a cache; a failed candidate must not discard the older cache.
+        if(!contexts||!n||n>Capacity)return false;
+        for(unsigned i=0;i<n;++i){pc::Key key{};if(!pc::context_key(contexts[i],key))return false;}
+        struct Query {
+            pc::VerifiedClient<Capacity>* output;
+            const pc::Context* contexts;
+            unsigned count;
+        } query{&client,contexts,n};
+        auto scan=[](Store& store,const pc::Active& a,unsigned slot,void* opaque)->bool{
+            auto& q=*static_cast<Query*>(opaque);
+            pc::VerifiedClient<Capacity> candidate;
+            unsigned missing=0;
+            if(!store.open_read(active_path(slot,false),missing,slot))return false;
+            if(f_size(&store.file_)!=a.bytes){store.close();return false;}
+            if(!candidate.prepare(a.bytes,&store,read_owned,close_owned,a.binding,q.contexts,q.count))
+                return false;
+            *q.output=candidate;return true;
+        };
         pc::Active chosen{};unsigned slot=0;
-        if(!select_active(device,chosen,slot)||!chosen.binding.revision)return false;
-        unsigned missing=0;
-        if(!open_read(active_path(slot,false),missing,slot))return false;
-        // VerifiedClient owns this read/close handoff; publish only after
-        // the exact selected payload has been verified again.
-        if(!client.prepare(f_size(&file_),this,read_owned,close_owned,
-                           chosen.binding,contexts,n))return false;
+        if(!select_active(device,chosen,slot,nullptr,&query,scan)||!chosen.binding.revision){
+            client.reset();return false;
+        }
         binding=chosen.binding;return true;
     }
     bool activate_practical(const practical_cal::Active& admitted,void* source,
@@ -785,8 +797,16 @@ private:
         const bool closed=close();
         return ok&&closed;
     }
-    bool select_active(uint64_t device,practical_cal::Active& out,unsigned& selected,
-                       practical_cal::Active* older=nullptr){
+    __attribute__((noipa)) bool read_active_marker(practical_cal::Active& a){
+        namespace pc=practical_cal;
+        uint8_t marker[pc::active_bytes];
+        const bool valid=f_size(&file_)==sizeof marker&&read_owned(this,marker,sizeof marker)&&
+            pc::decode_active(marker,a);
+        return close()&&valid;
+    }
+    using CacheScan=bool(*)(Store&,const practical_cal::Active&,unsigned,void*);
+    __attribute__((noipa)) bool select_active(uint64_t device,practical_cal::Active& out,unsigned& selected,
+                       practical_cal::Active* older=nullptr,void* query=nullptr,CacheScan scan=nullptr){
         namespace pc=practical_cal;
         out={};selected=0;if(older)*older={};
         if(!device||fault_)return false;
@@ -803,17 +823,18 @@ private:
                 continue;
             }
             ++present;
-            uint8_t marker[pc::active_bytes];pc::Active a{};
-            const bool valid=f_size(&file_)==sizeof marker&&
-                read_owned(this,marker,sizeof marker)&&pc::decode_active(marker,a);
-            if(!close()||fault_)return false;
+            pc::Active a{};
+            const bool valid=read_active_marker(a);
+            if(fault_)return false;
             if(!valid)continue;
-            if(!verify_active_payload(a,slot)){if(fault_)return false;continue;}
+            const bool preferred=a.binding.revision>out.binding.revision;
+            const bool payload_ok=scan&&preferred?scan(*this,a,slot,query):verify_active_payload(a,slot);
+            if(!payload_ok){if(fault_)return false;continue;}
             if(a.binding.device_token!=device)return false;
             // Strict conflict policy: equal revisions are ambiguous even if
             // their non-cryptographic payload digest happens to match.
             if(a.binding.revision==out.binding.revision)return false;
-            if(a.binding.revision>out.binding.revision){
+            if(preferred){
                 if(older)*older=out;
                 out=a;selected=slot;
             }else if(older)*older=a;

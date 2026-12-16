@@ -26,6 +26,7 @@ static FRESULT f_mkdir(const TCHAR* path){
     dirs[i]=true;return FR_OK;
 }
 static size_t budget=std::numeric_limits<size_t>::max();
+static unsigned matrix_reads[2]{};
 static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     const std::u16string_view name(path);
     unsigned s=0;
@@ -60,6 +61,7 @@ static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     if(f->open)return FR_DISK_ERR;
     if(mode&FA_CREATE_ALWAYS){exists[s]=true;files[s].clear();}
     if(!exists[s])return FR_NO_FILE;
+    if((s==48||s==49)&&!(mode&FA_WRITE))++matrix_reads[s-48];
     *f={s,0,bool(mode&FA_WRITE),true};return FR_OK;
 }
 static FRESULT f_read(FIL* f,void* data,UINT n,UINT* done){
@@ -216,15 +218,25 @@ int main(int argc,char** argv){
         src={&newer,0,false,false};
         assert(reopened.activate_practical(next,&src,input,finish));
         ns::Store rebooted(true);
+        matrix_reads[0]=matrix_reads[1]=0;
         assert(rebooted.prepare_active(client,42,&ctx,1,binding)&&binding.revision==2);
+        assert(matrix_reads[0]==1&&matrix_reads[1]==1);
         assert(client.get(binding,ctx,out)&&out.value.correction==-127);
+        // Invalid context must not retain the previously published binding.
+        auto incompatible=ctx;incompatible.sample_rate=10000000;
+        assert(!rebooted.prepare_active(client,42,&incompatible,1,binding)&&!binding.revision);
+        assert(!client.get(next.binding,ctx,out));
+        assert(rebooted.prepare_active(client,42,&ctx,1,binding)&&binding.revision==2);
         assert(!rebooted.prepare_active(client,43,&ctx,1,binding)&&!binding.revision);
         assert(!client.get(next.binding,ctx,out));
         files[51][0]^=1;
         assert(rebooted.prepare_active(client,42,&ctx,1,binding)&&binding.revision==1);
         files[51][0]^=1;
         files[49][31]^=1;
+        matrix_reads[0]=matrix_reads[1]=0;
         assert(rebooted.prepare_active(client,42,&ctx,1,binding)&&binding.revision==1);
+        assert(matrix_reads[0]==1&&matrix_reads[1]==1);
+        assert(client.get(binding,ctx,out)&&out.value.correction==-128);
         files[49][31]^=1;
         // Same-revision marker, valid distinct payload: explicit conflict.
         auto conflict=next;conflict.binding.revision=1;
@@ -291,7 +303,9 @@ int main(int argc,char** argv){
         assert(rollback.rollback_import_owner(current,previous));
         assert(!rollback.rollback_import_owner(current,previous)); // old confirmation cannot replay
         ns::Store after_rollback(true);
+        matrix_reads[0]=matrix_reads[1]=0;
         assert(after_rollback.prepare_import_owner(client,&ctx,1,binding)&&binding.revision==3);
+        assert(matrix_reads[0]==1&&matrix_reads[1]==1);
         assert(client.get(binding,ctx,out)&&out.value.correction==-128);
         assert(files[51]==current_marker&&files[48]==older_payload&&files[49]==current_payload);
         assert(after_rollback.read_rollback(current,previous)&&current.binding.revision==3&&previous.binding.revision==2);

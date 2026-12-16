@@ -128,6 +128,14 @@ function Get-WideContexts([switch]$Extended) {
 # 798 MHz is used at the upper edge so all source points remain <=800 MHz.
 # This is the existing conducted source envelope, not a claim of full
 # amplitude qualification. The remaining contexts are explicitly unavailable.
+# Nominal manufacturer waveform capability is not a conducted admission.
+# Explicitly keep source-mode planning separate from authorization.
+function Get-WideSourceMode([int]$Code){
+    if($Code -lt 1 -or $Code -gt 70000){return 'UNAVAILABLE'}
+    if($Code -le 9000){return 'SINE'}
+    if($Code -le 60000){return 'SQUARE'}
+    return 'MIXER'
+}
 function Get-WideGainAdmission($Context){
     # Report actual unresolved admission reasons, not synthetic K values.
     # Keep the existing conducted source envelope until independently qualified.
@@ -349,6 +357,19 @@ if($SelfTest){
         if($old -ne ($reason -eq 'ADMITTED')){throw 'Gain admission regression'}
     }
     if($counts.Count -ne 4 -or $counts['ADMITTED'] -ne $admitted.Count){throw 'Gain admission inventory'}
+    foreach($edge in @(@(0,'UNAVAILABLE'),@(1,'SINE'),@(9000,'SINE'),@(9001,'SQUARE'),
+                      @(60000,'SQUARE'),@(60001,'MIXER'),@(70000,'MIXER'),@(70001,'UNAVAILABLE'))){
+        if((Get-WideSourceMode $edge[0]) -ne $edge[1]){throw 'Source mode boundary'}
+    }
+    $modeCounts=@{}
+    foreach($c in $extendedContexts){
+        $mode=Get-WideSourceMode $c.Code
+        if(!$modeCounts.ContainsKey($mode)){$modeCounts[$mode]=0}
+        $modeCounts[$mode]++
+    }
+    if($modeCounts['SINE'] -ne 4992 -or $modeCounts['SQUARE'] -ne 6144 -or
+       $modeCounts['MIXER'] -ne 768){throw 'Source mode inventory'}
+    Write-Host '[PASS] GAIN waveform plan: 11904 contexts, capability only; no expanded RF admission' -ForegroundColor Green
     Write-Host '[PASS] GAIN inventory: 11904 admission classifications, legacy safety envelope unchanged' -ForegroundColor Green
     $wideContexts=@(Get-WideContexts)
     if($wideContexts.Count -ne 11136){throw 'Wide inventory'}
@@ -410,6 +431,7 @@ if($NoiseOnly){
 }else{
 if($WideGain){
     Write-Host '[PLAN] WIDE GAIN: 11904 context inventory, measurement only in existing admitted source/gain envelope; all others UNAVAILABLE.' -ForegroundColor Cyan
+    Write-Host '[PLAN] Nominal source-mode inventory: SINE=4992, SQUARE=6144, MIXER=768; mode capability is not level qualification.' -ForegroundColor Cyan
 }elseif($Grid){
     Write-Host '[PLAN] INTERNAL GRID: 42 contexts plus 7 fixed-RX response sweeps, AMP OFF, total nominal gain <=32; no SD writes.' -ForegroundColor Cyan
     Write-Host '[PLAN] Grid Apply is reserved for an explicitly admitted integrated hardware audit.' -ForegroundColor Yellow
