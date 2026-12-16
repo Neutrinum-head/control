@@ -236,6 +236,29 @@ def package(output, payload, receipt):
                 and set(z.namelist())==set(entries),"staging inventory/CRC")
         require(all(z.read(name)==raw for name,raw in entries.items()),"staging readback")
 
+def prepare_import(root, archive, device, *, synthetic=False):
+    """Export two files for explicit local operator-paired import.
+    The token identifies the owner's label, NOT a hardware serial.
+    Never write active slots or replace an existing staging file.
+    """
+    receipt=verify_package(archive,device,synthetic=synthetic)
+    with zipfile.ZipFile(archive) as z:
+        payload=z.read("CAL_MATRIX.BIN")
+    validate_receipt(payload,receipt,device,synthetic=synthetic)
+    token=int.from_bytes(hashlib.sha256(device.encode("utf-8")).digest()[:8],"little")
+    require(token!=0,"zero pairing token")
+    marker=struct.pack("<4sIQIII",b"NPA1",1,token,len(payload),
+                       struct.unpack_from("<I",payload,8)[0],0x5a2d755e)
+    marker+=struct.pack("<I",checksum(marker))
+    require(root.is_dir(),"existing import output directory")
+    files=((root/"IMPORT.BIN",payload),(root/"IMPORT.OK",marker))
+    require(not any(path.exists() for path,raw in files),"preserve existing import")
+    for path,raw in files:
+        with path.open("xb") as f:
+            f.write(raw);f.flush();os.fsync(f.fileno())
+        require(path.read_bytes()==raw,"import readback")
+    return "%016X" % token
+
 # NPG1 is an offline staging envelope. It does not grant installation or
 # hardware identity: device_id remains the operator's unverified label.
 GEN_HEADER=struct.Struct('<4sIIII32sI')
@@ -425,6 +448,16 @@ def selftest():
             try:package(path,b,bad)
             except ValueError:pass
             else:raise AssertionError("bad receipt admitted")
+        import_dir=Path(tmp)/"IMPORT";import_dir.mkdir()
+        token=prepare_import(import_dir,path,"SYNTHETIC_SELFTEST",synthetic=True)
+        marker=(import_dir/"IMPORT.OK").read_bytes()
+        require(len(marker)==32 and marker[:4]==b"NPA1" and
+                int(token,16)==struct.unpack_from("<Q",marker,8)[0] and
+                checksum(marker[:28])==struct.unpack_from("<I",marker,28)[0] and
+                (import_dir/"IMPORT.BIN").read_bytes()==b,"import receipt")
+        try:prepare_import(import_dir,path,"SYNTHETIC_SELFTEST",synthetic=True)
+        except ValueError:pass
+        else:raise AssertionError("import overwrite")
         # Test real staging I/O, not an active device profile.
         root=Path(tmp)/'RF_CAL_STAGING';root.mkdir()
         require(stage_generation(root,path,'SYNTHETIC_SELFTEST',synthetic=True)==1,'first generation')
@@ -471,9 +504,16 @@ def main():
     p.add_argument("--output",type=Path);p.add_argument("--package",type=Path)
     p.add_argument("--verify-package",type=Path);p.add_argument("--device-id")
     p.add_argument("--stage-generation",type=Path);p.add_argument("--staging-dir",type=Path)
+    p.add_argument("--prepare-import",type=Path);p.add_argument("--import-dir",type=Path)
     p.add_argument("--selftest",action="store_true")
     p.add_argument("--fixture-output",type=Path)
     a=p.parse_args()
+    if a.prepare_import:
+        require(a.device_id and a.import_dir and not any((a.gain,a.noise,a.output,a.package,a.verify_package,a.stage_generation,a.staging_dir,a.selftest,a.fixture_output)),"exclusive import preparation mode")
+        print("PAIR TOKEN: "+prepare_import(a.import_dir,a.prepare_import,a.device_id))
+        print("Copy IMPORT.BIN and IMPORT.OK to /NEPTUN/RF_CAL; verify token and correct receiver locally before IMPORT. Nominal calibration only.")
+        return
+    require(not a.import_dir,"import directory requires prepare-import")
     if a.selftest:
         require(not any((a.gain,a.noise,a.output,a.package,a.verify_package,a.device_id,a.stage_generation,a.staging_dir)),"selftest mode")
         b=selftest()

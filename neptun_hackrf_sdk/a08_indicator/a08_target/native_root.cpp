@@ -163,7 +163,8 @@ private:
     PreviewPort* preview_{};
 #if defined(NEPTUN_RF_CAL_ROLE)
     PreviewPort cal_port_{};
-    bool cal_confirmed_{},gain_pending_{};
+    bool cal_confirmed_{},gain_pending_{},import_pending_{};
+    pc::Active import_candidate_{};
     // Autonomous NPM2 noise sweep reuses the same single USB/RX entry.
     bool local_noise_{},cal_transition_{};
     unsigned noise_index_{};
@@ -920,8 +921,15 @@ private:
             if(check){
                 if(!storage_)storage_.emplace(true);
                 pc::Match m{};
-                const pc::Key k{1000,72,0};
-                const bool ok=storage_->practical_lookup(k,m)&&m.found;
+                pc::VerifiedClient<1> client;
+                pc::Binding binding{};
+                pc::Context ctx{};
+                ctx.frequency_hz=rb::reference_hz;ctx.sample_rate=rb::rate_hz;
+                ctx.width_hz=rb::width_hz;ctx.rf_bandwidth=12000000u;
+                ctx.lna=16;ctx.vga=16;ctx.dc=2;
+                ctx.metric=pc::Context::Metric::SelectedBandIntegrated;
+                const bool ok=storage_->prepare_import_owner(client,&ctx,1,binding)&&
+                    client.get(binding,ctx,m)&&m.found;
                 const int16_t dbm=ok?pc::nominal_dbm(m.value,v.db10):pc::unavailable;
                 if(dbm!=pc::unavailable){
                     char number[8],line[16];
@@ -1098,7 +1106,41 @@ private:
         ++active_.revision;dirty_=true;save_profile();refresh();queue_next();
     }
 #else
+    void import_matrix(){
+        if(session_.owned||bench_usb_||local_noise_)return;
+        if(!storage_)storage_.emplace(true);
+        if(import_pending_){
+            import_pending_=false;
+            cal_import_control().set_text("IMPORT");
+            const bool ok=storage_->activate_import(import_candidate_);
+            cal_status().set_text(ok?"MATRIX ACTIVE":"IMPORT FAILED");
+            cal_hint(ok?"NOMINAL / PAIRED PROFILE":"PREVIOUS PROFILE RETAINED");
+            return;
+        }
+        clear_bench_display();
+        if(!storage_->read_import(import_candidate_)){
+            cal_status().set_text("NO IMPORT RECEIPT");return;
+        }
+        // Show the same 64-bit operator-pair token printed by the PC.
+        // This is a local pairing check, not automatic hardware identity.
+        char token[17];uint64_t value=import_candidate_.binding.device_token;
+        for(int i=15;i>=0;--i){const unsigned d=unsigned(value&15u);
+            token[i]=char(d<10?'0'+d:'A'+d-10);value>>=4;}
+        token[16]=0;
+        cal_context("CONFIRM PAIRED MATRIX");
+        cal_info(token);cal_hint("IMPORT=CONFIRM / OTHER=CANCEL");
+        cal_import_control().set_text("CONFIRM");
+        import_pending_=true;cal_status().set_text("VERIFY PC TOKEN");
+    }
     void dispatch_request(Command command,unsigned){
+        if(command==Command::Page){
+            if(!bench_usb_&&!session_.owned&&!cal_confirmed_&&!gain_pending_)import_matrix();
+            return;
+        }
+        if(import_pending_){
+            import_pending_=false;cal_import_control().set_text("IMPORT");
+            bench_idle_text();cal_status().set_text("IMPORT CANCELLED");return;
+        }
         if(bench_usb_){
             if(command==Command::Run||command==Command::Settings||command==Command::Profiles)disarm_bench();
             return;

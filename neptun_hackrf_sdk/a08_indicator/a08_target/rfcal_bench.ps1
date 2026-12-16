@@ -186,7 +186,7 @@ if($IntegratedCal){
     $noisePath=Join-Path $dir 'NOISE_RAW.json'
     $gainPath=Join-Path $dir 'GAIN_RAW.json'
     $packagePath=Join-Path $dir 'NEPTUN_CAL_MATRIX_STAGING.zip'
-    foreach($file in @($noisePath,$gainPath,$packagePath)){
+    foreach($file in @($noisePath,$gainPath,$packagePath,(Join-Path $dir 'IMPORT.BIN'),(Join-Path $dir 'IMPORT.OK'))){
         if(Test-Path -LiteralPath $file){throw "Preserve existing result: $file"}
     }
     $python=[IO.Path]::GetFullPath($PythonExe)
@@ -224,7 +224,9 @@ if($IntegratedCal){
     if($LASTEXITCODE -ne 0){throw 'Matrix compiler failed; raw evidence retained'}
     & $python $compiler --verify-package $packagePath --device-id $DeviceId
     if($LASTEXITCODE -ne 0){throw 'Independent package verification failed; do not install'}
-    Write-Host '[PASS] Integrated staging workflow; PARTIAL amplitude coverage, no SD activation, HARDWARE CAL NOT QUALIFIED.' -ForegroundColor Green
+    & $python $compiler --prepare-import $packagePath --device-id $DeviceId --import-dir $dir
+    if($LASTEXITCODE -ne 0){throw 'Import preparation failed; preserve staging evidence'}
+    Write-Host '[PASS] Integrated staging workflow and local import files; PARTIAL amplitude coverage; local IMPORT confirmation required; HARDWARE CAL NOT QUALIFIED.' -ForegroundColor Green
     return
 }
 if($OutputDirectory -or $PythonExe){throw 'OutputDirectory and PythonExe require IntegratedCal'}

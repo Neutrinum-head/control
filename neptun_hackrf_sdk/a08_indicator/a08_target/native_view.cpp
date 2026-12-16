@@ -82,8 +82,10 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     footer_[0].set_text("START CAL");
     place_button(footer_[1],{4,200,232,32},19,heading_,this,selected);
     footer_[1].set_text("USB BENCH");
-    place_button(footer_[2],{4,174,232,24},20,heading_,this,selected);
+    place_button(footer_[2],{4,174,114,24},20,heading_,this,selected);
     footer_[2].set_text("USB LINK");
+    place_button(rows_[1].name,{122,174,114,24},21,heading_,this,selected);
+    rows_[1].name.set_text("IMPORT");
 #else
     bind(profile_,geom::profile,22,true,bank_rotated);
     for(unsigned i=0;i<geom::visible_rows;++i){
@@ -125,6 +127,7 @@ void NativeView::dispatch(LocalButton& b){
     if(actions_.request&&b.id==18)actions_.request(actions_.context,Command::Run,0);
     if(actions_.request&&b.id==19)actions_.request(actions_.context,Command::Settings,0);
     if(actions_.request&&b.id==20)actions_.request(actions_.context,Command::Profiles,0);
+    if(actions_.request&&b.id==21)actions_.request(actions_.context,Command::Page,0);
 #else
     if(!actions_.request||b.id<0||b.id>22)return;
     const unsigned id=unsigned(b.id);

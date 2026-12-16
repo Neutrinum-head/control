@@ -15,8 +15,8 @@ using UINT=unsigned;
 enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR,FR_EXIST,FR_NO_PATH};
 constexpr unsigned FA_READ=1,FA_WRITE=2,FA_CREATE_ALWAYS=8;
 struct FIL {unsigned slot{};size_t pos{};bool writing{},open{};};
-static std::vector<uint8_t> files[53];
-static bool exists[53]{},dirs[4]{},sync_fail{},close_fail{},mkdir_fail{};
+static std::vector<uint8_t> files[55];
+static bool exists[55]{},dirs[4]{},sync_fail{},close_fail{},mkdir_fail{};
 static FRESULT f_mkdir(const TCHAR* path){
     if(mkdir_fail)return FR_DISK_ERR;
     const std::u16string_view n(path);
@@ -29,7 +29,9 @@ static size_t budget=std::numeric_limits<size_t>::max();
 static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     const std::u16string_view name(path);
     unsigned s=0;
-    if(name==u"/NEPTUN/RF_CAL/NOISE_NEW.BIN"){if(!dirs[3])return FR_NO_PATH;s=52;}
+    if(name==u"/NEPTUN/RF_CAL/IMPORT.BIN"){if(!dirs[3])return FR_NO_PATH;s=53;}
+    else if(name==u"/NEPTUN/RF_CAL/IMPORT.OK"){if(!dirs[3])return FR_NO_PATH;s=54;}
+    else if(name==u"/NEPTUN/RF_CAL/NOISE_NEW.BIN"){if(!dirs[3])return FR_NO_PATH;s=52;}
     else if(name==u"/NEPTUN/RF_CAL/MATRIX_A.BIN"){if(!dirs[3])return FR_NO_PATH;s=48;}
     else if(name==u"/NEPTUN/RF_CAL/MATRIX_B.BIN"){if(!dirs[3])return FR_NO_PATH;s=49;}
     else if(name==u"/NEPTUN/RF_CAL/MATRIX_A.OK"){if(!dirs[3])return FR_NO_PATH;s=50;}
@@ -88,7 +90,7 @@ static pe::Profile profile(pe::Entry* entries,uint64_t rev){
     pe::Profile p{};p.entries=entries;p.capacity=1;p.generation=1;p.revision=rev;
     assert(p.name.assign("Lab"));return p;
 }
-static void reset(){for(unsigned i=0;i<53;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
+static void reset(){for(unsigned i=0;i<55;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
 int main(int argc,char** argv){
     // Optional cross-language synthetic fixture, never an SD deployment file.
     if(argc==2){
@@ -236,6 +238,30 @@ int main(int argc,char** argv){
         close_fail=false;
         assert(files[47]==data&&files[48]==old_payload&&files[50]==old_marker);
         std::puts("RFCAL_ACTIVE_STORE_HOST_PASS 64 torn-write positions, sync, source close, foreign identity, conflict, cache");
+        // Actual device import adapter: synthetic local consent and paired
+        // token, not a hardware serial. No automatic installation.
+        reset();ns::Store importer(true);
+        files[53]=data;exists[53]=true;
+        pc::encode_active(marker,first);files[54].assign(marker,marker+sizeof marker);exists[54]=true;
+        pc::Active consent{};
+        assert(importer.read_import(consent)&&consent.binding.same(first.binding));
+        assert(!importer.prepare_import_owner(client,&ctx,1,binding));
+        auto wrong=consent;wrong.binding.device_token=43;
+        assert(!importer.activate_import(wrong)&&!exists[48]&&!exists[50]);
+        assert(importer.activate_import(consent));
+        assert(importer.prepare_import_owner(client,&ctx,1,binding)&&binding.revision==1);
+        assert(client.get(binding,ctx,out)&&out.value.correction==-128);
+        const auto preserved=files[48],preserved_marker=files[50];
+        files[53]=newer;
+        assert(!importer.activate_import(consent)); // payload swapped, old digest
+        assert(files[48]==preserved&&files[50]==preserved_marker);
+        auto incoming=next;incoming.binding.revision=1;
+        pc::encode_active(marker,incoming);files[54].assign(marker,marker+sizeof marker);
+        assert(!importer.activate_import(consent)); // receipt changed since consent
+        assert(importer.read_import(consent)&&importer.activate_import(consent));
+        assert(importer.prepare_import_owner(client,&ctx,1,binding)&&binding.revision==2);
+        assert(client.get(binding,ctx,out)&&out.value.correction==-127);
+        std::puts("RFCAL_IMPORT_OWNER_HOST_PASS local consent, swapped payload/receipt, A/B and verified client");
         std::puts("RFCAL_STORE_FAIL_CLOSED_HOST_PASS");
         reset();
     }

@@ -486,6 +486,41 @@ public:
         if(close()&&ok)return true;
         result={};return false;
     }
+    // Operator-paired import. IMPORT.OK is a staging receipt, not a
+    // hardware serial or an authorization to activate without local consent.
+    // Keep it on the paired card for later CAL CLIENT selection.
+    bool read_import(practical_cal::Active& a){
+        a={};unsigned missing=0;
+        if(noise_open_||!open_read(import_path(true),missing,0))return false;
+        uint8_t marker[practical_cal::active_bytes];
+        const bool ok=f_size(&file_)==sizeof marker&&read(&file_,marker,sizeof marker)&&
+            practical_cal::decode_active(marker,a)&&a.binding.revision==1;
+        if(close()&&ok)return true;
+        a={};return false;
+    }
+    // Only a stopped, locally confirmed owner may invoke this. Compare
+    // the receipt again so a replaced staging file cannot change consent.
+    bool activate_import(const practical_cal::Active& confirmed){
+        namespace pc=practical_cal;
+        pc::Active admitted{},prior{};unsigned slot=0;
+        if(!read_import(admitted)||!admitted.binding.same(confirmed.binding)||
+           admitted.bytes!=confirmed.bytes||
+           !select_active(admitted.binding.device_token,prior,slot)||
+           prior.binding.revision==UINT32_MAX)return false;
+        auto source=cal_heap::object<FIL>();
+        if(!source||f_open(source.get(),import_path(false),FA_READ)!=FR_OK)return false;
+        if(f_size(source.get())!=admitted.bytes){f_close(source.get());return false;}
+        admitted.binding.revision=prior.binding.revision+1;
+        return activate_practical(admitted,source.get(),read,close_import);
+    }
+    template<unsigned Capacity>
+    bool prepare_import_owner(practical_cal::VerifiedClient<Capacity>& client,
+                         const practical_cal::Context* contexts,unsigned n,
+                         practical_cal::Binding& binding){
+        practical_cal::Active owner{};
+        client.reset();binding={};
+        return read_import(owner)&&prepare_active(client,owner.binding.device_token,contexts,n,binding);
+    }
     // Device-side active matrix API. Call only while RX is retired and SD
     // ownership is exclusive. The caller is responsible for independently
     // admitting the source evidence and verifying the actual device token.
@@ -686,6 +721,10 @@ private:
         const bool ok=f_size(&file_)==sizeof b&&read(&file_,b,sizeof b);
         return close()&&ok;
     }
+    static const TCHAR* import_path(bool marker){
+        return reinterpret_cast<const TCHAR*>(marker?u"/NEPTUN/RF_CAL/IMPORT.OK":u"/NEPTUN/RF_CAL/IMPORT.BIN");
+    }
+    static bool close_import(void* ctx){return f_close(static_cast<FIL*>(ctx))==FR_OK;}
     static const TCHAR* active_path(unsigned slot,bool marker){
         return reinterpret_cast<const TCHAR*>(marker?(slot?u"/NEPTUN/RF_CAL/MATRIX_B.OK":u"/NEPTUN/RF_CAL/MATRIX_A.OK"):
             (slot?u"/NEPTUN/RF_CAL/MATRIX_B.BIN":u"/NEPTUN/RF_CAL/MATRIX_A.BIN"));
