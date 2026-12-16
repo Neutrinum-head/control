@@ -22,7 +22,7 @@ enum Status:uint8_t {Ready=1,Raw=2,Ended=3,Invalid=4};
 // <= the already exercised 32 dB. No claim of calibrated gain.
 struct Request {
     uint32_t sequence{};uint8_t op{};
-    uint16_t mhz{};uint8_t gain{};
+    uint32_t mhz{};uint8_t gain{};
 };
 // Wide mode keeps the 16-byte frame: 100 kHz frequency code,
 // full nominal gain byte, separate AMP operation.
@@ -38,15 +38,19 @@ inline uint64_t frequency(const Request& r){
 }
 inline uint32_t width(const Request& r){return wide(r)&&r.mhz<10?100000u:width_hz;}
 inline bool context_valid(const Request& r){
-    if(wide(r))return r.mhz&&r.mhz<=60000&&r.gain<192;
+    if(wide(r))return r.mhz&&r.mhz<=70000&&r.gain<192;
     if(r.op==GridMeasure)return r.mhz>=10&&r.mhz<=800&&lna(r)+vga(r)<=32;
     return !r.mhz&&!r.gain;
 }
 inline bool decode(const uint8_t* b,Request& r){
     if(codec::get32(b)!=request_magic||!codec::get32(b+4)||
-       b[8]<Hello||b[8]>GainOn||
        codec::get32(b+12)!=codec::checksum(b,12))return false;
-    const Request next{codec::get32(b+4),b[8],uint16_t(unsigned(b[9])|(unsigned(b[10])<<8)),b[11]};
+    const uint8_t op=b[8]&0x7fu;
+    if(op<Hello||op>GainOn)return false;
+    const uint32_t code=unsigned(b[9])|(unsigned(b[10])<<8);
+    const bool extended=(b[8]&0x80u)!=0;
+    const Request next{codec::get32(b+4),op,code+(extended?60000u:0u),b[11]};
+    if(extended?(!wide(next)||!code||code>10000u):(wide(next)&&code>60000u))return false;
     if(!context_valid(next))return false;
     r=next;return true;
 }
@@ -128,7 +132,7 @@ inline bool batch_valid(const Observation& v){return valid(v)&&v.db10>=-1200&&v.
 inline void encode_reply_from(uint8_t (&b)[reply_bytes],const Request& r,Status status,const Observation* v){
     if(status==Raw&&(!v||!valid(*v)))status=Invalid;
     codec::put32(b,reply_magic);codec::put32(b+4,r.sequence);
-    b[8]=status;b[9]=r.op;
+    b[8]=status;b[9]=uint8_t(r.op|((wide(r)&&r.mhz>60000u)?0x80u:0u));
     if(status==Raw){
         const auto d=uint16_t(v->db10);b[10]=uint8_t(d);b[11]=uint8_t(d>>8);
         codec::put64(b+12,v->epoch);codec::put32(b+20,v->transaction);

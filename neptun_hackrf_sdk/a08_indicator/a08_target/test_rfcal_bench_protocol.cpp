@@ -140,6 +140,23 @@ int main(){
                     assert(b::frequency(r)==uint64_t(code)*100000u);
                 }
             }
+    for(unsigned code:{0u,1u,5000u,10000u,10001u,65535u})
+        for(unsigned op:{unsigned(b::WideOff),unsigned(b::WideOn),unsigned(b::WideBatchOff),unsigned(b::WideBatchOn),unsigned(b::GainOff),unsigned(b::GainOn),unsigned(b::Hello)}){
+            request(p,100,uint8_t(op|128u));p[9]=uint8_t(code);p[10]=uint8_t(code>>8);p[11]=191;
+            c::put32(p+12,c::checksum(p,12));
+            const bool expected=code&&code<=10000&&op!=b::Hello;
+            assert(b::decode(p,r)==expected);
+            if(expected){
+                assert(r.op==op&&b::frequency(r)==uint64_t(60000+code)*100000u);
+                b::Gate high;high.reset(false,false,true);assert(high.admit({1,b::GainHello}));
+                assert(high.admit(r)==b::gain(r));
+                high.reset(false,true);assert(high.admit({1,b::WideHello}));
+                assert(high.admit(r)==!b::gain(r));
+                uint8_t reply[48];b::encode_reply(reply,r,b::Ready);
+                assert(reply[9]==(op|128u));
+            }
+        }
+    std::puts("RFCAL_7GHZ_WIRE_HOST_PASS");
     std::puts("RFCAL_GAIN_ADMISSION_HOST_PASS exclusive local modes and wide single RX");
     b::Batch batch;
     assert(batch.retire(true,true)==b::Completion::Invalid);

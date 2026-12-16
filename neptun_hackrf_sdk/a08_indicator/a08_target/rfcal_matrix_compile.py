@@ -17,6 +17,7 @@ import rfcal_grid_compile as grid
 
 CODES=(1,2,5,10,20,50,100,200,500,1000,2000,4000,8000,12000,16000,20000,
        23100,23200,23300,25700,25800,25900,30000,35000,40000,45000,50000,55000,60000)
+CODES_EXT=CODES+(65000,70000)
 NA=-32768
 
 def require(ok,msg):
@@ -48,11 +49,12 @@ def noise_samples(rows,previous,batched):
 
 def wide_noise(d,device):
     grid.fields(d,("Schema","DeviceId","Board","SDK","RateHz","Dc","TerminationConfirmed","EndAck","Contexts"))
-    require(d["Schema"] in ("NEPTUN_TERMINATED_WIDE_RAW_1","NEPTUN_TERMINATED_WIDE_RAW_2") and d["DeviceId"]==device
+    require(d["Schema"] in ("NEPTUN_TERMINATED_WIDE_RAW_1","NEPTUN_TERMINATED_WIDE_RAW_2","NEPTUN_TERMINATED_WIDE_RAW_3") and d["DeviceId"]==device
             and d["Board"]=="PRALINE" and d["SDK"]==grid.SDK,"wide identity")
     require(type(d["RateHz"]) is int and d["RateHz"]==20000000 and type(d["Dc"]) is int and d["Dc"]==2
             and d["TerminationConfirmed"] is True and d["EndAck"] is True,"wide context/termination")
-    expected=[(f,l,v,a) for f in CODES for a in (0,1) for l in range(0,41,8) for v in range(0,63,2)]
+    codes=CODES_EXT if d['Schema']=='NEPTUN_TERMINATED_WIDE_RAW_3' else CODES
+    expected=[(f,l,v,a) for f in codes for a in (0,1) for l in range(0,41,8) for v in range(0,63,2)]
     require(type(d["Contexts"]) is list and len(d["Contexts"])==len(expected),"wide inventory")
     result={};previous=0
     for x,key in zip(d["Contexts"],expected):
@@ -60,7 +62,7 @@ def wide_noise(d,device):
         require(tuple(x[k] for k in ("Code","Lna","Vga","Amp"))==key
                 and all(type(x[k]) is int for k in ("Code","Lna","Vga","Amp")),"wide context order")
         rows=x["Observations"]
-        previous=noise_samples(rows,previous,d["Schema"]=="NEPTUN_TERMINATED_WIDE_RAW_2")
+        previous=noise_samples(rows,previous,d["Schema"]!="NEPTUN_TERMINATED_WIDE_RAW_1")
         levels=sorted(r["DB10"] for r in rows)
         stable=levels[-1]-levels[0]<=30
         require(type(x["Stable"]) is bool and x["Stable"]==stable,"wide stability")
@@ -71,12 +73,13 @@ def wide_noise(d,device):
 def encode(rows):
     require(0<len(rows)<=60000,"matrix count")
     b=bytearray()
+    extended=any(f>60000 for f,a,g in rows)
     for (f,a,g),(k,n) in sorted(rows.items()):
         require(all(type(x) is int for x in (f,a,g,k,n))
-                and 1<=f<=60000 and 0<=a<=1 and 0<=g<192,"matrix key")
+                and 1<=f<=70000 and 0<=a<=1 and 0<=g<192,"matrix key")
         require((k==NA or -3000<=k<=3000) and (n==NA or -1600<=n<=31),"matrix value")
-        b+=struct.pack("<HBBhh",f,g,a,k,n)
-    head=struct.pack("<4sIIII",b"NPM1",len(rows),checksum(b),20000000,0x5a2d755e)
+        b+=struct.pack("<HBBhh",f&65535,g,a|((f>>16)<<1),k,n)
+    head=struct.pack("<4sIIII",b"NPM2" if extended else b"NPM1",len(rows),checksum(b),20000000,0x5a2d755e)
     return head+struct.pack("<I",checksum(head))+b
 
 def wide_gain(d):
@@ -84,7 +87,7 @@ def wide_gain(d):
     # This schema does not authorize any RF source command.
     grid.fields(d, ("Schema","DeviceId","Board","SDK","Generator","AttDb",
                     "RateHz","Dc","EndAck","OffAck","Contexts"))
-    require(d["Schema"]=="NEPTUN_GAIN_WIDE_RAW_1" and d["Board"]=="PRALINE"
+    require(d["Schema"] in ("NEPTUN_GAIN_WIDE_RAW_1","NEPTUN_GAIN_WIDE_RAW_2") and d["Board"]=="PRALINE"
             and d["SDK"]==grid.SDK and d["Generator"]=="tinySA4_v1.4-354-gd17726a",
             "wide gain identity")
     require(d["EndAck"] is True and d["OffAck"] is True,"wide gain session completion")
@@ -92,10 +95,11 @@ def wide_gain(d):
             and type(d["Dc"]) is int and d["Dc"]==2,"wide gain geometry")
     att=d["AttDb"]
     grid.plan(att)
-    expected=((f,l,v,a) for f in CODES for a in (0,1)
+    codes=CODES_EXT if d['Schema']=='NEPTUN_GAIN_WIDE_RAW_2' else CODES
+    expected=((f,l,v,a) for f in codes for a in (0,1)
               for l in range(0,41,8) for v in range(0,63,2))
     contexts=d["Contexts"]
-    require(type(contexts) is list and len(contexts)==len(CODES)*384,"wide gain inventory")
+    require(type(contexts) is list and len(contexts)==len(codes)*384,"wide gain inventory")
     result={};previous=0
     for x,key in zip(contexts,expected):
         grid.fields(x,("Code","Lna","Vga","Amp","WidthHz","SourceMode",
@@ -112,7 +116,7 @@ def wide_gain(d):
                     and x["Observations"]==[],"unavailable source context")
             correction=NA
         else:
-            require(mode in (("SINE",) if f<=9000 else ("SQUARE","MIXER")),
+            require(mode in (("SINE",) if f<=9000 else ("SQUARE","MIXER") if f<=60000 else ("MIXER",)),
                     "source mode/frequency mismatch")
             # Reference identifier records provenance, not physical truth.
             require(type(x["ReferenceId"]) is str and bool(x["ReferenceId"].strip()),
@@ -130,7 +134,7 @@ def build(raw_gain,raw_noise):
     require(type(device) is str and bool(device.strip()) and device!="SYNTHETIC_SELFTEST","device ID")
     rows={}
     if gain is not None:
-        if gain.get("Schema")=="NEPTUN_GAIN_WIDE_RAW_1":
+        if gain.get("Schema") in ("NEPTUN_GAIN_WIDE_RAW_1","NEPTUN_GAIN_WIDE_RAW_2"):
             rows.update(wide_gain(gain))
         else:
             draft=grid.compile_evidence(gain)
@@ -139,7 +143,7 @@ def build(raw_gain,raw_noise):
                 rows[key]=(NA if r["correction_db10"] is None else r["correction_db10"],NA)
     if noise is not None:
         require(noise["DeviceId"]==device,"noise device mismatch")
-        if noise["Schema"] in ("NEPTUN_TERMINATED_WIDE_RAW_1","NEPTUN_TERMINATED_WIDE_RAW_2"):
+        if noise["Schema"] in ("NEPTUN_TERMINATED_WIDE_RAW_1","NEPTUN_TERMINATED_WIDE_RAW_2","NEPTUN_TERMINATED_WIDE_RAW_3"):
             floors=wide_noise(noise,device)
         else:
             refs=grid.compile_terminated(noise,device)
@@ -148,7 +152,7 @@ def build(raw_gain,raw_noise):
         for key,n in floors.items():
             rows[key]=(rows.get(key,(NA,NA))[0],n)
     return encode(rows),dict(device_id=device,rows=len(rows),
-        expected_wide_rows=len(CODES)*384,
+        expected_wide_rows=len(CODES_EXT if any(f>60000 for f,a,g in rows) else CODES)*384,
         physical_calibration_qualified=False,production_installable=False,
         amplitude_rows=sum(k!=NA for k,n in rows.values()),noise_rows=sum(n!=NA for k,n in rows.values()),
         gain_sha256=hashlib.sha256(raw_gain).hexdigest() if raw_gain else None,
@@ -158,14 +162,17 @@ def matrix_inventory(payload):
     # Independent decoder: validate the exact existing NPM1 wire contract.
     require(24<=len(payload)<=24+60000*8,"matrix size")
     magic,count,digest,rate,sdk,header=struct.unpack_from("<4sIIIII",payload)
-    require(magic==b"NPM1" and rate==20000000 and sdk==0x5a2d755e,
+    require(magic in (b"NPM1",b"NPM2") and rate==20000000 and sdk==0x5a2d755e,
             "matrix identity")
     require(0<count<=60000 and len(payload)==24+8*count,"matrix length")
     require(checksum(payload[:20])==header and checksum(payload[24:])==digest,
             "matrix checksum")
     previous=0;amplitude=noise=0
     for f,g,a,k,n in struct.iter_unpack("<HBBhh",payload[24:]):
-        require(1<=f<=60000 and g<192 and a<=1,"matrix key")
+        require(a<=(1 if magic==b"NPM1" else 3),"matrix extension bits")
+        f|=(a&2)<<15
+        a&=1
+        require(1<=f<=(60000 if magic==b"NPM1" else 70000) and g<192,"matrix key")
         rank=(f<<9)|(a<<8)|g
         require(rank>previous,"matrix order")
         previous=rank
@@ -182,7 +189,7 @@ def validate_receipt(payload, receipt, device, *, synthetic=False):
     for k,v in matrix_inventory(payload).items():
         require(type(receipt.get(k)) is int and receipt[k]==v,"matrix manifest inventory")
     require(type(receipt.get("expected_wide_rows")) is int
-            and receipt["expected_wide_rows"]==len(CODES)*384,"wide inventory")
+            and receipt["expected_wide_rows"]==len(CODES_EXT if payload[:4]==b"NPM2" else CODES)*384,"wide inventory")
     for k in ("gain_sha256","noise_sha256"):
         v=receipt.get(k)
         require(v is None or (type(v) is str and len(v)==64 and
@@ -329,7 +336,7 @@ def selftest():
     require(len(b)==48 and b[:4]==b"NPM1","layout")
     require(struct.unpack_from("<HBBhh",b,24)==(1000,72,0,-128,-589),"cell")
     require(checksum(b[24:])==struct.unpack_from("<I",b,8)[0],"digest")
-    for bad in ({},{(60001,0,0):(0,0)},{(1,0,192):(0,0)},{(1,0,0):(9999,0)}):
+    for bad in ({},{(70001,0,0):(0,0)},{(1,0,192):(0,0)},{(1,0,0):(9999,0)}):
         try:encode(bad)
         except ValueError:pass
         else:raise AssertionError("invalid row admitted")
@@ -383,6 +390,14 @@ def selftest():
     try:build(json.dumps(wide).encode(),None)
     except ValueError:pass
     else:raise AssertionError("synthetic wide evidence exported")
+    # NPM2 is an extension, not a replacement of legacy NPM1.
+    ext=encode({(f,a,g):(-128,-589) for f in CODES_EXT for a in (0,1) for g in range(192)})
+    require(ext[:4]==b"NPM2" and len(ext)==24+11904*8 and matrix_inventory(ext)["rows"]==11904,"extended matrix inventory")
+    require(struct.unpack_from("<HBBhh",ext,len(ext)-8)==(70000&65535,191,3,-128,-589),"7GHz packed row")
+    invalid=bytearray(ext);invalid[:4]=b"NPM1";struct.pack_into("<I",invalid,20,checksum(invalid[:20]))
+    try:matrix_inventory(invalid)
+    except ValueError:pass
+    else:raise AssertionError("legacy accepted extended row")
     # Staging package test stays in a private temporary directory.
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"NEPTUN_CAL_MATRIX_STAGING.zip"

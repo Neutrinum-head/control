@@ -143,5 +143,22 @@ int main(int argc,char** argv){
         assert(p::lookup(sizeof cross.bytes,&cross,read,{1500,72,0},a)&&a.interpolated);
         assert(a.value.correction==-138&&a.value.terminated_floor==-599);
     }
+    // New NPM2 rows preserve the 8-byte wire cell and legacy parser behavior.
+    row(m.bytes+24,60000,72,0,-128,-589);
+    row(m.bytes+32,65000,72,0,-148,-609);
+    row(m.bytes+40,70000,72,0,-168,-629);
+    m.bytes[43]|=2;seal(m);c::put32(m.bytes,p::extended_magic);
+    c::put32(m.bytes+20,c::checksum(m.bytes,20));
+    assert(p::lookup(sizeof m.bytes,&m,read,{70000,72,0},a)&&a.found&&a.value.correction==-168);
+    m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{67500,72,0},a)&&a.interpolated&&a.value.correction==-158);
+    m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{62500,72,0},a)&&!a.found);
+    m.cursor=0;assert(!p::lookup(sizeof m.bytes,&m,read,{70001,72,0},a));
+    auto high=ctx;high.frequency_hz=7000000000ull;
+    p::Key high_key{};assert(p::context_key(high,high_key)&&high_key.frequency==70000);
+    const p::Binding high_binding{42,8,c::get32(m.bytes+8)};
+    assert(verified.prepare(sizeof m.bytes,&m,read,close,high_binding,&high,1));
+    assert(verified.get(high_binding,high,a)&&a.value.correction==-168);
+    seal(m);assert(!p::lookup(sizeof m.bytes,&m,read,{70000,72,0},a)&&!a.found);
+    std::puts("RFCAL_NPM2_HOST_PASS 7GHz matrix, cache and legacy rejection");
     std::puts("RFCAL_NPM1_HOST_PASS exact/interpolated/unavailable, CRC/order rejection");
 }

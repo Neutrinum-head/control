@@ -7,13 +7,13 @@ namespace neptun_indicator::practical_cal {
 // NPM1: exact selected-band integrated-power geometry, pinned SDK.
 // 24-byte header followed by sorted eight-byte cells. Entire file digest
 // checked before returning a value. No allocation, no writes.
-constexpr uint32_t magic=0x314d504eu, sdk_tag=0x5a2d755eu, rate=20000000u;
+constexpr uint32_t magic=0x314d504eu, extended_magic=0x324d504eu, sdk_tag=0x5a2d755eu, rate=20000000u;
 constexpr unsigned header_bytes=24, row_bytes=8, max_rows=60000;
 using Read=bool(*)(void*,uint8_t*,size_t);
 using Close=bool(*)(void*);
-struct Key{uint16_t frequency;uint8_t gain,amp;}; // units 100 kHz
+struct Key{uint32_t frequency;uint8_t gain,amp;}; // units 100 kHz; NPM2 17-bit frequency
 struct Match{Cell value{};bool interpolated{},found{};};
-inline bool key_valid(Key k){return k.frequency&&k.frequency<=60000&&k.gain<192&&k.amp<=1;}
+inline bool key_valid(Key k){return k.frequency&&k.frequency<=70000&&k.gain<192&&k.amp<=1;}
 // Lexicographic key: valid gain fits 8 bits and AMP fits one bit.
 // Holes in the rank are intentional; NPM1 wire order is unchanged.
 inline uint32_t order(Key k){return (uint32_t(k.frequency)<<9)|(uint32_t(k.amp)<<8)|k.gain;}
@@ -29,7 +29,7 @@ inline uint32_t digest(uint32_t h,const uint8_t* p,unsigned n){
 }
 // The width changes below 1MHz. Do not interpolate across known
 // receiver route boundaries; missing exact points stay unavailable.
-inline unsigned segment(unsigned f){return f<10?0:f<23200?1:f<25800?2:3;}
+inline unsigned segment(unsigned f){return f<10?0:f<23200?1:f<25800?2:f<=60000?3:4;}
 inline int16_t interpolate(int16_t a,int16_t b,unsigned x,unsigned n){
     if(a==unavailable||b==unavailable||!n||x>n)return unavailable;
     const int32_t d=(int32_t(b)-a)*int32_t(x);
@@ -44,16 +44,22 @@ __attribute__((noipa))
 inline bool scan_rows(uint64_t size,void* ctx,Read read,void* visitor,Visit visit){
     if(!read||size<header_bytes)return false;
     uint8_t p[header_bytes];
-    if(!read(ctx,p,sizeof p)||private_codec::get32(p)!=magic||
+    if(!read(ctx,p,sizeof p)||
        private_codec::get32(p+12)!=rate||private_codec::get32(p+16)!=sdk_tag||
        private_codec::get32(p+20)!=private_codec::checksum(p,20))return false;
+    const auto version=private_codec::get32(p);
+    if(version!=magic&&version!=extended_magic)return false;
     const auto count=private_codec::get32(p+4);
     const auto expected=private_codec::get32(p+8);
     if(!count||count>max_rows||size!=header_bytes+count*row_bytes)return false;
     uint32_t sum=2166136261u,previous=0;
     for(unsigned i=0;i<count;++i){
         if(!read(ctx,p,row_bytes))return false;
-        const Key k{u16(p),p[2],p[3]};
+        // NPM2 byte 3: AMP bit 0, frequency bit 16 in bit 1.
+        // Legacy files must not contain the extension or out-of-range keys.
+        if(p[3]>(version==magic?1u:3u))return false;
+        const Key k{uint32_t(u16(p))|(uint32_t(p[3]&2u)<<15),p[2],uint8_t(p[3]&1u)};
+        if(version==magic&&k.frequency>60000)return false;
         const Cell c{i16(p+4),i16(p+6)};
         const uint32_t rank=order(k);
         if(!key_valid(k)||!valid_cell(c)||rank<=previous)return false;
@@ -78,7 +84,7 @@ struct Bracket {
     // Zero-fill scratch instead of copying a nonzero aggregate constant
     // from an anonymous .rodata pool in the external ARM image.
     Cell left{0,0},right{0,0};
-    uint16_t lo{},hi{};
+    uint32_t lo{},hi{};
     void observe(Key wanted,Key k,Cell c){
         if(k.gain!=wanted.gain||k.amp!=wanted.amp)return;
         if(k.frequency<=wanted.frequency){lo=k.frequency;left=c;}
@@ -211,12 +217,12 @@ struct Context {
 };
 inline bool context_key(const Context& c,Key& out){
     out={};
-    if(c.frequency_hz<100000ull||c.frequency_hz>6000000000ull||
+    if(c.frequency_hz<100000ull||c.frequency_hz>7000000000ull||
        c.frequency_hz%100000ull||c.sample_rate!=rate||c.rf_bandwidth!=12000000u||
        c.dc!=2||c.metric!=Context::Metric::SelectedBandIntegrated||
        c.width_hz!=(c.frequency_hz<1000000ull?100000u:1000000u)||
        c.lna>40||c.lna%8||c.vga>62||c.vga%2||c.amp>1)return false;
-    out={uint16_t(c.frequency_hz/100000ull),uint8_t((c.lna/8u)*32u+c.vga/2u),c.amp};
+    out={uint32_t(c.frequency_hz/100000ull),uint8_t((c.lna/8u)*32u+c.vga/2u),c.amp};
     return true;
 }
 // Same existing scan and cache. The owner must serialize prepare/get/reset,

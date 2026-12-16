@@ -84,19 +84,22 @@ function Put-U32([byte[]]$Bytes,[int]$Offset,[uint32]$Value) {
     [Array]::Copy([BitConverter]::GetBytes($Value),0,$Bytes,$Offset,4)
 }
 function New-Request([uint32]$Seq,[byte]$Op,[int]$MHz=0,[int]$Lna=0,[int]$Vga=0) {
-    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 12){throw 'Invalid request'}
+    if($Seq -eq 0 -or $Op -lt 1 -or $Op -gt 15){throw 'Invalid request'}
     if($Op -eq 5){
         if($MHz -lt 10 -or $MHz -gt 800 -or $Lna -lt 0 -or $Lna % 8 -ne 0 -or
            $Vga -lt 0 -or $Vga % 2 -ne 0 -or ($Lna+$Vga) -gt 32){throw 'Invalid grid context'}
-    }elseif($Op -in @(7,8,11,12)){
-        if($MHz -lt 1 -or $MHz -gt 60000 -or $Lna -lt 0 -or $Lna -gt 40 -or $Lna % 8 -ne 0 -or
+    }elseif($Op -in @(7,8,11,12,14,15)){
+        if($MHz -lt 1 -or $MHz -gt 70000 -or $Lna -lt 0 -or $Lna -gt 40 -or $Lna % 8 -ne 0 -or
            $Vga -lt 0 -or $Vga -gt 62 -or $Vga % 2 -ne 0){throw 'Invalid wide context'}
     }elseif($MHz -or $Lna -or $Vga){throw 'Unexpected grid context'}
     [byte[]]$b=New-Object byte[] 16
     Put-U32 $b 0 0x3142434e
     Put-U32 $b 4 $Seq
     $b[8]=$Op
-    if($Op -eq 5 -or $Op -in @(7,8,11,12)){$b[9]=[byte]($MHz -band 255);$b[10]=[byte]($MHz -shr 8);$b[11]=[byte](($Lna/8)*32+$Vga/2)}
+    if($Op -eq 5 -or $Op -in @(7,8,11,12,14,15)){
+        if($MHz -gt 60000){$b[8]=[byte]($Op -bor 128);$MHz-=60000}
+        $b[9]=[byte]($MHz -band 255);$b[10]=[byte]($MHz -shr 8);$b[11]=[byte](($Lna/8)*32+$Vga/2)
+    }
     Put-U32 $b 12 (Get-Checksum $b 12)
     return ,$b
 }
@@ -286,6 +289,11 @@ if($SelfTest){
     }
     Write-Host '[PASS] Adaptive observation vector, noise and six rejection cases' -ForegroundColor Green
     Write-Host '[PASS] All 7 ATT plans and invalid ATT rejection' -ForegroundColor Green
+    $extended=New-Request 1 15 70000 40 62
+    if($extended[8] -ne 143 -or [BitConverter]::ToUInt16($extended,9) -ne 10000 -or $extended[11] -ne 191){throw '7GHz request layout'}
+    $rejected=$false
+    try{$null=New-Request 1 15 70001 40 62}catch{$rejected=$true}
+    if(!$rejected){throw '7GHz overflow accepted'}
     $gridPacket=New-Request 0x12345678 5 800 16 16
     if($gridPacket[9] -ne 32 -or $gridPacket[10] -ne 3 -or $gridPacket[11] -ne 72){throw 'Grid packet layout'}
     $contexts=@(Get-GridContexts)
@@ -421,7 +429,7 @@ function Invoke-Receiver([byte]$Op,[byte]$Status,[int]$MHz=0,[int]$Lna=0,[int]$V
             try{$n+=$rx.Read($r,$n,48-$n)}catch [TimeoutException]{}
         }
         if($n -ne 48){throw 'Receiver response timeout'}
-        Read-Reply $r $script:seq $Op $Status
+        Read-Reply $r $script:seq $b[8] $Status
     }
 }
 function Write-NewEvidence($Evidence) {
