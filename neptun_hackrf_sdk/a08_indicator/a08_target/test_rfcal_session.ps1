@@ -59,9 +59,10 @@ function Invoke-Generator([string]$Command){
 }
 '@
 $replacements['Get-WideContexts']=@'
-function Get-WideContexts {
+function Get-WideContexts([switch]$Extended) {
     [pscustomobject]@{Code=1000;Lna=16;Vga=16;Amp=0}
     [pscustomobject]@{Code=1000;Lna=16;Vga=16;Amp=1}
+    if($Extended){[pscustomobject]@{Code=70000;Lna=40;Vga=62;Amp=1}}
 }
 '@
 $replacements['Invoke-Receiver']=@'
@@ -91,16 +92,16 @@ function Invoke-Receiver([byte]$Op,[byte]$Status,[int]$MHz=0,[int]$Lna=0,[int]$V
     Put-U32 $b 0 0x3152434e;Put-U32 $b 4 $script:seq
     $b[8]=$Status;$b[9]=$Op
     [int16]$db=-32768
-    if($Op -in @(6,9)){
+    if($Op -in @(6,9,13)){
         if($sim.Hello -or $Status -ne 1 -or $sim.On){throw 'Invalid grid HELLO'}
         $sim.Hello=$true
-    }elseif($Op -eq 5){
+    }elseif($Op -in @(5,14,15)){
         if(!$sim.Hello -or $sim.End -or $Status -ne 2){throw 'Invalid grid measurement state'}
         $sim.Epoch++
         if($sim.On -and $sim.Failure -eq 'capture'){throw 'Simulated capture fault'}
         $db=-589
         if($sim.Noise){$db=-595}
-        elseif($sim.On -and [Math]::Abs($sim.Frequency-[int64]$MHz*1000000) -le 250000){
+        elseif($sim.On -and [Math]::Abs($sim.Frequency-[int64]$MHz*$(if($Op -eq 5){1000000}else{100000})) -le 250000){
             $db=[int16](-472+10*($sim.Level+60))
         }
         [Array]::Copy([BitConverter]::GetBytes([uint64]$sim.Epoch),0,$b,12,8)
@@ -123,13 +124,13 @@ foreach($edit in ($edits|Sort-Object {$_.Extent.StartOffset} -Descending)){
 $controller=[scriptblock]::Create($source)
 $root=Join-Path ([IO.Path]::GetTempPath()) ('neptun-rfcal-synthetic-'+[Guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $root
-function Run-Scenario([string]$Name,[switch]$Noise,[switch]$Batch,[string]$Failure=''){
+function Run-Scenario([string]$Name,[switch]$Noise,[switch]$Batch,[switch]$WideGain,[string]$Failure=''){
     $sim=[pscustomobject]@{Noise=[bool]$Noise;Failure=$Failure;On=$false;Level=-60;Frequency=[int64]100000000;Hello=$false;End=$false;Epoch=0;
         Ports=(New-Object 'System.Collections.Generic.List[string]');Commands=(New-Object 'System.Collections.Generic.List[string]')}
     $out=Join-Path $root ($Name+'.json')
     $params=@{Apply=$true;ReceiverPort='COM999';DeviceId='SYNTHETIC_SELFTEST';EvidencePath=$out}
     if($Noise){$params.NoiseOnly=$true;$params.ConfirmTermination=$true;if($Batch){$params.Wide=$true;$params.Batch=$true}}
-    else{$params.Grid=$true;$params.ConfirmGrid=$true;$params.ConfirmBench=$true;$params.GeneratorPort='COM998'}
+    else{if($WideGain){$params.WideGain=$true}else{$params.Grid=$true};$params.ConfirmGrid=$true;$params.ConfirmBench=$true;$params.GeneratorPort='COM998'}
     $err=$null
     try{& $controller @params | Out-Null}catch{$err=$_.Exception.Message}
     if($Failure){
@@ -143,7 +144,7 @@ function Run-Scenario([string]$Name,[switch]$Noise,[switch]$Batch,[string]$Failu
     if($err){throw "Simulated $Name failed: $err"}
     if(!$sim.End -or $sim.On -or !(Test-Path -LiteralPath $out)){throw 'Incomplete simulated session'}
     $d=Get-Content -LiteralPath $out -Raw|ConvertFrom-Json
-    $expected=42;if($Batch){$expected=2}
+    $expected=42;if($Batch){$expected=2};if($WideGain){$expected=3}
     if($d.DeviceId -ne 'SYNTHETIC_SELFTEST' -or $d.Contexts.Count -ne $expected){throw 'Evidence inventory'}
     if($Batch){
         if($d.Schema -ne 'NEPTUN_TERMINATED_WIDE_RAW_2' -or $sim.Ports.Count -ne 1 -or $sim.Commands.Count -ne 0 -or $sim.Epoch -ne 2 -or
@@ -151,6 +152,13 @@ function Run-Scenario([string]$Name,[switch]$Noise,[switch]$Batch,[string]$Failu
     }elseif($Noise){
         if($sim.Ports.Count -ne 1 -or $sim.Commands.Count -ne 0 -or $sim.Epoch -ne 1344 -or
            @($d.Contexts|Where-Object {$_.Observations.Count -ne 32 -or !$_.Stable}).Count){throw 'Terminated orchestration'}
+    }elseif($WideGain){
+        if($d.Schema -ne 'NEPTUN_GAIN_WIDE_RAW_2' -or !$d.EndAck -or !$d.OffAck -or
+           $sim.Ports.Count -ne 2 -or !$d.Contexts[0].Qualified -or
+           $d.Contexts[0].SourceMode -ne 'SINE' -or
+           @($d.Contexts|Where-Object {$_.SourceMode -eq 'UNAVAILABLE' -and !$_.Qualified -and $_.Observations.Count -eq 0}).Count -ne 2){
+            throw 'Wide gain orchestration'
+        }
     }else{
         if($sim.Ports.Count -ne 2 -or !$d.OffAck -or $d.Responses.Count -ne 7 -or
            @($d.Contexts|Where-Object {!$_.Qualified}).Count -or
@@ -159,6 +167,8 @@ function Run-Scenario([string]$Name,[switch]$Noise,[switch]$Batch,[string]$Failu
 }
 try{
     Run-Scenario grid
+    Run-Scenario wide_gain -WideGain
+    Run-Scenario wide_gain_fault -WideGain -Failure capture
     Run-Scenario noise -Noise
     Run-Scenario batch -Noise -Batch
     Run-Scenario batch_replay -Noise -Batch -Failure batch_replay
@@ -183,6 +193,10 @@ previous=0
 for context in b["Contexts"]:
     previous=m.noise_samples(context["Observations"],previous,True)
 assert previous==2
+g=json.loads((p/"wide_gain.json").read_bytes())
+r,previous=c.compile_context_observations(g["Contexts"][0],0,0)
+assert r["status"]=="RELATIVE_PAIR" and previous>0
+assert all(x["SourceMode"]=="UNAVAILABLE" and not x["Observations"] for x in g["Contexts"][1:])
 print("RFCAL_CROSS_LANGUAGE_SESSION_PASS")
 '@ | Set-Content -LiteralPath $validator -Encoding ASCII
     & $python.Source $validator $PSScriptRoot $root

@@ -4,7 +4,7 @@
 param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
       [switch]$LinkOnly,[switch]$ConfirmLink,[switch]$Adaptive,
-      [switch]$Grid,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$Batch,[switch]$QuickCheck,[switch]$ConfirmTermination,
+      [switch]$Grid,[switch]$WideGain,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$Batch,[switch]$QuickCheck,[switch]$ConfirmTermination,
       [string]$EvidencePath,[string]$DeviceId,
       [switch]$IntegratedCal,[string]$OutputDirectory,[string]$PythonExe,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
@@ -111,8 +111,10 @@ function Get-GridContexts {
     }
 }
 # Wide terminated matrix nodes (frequency in 100 kHz units).
-function Get-WideContexts {
-    foreach($code in @(1,2,5,10,20,50,100,200,500,1000,2000,4000,8000,12000,16000,20000,23100,23200,23300,25700,25800,25900,30000,35000,40000,45000,50000,55000,60000)){
+function Get-WideContexts([switch]$Extended) {
+    $codes=@(1,2,5,10,20,50,100,200,500,1000,2000,4000,8000,12000,16000,20000,23100,23200,23300,25700,25800,25900,30000,35000,40000,45000,50000,55000,60000)
+    if($Extended){$codes+=@(65000,70000)}
+    foreach($code in $codes){
         foreach($amp in 0,1){
             foreach($lna in 0,8,16,24,32,40){
                 for($vga=0;$vga -le 62;$vga+=2){
@@ -124,6 +126,12 @@ function Get-WideContexts {
 }
 # Response sweep: source moves, receiver geometry stays fixed.
 # 798 MHz is used at the upper edge so all source points remain <=800 MHz.
+# This is the existing conducted source envelope, not a claim of full
+# amplitude qualification. The remaining contexts are explicitly unavailable.
+function Test-WideGainSource($Context){
+    return ($Context.Code -ge 80 -and $Context.Code -le 8000 -and
+            $Context.Amp -eq 0 -and ($Context.Lna+$Context.Vga) -le 32)
+}
 function Get-ResponseCenters { @(10,20,50,100,200,400,798) }
 function Get-ResponseOffsets { @(-2000000,-1500000,-1000000,-750000,-625000,-500000,-375000,-250000,-125000,0,125000,250000,375000,500000,625000,750000,1000000,1500000,2000000) }
 function Read-Reply([byte[]]$b,[uint32]$Seq,[byte]$Op,[byte]$Status) {
@@ -158,14 +166,14 @@ function Read-Reply([byte[]]$b,[uint32]$Seq,[byte]$Op,[byte]$Status) {
 }
 # Reuse admitted transport modes. Wide Noise remains source-free.
 if($IntegratedCal){
-    if($SelfTest -or $NoiseOnly -or $Wide -or $Batch -or $Grid -or $LinkOnly -or
+    if($SelfTest -or $NoiseOnly -or $Wide -or $Batch -or $Grid -or $WideGain -or $LinkOnly -or
        $Adaptive -or $QuickCheck -or $ConfirmBench -or $ConfirmGrid -or
        $ConfirmLink -or $ConfirmTermination -or $EvidencePath){
         throw 'IntegratedCal is separate; no mixed modes or preconfirmed physical steps'
     }
     $null=Get-BenchPlan ([int]$AttDb)
-    Write-Host '[PLAN] INTEGRATED CAL: wide terminated noise, bounded conducted grid, matrix compilation and staging verification.' -ForegroundColor Cyan
-    Write-Host '[LIMIT] Partial amplitude coverage (42 contexts); no SD activation or hardware qualification.' -ForegroundColor Yellow
+    Write-Host '[PLAN] INTEGRATED CAL: wide terminated noise, admitted wide-gain contexts, matrix compilation and staging verification.' -ForegroundColor Cyan
+    Write-Host '[LIMIT] Partial amplitude coverage; unsupported source/gain contexts explicitly unavailable; no SD activation or hardware qualification.' -ForegroundColor Yellow
     if(!$Apply){Write-Host '[PASS] IntegratedCal DryRun: no ports, files or external process opened' -ForegroundColor Green;return}
     if($ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or
        $GeneratorPort -notmatch '^COM[1-9][0-9]*$' -or $ReceiverPort -eq $GeneratorPort -or
@@ -202,11 +210,11 @@ if($IntegratedCal){
         ConfirmTermination=$true;Apply=$true;DeviceId=$DeviceId;EvidencePath=$noisePath}
     & $PSCommandPath @noiseArgs
     if(![IO.File]::Exists($noisePath)){throw 'Noise evidence missing; no gain phase'}
-    Write-Host '[STEP 2/3] Verify receiver USB BENCH OFF and source RF OFF. Replace termination with shielded conducted source and verified attenuation. Locally arm ordinary USB BENCH, NOT wide noise.' -ForegroundColor Cyan
+    Write-Host '[STEP 2/3] Verify receiver USB BENCH OFF and source RF OFF. Replace termination with shielded conducted source and verified attenuation. Locally arm USB GAIN using its separate conducted confirmation, NOT wide noise.' -ForegroundColor Cyan
     if((Read-Host 'Type CONDUCTED after verifying source OFF, bias OFF, physical attenuation and local receiver admission') -cne 'CONDUCTED'){
         throw 'Conducted acquisition not confirmed; noise evidence retained'
     }
-    $gainArgs=@{GeneratorPort=$GeneratorPort;ReceiverPort=$ReceiverPort;Grid=$true;
+    $gainArgs=@{GeneratorPort=$GeneratorPort;ReceiverPort=$ReceiverPort;WideGain=$true;
         ConfirmGrid=$true;ConfirmBench=$true;Apply=$true;DeviceId=$DeviceId;
         EvidencePath=$gainPath;AttDb=$AttDb}
     & $PSCommandPath @gainArgs
@@ -319,6 +327,10 @@ if($SelfTest){
     try{$null=Get-TerminatedSummary @($noiseRows[0])}catch{$rejected=$true}
     if(!$rejected){throw 'Short noise context accepted'}
     Write-Host '[PASS] Terminated reference summary and rejection vectors' -ForegroundColor Green
+    $extendedContexts=@(Get-WideContexts -Extended)
+    if($extendedContexts.Count -ne 11904){throw 'Extended inventory'}
+    $admitted=@($extendedContexts|Where-Object {Test-WideGainSource $_})
+    if(!$admitted.Count -or @($admitted|Where-Object {$_.Amp -ne 0 -or ($_.Lna+$_.Vga) -gt 32}).Count){throw 'Wide source envelope'}
     $wideContexts=@(Get-WideContexts)
     if($wideContexts.Count -ne 11136){throw 'Wide inventory'}
     foreach($ctx in $wideContexts){$null=New-Request 1 (7+$ctx.Amp) $ctx.Code $ctx.Lna $ctx.Vga;$null=New-Request 1 (11+$ctx.Amp) $ctx.Code $ctx.Lna $ctx.Vga}
@@ -341,6 +353,9 @@ if($SelfTest){
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
     return
 }
+if($WideGain -and ($NoiseOnly -or $Grid -or $LinkOnly -or $Adaptive -or $QuickCheck -or $Wide -or $Batch -or $ConfirmTermination)){
+    throw 'WideGain requires a separate locally admitted conducted session'
+}
 if($QuickCheck -and ($NoiseOnly -or $Grid -or $LinkOnly -or $Adaptive)){throw 'QuickCheck is a fixed reference bench mode'}
 if($Wide -and !$NoiseOnly){throw 'Wide is currently isolated terminated mode only'}
 if($Batch -and (!$Wide -or !$NoiseOnly)){throw 'Batch is isolated Wide NoiseOnly only'}
@@ -359,7 +374,7 @@ if($NoiseOnly){
     $EvidencePath=[IO.Path]::GetFullPath($EvidencePath)
 }elseif($ConfirmTermination){throw 'ConfirmTermination requires NoiseOnly'}
 elseif($Grid -and $LinkOnly){throw 'Grid requires conducted USB BENCH'}
-elseif(!$Grid -and ($ConfirmGrid -or $EvidencePath -or $DeviceId)){throw 'Grid arguments require Grid'}
+elseif(!$Grid -and !$WideGain -and ($ConfirmGrid -or $EvidencePath -or $DeviceId)){throw 'Grid arguments require Grid'}
 if($NoiseOnly){
     # Admission above is independent of source-mode plans.
 }elseif($LinkOnly){
@@ -370,14 +385,16 @@ if($NoiseOnly){
         throw 'Link Apply requires ConfirmLink, receiver port only and no ConfirmBench'
     }
 }else{
-if($Grid){
+if($WideGain){
+    Write-Host '[PLAN] WIDE GAIN: 11904 context inventory, measurement only in existing admitted source/gain envelope; all others UNAVAILABLE.' -ForegroundColor Cyan
+}elseif($Grid){
     Write-Host '[PLAN] INTERNAL GRID: 42 contexts plus 7 fixed-RX response sweeps, AMP OFF, total nominal gain <=32; no SD writes.' -ForegroundColor Cyan
     Write-Host '[PLAN] Grid Apply is reserved for an explicitly admitted integrated hardware audit.' -ForegroundColor Yellow
 }else{Write-Host '[PLAN] 100 MHz fixed conducted RX bench; raw dBFS only; no SD/calibration writes.' -ForegroundColor Cyan}
 $plan=Get-BenchPlan ([int]$AttDb)
 Write-Host ("[PLAN] Physical external ATT={0} dB nominal (0=DIRECT); operator must confirm actual connection." -f $plan.Att) -ForegroundColor Cyan
 Write-Host '[PLAN] 50 ohm shielded cable, no antenna, bias tee OFF; RF AMP OFF.' -ForegroundColor Cyan
-if($Adaptive -or $Grid){
+if($Adaptive -or $Grid -or $WideGain){
     Write-Host ("[PLAN] adaptive source OFF, start {0} dBm, increase by at most 5 dB, cap {1} dBm; nominal RX cap {2} dBm." -f $plan.Weak,$plan.Strong,($plan.Strong-$plan.Att)) -ForegroundColor Cyan
     Write-Host '[PLAN] two points SNR >=10 dB, nominal step 5..10 dB, corrected step residual <=2 dB, final OFF background drift <=1 dB.' -ForegroundColor Cyan
 }else{
@@ -388,7 +405,7 @@ if(!$ConfirmBench -or $ConfirmLink -or $GeneratorPort -notmatch '^COM[1-9][0-9]*
    $ReceiverPort -notmatch '^COM[1-9][0-9]*$' -or $GeneratorPort -eq $ReceiverPort){
     throw 'Apply requires distinct COM ports and explicit ConfirmBench'
 }
-if($Grid){
+if($Grid -or $WideGain){
     if(!$ConfirmGrid -or !$EvidencePath -or [string]::IsNullOrWhiteSpace($DeviceId)){throw 'Grid requires explicit ConfirmGrid, DeviceId and new EvidencePath'}
     if([IO.Path]::GetExtension($EvidencePath) -ne '.json' -or (Test-Path -LiteralPath $EvidencePath)){throw 'Grid evidence must be a new JSON file'}
     $EvidencePath=[IO.Path]::GetFullPath($EvidencePath)
@@ -457,7 +474,8 @@ function Invoke-BenchSample([string]$Label) {
         $null=Invoke-Generator 'output on'
     }
     Start-Sleep -Milliseconds 500
-    if($Grid){$o=Invoke-Receiver 5 2 $ctx.MHz $ctx.Lna $ctx.Vga}
+    if($WideGain){$o=Invoke-Receiver (14+$ctx.Amp) 2 $ctx.Code $ctx.Lna $ctx.Vga}
+    elseif($Grid){$o=Invoke-Receiver 5 2 $ctx.MHz $ctx.Lna $ctx.Vga}
     else{$o=Invoke-Receiver 2 2}
     if($o.Epoch -le $script:lastEpoch){throw 'Stale RX epoch'}
     $script:lastEpoch=$o.Epoch
@@ -569,7 +587,8 @@ try{
     $sourceIdentified=$true
     $null=Invoke-Generator 'output off'
     $rx=Open-Port $ReceiverPort
-    if($Grid){$null=Invoke-Receiver 6 1}
+    if($WideGain){$null=Invoke-Receiver 13 1}
+    elseif($Grid){$null=Invoke-Receiver 6 1}
     elseif($QuickCheck){$null=Invoke-Receiver 10 1}
     else{$null=Invoke-Receiver 1 1}
     Write-Host '[PASS] Receiver locally armed HELLO' -ForegroundColor Green
@@ -583,7 +602,29 @@ try{
     $observations=@()
     $script:lastEpoch=[uint64]0
     $adaptivePair=$null
-    if($Grid){
+    if($WideGain){
+        $gainResults=New-Object 'System.Collections.Generic.List[object]'
+        $lastCode=-1
+        foreach($ctx in (Get-WideContexts -Extended)){
+            $width=1000000;if($ctx.Code -lt 10){$width=100000}
+            $row=[ordered]@{Code=$ctx.Code;Lna=$ctx.Lna;Vga=$ctx.Vga;Amp=$ctx.Amp;
+                WidthHz=$width;SourceMode='UNAVAILABLE';ReferenceId=$null;Qualified=$false;Observations=@()}
+            if(Test-WideGainSource $ctx){
+                if($lastCode -ne $ctx.Code){
+                    Set-BenchSourceFrequency ([int64]$ctx.Code*100000)
+                    $lastCode=$ctx.Code
+                }
+                $result=Invoke-AdaptiveContext -AllowIncomplete
+                $row.SourceMode='SINE'
+                # Provenance label for nominal source commands; not absolute
+                # metrological verification or production profile admission.
+                $row.ReferenceId='ZS407_PINNED_NOMINAL_CW'
+                $row.Qualified=$result.Qualified
+                $row.Observations=$result.Observations
+            }
+            $gainResults.Add([pscustomobject]$row)
+        }
+    }elseif($Grid){
         $gridResults=@()
         foreach($ctx in (Get-GridContexts)){
             $hz=[int64]$ctx.MHz*1000000
@@ -627,7 +668,7 @@ try{
         Write-Host ("[INFO] Nominal {0} dB source step; observed integrated dBFS step {1:F1} dB" -f $plan.Step,(($observations[2].DB10-$observations[1].DB10)/10.0)) -ForegroundColor Yellow
     }
     $null=Invoke-Receiver 3 3
-    $observations|Format-Table -AutoSize
+    if(!$WideGain){$observations|Format-Table -AutoSize}
     Write-Host '[INFO] Raw observations only; not an amplitude or noise calibration PASS.' -ForegroundColor Yellow
 }
 finally{
@@ -643,7 +684,12 @@ finally{
 }
 if(!$LinkOnly){
     if(!$offConfirmed){throw 'Final source RF OFF acknowledgment missing'}
-    if($Grid){
+    if($WideGain){
+        $evidence=[ordered]@{Schema='NEPTUN_GAIN_WIDE_RAW_2';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';Generator='tinySA4_v1.4-354-gd17726a';AttDb=[int]$AttDb;RateHz=20000000;Dc=2;EndAck=$true;OffAck=$true;Contexts=$gainResults}
+        Write-NewEvidence $evidence
+        $qualified=@($gainResults|Where-Object {$_.Qualified}).Count
+        Write-Host ("[PASS] Wide gain transport: {0}/{1} relative pairs; other contexts unqualified or unavailable; NOT full physical CAL." -f $qualified,$gainResults.Count) -ForegroundColor Green
+    }elseif($Grid){
         $evidence=[ordered]@{Schema='NEPTUN_GRID_RAW_2';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';Generator='tinySA4_v1.4-354-gd17726a';AttDb=[int]$AttDb;RateHz=20000000;WidthHz=1000000;Amp=0;Dc=2;EndAck=$true;OffAck=$true;Contexts=$gridResults;Responses=$responseResults}
         Write-NewEvidence $evidence
         $qualified=@($gridResults|Where-Object {$_.Qualified}).Count
