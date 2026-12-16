@@ -174,6 +174,23 @@ def matrix_inventory(payload):
         amplitude+=k!=NA;noise+=n!=NA
     return dict(rows=count,amplitude_rows=amplitude,noise_rows=noise)
 
+def validate_receipt(payload, receipt, device, *, synthetic=False):
+    require(type(receipt) is dict and receipt.get("device_id")==device,"device mismatch")
+    require(receipt.get("physical_calibration_qualified") is False
+            and receipt.get("production_installable") is False,"staging scope")
+    require(receipt.get("matrix_sha256")==hashlib.sha256(payload).hexdigest(),"matrix receipt digest")
+    for k,v in matrix_inventory(payload).items():
+        require(type(receipt.get(k)) is int and receipt[k]==v,"matrix manifest inventory")
+    require(type(receipt.get("expected_wide_rows")) is int
+            and receipt["expected_wide_rows"]==len(CODES)*384,"wide inventory")
+    for k in ("gain_sha256","noise_sha256"):
+        v=receipt.get(k)
+        require(v is None or (type(v) is str and len(v)==64 and
+                all(c in "0123456789abcdef" for c in v)),"evidence digest syntax")
+    require(synthetic or receipt.get("gain_sha256") or receipt.get("noise_sha256"),
+            "missing evidence provenance")
+    return receipt
+
 def verify_package(path, device, *, synthetic=False):
     """Read-only admission of staging archive; not a device installation."""
     require(type(device) is str and bool(device.strip()),"expected device ID")
@@ -190,21 +207,8 @@ def verify_package(path, device, *, synthetic=False):
                 require(k not in d,"duplicate manifest field");d[k]=v
             return d
         receipt=json.loads(z.read("MANIFEST.json"),object_pairs_hook=unique)
-    require(type(receipt) is dict and receipt.get("device_id")==device,"device mismatch")
-    require(receipt.get("physical_calibration_qualified") is False
-            and receipt.get("production_installable") is False,"staging scope")
-    require(receipt.get("matrix_sha256")==hashlib.sha256(payload).hexdigest(),"matrix receipt digest")
-    for k,v in matrix_inventory(payload).items():
-        require(type(receipt.get(k)) is int and receipt[k]==v,"matrix manifest inventory")
-    require(type(receipt.get("expected_wide_rows")) is int
-            and receipt["expected_wide_rows"]==len(CODES)*384,"wide inventory")
-    for k in ("gain_sha256","noise_sha256"):
-        v=receipt.get(k)
-        require(v is None or (type(v) is str and len(v)==64 and
-                all(c in "0123456789abcdef" for c in v)),"evidence digest syntax")
-    require(synthetic or receipt.get("gain_sha256") or receipt.get("noise_sha256"),
-            "missing evidence provenance")
-    return receipt
+    return validate_receipt(payload,receipt,device,synthetic=synthetic)
+
 
 def package(output, payload, receipt):
     """Single durable staging container; never writes a live SD profile."""
@@ -224,6 +228,101 @@ def package(output, payload, receipt):
         require(z.testzip() is None and len(z.namelist())==len(entries)
                 and set(z.namelist())==set(entries),"staging inventory/CRC")
         require(all(z.read(name)==raw for name,raw in entries.items()),"staging readback")
+
+# NPG1 is an offline staging envelope. It does not grant installation or
+# hardware identity: device_id remains the operator's unverified label.
+GEN_HEADER=struct.Struct('<4sIIII32sI')
+GEN_NAMES=('MATRIX_A.STG','MATRIX_B.STG')
+GEN_MAX=GEN_HEADER.size+480024+16384
+
+def generation_encode(payload, receipt, revision):
+    require(type(revision) is int and 0<revision<=0xffffffff,'generation revision')
+    require(type(receipt) is dict and type(receipt.get('device_id')) is str and
+            bool(receipt['device_id'].strip()),'generation device label')
+    validate_receipt(payload,receipt,receipt['device_id'],
+                     synthetic=receipt['device_id']=='SYNTHETIC_SELFTEST')
+    meta=json.dumps(receipt,sort_keys=True,separators=(',',':'),allow_nan=False).encode('utf-8')
+    require(0<len(meta)<=16384,'generation metadata size')
+    body=payload+meta
+    head=GEN_HEADER.pack(b'NPG1',revision,len(payload),len(meta),checksum(body),
+                         hashlib.sha256(receipt['device_id'].encode('utf-8')).digest(),0)
+    return head[:-4]+struct.pack('<I',checksum(head[:-4]))+body
+
+def generation_decode(data, device):
+    require(device is None or (type(device) is str and bool(device.strip())),
+            'expected generation device label')
+    require(GEN_HEADER.size<=len(data)<=GEN_MAX,'generation size')
+    magic,rev,n,m,digest,identity,headsum=GEN_HEADER.unpack_from(data)
+    require(magic==b'NPG1' and rev>0 and 24<=n<=480024 and 0<m<=16384 and
+            len(data)==GEN_HEADER.size+n+m,'generation layout')
+    require(checksum(data[:GEN_HEADER.size-4])==headsum,'generation header checksum')
+    body=data[GEN_HEADER.size:]
+    require(checksum(body)==digest,'generation payload checksum')
+    payload,meta=body[:n],body[n:]
+    receipt=json.loads(meta)
+    require(type(receipt) is dict and type(receipt.get('device_id')) is str,'generation metadata identity')
+    label=receipt['device_id']
+    require(device is None or label==device,'generation device label mismatch')
+    require(identity==hashlib.sha256(label.encode('utf-8')).digest(),'generation identity digest')
+    require(generation_encode(payload,receipt,rev)==data,'noncanonical or invalid generation')
+    return rev,payload,receipt
+
+def select_generation(root, device):
+    """Read-only selection. Malformed slot is recoverable, I/O errors are not."""
+    valid=[];present=0
+    for i,name in enumerate(GEN_NAMES):
+        path=root/name
+        if path.is_symlink():raise ValueError('generation symlink')
+        try:
+            with path.open('rb') as f:data=f.read(GEN_MAX+1)
+        except FileNotFoundError:continue
+        present+=1
+        try:rev,_,receipt=generation_decode(data,None)
+        except (ValueError,UnicodeError,struct.error,TypeError,KeyError):continue
+        require(receipt['device_id']==device,'foreign valid generation; preserve both slots')
+        valid.append((rev,i,data))
+    require(valid or not present,'no recoverable generation; preserve both slots')
+    if len(valid)==2 and valid[0][0]==valid[1][0]:
+        require(valid[0][2]==valid[1][2],'conflicting generation revisions')
+    return max(valid,key=lambda x:x[0]) if valid else None
+
+def stage_generation(root, package_path, device, *, synthetic=False):
+    """A/B journal for PC staging only; never writes CAL_MATRIX.BIN or active SD paths."""
+    require(root.name=='RF_CAL_STAGING' and root.is_dir() and not root.is_symlink(),'dedicated staging directory required')
+    receipt=verify_package(package_path,device,synthetic=synthetic)
+    with zipfile.ZipFile(package_path) as z:payload=z.read('CAL_MATRIX.BIN')
+    # Verify again when encoding, including the original receipt SHA.
+    lock=root/'WRITER.LOCK'
+    with lock.open('xb'):
+        pass
+    try:
+        active=select_generation(root,device)
+        rev=active[0]+1 if active else 1
+        slot=active[1]^1 if active else 0
+        blob=generation_encode(payload,receipt,rev)
+        target=root/GEN_NAMES[slot]
+        # Temp file shares the filesystem with the destination. Only the
+        # inactive generation can be replaced; never overwrite active.
+        with tempfile.NamedTemporaryFile(dir=root,prefix='NPG1_',suffix='.tmp',delete=False) as f:
+            tmp=Path(f.name)
+            try:f.write(blob);f.flush();os.fsync(f.fileno())
+            except BaseException:
+                f.close();tmp.unlink();raise
+        try:
+            require(tmp.read_bytes()==blob,'generation readback')
+            generation_decode(blob,device)
+            os.replace(tmp,target)
+            if os.name=='posix':
+                fd=os.open(root,os.O_RDONLY)
+                try:os.fsync(fd)
+                finally:os.close(fd)
+            selected=select_generation(root,device)
+            require(selected is not None and selected==(rev,slot,blob),'generation selection readback')
+            return rev
+        finally:
+            if tmp.exists():tmp.unlink()
+    finally:
+        lock.unlink()
 
 def selftest():
     b=encode({(1000,0,72):(-128,-589),(2000,0,72):(-148,-609),(3000,0,72):(NA,-629)})
@@ -311,6 +410,43 @@ def selftest():
             try:package(path,b,bad)
             except ValueError:pass
             else:raise AssertionError("bad receipt admitted")
+        # Test real staging I/O, not an active device profile.
+        root=Path(tmp)/'RF_CAL_STAGING';root.mkdir()
+        require(stage_generation(root,path,'SYNTHETIC_SELFTEST',synthetic=True)==1,'first generation')
+        old=(root/GEN_NAMES[0]).read_bytes()
+        require(stage_generation(root,path,'SYNTHETIC_SELFTEST',synthetic=True)==2,'second generation')
+        new=(root/GEN_NAMES[1]).read_bytes()
+        require(generation_decode(new,'SYNTHETIC_SELFTEST')[0]==2,'decode generation')
+        for cut in range(len(new)):
+            (root/GEN_NAMES[1]).write_bytes(new[:cut])
+            require(select_generation(root,'SYNTHETIC_SELFTEST')==(1,0,old),'torn generation recovery')
+        for i in range(len(new)):
+            damaged=bytearray(new);damaged[i]^=1
+            (root/GEN_NAMES[1]).write_bytes(damaged)
+            require(select_generation(root,'SYNTHETIC_SELFTEST')==(1,0,old),'corrupt generation recovery')
+        (root/GEN_NAMES[1]).write_bytes(new)
+        require(select_generation(root,'SYNTHETIC_SELFTEST')==(2,1,new),'reboot selection')
+        try:select_generation(root,'OTHER_DEVICE')
+        except ValueError:pass
+        else:raise AssertionError('foreign device generation admitted')
+        other=encode({(1000,0,72):(-120,-589),(2000,0,72):(-148,-609),(3000,0,72):(NA,-629)})
+        conflict=generation_encode(other,dict(receipt,matrix_sha256=hashlib.sha256(other).hexdigest()),1)
+        (root/GEN_NAMES[1]).write_bytes(conflict)
+        try:select_generation(root,'SYNTHETIC_SELFTEST')
+        except ValueError:pass
+        else:raise AssertionError('equal revision conflict accepted')
+        foreign=generation_encode(b,dict(receipt,device_id='OTHER_DEVICE',gain_sha256='a'*64),2)
+        (root/GEN_NAMES[1]).write_bytes(foreign)
+        try:select_generation(root,'SYNTHETIC_SELFTEST')
+        except ValueError:pass
+        else:raise AssertionError('mixed valid device generations accepted')
+        (root/GEN_NAMES[1]).write_bytes(new)
+        (root/'WRITER.LOCK').touch()
+        try:stage_generation(root,path,'SYNTHETIC_SELFTEST',synthetic=True)
+        except FileExistsError:pass
+        else:raise AssertionError('concurrent writer accepted')
+        require((root/GEN_NAMES[0]).read_bytes()==old and (root/GEN_NAMES[1]).read_bytes()==new,'old generations unchanged')
+        print('RFCAL_GENERATION_HOST_PASS torn=%d corrupt=%d conflict identity lock' % (len(new),len(new)))
     print("RFCAL_MATRIX_COMPILER_HOST_PASS exact binary format, batch identity, invalid input and staging package")
     return b
 
@@ -319,16 +455,24 @@ def main():
     p.add_argument("--gain",type=Path);p.add_argument("--noise",type=Path)
     p.add_argument("--output",type=Path);p.add_argument("--package",type=Path)
     p.add_argument("--verify-package",type=Path);p.add_argument("--device-id")
+    p.add_argument("--stage-generation",type=Path);p.add_argument("--staging-dir",type=Path)
     p.add_argument("--selftest",action="store_true")
     p.add_argument("--fixture-output",type=Path)
     a=p.parse_args()
     if a.selftest:
-        require(not any((a.gain,a.noise,a.output,a.package,a.verify_package,a.device_id)),"selftest mode")
+        require(not any((a.gain,a.noise,a.output,a.package,a.verify_package,a.device_id,a.stage_generation,a.staging_dir)),"selftest mode")
         b=selftest()
         if a.fixture_output:
             require(a.fixture_output.name.endswith(".synthetic.fixture"),"fixture suffix")
             with a.fixture_output.open("xb") as f:f.write(b)
         return
+    if a.stage_generation:
+        require(a.device_id and a.staging_dir and not any((a.gain,a.noise,a.output,
+                a.package,a.verify_package,a.fixture_output)),"exclusive generation staging mode")
+        rev=stage_generation(a.staging_dir,a.stage_generation,a.device_id)
+        print("STAGING GENERATION %d VERIFIED; NOT AUTHORIZED FOR INSTALLATION" % rev)
+        return
+    require(not a.staging_dir,"staging directory requires stage-generation")
     if a.verify_package:
         require(a.device_id and not any((a.gain,a.noise,a.output,a.package,a.fixture_output)),
                 "read-only package verification requires expected device ID")
