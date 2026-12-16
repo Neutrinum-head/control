@@ -1,4 +1,4 @@
-name: NEPTUN HLOG F4.3 n_261211 ARM qualification (reuse exact CI48 HUNTER)
+name: NEPTUN HLOG F4.3 SRR-01 n_261211 ARM qualification (reuse exact CI48 HUNTER)
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -30,9 +30,9 @@ jobs:
           git merge-base --is-ancestor 01d0af6428b02717e9049f9c92a4ca5283a9f13c HEAD
           git merge-base --is-ancestor 4932b5511a0b0c87876d4d59b194f4a3ac022858 HEAD
           # Only F2 files and its qualification may differ; exact prior HUNTER remains qualified.
-          git diff --exit-code 4932b5511a0b0c87876d4d59b194f4a3ac022858 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f2/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f3/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f4/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**'
-          git diff --exit-code 35c3cc90bdf01258ad2e281c2c211f1bd03a9d59 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f3/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f4/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**'
-          git diff --exit-code cfb71507ea83fd2cdd7c299069c3994dcec96c13 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f4/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**'
+          git diff --exit-code 4932b5511a0b0c87876d4d59b194f4a3ac022858 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f2/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f3/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f4/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/**'
+          git diff --exit-code 35c3cc90bdf01258ad2e281c2c211f1bd03a9d59 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f3/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f4/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/**'
+          git diff --exit-code cfb71507ea83fd2cdd7c299069c3994dcec96c13 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f4/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/**'
           test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = "75215620d65e03d1a4e8df50b1d52fd801c96ca0"
           echo 'cfda30c56eb0d38ea7b2dead0034f81326eae66618fb86461c66397185a317e8  neptun_hackrf_sdk/hunter_pro/hlog_f3/PRE_CODE_PLAN.json' | sha256sum -c
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f3/PRE_CODE_PLAN.json
@@ -40,26 +40,30 @@ jobs:
           echo '7714a1c37292c68a86d5342b67a7ffdee5bbb9f0e6051edfa74a397073931d75  neptun_hackrf_sdk/hunter_pro/hlog_f4/PRE_CODE_PLAN.json' | sha256sum -c
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f4/PRE_CODE_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f4/PRE_CODE_PLAN.json --report evidence/hlog_f4_source_review.json
-          git diff --exit-code 376e250bac333149effb94013bee4035a8cb2f77 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**'
+          git diff --exit-code 376e250bac333149effb94013bee4035a8cb2f77 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/**'
           echo '7f0126197972a0ef4e33fc6ef7805eab8da4a36766f26636e633cc0fc8112f41  neptun_hackrf_sdk/hunter_pro/hlog_f41/PRE_CODE_PLAN.json' | sha256sum -c
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f41/PRE_CODE_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f41/PRE_CODE_PLAN.json --report evidence/hlog_f41_source_review.json
-          git diff --exit-code a8ba6dd558dd84207df43608a53d7a96105b5e7b HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/main.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/hlog_analysis.hpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/test_delta_rr.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/mock_ui/ui_mock.hpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/test_ui_rr.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/RR_PRE_CODE_PLAN.json' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/SHA256SUMS.txt' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**'
+          git diff --exit-code a8ba6dd558dd84207df43608a53d7a96105b5e7b HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/main.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/hlog_analysis.hpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/test_delta_rr.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/mock_ui/ui_mock.hpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/test_ui_rr.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/RR_PRE_CODE_PLAN.json' ':!neptun_hackrf_sdk/hunter_pro/hlog_f41/SHA256SUMS.txt' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/**'
           echo 'b83c17eef68af31fade2f68d567675618b8a55ef992765657ab03202f32c5c68  neptun_hackrf_sdk/hunter_pro/hlog_f41/RR_PRE_CODE_PLAN.json' | sha256sum -c
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f41/RR_PRE_CODE_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f41/RR_PRE_CODE_PLAN.json --report evidence/hlog_rr_source_review.json
-          git diff --exit-code 814c71a6b43f376b024b797dd5e16908cda16cec HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**'
+          git diff --exit-code 814c71a6b43f376b024b797dd5e16908cda16cec HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/**'
           echo '21a550a28b26736dc8fdb932ec74d37ed05bd2e19d35dbe04d90baf1e56885e2  neptun_hackrf_sdk/hunter_pro/hlog_f42/PRE_CODE_PLAN.json' | sha256sum -c
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f42/PRE_CODE_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f42/PRE_CODE_PLAN.json --report evidence/hlog_f42_source_review.json
-          git diff --exit-code 1611dd6802feb5a236e341b831dc196a4b9bd115 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/main.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_search_core.hpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_browser.hpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/test_bound_rr.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/RR_PRE_CODE_PLAN.json' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/SHA256SUMS.txt' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py'
+          git diff --exit-code 1611dd6802feb5a236e341b831dc196a4b9bd115 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/main.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_search_core.hpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_browser.hpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/test_bound_rr.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/RR_PRE_CODE_PLAN.json' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/SHA256SUMS.txt' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/**'
           echo 'ceed5af8f893a3571c2840eb35bb2903ea59bbb3305325714b5f00a6673b34fe  neptun_hackrf_sdk/hunter_pro/hlog_f42/RR_PRE_CODE_PLAN.json' | sha256sum -c
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f42/RR_PRE_CODE_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f42/RR_PRE_CODE_PLAN.json --report evidence/hlog_f42_rr_review.json
-          git diff --exit-code 86dae9e20fd37cf7057e284d64c0b5b61aa660a6 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml'
+          git diff --exit-code 86dae9e20fd37cf7057e284d64c0b5b61aa660a6 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f43/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/**'
           echo '61e8c626b868db4a6654c8f307b63cf67063e7ed282e1cee50421e95d1c277d1  neptun_hackrf_sdk/hunter_pro/hlog_f43/PRE_CODE_PLAN.json' | sha256sum -c
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f43/PRE_CODE_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f43/PRE_CODE_PLAN.json --report evidence/hlog_f43_source_review.json
+          git diff --exit-code 18774f967dfa9f0f4e6d74f1cf31d79a4334925e HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml'
+          echo 'c23178ae09129fe21e19468b41750bbe9b39b8a66191a5eeffc19a274ce817da  neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/PRE_CODE_PLAN.json' | sha256sum -c
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/PRE_CODE_PLAN.json --report evidence/hlog_f43_srr_source_review.json
           git diff --exit-code 01d0af6428b02717e9049f9c92a4ca5283a9f13c -- . ':!neptun_hackrf_sdk/hunter_pro/**' ':!.github/workflows/neptun_hunter_pro_arm.yml'
           echo 'ceeaea35f1be8190968074797bd757cad672465b6a2dbed18d2611089e3f5199  neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip' | sha256sum -c
           unzip -q neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
@@ -206,6 +210,33 @@ jobs:
             g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f43/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference ../hlog_f43/test_search.cpp -o /tmp/hlog_f43_search
             /tmp/hlog_f43_search /tmp/neptun_hlog_f2.nhj /tmp/neptun_hlog_f2_empty.nhj
           done
+          (cd ../hlog_f43_srr && sha256sum -c SHA256SUMS.txt)
+          for san in plain ubsan; do
+            opts=()
+            if test "$san" = ubsan; then opts=(-fsanitize=undefined -fno-sanitize-recover=all); fi
+            for opt in -Os -O2; do
+              for test_name in test_common test_analysis test_delta_rr test_bounds test_bound_rr test_search_core test_time_key test_rank test_delta_filter; do
+                for ns in host m0; do
+                  ns_opts=()
+                  if test "$ns" = m0; then ns_opts=(-DHP03_M0_NAMESPACE_TEST); fi
+                  g++ -std=c++17 "$opt" -Wall -Wextra -Werror "${opts[@]}" "${ns_opts[@]}" -I../hlog_f43_srr "../hlog_f43_srr/$test_name.cpp" -o /tmp/hlog_srr_test
+                  /tmp/hlog_srr_test
+                done
+              done
+              g++ -std=c++17 "$opt" -Wall -Wextra -Werror "${opts[@]}" -Iaudit_f92/hlog/host_reference ../hlog_f43_srr/test_cursor.cpp -o /tmp/hlog_srr_cursor
+              /tmp/hlog_srr_cursor /tmp/neptun_hlog_f2.nhj /tmp/neptun_hlog_f2_empty.nhj
+              for test_name in test_browser test_search test_rank_scan test_scan_once; do
+                g++ -std=c++17 "$opt" -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f43_srr/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference "../hlog_f43_srr/$test_name.cpp" -o /tmp/hlog_srr_real
+                if test "$test_name" = test_browser || test "$test_name" = test_search; then
+                  /tmp/hlog_srr_real /tmp/neptun_hlog_f2.nhj /tmp/neptun_hlog_f2_empty.nhj
+                else
+                  /tmp/hlog_srr_real /tmp/neptun_hlog_f2.nhj
+                fi
+              done
+              g++ -std=c++17 "$opt" -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST -DHLOG_SRR_RASTER "${opts[@]}" -I../hlog_f43_srr/mock_ui -I../hlog_f43_srr/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference ../hlog_f43_srr/test_ui_f43.cpp -o /tmp/hlog_srr_ui
+              /tmp/hlog_srr_ui /tmp/neptun_hlog_f2.nhj
+            done
+          done
       - name: Obtain legacy qualified common ABI evidence (migration delta)
         uses: actions/download-artifact@v4
         with:
@@ -272,12 +303,12 @@ jobs:
           run-id: 49857115616
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: prior_ci48
-      - name: Prepare HLOG F4.3 only in fresh pinned SDK checkout
+      - name: Prepare HLOG F4.3 SRR only in fresh pinned SDK checkout
         run: |
           set -euo pipefail
           test ! -e mayhem/build
           python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8/prepare_target.py
-          python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py prepare-f43
+          python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py prepare-f43-srr
       - name: Verify reproducible reference timestamp with qualified ARM GCC
         run: |
           set -euo pipefail
@@ -308,6 +339,7 @@ jobs:
           python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py verify-ipa
           mkdir -p evidence/hlog
           docker run --rm --network none -e SOURCE_DATE_EPOCH=1797005559 -e TZ=UTC -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/hunter_pro":/sdk:ro -v "$PWD/evidence/hlog":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/qualify_hlog.py compile'
+          docker run --rm --network none -v "$PWD/evidence/hlog":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec '/opt/build/armbin/bin/arm-none-eabi-nm -S --size-sort /evidence/candidate.o > /evidence/candidate_symbols.txt && /opt/build/armbin/bin/arm-none-eabi-objdump -dr /evidence/candidate.o > /evidence/candidate_disassembly.txt'
           python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py preflight
           python3 neptun_hackrf_sdk/a04_f7_f3/placement.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/hlog/candidate.o evidence/hlog/placement.json
       - name: Full independent HLOG ARM build
@@ -325,13 +357,13 @@ jobs:
           echo 'Exact stock firmware byte-for-byte PASS'
           python3 migration_sdk/p05/firmware_qa.py HLOG_firmware_qa.json
           python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py final-f43
-          python3 -c 'import json,pathlib,sys; n=pathlib.Path("candidate/n-HLOG.ppma").stat().st_size; r=32768-(n-4); report={"baseline_section_bytes":32772,"candidate_section_bytes":n-4,"ppma_bytes":n,"reserve_bytes":r,"minimum_reserve":2048,"saved_bytes":32772-(n-4),"status":"PASS" if 4<n<=30724 else "FAIL"}; pathlib.Path("evidence/hlog/resource_recovery.json").write_text(json.dumps(report,indent=2)+"\n"); print(report); sys.exit(0 if report["status"]=="PASS" else 1)'
+          python3 -c 'import json,pathlib,sys; n=pathlib.Path("candidate/n-HLOG.ppma").stat().st_size; r=32768-(n-4); report={"baseline_section_bytes":34516,"candidate_section_bytes":n-4,"ppma_bytes":n,"reserve_bytes":r,"minimum_reserve":2048,"saved_bytes":34516-(n-4),"status":"PASS" if 4<n<=30724 else "FAIL"}; pathlib.Path("evidence/hlog/resource_recovery.json").write_text(json.dumps(report,indent=2)+"\n"); print(report); sys.exit(0 if report["status"]=="PASS" else 1)'
           (cd candidate && echo "85dea24da2494901f011dbfc0ad6c1623d803e37d953e9e0e3ca8ac22a7000c8  n-HUNTER.ppma" | sha256sum -c)
           (cd candidate && sha256sum n-HUNTER.ppma n-HLOG.ppma > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
       - name: Preserve both internal candidates pending hardware review
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_HLOG_F43_n_261211_HARDWARE_AUDIT_CANDIDATES
+          name: NEPTUN_HLOG_F43_SRR_n_261211_HARDWARE_AUDIT_CANDIDATES
           path: candidate/
           if-no-files-found: error
       - name: Preserve failed stock firmware comparison inputs
@@ -371,6 +403,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_HLOG_F43_n_261211_EVIDENCE
+          name: NEPTUN_HLOG_F43_SRR_n_261211_EVIDENCE
           path: evidence/
           if-no-files-found: warn
