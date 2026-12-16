@@ -69,7 +69,8 @@ $replacements['Invoke-Receiver']=@'
 function Invoke-Receiver([byte]$Op,[byte]$Status,[int]$MHz=0,[int]$Lna=0,[int]$Vga=0){
     $script:seq++
     $request=New-Request $script:seq $Op $MHz $Lna $Vga
-    if($request[8] -ne $Op -or [BitConverter]::ToUInt32($request,12) -ne (Get-Checksum $request 12)){throw 'Request corruption'}
+    $wireOp=$Op;if($MHz -gt 60000){$wireOp=$Op -bor 128}
+    if($request[8] -ne $wireOp -or [BitConverter]::ToUInt32($request,12) -ne (Get-Checksum $request 12)){throw 'Request corruption'}
     if($Op -in @(11,12)){
         if(!$sim.Noise -or !$sim.Hello -or $sim.End -or $Status -ne 2){throw 'Invalid batch simulation state'}
         $sim.Epoch++
@@ -77,14 +78,14 @@ function Invoke-Receiver([byte]$Op,[byte]$Status,[int]$MHz=0,[int]$Lna=0,[int]$V
             if($sim.Failure -eq 'batch_short' -and $i -eq 32){break}
             [byte[]]$frame=New-Object byte[] 48
             Put-U32 $frame 0 0x3152434e;Put-U32 $frame 4 $script:seq
-            $frame[8]=2;$frame[9]=$Op
+            $frame[8]=2;$frame[9]=$wireOp
             [Array]::Copy([BitConverter]::GetBytes([int16]-595),0,$frame,10,2)
             [Array]::Copy([BitConverter]::GetBytes([uint64]$sim.Epoch),0,$frame,12,8)
             $tx=$i;if($sim.Failure -eq 'batch_replay' -and $i -eq 17){$tx=16}
             Put-U32 $frame 20 $tx;Put-U32 $frame 24 20000000
             Put-U32 $frame 28 882;Put-U32 $frame 32 13;Put-U32 $frame 36 2056
             Put-U32 $frame 44 (Get-Checksum $frame 44)
-            Read-Reply $frame $script:seq $Op $Status
+            Read-Reply $frame $script:seq $wireOp $Status
         }
         return
     }
@@ -124,12 +125,12 @@ foreach($edit in ($edits|Sort-Object {$_.Extent.StartOffset} -Descending)){
 $controller=[scriptblock]::Create($source)
 $root=Join-Path ([IO.Path]::GetTempPath()) ('neptun-rfcal-synthetic-'+[Guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $root
-function Run-Scenario([string]$Name,[switch]$Noise,[switch]$Batch,[switch]$WideGain,[string]$Failure=''){
+function Run-Scenario([string]$Name,[switch]$Noise,[switch]$Batch,[switch]$ExtendedNoise,[switch]$WideGain,[string]$Failure=''){
     $sim=[pscustomobject]@{Noise=[bool]$Noise;Failure=$Failure;On=$false;Level=-60;Frequency=[int64]100000000;Hello=$false;End=$false;Epoch=0;
         Ports=(New-Object 'System.Collections.Generic.List[string]');Commands=(New-Object 'System.Collections.Generic.List[string]')}
     $out=Join-Path $root ($Name+'.json')
     $params=@{Apply=$true;ReceiverPort='COM999';DeviceId='SYNTHETIC_SELFTEST';EvidencePath=$out}
-    if($Noise){$params.NoiseOnly=$true;$params.ConfirmTermination=$true;if($Batch){$params.Wide=$true;$params.Batch=$true}}
+    if($Noise){$params.NoiseOnly=$true;$params.ConfirmTermination=$true;if($Batch){$params.Wide=$true;$params.Batch=$true};if($ExtendedNoise){$params.ExtendedNoise=$true}}
     else{if($WideGain){$params.WideGain=$true}else{$params.Grid=$true};$params.ConfirmGrid=$true;$params.ConfirmBench=$true;$params.GeneratorPort='COM998'}
     $err=$null
     try{& $controller @params | Out-Null}catch{$err=$_.Exception.Message}
@@ -144,10 +145,11 @@ function Run-Scenario([string]$Name,[switch]$Noise,[switch]$Batch,[switch]$WideG
     if($err){throw "Simulated $Name failed: $err"}
     if(!$sim.End -or $sim.On -or !(Test-Path -LiteralPath $out)){throw 'Incomplete simulated session'}
     $d=Get-Content -LiteralPath $out -Raw|ConvertFrom-Json
-    $expected=42;if($Batch){$expected=2};if($WideGain){$expected=3}
+    $expected=42;if($Batch){$expected=2};if($ExtendedNoise){$expected=3};if($WideGain){$expected=3}
     if($d.DeviceId -ne 'SYNTHETIC_SELFTEST' -or $d.Contexts.Count -ne $expected){throw 'Evidence inventory'}
     if($Batch){
-        if($d.Schema -ne 'NEPTUN_TERMINATED_WIDE_RAW_2' -or $sim.Ports.Count -ne 1 -or $sim.Commands.Count -ne 0 -or $sim.Epoch -ne 2 -or
+        $schema='NEPTUN_TERMINATED_WIDE_RAW_2';if($ExtendedNoise){$schema='NEPTUN_TERMINATED_WIDE_RAW_3'}
+        if($d.Schema -ne $schema -or $sim.Ports.Count -ne 1 -or $sim.Commands.Count -ne 0 -or $sim.Epoch -ne $expected -or
            @($d.Contexts|Where-Object {$_.Observations.Count -ne 32 -or !$_.Stable}).Count){throw 'Batch orchestration'}
     }elseif($Noise){
         if($sim.Ports.Count -ne 1 -or $sim.Commands.Count -ne 0 -or $sim.Epoch -ne 1344 -or
@@ -171,6 +173,7 @@ try{
     Run-Scenario wide_gain_fault -WideGain -Failure capture
     Run-Scenario noise -Noise
     Run-Scenario batch -Noise -Batch
+    Run-Scenario extended_noise -Noise -Batch -ExtendedNoise
     Run-Scenario batch_replay -Noise -Batch -Failure batch_replay
     Run-Scenario batch_short -Noise -Batch -Failure batch_short
     Run-Scenario capture_fault -Failure capture
@@ -193,6 +196,12 @@ previous=0
 for context in b["Contexts"]:
     previous=m.noise_samples(context["Observations"],previous,True)
 assert previous==2
+b=json.loads((p/"extended_noise.json").read_bytes())
+assert b['Schema']=='NEPTUN_TERMINATED_WIDE_RAW_3' and b['Contexts'][-1]['Code']==70000
+previous=0
+for context in b['Contexts']:
+    previous=m.noise_samples(context['Observations'],previous,True)
+assert previous==3
 g=json.loads((p/"wide_gain.json").read_bytes())
 r,previous=c.compile_context_observations(g["Contexts"][0],0,0)
 assert r["status"]=="RELATIVE_PAIR" and previous>0

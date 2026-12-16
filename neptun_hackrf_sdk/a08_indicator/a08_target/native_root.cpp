@@ -111,7 +111,7 @@ private:
 #else
     static constexpr size_t capacity=8;
 #endif
-    static constexpr int64_t lo=0,hi=7000000000LL;
+    static constexpr int64_t lo=0,hi=int64_t(bp::max_hz);
     NavigationView& nav_;
 #if !defined(NEPTUN_RF_CAL_ROLE)
     pe::EntryBanks<capacity> banks_;

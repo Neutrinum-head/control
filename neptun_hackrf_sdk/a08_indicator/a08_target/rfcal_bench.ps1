@@ -4,7 +4,7 @@
 param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Apply,[switch]$ConfirmBench,[switch]$SelfTest,
       [switch]$LinkOnly,[switch]$ConfirmLink,[switch]$Adaptive,
-      [switch]$Grid,[switch]$WideGain,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$Batch,[switch]$QuickCheck,[switch]$ConfirmTermination,
+      [switch]$Grid,[switch]$WideGain,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$Batch,[switch]$ExtendedNoise,[switch]$QuickCheck,[switch]$ConfirmTermination,
       [string]$EvidencePath,[string]$DeviceId,
       [switch]$IntegratedCal,[string]$OutputDirectory,[string]$PythonExe,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
@@ -166,7 +166,7 @@ function Read-Reply([byte[]]$b,[uint32]$Seq,[byte]$Op,[byte]$Status) {
 }
 # Reuse admitted transport modes. Wide Noise remains source-free.
 if($IntegratedCal){
-    if($SelfTest -or $NoiseOnly -or $Wide -or $Batch -or $Grid -or $WideGain -or $LinkOnly -or
+    if($SelfTest -or $NoiseOnly -or $Wide -or $Batch -or $ExtendedNoise -or $Grid -or $WideGain -or $LinkOnly -or
        $Adaptive -or $QuickCheck -or $ConfirmBench -or $ConfirmGrid -or
        $ConfirmLink -or $ConfirmTermination -or $EvidencePath){
         throw 'IntegratedCal is separate; no mixed modes or preconfirmed physical steps'
@@ -207,7 +207,7 @@ if($IntegratedCal){
         throw 'Terminated acquisition not confirmed'
     }
     $noiseArgs=@{ReceiverPort=$ReceiverPort;NoiseOnly=$true;Wide=$true;Batch=$true;
-        ConfirmTermination=$true;Apply=$true;DeviceId=$DeviceId;EvidencePath=$noisePath}
+        ConfirmTermination=$true;ExtendedNoise=$true;Apply=$true;DeviceId=$DeviceId;EvidencePath=$noisePath}
     & $PSCommandPath @noiseArgs
     if(![IO.File]::Exists($noisePath)){throw 'Noise evidence missing; no gain phase'}
     Write-Host '[STEP 2/3] Verify receiver USB BENCH OFF and source RF OFF. Replace termination with shielded conducted source and verified attenuation. Locally arm USB GAIN using its separate conducted confirmation, NOT wide noise.' -ForegroundColor Cyan
@@ -353,6 +353,9 @@ if($SelfTest){
     Write-Host '[PASS] HOST packet golden vectors, 384 response bit flips' -ForegroundColor Green
     return
 }
+if($ExtendedNoise -and (!$NoiseOnly -or !$Wide -or !$Batch -or $WideGain)){
+    throw 'ExtendedNoise requires terminated Wide Batch mode'
+}
 if($WideGain -and ($NoiseOnly -or $Grid -or $LinkOnly -or $Adaptive -or $QuickCheck -or $Wide -or $Batch -or $ConfirmTermination)){
     throw 'WideGain requires a separate locally admitted conducted session'
 }
@@ -363,7 +366,8 @@ if($NoiseOnly){
     if($Grid -or $LinkOnly -or $Adaptive -or $GeneratorPort -or $ConfirmBench -or $ConfirmGrid -or $ConfirmLink -or $AttDb -ne '0'){
         throw 'NoiseOnly requires isolated receiver and no generator or ATT'
     }
-    if($Wide){Write-Host '[PLAN] INTERNAL WIDE NOISE: direct 50 ohm termination, no generator, bias OFF; 11136 contexts, AMP OFF/ON. Local wide confirmation required.' -ForegroundColor Cyan}
+    if($ExtendedNoise){Write-Host '[PLAN] NPM2 terminated sweep: 11904 contexts, 100 kHz to 7 GHz; 32 captures per context.' -ForegroundColor Cyan}
+    elseif($Wide){Write-Host '[PLAN] INTERNAL WIDE NOISE: direct 50 ohm termination, no generator, bias OFF; 11136 contexts, AMP OFF/ON. Local wide confirmation required.' -ForegroundColor Cyan}
     else{Write-Host '[PLAN] INTERNAL NOISE: direct 50 ohm termination, no generator connection, bias/AMP OFF. 42 contexts x 32 independent observations, raw integrated dBFS only.' -ForegroundColor Cyan}
     if($Batch){Write-Host '[PLAN] INTERNAL BATCH: 32 separately retired observations per context, one RF owner; not hardware-qualified.' -ForegroundColor Cyan}
     if(!$Apply){Write-Host '[PASS] Noise DryRun: no ports opened' -ForegroundColor Green;return}
@@ -532,7 +536,7 @@ try{
         # No generator port is opened in this branch. User confirms actual
         # termination; software cannot infer a physical 50 ohm load.
         $rx=Open-Port $ReceiverPort
-        if($Wide){$null=Invoke-Receiver 9 1;$contexts=Get-WideContexts}
+        if($Wide){$null=Invoke-Receiver 9 1;$contexts=Get-WideContexts -Extended:$ExtendedNoise}
         else{$null=Invoke-Receiver 6 1;$contexts=Get-GridContexts}
         $script:lastEpoch=[uint64]0
         $noiseContexts=New-Object 'System.Collections.Generic.List[object]'
@@ -567,6 +571,7 @@ try{
         $evidence=[ordered]@{Schema='NEPTUN_TERMINATED_RAW_1';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';RateHz=20000000;WidthHz=1000000;Amp=0;Dc=2;TerminationConfirmed=$true;EndAck=$true;Contexts=$noiseContexts}
         if($Wide){$evidence.Schema='NEPTUN_TERMINATED_WIDE_RAW_1';$evidence.Remove('Amp');$evidence.Remove('WidthHz')}
         if($Batch){$evidence.Schema='NEPTUN_TERMINATED_WIDE_RAW_2'}
+        if($ExtendedNoise){$evidence.Schema='NEPTUN_TERMINATED_WIDE_RAW_3'}
         Write-NewEvidence $evidence
         $stable=@($noiseContexts|Where-Object {$_.Stable}).Count
         Write-Host ("[PASS] terminated evidence transport: {0}/{1} stable; no PSD or physical calibration PASS" -f $stable,$noiseContexts.Count) -ForegroundColor Green

@@ -5,6 +5,7 @@
 #include "ipc_display.hpp"
 #include "controller_audio.hpp"
 #include "profile_setup_wire.hpp"
+#include "band_plan.hpp"
 #include "rx_mailbox.hpp"
 static_assert(sizeof(shared_memory.bb_data.data)==512,"exact SDK shared extent");
 #if !defined(NEPTUN_REGISTERED_OWNER)
@@ -56,7 +57,7 @@ bool setup_controlled(controller_audio::Controller& controller,
     uint8_t record[profile_setup::bytes];
     // Live owner forces metrics for immediate mute/unmute; silent preview
     // and RF-CAL suppress them. Existing NC audio byte and checksum only.
-    if(!profile_setup::encode_bytes(record,id,settings,0,7000000000LL,tone_metrics,!tone_metrics)||
+    if(!profile_setup::encode_bytes(record,id,settings,0,int64_t(band_plan::max_hz),tone_metrics,!tone_metrics)||
        !window.publish(record,0))return false;
     baseband::spectrum_streaming_stop();
     if(!native_transport_idle()||!window.snapshot(record,profile_setup::acknowledged)||

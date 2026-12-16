@@ -166,7 +166,7 @@ private:
         }
         auto& c=states_[index];
         // Do not reset the slice cursor; M0 and M4 advance it together.
-        if(!c.state.configure(c.state.settings(),0,7000000000LL)){
+        if(!c.state.configure(c.state.settings(),0,int64_t(bp::max_hz))){
             fault_=true;return;
         }
         c.pulse.reset();
@@ -181,8 +181,8 @@ private:
         const auto id=cfg::identity(record);
 #if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_M4_SETUP_ONCE)
         neptun_indicator::settings_validation::CheckedSettings checked;
-        const bool decoded=cfg::decode_checked(record,id,checked,0,7000000000LL);
-        const auto* value=checked.get(0,7000000000LL);
+        const bool decoded=cfg::decode_checked(record,id,checked,0,int64_t(bp::max_hz));
+        const auto* value=checked.get(0,int64_t(bp::max_hz));
         if(!decoded||!value){
             cfg::ack(record,id,false);setup_.publish(record,cfg::ready);fault_=true;return;
         }
@@ -190,7 +190,7 @@ private:
         bool ok=id.index==next_;
 #else
         ch::Settings settings{};
-        bool ok=cfg::decode(record,id,settings,0,7000000000LL)&&id.index==next_;
+        bool ok=cfg::decode(record,id,settings,0,int64_t(bp::max_hz))&&id.index==next_;
 #endif
         if(ok&&next_==0){
             ok=id.count<=SIZE_MAX/sizeof(Channel);
@@ -206,9 +206,9 @@ private:
             states_[next_].measured_usable_hz=id.usable_hz;
 #endif
 #if defined(NEPTUN_A09_STRUCTURAL) || defined(NEPTUN_A09_M4_SETUP_ONCE)
-            ok=states_[next_].state.configure(checked,0,7000000000LL)&&states_[next_].state.set_running(true);
+            ok=states_[next_].state.configure(checked,0,int64_t(bp::max_hz))&&states_[next_].state.set_running(true);
 #else
-            ok=states_[next_].state.configure(settings,0,7000000000LL)&&states_[next_].state.set_running(true);
+            ok=states_[next_].state.configure(settings,0,int64_t(bp::max_hz))&&states_[next_].state.set_running(true);
 #endif
         }
         if(ok){++next_;configured_=next_==count_;}

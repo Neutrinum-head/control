@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "profile_setup_wire.hpp"
+#include "band_plan.hpp"
 #include "target_state.hpp"
 #include "scale_calibration.hpp"
 #include "profile_storage.hpp"
@@ -34,6 +35,14 @@ int main(){
     s.tone_scale={-75,4,320,2210,-68};
     const cfg::Identity id{0x123456789ULL,5,12,false,{2,2,3}};
     uint8_t packet[cfg::bytes],copy[cfg::bytes];
+    auto edge=s;edge.range={6999500000LL,7000500000LL};
+    assert(!cfg::encode(packet,id,edge,0,7000000000LL));
+    assert(cfg::encode(packet,id,edge,0,int64_t(band_plan::cal_edge_hz)));
+    channel::Settings edge_back{};
+    assert(cfg::decode(packet,id,edge_back,0,int64_t(band_plan::cal_edge_hz)));
+    assert(edge_back.range.start==edge.range.start&&edge_back.range.stop==edge.range.stop);
+    ++edge.range.stop;
+    assert(!cfg::encode(packet,id,edge,0,int64_t(band_plan::cal_edge_hz)));
     assert(cfg::encode(packet,id,s,0,7000000000LL));
     const double original_order[]={s.response.avg.attack,s.response.avg.release,s.response.act.attack,s.response.act.release,
         s.background.rise,s.background.fall,s.comparison.threshold_db,s.comparison.hysteresis_db,

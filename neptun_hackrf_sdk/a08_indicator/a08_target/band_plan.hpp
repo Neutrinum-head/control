@@ -2,7 +2,13 @@
 #pragma once
 #include <cstdint>
 namespace neptun_indicator::band_plan {
+// 7 GHz center plus half of the 1 MHz measurement band.
+constexpr uint64_t cal_edge_hz=7000500000ULL;
+#if defined(NEPTUN_RF_CAL_ROLE)
+constexpr uint64_t max_hz=cal_edge_hz;
+#else
 constexpr uint64_t max_hz=7000000000ULL;
+#endif
 constexpr int32_t offset_bins=256;
 // AUTO leaves the pinned PRALINE FPGA DC block/quarter shift intact.
 // OFF disables only additional app offset. OFFSET is an explicit test mode.
