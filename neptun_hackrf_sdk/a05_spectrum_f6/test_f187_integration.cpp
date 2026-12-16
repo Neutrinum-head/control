@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string>
 #include <iostream>
+#include <cstring>
+#include <vector>
 #include "channel_config.hpp"
 #include "spectrum_wire.hpp"
 #include "spectrum_module_f6.hpp"
@@ -44,6 +46,54 @@ int main(){
         lease.release();
     }
     assert(full.finish(sa)&&sliced.finish(sb)&&a==b);
+    // Actual v7 parser output versus native full-tile source. The common
+    // snapshot contains every genuine included bin, no synthetic rows.
+    neptun_a05::SavedTrace csv_snapshot;neptun_a05::CsvDecoder import(csv_snapshot);
+    std::string csv_rows,native_rows;
+    for(size_t pos=0;pos<a.size();){
+        const unsigned n=unsigned(a.size()-pos<144?a.size()-pos:144);
+        uint8_t out[144];assert(import.feed(a.data()+pos,n,out,sizeof(out)));
+        csv_rows.append(reinterpret_cast<const char*>(out),import.emitted());pos+=n;
+    }
+    assert(import.finish());
+    neptun_export::CacheHeader header;header.set(c,unsigned(g.count()));
+    neptun_config::Channel native_config;neptun_module::Grid native_grid;
+    assert(header.valid_extent(neptun_export::CacheHeader::extent(unsigned(g.count()),g.fft())));
+    assert(header.decode(native_config,native_grid)&&native_grid.same_geometry(csv_snapshot.grid));
+    for(unsigned i=0;i<native_grid.count();++i){
+        neptun_module::Tile tile;assert(native_grid.tile(i,tile));
+        neptun_export::CacheTile record{i,i+1,99,neptun_export::CacheTile::hash(i,i+1,99,bins,2048)};
+        assert(record.valid(i,bins,2048));
+        auto damaged=record;damaged.digest^=1;assert(!damaged.valid(i,bins,2048));
+        for(unsigned k=0;k<2048;k+=128){
+            const unsigned first=k>tile.first?k:tile.first,end=k+128<tile.end?k+128:tile.end;
+            if(first<end)native_rows.append(reinterpret_cast<const char*>(bins+first),end-first);
+        }
+    }
+    assert(csv_rows==native_rows);
+    neptun_a05::ArchiveRows layout;assert(layout.setup(native_grid)&&layout.total==native_rows.size());
+    // Serialize fixed blocks with the existing checked writer format, then
+    // discard both source streams to prove projection is snapshot-only.
+    std::vector<neptun_a05::ArchiveBlock> blocks;
+    for(unsigned pos=0;pos<layout.total;pos+=neptun_a05::archive_block_size){
+        neptun_a05::ArchiveBlock block{};const unsigned n=layout.total-pos<128?layout.total-pos:128;
+        std::memcpy(block.bins,native_rows.data()+pos,n);block.digest=block.hash(pos/128u);blocks.push_back(block);
+    }
+    a.clear();b.clear();csv_rows.clear();native_rows.clear();
+    neptun_a05::SavedTrace replay;replay.config=native_config;replay.grid=native_grid;replay.rate=csv_snapshot.rate;
+    replay.clear_levels();assert(replay.set_view(c.start_khz,c.stop_khz));
+    unsigned pos=0;
+    for(const auto& block:blocks){
+        const unsigned n=layout.total-pos<128?layout.total-pos:128;
+        assert(block.digest==block.hash(pos/128u));
+        auto bad=block;bad.bins[0]^=1;assert(bad.digest!=bad.hash(pos/128u));
+        assert(layout.project(replay,pos,block.bins,n));pos+=n;
+    }
+    assert(pos==layout.total);
+    for(unsigned x=0;x<205;++x){assert(replay.level[x]==csv_snapshot.level[x]);if(replay.level[x]!=255)assert(replay.key[x]==csv_snapshot.key[x]);}
+    uint8_t bad_level=81;assert(!layout.project(replay,0,&bad_level,1));
+    assert(!layout.project(replay,layout.total,&bad_level,1));
+    assert(!layout.project(replay,layout.total+1,&bad_level,0));
     // Target Grid vs independent generic geometry for exact clipped and interior tiles.
     for(unsigned fs:{1250000u,2500000u,5000000u,10000000u,20000000u})for(unsigned n:{256u,512u,1024u,2048u})for(unsigned w:{fs,fs/2,10000000u,15000000u})for(unsigned span:{1u,10u,625u,626u,20001u,7100000u}){
         oracle_module::Grid old;const bool aa=g.configure_praline(0,span,fs,n,w),bb=(w%1000u==0&&old.configure(0,int64_t(span)*1000,7100000000LL,fs,n,w));assert(aa==bb);if(!aa)continue;
