@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 #include <vector>
 #include "native_consumers.hpp"
@@ -39,7 +40,13 @@ int main(){std::mt19937 rng(0x177a);uint64_t rows=0,comparisons=0,markers=0,adj=
     auto compare=[&](){for(unsigned x=0;x<205;++x){assert(t.level[x]==expected[x]&&a.level[x]==expected[x]);if(expected[x]!=255)assert(t.key[x]==keys[x]&&a.key[x]==keys[x]);++comparisons;}};compare();
     uint8_t bad=81;assert(!ar.project(a,0,&bad,1)&&!ar.project(a,ar.total+1,&bad,0));compare();invalid+=2;
     Column col[205]{};for(unsigned x=0;x<205;++x)if(expected[x]!=255)col[x]={keys[x],1,expected[x],true};
+    Peak rejected{};
+    assert(marker_column(vl,vh,vh)==255u&&!marker_sample(g,col,vl,vh,vh,rejected));++invalid;
+    assert(marker_column(vl,vl,vl)==255u&&!marker_sample(g,col,vl,vl,vl,rejected));++invalid;
+    if(vl){assert(marker_column(vl,vh,vl-1u)==255u&&!marker_sample(g,col,vl,vh,vl-1u,rejected));++invalid;}
     for(unsigned m=0;m<200;++m){const uint32_t request=vl+rng()%(vh-vl);const unsigned x=oracle_col(int64_t(request)*q11k,vl,vh);assert(marker_column(vl,vh,request)==x);
+       // The oracle returns 255 for an out-of-view coordinate. Fail before indexing.
+       if(x>=columns)std::abort();
        bool found=false;unsigned expected_x=0;int64_t best=INT64_MAX;
        if(col[x].valid){found=true;expected_x=x;}else for(unsigned k=0;k<205;++k)if(col[k].valid){auto f=exact(old,col[k].key)-int64_t(request)*q11k;auto d=f<0?-f:f;if(d<=old.step()/2&&d<best){found=true;expected_x=k;best=d;}}
        Peak peak{};assert(marker_sample(g,col,vl,vh,request,peak)==found);if(found)assert(peak.column==expected_x&&peak.sample.key==col[expected_x].key);++markers;
