@@ -72,18 +72,20 @@ public:
         const Mode m=mode();
         dirty_bands_=redraw_mask(m);
         if(!dirty_bands_)return;
+        paint_target_=&p;const auto origin=screen_rect();paint_x_=origin.left();paint_y_=origin.top();
         // Clear only invalid bands. A full refresh is reserved for screen changes or parent repaint.
-        for(unsigned y=0;y<280;y+=16)if(dirty_bands_&(1u<<(y/16)))rect(p,0,y,240,y==272?8:16,pal::background);
-        if(m==Mode::files)paint_files(p);
-        else if(m==Mode::records)paint_records(p);
-        else if(m==Mode::info)paint_info(p);
-        else if(m==Mode::history)paint_history(p);
-        else if(m==Mode::tools)paint_tools(p);
-        else if(m==Mode::record_nav)paint_nav(p);
-        else if(m==Mode::search)paint_search(p);
-        else if(m==Mode::search_run)paint_search_run(p);
-        else if(m==Mode::search_results)paint_results(p);
-        else paint_confirm(p);
+        for(unsigned y=0;y<280;y+=16)if(dirty_bands_&(1u<<(y/16)))rect(0,y,240,y==272?8:16,pal::background);
+        if(m==Mode::files)paint_files();
+        else if(m==Mode::records)paint_records();
+        else if(m==Mode::info)paint_info();
+        else if(m==Mode::history)paint_history();
+        else if(m==Mode::tools)paint_tools();
+        else if(m==Mode::record_nav)paint_nav();
+        else if(m==Mode::search)paint_search();
+        else if(m==Mode::search_run)paint_search_run();
+        else if(m==Mode::search_results)paint_results();
+        else paint_confirm();
+        paint_target_=nullptr;
     }
 private:
     enum class Error:uint8_t{none,directory,invalid,read,close,rename,remove,ram};
@@ -202,34 +204,60 @@ private:
             changes_[change_count_++]=f;if(change_count_==8)break;}
     }
     void move_change(int32_t d){const uint32_t total=view_.info().settings_changes;if(!total)return;const int64_t n=int64_t(change_first_)+d;const uint32_t dest=n<0?0:(n>=total?total-1:uint32_t(n));if(dest!=change_first_)load_changes(dest);}
-    void rect(Painter& p,int x,int y,int w,int h,uint16_t c){const auto r=screen_rect();const int end=y+h;while(y<end){const int stop=(y/16+1)*16;const int next=stop<end?stop:end;if(dirty_bands_&(1u<<(y/16)))p.fill_rectangle({Coord(r.left()+x),Coord(r.top()+y),Coord(w),Coord(next-y)},Color{c});y=next;}}
-    void text(Painter& p,int x,int y,const char* s,uint16_t c=pal::primary,uint16_t bg=pal::background){
-        const auto r=screen_rect();if(x<0||x>=240||y<0||y>264||!(dirty_bands_&(1u<<(y/16))))return;
-        const size_t n=std::strlen(s),max=unsigned(240-x)/8;p.draw_string({Coord(r.left()+x),Coord(r.top()+y)},style().font,Color{c},Color{bg},std::string_view(s,n<max?n:max));}
-    void number(Painter& p,int x,int y,uint32_t v,unsigned width,uint16_t c=pal::primary,uint16_t bg=pal::background){char s[12];hlog_unsigned(s,width,v);s[width]=0;text(p,x,y,s,c,bg);}
-    void button(Painter& p,unsigned i,const char* label){if(!*label)return;const bool active=field_==action_start()+i;const auto ink=uc::button(active);rect(p,i*60+1,248,58,32,ink.bg);if(active)rect(p,i*60+1,248,58,2,pal::accent);text(p,i*60+(60-int(std::strlen(label))*8)/2,256,label,ink.fg,ink.bg);}
-    void buttons(Painter& p,const char* a,const char* b,const char* c,const char* d){button(p,0,a);button(p,1,b);button(p,2,c);button(p,3,d);}
-    void heading(Painter& p,const char* label){rect(p,0,0,240,16,pal::panel);text(p,0,0,label,pal::accent,pal::panel);}
-    void count(Painter& p,uint32_t current,uint32_t total){char s[22];const unsigned n=uc::counter(s,current,total);text(p,240-int(n*8),0,s,pal::primary,pal::panel);}
-    void group(Painter& p,int y,const char* label){rect(p,0,y,240,16,pal::panel);text(p,0,y,label,pal::accent,pal::panel);}
-    void label(Painter& p,int y,const char* key,const char* val,int x=64,uint16_t c=pal::primary){text(p,0,y,key,pal::muted);text(p,x,y,val,c);}
-    void duration_line(Painter& p,int y,const char* key,uint32_t ms){char s[15];uc::duration(s,ms);label(p,y,key,s,104,pal::time);}
-    void error_line(Painter& p,int y){const char* s="";if(error_==Error::directory)s="DIRECTORY ERROR";else if(error_==Error::invalid)s="INVALID / INCOMPLETE NHJ";else if(error_==Error::read)s="READ / CRC ERROR";else if(error_==Error::close)s="CLOSE ERROR";else if(error_==Error::rename)s="RENAME FAILED / EXISTS";else if(error_==Error::remove)s="DELETE FAILED";else if(error_==Error::ram)s="RAM LOW: KEYBOARD";text(p,0,y,s,pal::danger);}
-    void preview_lines(Painter& p,const HlogPreview& v,int y){if(!v.valid){text(p,0,y,"NO VALID SUMMARY",pal::warning);return;}char t[18];hlog_stamp(t,v.start);label(p,y,"START",t,64,pal::time);hlog_stamp(t,v.end);label(p,y+16,"~END",t,64,pal::time);text(p,0,y+32,"RECORDS",pal::muted);number(p,72,y+32,v.observations,10);duration_line(p,y+48,"DURATION",v.duration);}
-    void file_leaf(Painter& p,int y,const ArchiveRow& row,bool sel){const auto ink=uc::row(sel);rect(p,0,y,232,16,ink.bg);if(sel&&field_==0)rect(p,0,y,2,16,pal::accent);
+    // Private drawing ABI: this + three 32-bit words fit the Cortex-M0 argument registers.
+    // All layout coordinates are local, and all numeric fields use x<240, y<280, width<=10.
+    static constexpr uint32_t xy(int x,int y){return uint32_t(uint16_t(x))|(uint32_t(uint16_t(y))<<16);}
+    static constexpr uint32_t colors(uint16_t fg,uint16_t bg){return uint32_t(fg)|(uint32_t(bg)<<16);}
+    __attribute__((noinline)) void draw_rect(uint32_t pos,uint32_t size,uint16_t c){
+        const int x=int16_t(pos),w=uint16_t(size),h=uint16_t(size>>16);int y=int16_t(pos>>16);
+        const int end=y+h;while(y<end){const int stop=(y/16+1)*16;const int next=stop<end?stop:end;
+            if(dirty_bands_&(1u<<(y/16))){paint_target_->fill_rectangle({Coord(paint_x_+x),Coord(paint_y_+y),Coord(w),Coord(next-y)},Color{c});}
+            y=next;}
+    }
+    __attribute__((always_inline)) void rect(int x,int y,int w,int h,uint16_t c){draw_rect(xy(x,y),xy(w,h),c);}
+    __attribute__((noinline)) void draw_text(uint32_t pos,const char* s,uint32_t ink){
+        const int x=int16_t(pos),y=int16_t(pos>>16);if(x<0||x>=240||y<0||y>264||!(dirty_bands_&(1u<<(y/16))))return;
+        const size_t n=std::strlen(s),max=unsigned(240-x)/8;paint_target_->draw_string({Coord(paint_x_+x),Coord(paint_y_+y)},style().font,Color{uint16_t(ink)},Color{uint16_t(ink>>16)},std::string_view(s,n<max?n:max));
+    }
+    __attribute__((always_inline)) void text(int x,int y,const char* s,uint16_t c=pal::primary,uint16_t bg=pal::background){draw_text(xy(x,y),s,colors(c,bg));}
+    static constexpr uint32_t numeric_pos(int x,int y,unsigned width){return unsigned(x)|(unsigned(y)<<8)|(width<<17);}
+    __attribute__((noinline)) void draw_number(uint32_t pos,uint32_t v,uint32_t ink){const unsigned width=pos>>17;char s[12];hlog_unsigned(s,width,v);s[width]=0;draw_text(xy(pos&255u,(pos>>8)&511u),s,ink);}
+    __attribute__((always_inline)) void number(int x,int y,uint32_t v,unsigned width,uint16_t c=pal::primary,uint16_t bg=pal::background){draw_number(numeric_pos(x,y,width),v,colors(c,bg));}
+    // Common label/value pair: coordinates are multiples of the 8x16 font cell.
+    __attribute__((noinline)) void numeric_field(uint32_t layout,const char* key,uint32_t v){
+        const unsigned y=((layout>>10)&31u)*16u;draw_text(xy((layout&31u)*8u,y),key,colors(pal::muted,pal::background));
+        draw_number(numeric_pos(((layout>>5)&31u)*8u,y,layout>>15),v,colors(pal::primary,pal::background));
+    }
+    __attribute__((always_inline)) void field_number(int x,int y,const char* key,int vx,uint32_t v,unsigned width){numeric_field(unsigned(x/8)|(unsigned(vx/8)<<5)|(unsigned(y/16)<<10)|(width<<15),key,v);}
+    __attribute__((noinline)) void bool_field(uint32_t layout,const char* key,bool value){
+        const unsigned y=((layout>>10)&31u)*16u;draw_text(xy((layout&31u)*8u,y),key,colors(pal::muted,pal::background));
+        draw_text(xy(((layout>>5)&31u)*8u,y),value?"ON":"OFF",colors(value||!(layout&32768u)?pal::primary:pal::muted,pal::background));
+    }
+    __attribute__((always_inline)) void field_bool(int x,int y,const char* key,int vx,bool value,bool dim_off=false){bool_field(unsigned(x/8)|(unsigned(vx/8)<<5)|(unsigned(y/16)<<10)|(unsigned(dim_off)<<15),key,value);}
+    void button(unsigned i,const char* label){if(!*label)return;const bool active=field_==action_start()+i;const auto ink=uc::button(active);rect(i*60+1,248,58,32,ink.bg);if(active)rect(i*60+1,248,58,2,pal::accent);text(i*60+(60-int(std::strlen(label))*8)/2,256,label,ink.fg,ink.bg);}
+    void buttons(const char* a,const char* b,const char* c,const char* d){button(0,a);button(1,b);button(2,c);button(3,d);}
+    void heading(const char* label){group(0,label);}
+    void count(uint32_t current,uint32_t total){char s[22];const unsigned n=uc::counter(s,current,total);text(240-int(n*8),0,s,pal::primary,pal::panel);}
+    void group(int y,const char* label){rect(0,y,240,16,pal::panel);text(0,y,label,pal::accent,pal::panel);}
+    __attribute__((noinline)) void draw_label(uint32_t layout,const char* key,const char* val){const unsigned y=((layout>>5)&31u)*16u;draw_text(xy(0,y),key,colors(pal::muted,pal::background));draw_text(xy((layout&31u)*8u,y),val,colors(uint16_t(layout>>10),pal::background));}
+    __attribute__((always_inline)) void label(int y,const char* key,const char* val,int x=64,uint16_t c=pal::primary){draw_label(unsigned(x/8)|(unsigned(y/16)<<5)|(uint32_t(c)<<10),key,val);}
+    void duration_line(int y,const char* key,uint32_t ms){char s[15];uc::duration(s,ms);label(y,key,s,104,pal::time);}
+    void error_line(int y){const char* s="";if(error_==Error::directory)s="DIRECTORY ERROR";else if(error_==Error::invalid)s="INVALID / INCOMPLETE NHJ";else if(error_==Error::read)s="READ / CRC ERROR";else if(error_==Error::close)s="CLOSE ERROR";else if(error_==Error::rename)s="RENAME FAILED / EXISTS";else if(error_==Error::remove)s="DELETE FAILED";else if(error_==Error::ram)s="RAM LOW: KEYBOARD";text(0,y,s,pal::danger);}
+    void preview_lines(const HlogPreview& v,int y){if(!v.valid){text(0,y,"NO VALID SUMMARY",pal::warning);return;}char t[18];hlog_stamp(t,v.start);label(y,"START",t,64,pal::time);hlog_stamp(t,v.end);label(y+16,"~END",t,64,pal::time);text(0,y+32,"RECORDS",pal::muted);number(72,y+32,v.observations,10);duration_line(y+48,"DURATION",v.duration);}
+    void file_leaf(int y,const ArchiveRow& row,bool sel){const auto ink=uc::row(sel);rect(0,y,232,16,ink.bg);if(sel&&field_==0)rect(0,y,2,16,pal::accent);
         const char* stem=row.key.name+7;const size_t n=std::strlen(stem)-4;char leaf[29]{};
         // Only canonical filenames matching the validated session date become a human-readable date.
         if(n==18&&stem[8]=='_'&&stem[15]=='_'&&row.key.rtc){char canonical[16];uc::fixed_digits(canonical,8,row.key.date);canonical[8]='_';uc::fixed_digits(canonical+9,6,row.key.time);canonical[15]=0;
             if(!std::memcmp(stem,canonical,15)&&stem[16]>='0'&&stem[16]<='9'&&stem[17]>='0'&&stem[17]<='9'){
-                char date[18];hlog_stamp(date,row.preview.start);std::memcpy(leaf,date,17);leaf[17]=' ';leaf[18]='#';leaf[19]=stem[16];leaf[20]=stem[17];leaf[21]=0;text(p,8,y,leaf,ink.fg,ink.bg);return;}}
-        const unsigned keep=n>27?26:unsigned(n);std::memcpy(leaf,stem,keep);if(n>27)leaf[26]='~';text(p,8,y,leaf,ink.fg,ink.bg);
+                char date[18];hlog_stamp(date,row.preview.start);std::memcpy(leaf,date,17);leaf[17]=' ';leaf[18]='#';leaf[19]=stem[16];leaf[20]=stem[17];leaf[21]=0;text(8,y,leaf,ink.fg,ink.bg);return;}}
+        const unsigned keep=n>27?26:unsigned(n);std::memcpy(leaf,stem,keep);if(n>27)leaf[26]='~';text(8,y,leaf,ink.fg,ink.bg);
     }
-    void paint_files(Painter& p){const auto& page=archive_.page();heading(p,"ARCHIVE");count(p,page.count()?page.first()+file_row_+1:0,page.total());
-        for(unsigned i=0;i<page.count();++i)if(dirty_bands_&(1u<<(i+1)))file_leaf(p,16+int(i)*16,page.row(i),i==file_row_);
-        if(page.total()>page.count()){const auto thumb=uc::scroll_thumb(page.first(),page.count(),page.total(),144);rect(p,236,16,4,144,pal::panel);rect(p,236,16+int(thumb.offset),4,int(thumb.length),pal::muted);}
-        rect(p,0,160,240,1,pal::divider);text(p,0,160,"PREVIEW - UNVERIFIED",pal::warning);text(p,216,160,sort_==catalog::Sort::newest?"NEW":"OLD",pal::muted);
-        const auto* row=selected_file();if(row)preview_lines(p,row->preview,176);else text(p,0,176,"NO NHJ FILES",pal::muted);
-        if(error_!=Error::none){rect(p,0,224,240,16,pal::background);error_line(p,224);}buttons(p,"OPEN","SORT","TOOLS","FIND");
+    void paint_files(){const auto& page=archive_.page();heading("ARCHIVE");count(page.count()?page.first()+file_row_+1:0,page.total());
+        for(unsigned i=0;i<page.count();++i)if(dirty_bands_&(1u<<(i+1)))file_leaf(16+int(i)*16,page.row(i),i==file_row_);
+        if(page.total()>page.count()){const auto thumb=uc::scroll_thumb(page.first(),page.count(),page.total(),144);rect(236,16,4,144,pal::panel);rect(236,16+int(thumb.offset),4,int(thumb.length),pal::muted);}
+        rect(0,160,240,1,pal::divider);text(0,160,"PREVIEW - UNVERIFIED",pal::warning);text(216,160,sort_==catalog::Sort::newest?"NEW":"OLD",pal::muted);
+        const auto* row=selected_file();if(row)preview_lines(row->preview,176);else text(0,176,"NO NHJ FILES",pal::muted);
+        if(error_!=Error::none){rect(0,224,240,16,pal::background);error_line(224);}buttons("OPEN","SORT","TOOLS","FIND");
     }
     HlogStamp observation_stamp(uint32_t ms)const{const auto& i=view_.info();if(!i.has_origin)return {};HlogStamp origin{i.origin.word(0),i.origin.word(1)};if(!stamp_valid(origin))return {};return stamp_add(origin,ms/1000);}
     void cycle_analysis(bool forward){analysis_mode_=forward?(analysis_mode_==4?0:analysis_mode_+1):(analysis_mode_?analysis_mode_-1:4);}
@@ -251,49 +279,57 @@ private:
         }
         if(analysis_index_==n){analysis_state_=analysis_reader_.complete()&&analysis_reader_.observations()==view_.info().observations?2:3;set_dirty();}
     }
-    void analytic_time(Painter& p,int x,uint32_t ms){char t[18];hlog_stamp(t,observation_stamp(ms));text(p,x,224,t+9,pal::time,pal::panel);}
-    void paint_analysis(Painter& p){
-        const auto& f=view_.selected().frame;const int32_t level=hm::ArchiveEntry::signed32(f.word(5)),bg=hm::ArchiveEntry::signed32(f.word(6));const int64_t d=int64_t(level)-bg;
-        char db[7];rect(p,0,208,240,32,pal::panel);text(p,0,208,"Background:",pal::muted,pal::panel);hlog_db(db,bg);text(p,88,208,db,pal::primary,pal::panel);text(p,144,208,"Delta:",pal::muted,pal::panel);hlog_db(db,d>INT32_MAX?INT32_MAX:d<INT32_MIN?INT32_MIN:int32_t(d));text(p,192,208,db,pal::success,pal::panel);
-        if(analysis_state_!=2){text(p,0,224,analysis_state_==3?"Not available":"Analyzing...",pal::muted,pal::panel);return;}
-        const auto* a=analysis_.find(f.word(0));if(!a||!a->count){text(p,0,224,"Not available",pal::muted,pal::panel);return;}
-        if(analysis_mode_==0){if(!analysis_.counts_valid()){text(p,0,224,"Occurrences: Not available",pal::muted,pal::panel);return;}char v[31];std::memcpy(v,"Occurrences:",12);unsigned n=12+uc::write_uint(v+12,a->count);const unsigned rank=analysis_.rank(*a);if(rank&&n+6+uc::decimal_digits(rank)<=30){std::memcpy(v+n," Rank:",6);n+=6+uc::write_uint(v+n+6,rank);}else if(!rank&&n+10<=30){std::memcpy(v+n," Rank: N/A",10);n+=10;}v[n]=0;text(p,0,224,v,pal::time,pal::panel);}
-        else if(analysis_mode_==1){text(p,0,224,"Max level",pal::muted,pal::panel);hlog_db(db,a->peak);text(p,72,224,db,pal::primary,pal::panel);text(p,120,224,"Max delta",pal::muted,pal::panel);hlog_db(db,a->delta);text(p,192,224,db,pal::success,pal::panel);}
-        else if(analysis_mode_==2){text(p,0,224,"~First:",pal::muted,pal::panel);analytic_time(p,56,a->first);text(p,120,224,"~Last:",pal::muted,pal::panel);analytic_time(p,168,a->last);}
-        else if(analysis_mode_==3){char t[15];uc::duration(t,a->last-a->first,false);text(p,0,224,"Time span:",pal::muted,pal::panel);text(p,80,224,t,pal::time,pal::panel);}
-        else{const unsigned ignored=analysis_.ignored(a->khz);text(p,0,224,ignored==1?"Ignored at start: YES":ignored==0?"Ignored at start: NO":"Ignored at start: Unknown",ignored==1?pal::warning:pal::muted,pal::panel);}
+    void analytic_time(int x,uint32_t ms){char t[10];record_clock(t,observation_stamp(ms));text(x,224,t+1,pal::time,pal::panel);}
+    __attribute__((noinline)) void panel_db(uint32_t pos,int32_t v,uint16_t c){char db[7];hlog_db(db,v);draw_text(pos,db,colors(c,pal::panel));}
+    void paint_analysis(){
+        const auto& f=view_.selected().frame;const int32_t level=hm::ArchiveEntry::signed32(f.word(5)),bg=hm::ArchiveEntry::signed32(f.word(6));const int32_t d=an::saturated_delta(level,bg);
+        rect(0,208,240,32,pal::panel);text(0,208,"Background:",pal::muted,pal::panel);panel_db(xy(88,208),bg,pal::primary);text(144,208,"Delta:",pal::muted,pal::panel);panel_db(xy(192,208),d,pal::success);
+        if(analysis_state_!=2){text(0,224,analysis_state_==3?"Not available":"Analyzing...",pal::muted,pal::panel);return;}
+        const auto* a=analysis_.find(f.word(0));if(!a||!a->count){text(0,224,"Not available",pal::muted,pal::panel);return;}
+        if(analysis_mode_==0){if(!analysis_.counts_valid()){text(0,224,"Occurrences: Not available",pal::muted,pal::panel);return;}char v[31];std::memcpy(v,"Occurrences:",12);unsigned n=12+uc::write_uint(v+12,a->count);const unsigned rank=analysis_.rank(*a);if(rank&&n+6+uc::decimal_digits(rank)<=30){std::memcpy(v+n," Rank:",6);n+=6+uc::write_uint(v+n+6,rank);}else if(!rank&&n+10<=30){std::memcpy(v+n," Rank: N/A",10);n+=10;}v[n]=0;text(0,224,v,pal::time,pal::panel);}
+        else if(analysis_mode_==1){text(0,224,"Max level",pal::muted,pal::panel);panel_db(xy(72,224),a->peak,pal::primary);text(120,224,"Max delta",pal::muted,pal::panel);panel_db(xy(192,224),a->delta,pal::success);}
+        else if(analysis_mode_==2){text(0,224,"~First:",pal::muted,pal::panel);analytic_time(56,a->first);text(120,224,"~Last:",pal::muted,pal::panel);analytic_time(168,a->last);}
+        else if(analysis_mode_==3){char t[15];uc::duration(t,a->last-a->first,false);text(0,224,"Time span:",pal::muted,pal::panel);text(80,224,t,pal::time,pal::panel);}
+        else{const unsigned ignored=analysis_.ignored(a->khz);text(0,224,ignored==1?"Ignored at start: YES":ignored==0?"Ignored at start: NO":"Ignored at start: Unknown",ignored==1?pal::warning:pal::muted,pal::panel);}
     }
-    void paint_records(Painter& p){heading(p,"REC NAV");if(field_==2){rect(p,24,0,32,16,pal::selection);text(p,32,0,"NAV",pal::primary,pal::selection);}count(p,view_.selected().ordinal,view_.info().observations);
-        text(p,0,16,absolute_?"~TIME":"t(s)",pal::muted);text(p,96,16,"MHz",pal::muted);text(p,152,16,"dBFS",pal::muted);text(p,192,16,"BW kHz",pal::muted);
-        if(!view_.count())text(p,0,32,"NO OBSERVATIONS",pal::warning);
-        for(unsigned j=0;j<view_.count();++j){if(!(dirty_bands_&(1u<<(j+2))))continue;const auto& row=view_.row(j);const auto& f=row.frame;const int y=32+j*16;const bool sel=row.ordinal==view_.selected().ordinal;const auto ink=uc::row(sel);rect(p,0,y,240,16,ink.bg);
-            char t[10],freq[9],db[7];if(absolute_){char s[18];hlog_stamp(s,observation_stamp(f.word(1)));t[0]='~';std::memcpy(t+1,s+9,8);t[9]=0;}else hlog_time(t,f.word(1));
-            hlog_freq(freq,f.word(0));hlog_db(db,hm::ArchiveEntry::signed32(f.word(5)));text(p,0,y,t,uc::row(sel,pal::time).fg,ink.bg);text(p,80,y,freq,uc::row(sel,pal::accent).fg,ink.bg);text(p,144,y,db,uc::row(sel,pal::primary).fg,ink.bg);if(f.word(2))number(p,200,y,f.word(2),5,ink.fg,ink.bg);else text(p,216,y,"---",ink.fg,ink.bg);}
-        if(view_.selected().ordinal)paint_analysis(p);
-        const auto thumb=uc::scroll_thumb(view_.first()?view_.first()-1:0,view_.count(),view_.info().observations,240);rect(p,0,241,240,3,pal::panel);if(thumb.length)rect(p,int(thumb.offset),241,int(thumb.length),3,pal::accent);
-        buttons(p,"BACK","INFO","TIME",hit_view_?"":"FIND");
+    __attribute__((noinline)) void render_record(unsigned layout,const hm::ArchiveFrame& f,const char* t){
+        const int y=layout&511u;const bool sel=layout&512u;const auto ink=uc::row(sel);char freq[9],db[7];hlog_freq(freq,f.word(0));hlog_db(db,hm::ArchiveEntry::signed32(f.word(5)));
+        text(0,y,t,uc::row(sel,pal::time).fg,ink.bg);text(80,y,freq,uc::row(sel,pal::accent).fg,ink.bg);text(144,y,db,ink.fg,ink.bg);
+        if(f.word(2))number(200,y,f.word(2),5,ink.fg,ink.bg);else text(216,y,"---",ink.fg,ink.bg);
     }
-    void paint_info(Painter& p){heading(p,"SCAN INFO / NHJ v3");const auto& i=view_.info();const auto& h=i.header;const auto& c=i.context;
-        char f[9],stamp[18];hlog_stamp(stamp,{c.word(0),c.word(1)});label(p,16,"START",stamp,64,pal::time);group(p,32,"FREQUENCY / MHz");hlog_freq(f,h.word(1));text(p,0,48,f,pal::accent);text(p,80,48,"TO",pal::muted);hlog_freq(f,h.word(2));text(p,112,48,f,pal::accent);
-        text(p,0,64,"STEP kHz",pal::muted);number(p,64,64,h.word(3),7);text(p,128,64,"MRG kHz",pal::muted);number(p,184,64,h.word(4),7);
-        group(p,80,"RF SETTINGS / dB");text(p,0,96,"LNA",pal::muted);number(p,32,96,h.word(6),2);text(p,64,96,"VGA",pal::muted);number(p,96,96,h.word(7),2);text(p,128,96,"THR",pal::muted);number(p,160,96,h.word(5),2);
-        text(p,0,112,"AMP",pal::muted);text(p,32,112,h.word(8)&1?"ON":"OFF");text(p,64,112,"ATT",pal::muted);number(p,96,112,h.word(8)>>1&127,3);text(p,136,112,"BG",pal::muted);text(p,168,112,h.word(8)&256?"ON":"OFF");
-        group(p,128,"CONFIG / U1-U3 MHz");text(p,0,144,"FM",pal::muted);text(p,24,144,c.word(3)&1?"ON":"OFF",c.word(3)&1?pal::primary:pal::muted);text(p,56,144,"GSM",pal::muted);text(p,88,144,c.word(3)&2?"ON":"OFF",c.word(3)&2?pal::primary:pal::muted);text(p,120,144,"W24",pal::muted);text(p,152,144,c.word(3)&4?"ON":"OFF",c.word(3)&4?pal::primary:pal::muted);text(p,184,144,"W58",pal::muted);text(p,216,144,c.word(3)&8?"ON":"OFF",c.word(3)&8?pal::primary:pal::muted);
-        label(p,160,"SOUND",c.word(4)==0?"OFF":c.word(4)==1?"BEEP":"TWO-TONE",56);text(p,144,160,"IGN",pal::muted);number(p,176,160,c.word(6),3);
-        for(unsigned j=0;j<3;++j){const int y=176+j*16;char name[]="U1";name[1]=char('1'+j);const bool on=c.word(5)&(1u<<j);text(p,0,y,name,pal::muted);text(p,24,y,on?"ON":"OFF",on?pal::primary:pal::muted);hlog_freq(f,i.ranges.word(j*2));text(p,56,y,f,on?pal::accent:pal::muted);hlog_freq(f,i.ranges.word(j*2+1));text(p,144,y,f,on?pal::accent:pal::muted);}
-        text(p,0,224,"CHANGES",pal::muted);number(p,72,224,i.settings_changes,8);text(p,144,224,"STOP",pal::muted);number(p,184,224,i.footer.word(5),7);buttons(p,"BACK","VIEW","CHG","");
+    __attribute__((noinline)) void record_clock(char (&t)[10],HlogStamp stamp){char s[18];hlog_stamp(s,stamp);t[0]='~';std::memcpy(t+1,s+9,8);t[9]=0;}
+    void record_head(const char* clock,bool search){text(0,16,clock,pal::muted);text(96,16,"MHz",pal::muted);text(152,16,"dBFS",pal::muted);text(search?200:192,16,search?"BW k":"BW kHz",pal::muted);}
+    void paint_records(){heading("REC NAV");if(field_==2){rect(24,0,32,16,pal::selection);text(32,0,"NAV",pal::primary,pal::selection);}count(view_.selected().ordinal,view_.info().observations);
+        record_head(absolute_?"~TIME":"t(s)",false);
+        if(!view_.count())text(0,32,"NO OBSERVATIONS",pal::warning);
+        for(unsigned j=0;j<view_.count();++j){if(!(dirty_bands_&(1u<<(j+2))))continue;const auto& row=view_.row(j);const auto& f=row.frame;const int y=32+j*16;const bool sel=row.ordinal==view_.selected().ordinal;const auto ink=uc::row(sel);rect(0,y,240,16,ink.bg);
+            char t[10];if(absolute_)record_clock(t,observation_stamp(f.word(1)));else hlog_time(t,f.word(1));
+            render_record(unsigned(y)|(unsigned(sel)<<9),f,t);}
+        if(view_.selected().ordinal)paint_analysis();
+        const auto thumb=uc::scroll_thumb(view_.first()?view_.first()-1:0,view_.count(),view_.info().observations,240);rect(0,241,240,3,pal::panel);if(thumb.length)rect(int(thumb.offset),241,int(thumb.length),3,pal::accent);
+        buttons("BACK","INFO","TIME",hit_view_?"":"FIND");
     }
-    void paint_history(Painter& p){heading(p,"SETTINGS HISTORY");const auto& f=view_.info().footer;
-        if(!change_count_){text(p,0,32,error_==Error::none?"NO SETTINGS CHANGES":"HISTORY READ FAILED",error_==Error::none?pal::muted:pal::danger);group(p,64,"SESSION SUMMARY");duration_line(p,80,"DURATION",f.word(1));text(p,0,96,"RECORDS",pal::muted);number(p,72,96,view_.info().observations,10);}
-        else{text(p,0,16,"EPOCH",pal::muted);text(p,88,16,"LNA VGA THR",pal::muted);text(p,184,16,"SEQ",pal::muted);
-            for(unsigned i=0;i<change_count_;++i){const auto& a=changes_[i];const int y=32+i*16;number(p,0,y,a.word(1),10);number(p,88,y,a.word(2),3);number(p,120,y,a.word(3),3);number(p,152,y,a.word(4),3);number(p,184,y,a.word(0),7);}}
-        text(p,0,160,"CHG",pal::muted);char c[22];uc::counter(c,change_count_?change_first_+1:0,view_.info().settings_changes);text(p,40,160,c);text(p,0,176,"FIFO",pal::muted);number(p,40,176,f.word(2),10);text(p,128,176,"STORE",pal::muted);number(p,168,176,f.word(3),9);text(p,0,192,"DET",pal::muted);number(p,40,192,f.word(4),10);text(p,128,192,"STOP",pal::muted);number(p,168,192,f.word(5),9);if(change_count_)duration_line(p,208,"DURATION",f.word(1));if(error_!=Error::none)error_line(p,224);else text(p,0,224,"EPOCH ONLY / NO RTC",pal::muted);buttons(p,"BACK","INFO","VIEW","");
+    void paint_info(){heading("SCAN INFO / NHJ v3");const auto& i=view_.info();const auto& h=i.header;const auto& c=i.context;
+        char f[9],stamp[18];hlog_stamp(stamp,{c.word(0),c.word(1)});label(16,"START",stamp,64,pal::time);group(32,"FREQUENCY / MHz");hlog_freq(f,h.word(1));text(0,48,f,pal::accent);text(80,48,"TO",pal::muted);hlog_freq(f,h.word(2));text(112,48,f,pal::accent);
+        field_number(0,64,"STEP kHz",64,h.word(3),7);field_number(128,64,"MRG kHz",184,h.word(4),7);
+        group(80,"RF SETTINGS / dB");field_number(0,96,"LNA",32,h.word(6),2);field_number(64,96,"VGA",96,h.word(7),2);field_number(128,96,"THR",160,h.word(5),2);
+        field_bool(0,112,"AMP",32,bool(h.word(8)&1));field_number(64,112,"ATT",96,h.word(8)>>1&127,3);field_bool(136,112,"BG",168,bool(h.word(8)&256));
+        group(128,"CONFIG / U1-U3 MHz");field_bool(0,144,"FM",24,bool(c.word(3)&1),true);field_bool(56,144,"GSM",88,bool(c.word(3)&2),true);field_bool(120,144,"W24",152,bool(c.word(3)&4),true);field_bool(184,144,"W58",216,bool(c.word(3)&8),true);
+        label(160,"SOUND",c.word(4)==0?"OFF":c.word(4)==1?"BEEP":"TWO-TONE",56);field_number(144,160,"IGN",176,c.word(6),3);
+        for(unsigned j=0;j<3;++j){const int y=176+j*16;char name[]="U1";name[1]=char('1'+j);const bool on=c.word(5)&(1u<<j);text(0,y,name,pal::muted);text(24,y,on?"ON":"OFF",on?pal::primary:pal::muted);hlog_freq(f,i.ranges.word(j*2));text(56,y,f,on?pal::accent:pal::muted);hlog_freq(f,i.ranges.word(j*2+1));text(144,y,f,on?pal::accent:pal::muted);}
+        field_number(0,224,"CHANGES",72,i.settings_changes,8);field_number(144,224,"STOP",184,i.footer.word(5),7);buttons("BACK","VIEW","CHG","");
     }
-    void full_name(Painter& p,int y,const char* name){char line[31]{};const size_t n=std::strlen(name);std::memcpy(line,name,n>30?30:n);text(p,0,y,line,pal::time);if(n>30)text(p,0,y+16,name+30,pal::time);}
-    void paint_tools(Painter& p){heading(p,"FILE TOOLS");const auto* row=selected_file();if(row){full_name(p,32,row->key.name);text(p,0,64,"PREVIEW - UNVERIFIED",pal::warning);preview_lines(p,row->preview,80);}else text(p,0,32,"NO NHJ SELECTED",pal::muted);if(error_!=Error::none)error_line(p,224);buttons(p,"BACK","REN","DEL","");}
-    void paint_confirm(Painter& p){heading(p,"DELETE SELECTED NHJ?");full_name(p,32,action_name_);text(p,0,64,"PREVIEW - UNVERIFIED",pal::warning);preview_lines(p,delete_preview_,80);text(p,0,176,"THIS CANNOT BE UNDONE",pal::danger);text(p,0,208,"CANCEL IS DEFAULT",pal::muted);
-        const auto a=uc::button(field_==0),b=uc::button(field_==1,true);rect(p,0,248,118,32,a.bg);rect(p,122,248,118,32,b.bg);if(field_==0)rect(p,0,248,118,2,pal::accent);else rect(p,122,248,118,2,pal::danger);text(p,32,256,"CANCEL",a.fg,a.bg);text(p,154,256,"DELETE",b.fg,b.bg);}
-    void paint_nav(Painter& p){heading(p,"RECORD NAVIGATION");text(p,0,32,"FIRST: START OF LOG",pal::primary);text(p,0,64,"-PAGE: 11 RECORDS BACK",pal::primary);text(p,0,96,"+PAGE: 11 RECORDS NEXT",pal::primary);text(p,0,128,"LAST: END OF LOG",pal::primary);text(p,0,176,"BACK KEY: CANCEL",pal::muted);text(p,0,192,"BACKGROUND / DELTA",pal::muted);const auto ink=uc::button(field_==4);rect(p,1,208,238,32,ink.bg);if(field_==4)rect(p,1,208,238,2,pal::accent);text(p,104,216,"BACK",ink.fg,ink.bg);buttons(p,"FIRST","-PAGE","+PAGE","LAST");}
+    void paint_history(){heading("SETTINGS HISTORY");const auto& f=view_.info().footer;
+        if(!change_count_){text(0,32,error_==Error::none?"NO SETTINGS CHANGES":"HISTORY READ FAILED",error_==Error::none?pal::muted:pal::danger);group(64,"SESSION SUMMARY");duration_line(80,"DURATION",f.word(1));field_number(0,96,"RECORDS",72,view_.info().observations,10);}
+        else{text(0,16,"EPOCH",pal::muted);text(88,16,"LNA VGA THR",pal::muted);text(184,16,"SEQ",pal::muted);
+            for(unsigned i=0;i<change_count_;++i){const auto& a=changes_[i];const int y=32+i*16;number(0,y,a.word(1),10);number(88,y,a.word(2),3);number(120,y,a.word(3),3);number(152,y,a.word(4),3);number(184,y,a.word(0),7);}}
+        text(0,160,"CHG",pal::muted);char c[22];uc::counter(c,change_count_?change_first_+1:0,view_.info().settings_changes);text(40,160,c);field_number(0,176,"FIFO",40,f.word(2),10);field_number(128,176,"STORE",168,f.word(3),9);field_number(0,192,"DET",40,f.word(4),10);field_number(128,192,"STOP",168,f.word(5),9);if(change_count_)duration_line(208,"DURATION",f.word(1));if(error_!=Error::none)error_line(224);else text(0,224,"EPOCH ONLY / NO RTC",pal::muted);buttons("BACK","INFO","VIEW","");
+    }
+    void full_name(int y,const char* name){char line[31]{};const size_t n=std::strlen(name);std::memcpy(line,name,n>30?30:n);text(0,y,line,pal::time);if(n>30)text(0,y+16,name+30,pal::time);}
+    void paint_tools(){heading("FILE TOOLS");const auto* row=selected_file();if(row){full_name(32,row->key.name);text(0,64,"PREVIEW - UNVERIFIED",pal::warning);preview_lines(row->preview,80);}else text(0,32,"NO NHJ SELECTED",pal::muted);if(error_!=Error::none)error_line(224);buttons("BACK","REN","DEL","");}
+    void paint_confirm(){heading("DELETE SELECTED NHJ?");full_name(32,action_name_);text(0,64,"PREVIEW - UNVERIFIED",pal::warning);preview_lines(delete_preview_,80);text(0,176,"THIS CANNOT BE UNDONE",pal::danger);text(0,208,"CANCEL IS DEFAULT",pal::muted);
+        const auto a=uc::button(field_==0),b=uc::button(field_==1,true);rect(0,248,118,32,a.bg);rect(122,248,118,32,b.bg);if(field_==0)rect(0,248,118,2,pal::accent);else rect(122,248,118,2,pal::danger);text(32,256,"CANCEL",a.fg,a.bg);text(154,256,"DELETE",b.fg,b.bg);}
+    void paint_nav(){heading("RECORD NAVIGATION");text(0,32,"FIRST: START OF LOG",pal::primary);text(0,64,"-PAGE: 11 RECORDS BACK",pal::primary);text(0,96,"+PAGE: 11 RECORDS NEXT",pal::primary);text(0,128,"LAST: END OF LOG",pal::primary);text(0,176,"BACK KEY: CANCEL",pal::muted);text(0,192,"BACKGROUND / DELTA",pal::muted);const auto ink=uc::button(field_==4);rect(1,208,238,32,ink.bg);if(field_==4)rect(1,208,238,2,pal::accent);text(104,216,"BACK",ink.fg,ink.bg);buttons("FIRST","-PAGE","+PAGE","LAST");}
     // Search is an overlay on the F3 navigation stack. Leaving restores the
     // original file and observation, not a stale open FIL or cursor.
     void begin_search_editor(){
@@ -361,40 +397,41 @@ private:
     void back_from_hit(){hit_view_=false;navigation_=hit_return_nav_;field_=0;touch_armed_=false;if(!source_.close())search_error_=true;set_dirty();}
     const char* search_label(unsigned i)const{if(i==0)return "SCOPE";if(i==1)return "FREQ MHz";if(i==2)return "LEVEL dBFS";if(i==3)return "BW kHz";if(i==4)return "DELTA dB";if(i==5)return "~RTC";if(i==6)return "t(s)";return "FILE NAME";}
     const char* scope_label()const{return query_.scope==sr::Scope::all?"ALL FILES":query_.scope==sr::Scope::file?"THIS FILE":"PERIOD";}
-    void search_value(Painter& p,int y,const char* s){char line[31]{};const size_t n=std::strlen(s);std::memcpy(line,s,n>30?30:n);text(p,0,y,line,pal::time);if(n>30)text(p,0,y+16,s+30,pal::time);}
-    void paint_search(Painter& p){
-        heading(p,"ARCHIVE SEARCH");
-        for(unsigned i=0;i<8;++i){const auto ink=uc::row(field_==i);const int y=16+int(i)*16;rect(p,0,y,240,16,ink.bg);text(p,0,y,search_label(i),uc::row(field_==i,pal::muted).fg,ink.bg);
-            const char* v=i?filter_text_[i-1]:scope_label();text(p,96,y,*v?v:"OFF",ink.fg,ink.bg);}
-        group(p,144,"INCLUSIVE FILTERS / AND");
-        if(field_==5){text(p,0,160,"YYYYMMDDhhmmss,YYYYMMDDhhmmss",pal::muted);text(p,0,176,"UNKNOWN RTC EXCLUDED",pal::muted);}
-        else if(field_==7){text(p,0,160,"NAME CONTAINS / IGNORE CASE",pal::muted);text(p,0,176,"EMPTY = ANY NAME",pal::muted);}
-        else{text(p,0,160,"MIN,MAX   EMPTY = OFF",pal::muted);text(p,0,176,"USE DECIMAL POINT AND COMMA",pal::muted);}
-        if(field_>0&&field_<8)search_value(p,192,filter_text_[field_-1]);else if(query_.scope==sr::Scope::file)search_value(p,192,search_single_);
-        if(search_error_)text(p,0,224,"CHECK INPUT / PERIOD / RAM",pal::danger);else if(query_.scope==sr::Scope::period&&!query_.rtc.enabled)text(p,0,224,"PERIOD REQUIRES RTC RANGE",pal::warning);else text(p,0,224,"EMPTY FILTERS = ALL RECORDS",pal::muted);
-        buttons(p,"BACK","RESET","START","");
+    void paint_search(){
+        heading("ARCHIVE SEARCH");
+        for(unsigned i=0;i<8;++i){const auto ink=uc::row(field_==i);const int y=16+int(i)*16;rect(0,y,240,16,ink.bg);text(0,y,search_label(i),uc::row(field_==i,pal::muted).fg,ink.bg);
+            const char* v=i?filter_text_[i-1]:scope_label();text(96,y,*v?v:"OFF",ink.fg,ink.bg);}
+        group(144,"INCLUSIVE FILTERS / AND");
+        if(field_==5){text(0,160,"YYYYMMDDhhmmss,YYYYMMDDhhmmss",pal::muted);text(0,176,"UNKNOWN RTC EXCLUDED",pal::muted);}
+        else if(field_==7){text(0,160,"NAME CONTAINS / IGNORE CASE",pal::muted);text(0,176,"EMPTY = ANY NAME",pal::muted);}
+        else{text(0,160,"MIN,MAX   EMPTY = OFF",pal::muted);text(0,176,"USE DECIMAL POINT AND COMMA",pal::muted);}
+        if(field_>0&&field_<8)full_name(192,filter_text_[field_-1]);else if(query_.scope==sr::Scope::file)full_name(192,search_single_);
+        if(search_error_)text(0,224,"CHECK INPUT / PERIOD / RAM",pal::danger);else if(query_.scope==sr::Scope::period&&!query_.rtc.enabled)text(0,224,"PERIOD REQUIRES RTC RANGE",pal::warning);else text(0,224,"EMPTY FILTERS = ALL RECORDS",pal::muted);
+        buttons("BACK","RESET","START","");
     }
-    void wide_number(Painter& p,int x,int y,uint64_t v,uint16_t color=pal::primary){char b[21];unsigned i=20;b[i]=0;do{b[--i]=char('0'+v%10u);v/=10u;}while(v);text(p,x,y,b+i,color);}
-    void paint_search_run(Painter& p){heading(p,"SEARCHING / READ ONLY");full_name(p,24,search_.current_name());text(p,0,64,"FILES VISITED",pal::muted);wide_number(p,120,64,search_.visited());text(p,0,80,"VALID FILES",pal::muted);wide_number(p,120,80,search_.valid());text(p,0,96,"BAD FILES",pal::muted);wide_number(p,120,96,search_.bad(),pal::warning);text(p,0,112,"NAME SKIPPED",pal::muted);wide_number(p,120,112,search_.skipped());text(p,0,128,"FRAMES READ",pal::muted);wide_number(p,120,128,search_.scanned());text(p,0,144,"MATCHED FILES",pal::muted);wide_number(p,120,144,search_.pages().files());text(p,0,160,"MATCHED REC",pal::muted);wide_number(p,120,160,search_.pages().records());
-        const auto n=search_.frames();if(n){const unsigned w=unsigned(uint64_t(search_.index())*240/n);rect(p,0,184,240,5,pal::panel);if(w)rect(p,0,184,int(w),5,pal::accent);}text(p,0,208,"ONLY COMPLETED FILES COUNT",pal::muted);text(p,0,224,"STOP RETAINS VERIFIED RESULTS",pal::muted);
-        const auto a=uc::button(true);rect(p,1,248,238,32,a.bg);text(p,104,256,"STOP",a.fg,a.bg);}
-    void paint_results(Painter& p){
-        heading(p,file_results_?"FOUND FILES":"FOUND RECORDS");if(result_total()<=999999u)count(p,result_used()?uint32_t(result_first()+result_row_+1):0,uint32_t(result_total()));
-        if(file_results_){text(p,0,16,"FILE NAME",pal::muted);text(p,176,16,"MATCHES",pal::muted);}else{text(p,0,16,"~TIME",pal::muted);text(p,96,16,"MHz",pal::muted);text(p,152,16,"dBFS",pal::muted);text(p,200,16,"BW k",pal::muted);}
-        for(unsigned i=0;i<result_used();++i){if(!(dirty_bands_&(1u<<(i+2))))continue;const int y=32+int(i)*16;const auto ink=uc::row(i==result_row_);rect(p,0,y,240,16,ink.bg);
-            if(file_results_){const auto& f=search_.pages().file(i);char leaf[21]{};const char* stem=f.first.name+7;const size_t n=std::strlen(stem)-4;std::memcpy(leaf,stem,n>19?19:n);if(n>19)leaf[19]='~';text(p,0,y,leaf,ink.fg,ink.bg);number(p,160,y,f.matches,10,ink.fg,ink.bg);}
-            else{const auto& h=search_.pages().record(i);hm::ArchiveFrame f{};std::memcpy(f.bytes,h.frame,48);char freq[9],db[7],t[10];hlog_freq(freq,f.word(0));hlog_db(db,hm::ArchiveEntry::signed32(f.word(5)));if(h.rtc){char stamp[18];hlog_stamp(stamp,{uint32_t(h.rtc/1000000u),uint32_t(h.rtc%1000000u)});t[0]='~';std::memcpy(t+1,stamp+9,8);t[9]=0;}else std::strcpy(t,"--:--:--");text(p,0,y,t,uc::row(i==result_row_,pal::time).fg,ink.bg);text(p,80,y,freq,uc::row(i==result_row_,pal::accent).fg,ink.bg);text(p,144,y,db,ink.fg,ink.bg);if(f.word(2))number(p,200,y,f.word(2),5,ink.fg,ink.bg);else text(p,216,y,"---",ink.fg,ink.bg);}}
-        if(const auto* h=selected_hit())full_name(p,176,h->name);else text(p,0,176,"NO MATCHES ON PAGE",pal::warning);
-        text(p,0,208,"MATCHES",pal::muted);wide_number(p,64,208,result_total());text(p,0,224,search_error_?"RESULT STALE / READ ERROR":search_.state()==ArchiveSearch::State::stopped?"PARTIAL / STOPPED":search_.state()==ArchiveSearch::State::error?"PARTIAL / IO ERROR":search_.bad()?"DONE / SOME FILES INVALID":"DONE / ENCODER: PAGE",search_error_?pal::danger:pal::muted);
-        buttons(p,"BACK",file_results_?"RECS":"FILES","OPEN","");
+    void wide_number(int x,int y,uint64_t v,uint16_t color=pal::primary){char b[21];unsigned i=20;b[i]=0;do{b[--i]=char('0'+v%10u);v/=10u;}while(v);text(x,y,b+i,color);}
+    __attribute__((noinline)) void progress_field(int y,const char* key,uint64_t v,uint16_t c=pal::primary){text(0,y,key,pal::muted);wide_number(120,y,v,c);}
+    void paint_search_run(){heading("SEARCHING / READ ONLY");full_name(24,search_.current_name());progress_field(64,"FILES VISITED",search_.visited());progress_field(80,"VALID FILES",search_.valid());progress_field(96,"BAD FILES",search_.bad(),pal::warning);progress_field(112,"NAME SKIPPED",search_.skipped());progress_field(128,"FRAMES READ",search_.scanned());progress_field(144,"MATCHED FILES",search_.pages().files());progress_field(160,"MATCHED REC",search_.pages().records());
+        const auto n=search_.frames();if(n){const unsigned w=unsigned(uint64_t(search_.index())*240/n);rect(0,184,240,5,pal::panel);if(w)rect(0,184,int(w),5,pal::accent);}text(0,208,"ONLY COMPLETED FILES COUNT",pal::muted);text(0,224,"STOP RETAINS VERIFIED RESULTS",pal::muted);
+        const auto a=uc::button(true);rect(1,248,238,32,a.bg);text(104,256,"STOP",a.fg,a.bg);}
+    void paint_results(){
+        heading(file_results_?"FOUND FILES":"FOUND RECORDS");if(result_total()<=999999u)count(result_used()?uint32_t(result_first()+result_row_+1):0,uint32_t(result_total()));
+        if(file_results_){text(0,16,"FILE NAME",pal::muted);text(176,16,"MATCHES",pal::muted);}else record_head("~TIME",true);
+        for(unsigned i=0;i<result_used();++i){if(!(dirty_bands_&(1u<<(i+2))))continue;const int y=32+int(i)*16;const auto ink=uc::row(i==result_row_);rect(0,y,240,16,ink.bg);
+            if(file_results_){const auto& f=search_.pages().file(i);char leaf[21]{};const char* stem=f.first.name+7;const size_t n=std::strlen(stem)-4;std::memcpy(leaf,stem,n>19?19:n);if(n>19)leaf[19]='~';text(0,y,leaf,ink.fg,ink.bg);number(160,y,f.matches,10,ink.fg,ink.bg);}
+            else{const auto& h=search_.pages().record(i);hm::ArchiveFrame f{};std::memcpy(f.bytes,h.frame,48);char t[10];if(h.rtc)record_clock(t,{uint32_t(h.rtc/1000000u),uint32_t(h.rtc%1000000u)});else std::strcpy(t,"--:--:--");render_record(unsigned(y)|(unsigned(i==result_row_)<<9),f,t);}}
+        if(const auto* h=selected_hit())full_name(176,h->name);else text(0,176,"NO MATCHES ON PAGE",pal::warning);
+        text(0,208,"MATCHES",pal::muted);wide_number(64,208,result_total());text(0,224,search_error_?"RESULT STALE / READ ERROR":search_.state()==ArchiveSearch::State::stopped?"PARTIAL / STOPPED":search_.state()==ArchiveSearch::State::error?"PARTIAL / IO ERROR":search_.bad()?"DONE / SOME FILES INVALID":"DONE / ENCODER: PAGE",search_error_?pal::danger:pal::muted);
+        buttons("BACK",file_results_?"RECS":"FILES","OPEN","");
     }
-    NavigationView& nav_;HlogSource source_{};HlogViewport<HlogSource> view_{};ArchiveCatalog archive_{};catalog::Navigation navigation_{};
+    Painter* paint_target_=nullptr;Coord paint_x_=0,paint_y_=0;
+    NavigationView& nav_;HlogSource source_;HlogViewport<HlogSource> view_;ArchiveCatalog archive_;catalog::Navigation navigation_;
     catalog::Sort sort_=catalog::Sort::newest;unsigned file_row_=0,field_=0,touch_field_=0;Mode touch_mode_=Mode::files;Error error_=Error::none;bool absolute_=true,touch_armed_=false;
     char action_name_[HlogSource::name_capacity]{};catalog::CatalogKey delete_key_{};HlogPreview delete_preview_{};std::string rename_text_{};hm::ArchiveFrame changes_[8]{};uint32_t change_first_=0;unsigned change_count_=0;
-    ArchiveSearch search_{};sr::Query query_{};catalog::Navigation saved_nav_{},hit_return_nav_{};
+    ArchiveSearch search_;sr::Query query_;catalog::Navigation saved_nav_,hit_return_nav_;
     char active_name_[48]{},search_single_[48]{},filter_text_[7][36]{};std::string search_text_{};
     unsigned edit_row_=0,result_row_=0;uint32_t saved_ordinal_=0;bool saved_record_=false,saved_absolute_=true,hit_view_=false,file_results_=true,search_error_=false;
-    an::Cache analysis_;hm::ArchiveReader analysis_reader_{};uint32_t analysis_index_=0;uint8_t analysis_state_=0,analysis_mode_=0;
+    an::Cache analysis_;hm::ArchiveReader analysis_reader_;uint32_t analysis_index_=0;uint8_t analysis_state_=0,analysis_mode_=0;
     uint32_t dirty_bands_=all_bands,generation_=0,paint_generation_=0,paint_first_=0,paint_count_=0,paint_sel_=0;unsigned paint_variant_=0,paint_field_=0;Mode paint_mode_=Mode::count;Error paint_error_=Error::none;uint8_t paint_analysis_mode_=0,paint_analysis_state_=0;bool force_=true,paint_search_error_=false;
     // The frame callback is destroyed before all state it references.
     MessageHandlerRegistration search_handler_{Message::ID::DisplayFrameSync,[this](Message*){search_tick();}};

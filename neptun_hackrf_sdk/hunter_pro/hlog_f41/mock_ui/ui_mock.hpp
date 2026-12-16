@@ -18,8 +18,22 @@ enum class KeyEvent:uint8_t{Right,Left,Down,Up,Select,Dfu,Back};using EncoderEve
 struct TouchEvent{enum class Type:uint32_t{Start,Move,End};Point point;Type type;};
 struct Painter{
     struct Text{Point p;std::string s;uint16_t fg,bg;};std::vector<Text> drawn;unsigned fills=0,area=0;
-    void fill_rectangle(Rect r,Color){assert(r.x>=0&&r.y>=0&&r.w>=0&&r.h>=0&&r.x+r.w<=240&&r.y+r.h<=280);++fills;area+=unsigned(r.w)*unsigned(r.h);}
-    int draw_string(Point p,const Font&,Color fg,Color bg,std::string_view s){assert(p.x()>=0&&p.y()>=0&&p.y()+16<=280&&size_t(p.x())+s.size()*8<=240);drawn.push_back({p,std::string(s),fg.v,bg.v});return int(s.size()*8);}
+#ifdef HLOG_RR_TRACE
+    std::vector<std::string> trace;
+#endif
+    void fill_rectangle(Rect r,Color c){assert(r.x>=0&&r.y>=0&&r.w>=0&&r.h>=0&&r.x+r.w<=240&&r.y+r.h<=280);++fills;area+=unsigned(r.w)*unsigned(r.h);
+#ifdef HLOG_RR_TRACE
+        trace.push_back("R:"+std::to_string(r.x)+":"+std::to_string(r.y)+":"+std::to_string(r.w)+":"+std::to_string(r.h)+":"+std::to_string(c.v));
+#else
+        (void)c;
+#endif
+    }
+    int draw_string(Point p,const Font&,Color fg,Color bg,std::string_view s){assert(p.x()>=0&&p.y()>=0&&p.y()+16<=280&&size_t(p.x())+s.size()*8<=240);drawn.push_back({p,std::string(s),fg.v,bg.v});
+#ifdef HLOG_RR_TRACE
+        trace.push_back("T:"+std::to_string(p.x())+":"+std::to_string(p.y())+":"+std::to_string(fg.v)+":"+std::to_string(bg.v)+":"+std::string(s));
+#endif
+        return int(s.size()*8);
+    }
     bool has(const char* s)const{for(const auto& t:drawn)if(t.s.find(s)!=std::string::npos)return true;return false;}
 };
 class Widget{public:Widget()=default;explicit Widget(Rect r):r_(r){}virtual ~Widget()=default;virtual void paint(Painter&)=0;virtual bool on_key(KeyEvent){return false;}virtual bool on_encoder(EncoderEvent){return false;}virtual bool on_touch(TouchEvent){return false;}virtual void on_focus(){}virtual void focus(){on_focus();}void set_focusable(bool){}void set_dirty(){}Rect screen_rect()const{return r_;}const Style& style()const{static Style s;return s;}private:Rect r_{0,0,240,280};};

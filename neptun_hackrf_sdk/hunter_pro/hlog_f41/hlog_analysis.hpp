@@ -8,18 +8,23 @@ namespace ui::external_app::neptun_ui_lab::neptun::analysis {
 #else
 namespace neptun::analysis {
 #endif
+static constexpr int32_t saturated_delta(int32_t level,int32_t bg){
+    if(bg>0&&level<INT32_MIN+bg)return INT32_MIN;
+    if(bg<0&&level>INT32_MAX+bg)return INT32_MAX;
+    return level-bg;
+}
 struct Stats {uint32_t khz, count, frame, first, last; int32_t peak, delta;};
 class Cache {
 public:
     static constexpr unsigned capacity=96, ignore_capacity=64;
     void reset(){used_=ignores_=0;overflow_=false;ignore_overflow_=false;order_ok_=true;}
-    Stats* find(uint32_t k){for(unsigned i=0;i<used_;++i)if(rows_[i].khz==k)return &rows_[i];return nullptr;}
-    const Stats* find(uint32_t k)const{for(unsigned i=0;i<used_;++i)if(rows_[i].khz==k)return &rows_[i];return nullptr;}
+    Stats* find(uint32_t k){return const_cast<Stats*>(static_cast<const Cache&>(*this).find(k));}
+    __attribute__((noinline)) const Stats* find(uint32_t k)const{for(unsigned i=0;i<used_;++i)if(rows_[i].khz==k)return &rows_[i];return nullptr;}
     Stats* seed(uint32_t k){if(auto* s=find(k))return s;if(used_==capacity){overflow_=true;return nullptr;}auto& s=rows_[used_++];s.khz=k;s.count=0;s.frame=0;s.first=s.last=0;s.peak=s.delta=INT32_MIN;return &s;}
     void add(uint32_t k,uint32_t frame,uint32_t ms,int32_t level,int32_t bg){auto* s=seed(k);if(!s)return;
         if(!s->count){s->first=s->last=ms;s->count=1;}
         else{if(frame<s->frame)order_ok_=false;if(frame!=s->frame&&s->count!=UINT32_MAX)++s->count;if(ms<s->first)s->first=ms;if(ms>s->last)s->last=ms;}
-        s->frame=frame;if(level>s->peak)s->peak=level;const int64_t d=int64_t(level)-bg;const int32_t delta=d>INT32_MAX?INT32_MAX:d<INT32_MIN?INT32_MIN:int32_t(d);if(delta>s->delta)s->delta=delta;
+        s->frame=frame;if(level>s->peak)s->peak=level;const int32_t delta=saturated_delta(level,bg);if(delta>s->delta)s->delta=delta;
     }
     void ignore(uint32_t k,uint32_t t){if(ignores_==ignore_capacity){ignore_overflow_=true;return;}ignore_k_[ignores_]=k;ignore_t_[ignores_++]=t;}
     // 0=no, 1=yes, 2=unknown. A positive match remains exact even after overflow.
