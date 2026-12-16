@@ -68,7 +68,11 @@ F10E_MATH_ATTR inline unsigned marker_column(int64_t lo,int64_t hi,int64_t hz){
 }
 using ReadColumn=bool(*)(const void*,unsigned,neptun_module::Column&);
 F10E_MATH_ATTR inline bool read_live_column(const void* source,unsigned x,neptun_module::Column& out){
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+    return static_cast<const neptun_module::Trace*>(source)->read_column(x,out);
+#else
     out=static_cast<const neptun_module::Column*>(source)[x];return out.valid;
+#endif
 }
 // Read a measured column, or a nearby genuine sparse bin within half a bin.
 // Never invent a level at an uncovered cursor.
@@ -89,7 +93,11 @@ F10E_MATH_ATTR inline bool marker_sample_read(const void* source,ReadColumn read
     }
     return found&&step>=0&&distance<=uint64_t(step/2);
 }
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+inline bool marker_sample(const neptun_module::Trace* cols,unsigned cursor,
+#else
 inline bool marker_sample(const neptun_module::Column* cols,unsigned cursor,
+#endif
                           neptun_module::Frequency requested,neptun_module::Frequency step,
                           neptun_module::Peak& out){
     return marker_sample_read(cols,read_live_column,cursor,requested,step,out);
@@ -140,7 +148,11 @@ F10E_MATH_ATTR inline void raster_read(const void* source,ReadColumn read,Column
         prev=cur;prev_x=x;have=true;
     }
 }
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+inline void raster_columns(const neptun_module::Trace* columns,ColumnRun* runs,unsigned depth,unsigned h,
+#else
 inline void raster_columns(const neptun_module::Column* columns,ColumnRun* runs,unsigned depth,unsigned h,
+#endif
                            neptun_module::Frequency step,bool dense){
     raster_read(columns,read_live_column,runs,depth,h,step,dense);
 }

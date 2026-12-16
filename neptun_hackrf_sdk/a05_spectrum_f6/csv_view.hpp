@@ -12,10 +12,10 @@ struct SavedTrace {
     bool valid{false},native{false};
     __attribute__((noipa)) void reset(){valid=false;native=false;rate=0;view_lo=view_hi=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
     __attribute__((noipa)) neptun_module::Frequency frequency(unsigned x)const{
-        neptun_module::Tile t{};
 #if defined(NEPTUN_F187_PRALINE_GEOMETRY)
-        return (key[x]&2047u)<grid.fft()&&grid.center(key[x]>>11,t.center_hz)?grid.bin(t,key[x]&2047u):0;
+        return grid.key_frequency(key[x]);
 #else
+        neptun_module::Tile t{};
         return grid.tile(key[x]>>11,t)?grid.bin(t,key[x]&2047u):0;
 #endif
     }
@@ -23,7 +23,13 @@ struct SavedTrace {
     bool set_view(uint32_t lo,uint32_t hi){if(hi<=lo||hi>neptun_config::max_khz)return false;view_lo=lo;view_hi=hi;return true;}
     neptun_module::Frequency low()const{return view_hi?neptun_mk::khz_hz(view_lo)*neptun_module::units:grid.low();}
     neptun_module::Frequency high()const{return view_hi?neptun_mk::khz_hz(view_hi)*neptun_module::units:grid.high();}
-    bool view_matches(const neptun_config::Channel& c)const{return view_hi?(view_lo==c.start_khz&&view_hi==c.stop_khz):(grid.low()==neptun_mk::khz_hz(c.start_khz)*neptun_module::units&&grid.high()==neptun_mk::khz_hz(c.stop_khz)*neptun_module::units);}
+    bool view_matches(const neptun_config::Channel& c)const{
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+        return (view_hi?view_lo:grid.low_khz())==c.start_khz&&(view_hi?view_hi:grid.high_khz())==c.stop_khz;
+#else
+        return view_hi?(view_lo==c.start_khz&&view_hi==c.stop_khz):(grid.low()==neptun_mk::khz_hz(c.start_khz)*neptun_module::units&&grid.high()==neptun_mk::khz_hz(c.stop_khz)*neptun_module::units);
+#endif
+    }
     bool same_rf(const neptun_config::Channel& c,uint32_t fs)const{return rate==fs&&neptun_config::same_acquisition(config,c);}
     __attribute__((noipa)) bool compatible(const neptun_config::Channel& c,uint32_t fs)const{
         const auto& a=config;

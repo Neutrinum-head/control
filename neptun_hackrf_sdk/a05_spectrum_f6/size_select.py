@@ -93,7 +93,7 @@ def probes():
     rec=[]
     # Resource recovery: two measured winners, not the exhausted flag sweep.
     for name,flags in VARIANTS:
-        if name not in ('f10f_dirty','f182_both_inline','f187_fields','f187_direct_diagnostic'):continue
+        if name not in ('f10f_dirty','f182_both_inline'):continue
         a=list(args);dest=out/(name+".o");a[a.index("-o")+1]=str(dest)
         a.extend(flags)
         with (out/(name+".log")).open("w") as log:

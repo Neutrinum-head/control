@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "component": "F18.7 MCO compact exact bin identity and export acquisition reuse",
+  "baseline": "5540133bb22fc6349f10cfafc37dc998f08ca128",
+  "sdk_toolchain": "Existing GCC9.2.1 n_261211 PRALINE. CI95 full ARM evidence verified; reuse two measured eligible flag sets only.",
+  "api_evidence": "CI95 raw44376, M4 actual20804, predicted45848, deficit3168. open_keypad704->256, Trace::accept496->252, storage_step768->1024. Shared painter +108 and direct NSP +1142 measured and not selected. Standalone compact header verified against prior Grid/Trace 936 grids, 570048 tiles, 116859840 columns, 547246080 bins; exact key frequency. Clang isolated +40B M0 including read adapter; not a GCC size claim.",
+  "memory_lifecycle": "LIVE storage uses original FFT bin keys like archive, with generation and validity separate. Key range checked at Trace configure; actual target tile indices bounded by uint32. Read API reconstructs exact 1/2048 Hz on demand. Generic host API retained. M0 raster and markers read Trace; HOLD restores key not recomputed frequency. SavedTrace shares key reconstruction, view match in kHz, legacy page validation retains exact tile/bin/crop checks. Shared export lease acquisition; same sequence/token, domain, owner protections. No firmware, ABI or format change.",
+  "placement_review": "Original physical65536 virtual43008 reserve2048 checksum4 and all import/section/linked guards retained. Compact Column storage reduces per-column RAM from16 to12 B expected on ARM, actual DWARF to verify. No added heap or duplicate buffers. No claim resource pass.",
+  "test_plan": "Retain all historical tests and F187 contracts, new independent generic vs exact compact differential includes invalid bins, progressive stale columns, two passes, all FFT/rate/wide/narrow boundaries. Verify actual M0/M4 and reserve.",
+  "rollback": "CI95 parent retained and CI86 hardware audit candidate preserved.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f187_contracts.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_f187_contracts.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f187_integration.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_f187_integration.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f187_compact.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

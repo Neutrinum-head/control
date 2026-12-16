@@ -47,7 +47,7 @@ int main(){
     // Target Grid vs independent generic geometry for exact clipped and interior tiles.
     for(unsigned fs:{1250000u,2500000u,5000000u,10000000u,20000000u})for(unsigned n:{256u,512u,1024u,2048u})for(unsigned w:{fs,fs/2,10000000u,15000000u})for(unsigned span:{1u,10u,625u,626u,20001u,7100000u}){
         oracle_module::Grid old;const bool aa=g.configure_praline(0,span,fs,n,w),bb=(w%1000u==0&&old.configure(0,int64_t(span)*1000,7100000000LL,fs,n,w));assert(aa==bb);if(!aa)continue;
-        for(uint64_t i:{uint64_t(0),g.count()/2,g.count()-1}){neptun_module::Tile x;oracle_module::Tile y;assert(g.tile(i,x)&&old.tile(i,y));assert(x.center_hz==y.center_hz&&x.low_hz==y.low_hz&&x.high_hz==y.high_hz&&x.first==y.first&&x.end==y.end);}
+        for(uint32_t i:{uint32_t(0),g.count()/2,g.count()-1}){neptun_module::Tile x;oracle_module::Tile y;assert(g.tile(i,x)&&old.tile(i,y));assert(x.center_hz==y.center_hz&&x.low_hz==y.low_hz&&x.high_hz==y.high_hz&&x.first==y.first&&x.end==y.end);}
     }
     std::cout<<"F187 actual target CSV/lease/parser/geometry equivalence PASS\n";
 }

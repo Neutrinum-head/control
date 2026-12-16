@@ -9,6 +9,11 @@ namespace neptun_module {
 // A coordinate unit is 1/2048 Hz, not a claim of RF accuracy.
 using Frequency = int64_t;
 constexpr Frequency units=2048;
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+using TileIndex=uint32_t;
+#else
+using TileIndex=uint64_t;
+#endif
 struct Tile {
     int64_t low_hz{},high_hz{},center_hz{};
     unsigned first{},end{};
@@ -35,13 +40,21 @@ public:
         edge_=int32_t(lo*2u)-int32_t(w-1u-(span-1u-whole*w));
         first_=(fft-used+1u)/2u;end_=first_+used;count_=whole+1u;return true;
     }
-    uint64_t count() const{return count_;}
+    TileIndex count() const{return count_;}
     unsigned fft() const{return fft_;}
     Frequency low() const{return Frequency(lo_)*2048000u;}
     Frequency high() const{return Frequency(hi_)*2048000u;}
     Frequency step() const{return Frequency(step_)<<4;}
     Frequency bin(const Tile& t,unsigned k) const{
         return t.center_hz*units+(int64_t(k)-int64_t(fft_/2))*step();
+    }
+    // Compact bin identity: high bits identify the measured tile, low 11
+    // bits the original FFT bin. Local signed Q7 product is bounded by Fs/2.
+    __attribute__((noipa)) Frequency key_frequency(uint32_t key)const{
+        const unsigned i=key>>11u,k=key&2047u;
+        if(i>=count_||k>=fft_)return 0;
+        const int32_t local=(int32_t(k)-int32_t(fft_/2u))*int32_t(step_);
+        return Frequency(center2(i))*1024000u+Frequency(local)*16;
     }
     int32_t center2(unsigned i) const{return edge_+int32_t(i*width_*2u+width_);}
     // Caller has a valid index; clip a half-kHz boundary to this local FFT.
@@ -57,7 +70,7 @@ public:
         const uint32_t x=mid+uint32_t(d);
         return (x+step_-1u)/step_;
     }
-    __attribute__((noipa)) bool tile(uint64_t i,Tile& t) const{
+    __attribute__((noipa)) bool tile(TileIndex i,Tile& t) const{
         if(i>=count_)return false;
         const int32_t center=center2(unsigned(i)),a=center-int32_t(width_),b=center+int32_t(width_);
         const int32_t lo=int32_t(lo_*2u),hi=int32_t(hi_*2u);
@@ -69,7 +82,7 @@ public:
     bool same_geometry(const Grid& o)const{
         return lo_==o.lo_&&hi_==o.hi_&&width_==o.width_&&step_==o.step_&&count_==o.count_&&edge_==o.edge_&&fft_==o.fft_&&first_==o.first_&&end_==o.end_;
     }
-    bool center(uint64_t i,int64_t& hz)const{if(i>=count_)return false;hz=int64_t(center2(unsigned(i)))*500;return true;}
+    bool center(TileIndex i,int64_t& hz)const{if(i>=count_)return false;hz=int64_t(center2(unsigned(i)))*500;return true;}
     uint32_t step_q7() const{return step_;}
     uint32_t low_khz() const{return lo_;}
     uint32_t high_khz() const{return hi_;}
@@ -192,6 +205,15 @@ struct Column {
     uint8_t level{}; // existing 0..80 encoding; 0 is measurement floor
     bool valid{};
 };
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+struct StoredColumn {
+    uint32_t key{},generation{};
+    uint8_t level{};
+    bool valid{};
+};
+#else
+using StoredColumn=Column;
+#endif
 struct Peak {
     Column sample{};
     size_t column{};
@@ -200,38 +222,38 @@ struct Peak {
 // tiles may enter this class. No IO, tuning, IPC, allocation or export.
 class Trace {
 public:
-    __attribute__((noipa)) bool configure(const Grid& grid,Column* columns,size_t width){
+    __attribute__((noipa)) bool configure(const Grid& grid,StoredColumn* columns,size_t width){
         collecting_=false;columns_=nullptr;width_=0;complete_=false;generation_=0;
 #if defined(NEPTUN_F187_PRALINE_GEOMETRY)
         // A valid PRALINE Grid is bounded by 7.1 GHz and 205 columns:
         // 7100000 * 2048000 * 205 < UINT64_MAX, by construction.
-        if(width!=205||!grid.count()||!columns)return false;
+        if(width!=205||!grid.count()||grid.count()>(1u<<21)||!columns)return false;
 #else
         if(!grid.count()||!columns||!width||
            uint64_t(width)>UINT64_MAX/uint64_t(grid.high()-grid.low()))return false;
 #endif
         grid_=grid;columns_=columns;width_=width;plan_valid_=false;
-        for(size_t i=0;i<width_;++i)columns_[i]=Column{};
+        for(size_t i=0;i<width_;++i)columns_[i]=StoredColumn{};
         return true;
     }
     __attribute__((noipa)) bool begin_pass(){
         if(!columns_||collecting_)return false;
         if(generation_==UINT32_MAX){
-            for(size_t i=0;i<width_;++i)columns_[i]=Column{};
+            for(size_t i=0;i<width_;++i)columns_[i]=StoredColumn{};
             generation_=0;
         }
-        ++generation_;next_=0;cursor_=0;pending_=Column{};plan_valid_=false;
+        ++generation_;next_=0;cursor_=0;pending_=StoredColumn{};plan_valid_=false;
         collecting_=true;complete_=false;return true;
     }
     // The plan is owned by Trace, scoped to the current pass and next tile.
     // Only the validated current index can obtain a plan. Never accept an
     // externally supplied Tile as proof of geometry.
-    __attribute__((noipa)) const Tile* prepare(uint64_t index){
+    __attribute__((noipa)) const Tile* prepare(TileIndex index){
         if(!collecting_||index!=next_)return nullptr;
         if(!plan_valid_){if(!grid_.tile(index,plan_))return nullptr;plan_valid_=true;}
         return &plan_;
     }
-    __attribute__((noipa)) bool accept(uint64_t index,const uint8_t* values,size_t count){
+    __attribute__((noipa)) bool accept(TileIndex index,const uint8_t* values,size_t count){
         if(!values||count!=grid_.fft())return false;
         const Tile* plan=prepare(index);
         if(!plan)return false;
@@ -240,7 +262,7 @@ public:
         for(size_t i=0;i<count;++i)if(values[i]>80)return false;
 #if defined(NEPTUN_F187_PRALINE_GEOMETRY)
         if(t.first<t.end){
-            RunContext ctx{this,grid_.bin(t,t.first),grid_.step()};
+            RunContext ctx{this,uint32_t(index)*2048u+t.first};
             project_clipped_runs(grid_,grid_.low_khz(),grid_.high_khz(),
                 grid_.center2(unsigned(index)),t.first,t.first,t.end,values+t.first,&ctx,accept_run);
         }
@@ -290,14 +312,31 @@ public:
     // advertise an incomplete pass as a complete measurement.
     void freeze(){
         plan_valid_=false;
-        if(collecting_){pending_=Column{};collecting_=false;complete_=false;}
+        if(collecting_){pending_=StoredColumn{};collecting_=false;complete_=false;}
     }
     bool geometry_matches(const Grid& g)const{return grid_.same_geometry(g);}
     bool collecting() const{return collecting_;}
     bool complete() const{return complete_;}
     uint32_t generation() const{return generation_;}
     size_t width() const{return width_;}
-    const Column* columns() const{return columns_;}
+    const StoredColumn* columns() const{return columns_;}
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+    __attribute__((noipa)) bool read_column(unsigned x,Column& out)const{
+        if(!columns_||x>=width_)return false;
+        const auto& c=columns_[x];
+        out.frequency=c.valid?grid_.key_frequency(c.key):0;
+        out.generation=c.generation;out.level=c.level;out.valid=c.valid;
+        return c.valid;
+    }
+    __attribute__((noipa)) bool peak(Peak& p) const{
+        size_t best=width_;
+        for(size_t i=0;i<width_;++i){
+            if(columns_[i].valid&&(best==width_||columns_[i].level>columns_[best].level))best=i;
+        }
+        if(best==width_)return false;
+        p.column=best;return read_column(best,p.sample);
+    }
+#else
     __attribute__((noipa)) bool peak(Peak& p) const{
         bool found=false;
         for(size_t i=0;i<width_;++i){
@@ -308,14 +347,15 @@ public:
         }
         return found;
     }
+#endif
 private:
 #if defined(NEPTUN_F187_PRALINE_GEOMETRY)
-    struct RunContext {Trace* trace;Frequency f,step;};
+    struct RunContext {Trace* trace;uint32_t base;};
     static void accept_run(void* opaque,size_t target,unsigned peak,uint8_t level){
         auto& c=*static_cast<RunContext*>(opaque);auto& self=*c.trace;
         self.commit_until(target);
         if(!self.pending_.valid||level>self.pending_.level){
-            self.pending_.frequency=c.f+Frequency(peak)*c.step;
+            self.pending_.key=c.base+peak;
             self.pending_.level=level;self.pending_.valid=true;
         }
     }
@@ -323,15 +363,15 @@ private:
     void commit_until(size_t target){
         while(cursor_<target){
             pending_.generation=generation_;columns_[cursor_]=pending_;
-            ++cursor_;pending_=Column{};
+            ++cursor_;pending_=StoredColumn{};
         }
     }
     Grid grid_{};
-    Column* columns_{};
+    StoredColumn* columns_{};
     size_t width_{},cursor_{};
-    uint64_t next_{};
+    TileIndex next_{};
     uint32_t generation_{};
-    Column pending_{};
+    StoredColumn pending_{};
     Tile plan_{};
     bool collecting_{},complete_{},plan_valid_{};
 };

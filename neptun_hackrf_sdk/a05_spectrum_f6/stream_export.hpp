@@ -73,7 +73,7 @@ public:
         grid_=&g;active_=true;return true;
     }
     template<class Sink,bool Bulk=false,bool Owned=false>
-    __attribute__((noipa)) bool append(Sink& sink,uint64_t index,const uint8_t* bins,unsigned count,
+    __attribute__((noipa)) bool append(Sink& sink,neptun_module::TileIndex index,const uint8_t* bins,unsigned count,
                 uint32_t first,uint32_t last,uint32_t tick,unsigned limit=UINT32_MAX,const ExportLease* lease=nullptr,uint32_t token=0){
         neptun_module::Tile t{};
         if(!active_||index!=next_||!grid_->tile(index,t)||!bins||count!=grid_->fft()||
@@ -89,7 +89,13 @@ public:
         for(unsigned k=t.first+partial_;k<t.end&&limit;++k,--limit,++partial_){
             const auto hz=int64_t((uint64_t(grid_->bin(t,k))+1024u)>>11u);
             const uint8_t v=bins[k];
-            Line l;l.field(index);l.field32(k);l.field(t.center_hz);
+            Line l;
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+            l.field32(index);
+#else
+            l.field(index);
+#endif
+            l.field32(k);l.field(t.center_hz);
             l.field(hz);l.power(v);l.ch(',');l.field32(first);l.field32(last);l.field32(tick);
             if(!write_bin_line(sink,l,v))return fail();
             if(!rows_||v>peak_level_){peak_level_=v;peak_hz_=hz;}
@@ -108,7 +114,7 @@ public:
 private:
     bool fail(){active_=false;return false;}
     const neptun_module::Grid* grid_{};
-    uint64_t next_{};
+    neptun_module::TileIndex next_{};
     uint32_t rows_{},last_seq_{},part_first_{},part_last_{},part_tick_{};
     unsigned partial_{};
     int64_t peak_hz_{};

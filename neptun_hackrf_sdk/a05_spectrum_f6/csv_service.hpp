@@ -40,7 +40,11 @@ __attribute__((noipa)) inline bool decode_page(neptun_a05::SavedTrace& t,const P
             neptun_module::Tile tile{};
             const unsigned bin=k&2047u;
             if(v>80||!t.grid.tile(k>>11,tile)||bin<tile.first||bin>=tile.end||
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+                neptun_a05::marker_column(t.low(),t.high(),t.grid.key_frequency(k))!=x)return false;
+#else
                 neptun_a05::marker_column(t.low(),t.high(),t.grid.bin(tile,bin))!=x)return false;
+#endif
         }
         t.key[x]=k;t.level[x]=v;
     }

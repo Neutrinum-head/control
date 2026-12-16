@@ -44,7 +44,7 @@ int main(){
      idx.reset_cache();auto fail=[](unsigned,uint32_t&){return false;};assert(!idx.check(0,v[0],fail));assert(idx.check(0,v[0],read));
      printf("DIRECT NSP GROUP CACHE PASS: 710 headers in sequential view; corrupt and short reads rejected; RAM index %zu B\n",sizeof(NativeIndex));}
     neptun_module::Grid g,h;assert(g.configure_praline(0,7100000,20000000,2048,15000000));assert(h.configure_praline(0,7099999,20000000,2048,15000000));
-    neptun_module::Column cols[205]{};neptun_module::Trace trace;uint8_t bins[2048]{};
+    neptun_module::StoredColumn cols[205]{};neptun_module::Trace trace;uint8_t bins[2048]{};
     assert(trace.configure(g,cols,205)&&trace.geometry_matches(g)&&!trace.geometry_matches(h));
     assert(!trace.prepare(0)&&trace.begin_pass());assert(!trace.prepare(1));auto* a=trace.prepare(0);assert(a&&a==trace.prepare(0));
     bins[2047]=81;assert(!trace.accept(0,bins,2048)&&trace.prepare(0)==a);bins[2047]=80;

@@ -151,7 +151,7 @@ public:
     bool restore_hold(const neptun_a05::SavedTrace& saved,const neptun_config::Channel& view){
         if(!saved.valid||!trace_.configure(saved.grid,render_.columns,live_width))return false;
         channel_=view;view_rate_=saved.rate;
-        for(unsigned i=0;i<live_width;++i){if(saved.level[i]!=255){render_.columns[i].frequency=saved.frequency(i);render_.columns[i].generation=1;render_.columns[i].level=saved.level[i];render_.columns[i].valid=true;}}
+        for(unsigned i=0;i<live_width;++i){if(saved.level[i]!=255){render_.columns[i].key=saved.key[i];render_.columns[i].generation=1;render_.columns[i].level=saved.level[i];render_.columns[i].valid=true;}}
         live_changed();return true;
     }
     static constexpr unsigned live_width=205; // 232px module, 26px axis, 1px border
@@ -350,7 +350,7 @@ public:
         const unsigned mode=markers_.mode;
         const bool archive=!primary_trace_&&ref_trace_&&ref_trace_->valid;
         const bool have_ap=(mode&1)&&spectrum_peak(peaks[0],archive);
-        const void* source=archive?static_cast<const void*>(ref_trace_):static_cast<const void*>(render_.columns);
+        const void* source=archive?static_cast<const void*>(ref_trace_):static_cast<const void*>(&trace_);
         const auto read=archive?neptun_a05::read_saved_column:neptun_a05::read_live_column;
         const auto marker_step=archive?ref_trace_->grid.step():step;
         unsigned marker_cols[2],have=0;
@@ -441,7 +441,7 @@ public:
         const auto marker=paint_markers(hp,oy,depth,unsigned(h),step,rx_fault);
         const unsigned ap=marker.ap,m1=marker.m1,m2=marker.m2;
         const bool dense=neptun_mk::dense_span(channel_.stop_khz-channel_.start_khz,rate,channel_.fft_shift);
-        if(full||spectrum_dirty_){neptun_a05::raster_columns(render_.columns,render_.next_runs,depth,unsigned(h),step,dense);spectrum_dirty_=false;}
+        if(full||spectrum_dirty_){neptun_a05::raster_columns(&trace_,render_.next_runs,depth,unsigned(h),step,dense);spectrum_dirty_=false;}
         const bool redraw_graph=full||reference_dirty_;
         if(redraw_graph&&ref_trace_)neptun_a05::saved_runs(*ref_trace_,render_.ref_runs,depth,unsigned(h));
         reference_dirty_=false;
@@ -487,7 +487,7 @@ private:
     // lifetime, initial value or visibility; one aggregate owner.
     struct RenderBuffers {
         neptun_a05::ColumnRun ref_runs[live_width];
-        neptun_module::Column columns[live_width];
+        neptun_module::StoredColumn columns[live_width];
         neptun_a05::ColumnRun old_runs[live_width],next_runs[live_width];
         Color column_buf[neptun_a05::plot_max_height];
         int64_t quick_cache[12];
@@ -571,7 +571,7 @@ private:
     neptun_config::Channel channel_{},captured_config_{};
     neptun_spectrum::Frame captured_{};
     neptun_module::Grid grid_{};
-    uint64_t tile_index_{0};
+    neptun_module::TileIndex tile_index_{0};
     bool tile_ready_{false},settling_{false};
     enum class StorageJob:uint8_t { Idle, Wide, Narrow, ReadCompare, ProjectHold, ProjectRef };
     StorageJob storage_job_{StorageJob::Idle};
@@ -597,6 +597,7 @@ private:
     bool seek_native_range();
     void hold_error(const char* note);
     bool export_cache();
+    bool acquire_export(unsigned n,uint32_t seq,uint32_t tick,uint32_t tile);
     void storage_step();
     void finish_storage(bool ok);
     bool record_open_{false};
@@ -1613,6 +1614,10 @@ F10E_STORAGE_ATTR bool M4LabView::read_hold_tile(unsigned n,neptun_a05::SavedTra
     if(incoming)project_seq_=tile.seq;
     return true;
 }
+__attribute__((noipa)) bool M4LabView::acquire_export(unsigned n,uint32_t seq,uint32_t tick,uint32_t tile){
+    if(!export_lease_.acquire(buffers_.captured_bins,n,seq,tick,tile))return false;
+    export_token_=export_lease_.token();return true;
+}
 F10E_STORAGE_ATTR void M4LabView::storage_step(){
     const auto job=storage_job_;
     if(job==StorageJob::Idle)return;
@@ -1648,13 +1653,13 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
             if(job==StorageJob::Wide){
                 const unsigned n=grid_.fft();
                 ok=recording_.partial()||read_hold_tile(n);
-                if(ok&&!recording_.partial()){ok=export_lease_.acquire(buffers_.captured_bins,n,buffers_.export_tile.seq,buffers_.export_tile.tick,export_index_);export_token_=export_lease_.token();}
+                if(ok&&!recording_.partial())ok=acquire_export(n,buffers_.export_tile.seq,buffers_.export_tile.tick,export_index_);
                 if(ok)ok=recording_.append<FileSink,true,true>(sink,export_index_,buffers_.captured_bins,n,
                     buffers_.export_tile.seq,buffers_.export_tile.seq,buffers_.export_tile.tick,64,&export_lease_,export_token_);
                 if(ok&&!recording_.partial()){export_lease_.release();export_token_=0;++export_index_;}
             }else{
                 ok=captured_valid_;
-                if(ok&&!export_index_){ok=export_lease_.acquire(buffers_.captured_bins,export_count,captured_.seq,captured_.tick,0);export_token_=export_lease_.token();}
+                if(ok&&!export_index_)ok=acquire_export(export_count,captured_.seq,captured_.tick,0);
                 if(ok)ok=neptun_export::encode<FileSink,false,true>(sink,captured_config_,captured_,buffers_.captured_bins,&captured_diag_,nullptr,export_index_,64,&export_lease_,export_token_);
                 export_index_+=64;
             }
