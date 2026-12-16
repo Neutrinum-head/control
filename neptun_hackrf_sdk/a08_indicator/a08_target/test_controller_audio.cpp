@@ -25,6 +25,12 @@ struct Owner{
     }
 };
 int main(){
+    // Actual production silent CAL command policy: no nonzero command is
+    // admitted even if the audio resource has been successfully leased.
+    for(unsigned ready=0;ready<2;++ready)
+        for(unsigned hz=0;hz<=65535;++hz)
+            assert(ca::silent_cal_command(ready!=0,uint16_t(hz))==(ready&&hz==0));
+    std::puts("RFCAL_SILENT_AUDIO_POLICY_HOST_PASS 131072 cases");
     uint8_t shared[512]{};
     neptun_ipc::SharedWindow window(shared,sizeof shared);
     neptun_ipc::IndicatorProducer producer(window);

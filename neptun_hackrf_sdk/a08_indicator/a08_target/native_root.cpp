@@ -242,12 +242,21 @@ private:
     static constexpr uint8_t resources=gate::Image|gate::Transport|gate::Audio;
     static bool audio_command(void* p,uint16_t hz){
         auto& self=*static_cast<ControllerView*>(p);
+#if defined(NEPTUN_RF_CAL_ROLE)
+        // CAL setup has tone_metrics=false and all admitted entries are
+        // silent. Keep physical audio acquire/release and fault handling,
+        // but do not link the INDICATOR tone and tone-ACK producer path.
+        if(ctl::silent_cal_command(self.session_.audio_ready,hz))return true;
+        if(hz)self.audio_.mute_fault();
+        return false;
+#else
         if(!hz)return self.session_.audio_ready; // previous finite burst must already be drained
         if(!self.session_.audio_ready||!self.audio_.tone(hz)||
            !aa::collect(shared_memory.bb_data.data,512,self.controller_.transaction_identity(),hz)){
             self.audio_.mute_fault();return false;
         }
         return true;
+#endif
     }
     __attribute__((noipa)) bool clock_now(uint64_t& value){
         static_assert(CH_FREQUENCY==1000,"M0 millisecond clock");
@@ -471,7 +480,16 @@ private:
         if(!rx_enabled(j))return;
 #endif
         const auto& e=rx_entry(j);
+#if defined(NEPTUN_RF_CAL_ROLE)
+        // Every CAL source is a fixed-gain preview; only the excluded
+        // INDICATOR auto-range/profile actions set reset_pending_.
+        // Unexpected state faults rather than emitting a dynamic reset.
+        if(reset_pending_||rx_state(j).range.automatic||rx_state(j).range.step){
+            fail_live();return;
+        }
+#else
         if(!reset_gain(j)){fail_live();return;}
+#endif
         const auto& s=e.settings;
         const auto slice=bp::slice(s.range.start,s.range.stop,rx_state(j).cursor,e.rf);
         const auto rf=bp::effective(slice.stop-slice.start,e.rf);
@@ -570,7 +588,11 @@ private:
                                measured_rails,publish?bp::blocks(e.rf):0))
             return false;
         if(publish&&!tuned_context_matches())return false;
+#if defined(NEPTUN_RF_CAL_ROLE)
+        if(!preview_||s.audio||!controller_.pending_sound(false)){fail_live();return false;}
+#else
         if(!controller_.pending_sound(publish&&!preview_&&s.audio)){fail_live();return false;}
+#endif
         // Submission is an oldest bound on capture time, including any
         // deferred settling. No subtraction of unrelated M4/M0 clocks.
         const bool fresh=controller_.collect(true,{true,timing_.capture_begin},now,s.max_age_us);

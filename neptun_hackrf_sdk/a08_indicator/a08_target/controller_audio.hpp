@@ -18,6 +18,11 @@ namespace cr=neptun_indicator::channel_readout;
 // One serialized, cable-fed bench transaction owner. A nonzero command is
 // a local test tone; zero is silence. The callback returns true ONLY when
 // the owner has accepted the command. It is not a physical drain report.
+// A calibration owner holds the existing physical audio lease but never
+// authorizes tone generation. An unexpected tone is a contract fault.
+constexpr bool silent_cal_command(bool lease_ready,uint16_t hz){
+    return lease_ready&&hz==0;
+}
 struct AudioPort {
     void* context{};
     bool (*apply)(void*,uint16_t){};
