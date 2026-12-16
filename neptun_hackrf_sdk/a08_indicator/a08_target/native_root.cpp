@@ -163,8 +163,8 @@ private:
     PreviewPort* preview_{};
 #if defined(NEPTUN_RF_CAL_ROLE)
     PreviewPort cal_port_{};
-    bool cal_confirmed_{},gain_pending_{},import_pending_{};
-    pc::Active import_candidate_{};
+    bool cal_confirmed_{},gain_pending_{},import_pending_{},rollback_pending_{};
+    pc::Active import_candidate_{},rollback_current_{};
     // Autonomous NPM2 noise sweep reuses the same single USB/RX entry.
     bool local_noise_{},cal_transition_{};
     unsigned noise_index_{};
@@ -1132,7 +1132,34 @@ private:
         cal_import_control().set_text("CONFIRM");
         import_pending_=true;cal_status().set_text("VERIFY PC TOKEN");
     }
+    void rollback_matrix(){
+        if(session_.owned||bench_usb_||local_noise_)return;
+        if(!storage_)storage_.emplace(true);
+        if(rollback_pending_){
+            rollback_pending_=false;cal_rollback_control().set_text("ROLLBACK");
+            const bool ok=storage_->rollback_import_owner(rollback_current_,import_candidate_);
+            cal_status().set_text(ok?"MATRIX RESTORED":"ROLLBACK FAILED");
+            cal_hint(ok?"PREVIOUS MATRIX / NEW REV":"CHECK ACTIVE MATRIX");
+            return;
+        }
+        clear_bench_display();
+        if(!storage_->read_rollback(rollback_current_,import_candidate_)){
+            cal_status().set_text("NO PRIOR MATRIX");return;
+        }
+        rollback_pending_=true;cal_rollback_control().set_text("CONFIRM");
+        bench_text("RESTORE PRIOR MATRIX","CURRENT PAYLOAD RETAINED","ROLLBACK=CONFIRM");
+        cal_status().set_text("CONFIRM ROLLBACK");
+    }
     void dispatch_request(Command command,unsigned){
+        if(rollback_pending_){
+            if(command==Command::Enable){rollback_matrix();return;}
+            rollback_pending_=false;cal_rollback_control().set_text("ROLLBACK");
+            bench_idle_text();cal_status().set_text("ROLLBACK CANCELLED");return;
+        }
+        if(command==Command::Enable&&!import_pending_){
+            if(!bench_usb_&&!session_.owned&&!cal_confirmed_&&!gain_pending_)rollback_matrix();
+            return;
+        }
         if(command==Command::Page){
             if(!bench_usb_&&!session_.owned&&!cal_confirmed_&&!gain_pending_)import_matrix();
             return;

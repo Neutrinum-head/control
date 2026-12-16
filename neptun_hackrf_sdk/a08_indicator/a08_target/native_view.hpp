@@ -46,6 +46,7 @@ public:
     LocalButton& cal_usb_control(){return footer_[1];}
     LocalButton& cal_link_control(){return footer_[2];}
     LocalButton& cal_import_control(){return rows_[1].name;}
+    LocalButton& cal_rollback_control(){return rows_[1].audio;}
     LocalButton& cal_status(){return profile_;}
     void cal_context(std::string_view text){rows_[0].name.set_text(text);}
     void cal_info(std::string_view text){rows_[0].frequency.set_text(text);}

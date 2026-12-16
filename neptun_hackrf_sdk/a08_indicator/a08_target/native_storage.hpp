@@ -521,6 +521,33 @@ public:
         client.reset();binding={};
         return read_import(owner)&&prepare_active(client,owner.binding.device_token,contexts,n,binding);
     }
+    // Explicit rollback re-publishes only the older verified payload's marker
+    // with a new revision. The current payload and marker remain untouched.
+    // Local consent binds both generations; a stale confirmation cannot switch
+    // profiles after an intervening import.
+    bool read_rollback(practical_cal::Active& current,practical_cal::Active& previous){
+        practical_cal::Active owner{};unsigned slot=0;
+        current={};previous={};
+        return read_import(owner)&&select_active(owner.binding.device_token,current,slot,&previous)&&
+            current.binding.revision!=UINT32_MAX&&previous.binding.revision!=0;
+    }
+    bool rollback_import_owner(const practical_cal::Active& expected_current,
+                               const practical_cal::Active& expected_previous){
+        namespace pc=practical_cal;
+        pc::Active owner{},current{},previous{};unsigned slot=0;
+        if(!read_import(owner)||!select_active(owner.binding.device_token,current,slot,&previous)||
+           !current.binding.same(expected_current.binding)||current.bytes!=expected_current.bytes||
+           !previous.binding.same(expected_previous.binding)||previous.bytes!=expected_previous.bytes||
+           current.binding.revision==UINT32_MAX)return false;
+        previous.binding.revision=current.binding.revision+1;
+        slot^=1u;
+        uint8_t marker[pc::active_bytes];pc::encode_active(marker,previous);
+        if(!open_write(active_path(slot,true)))return false;
+        if(!finish_write(write(&file_,marker,sizeof marker)))return false;
+        pc::Active check{};unsigned selected=0;
+        return select_active(owner.binding.device_token,check,selected)&&selected==slot&&
+            check.bytes==previous.bytes&&check.binding.same(previous.binding);
+    }
     // Device-side active matrix API. Call only while RX is retired and SD
     // ownership is exclusive. The caller is responsible for independently
     // admitting the source evidence and verifying the actual device token.
@@ -751,9 +778,10 @@ private:
         const bool closed=close();
         return ok&&closed;
     }
-    bool select_active(uint64_t device,practical_cal::Active& out,unsigned& selected){
+    bool select_active(uint64_t device,practical_cal::Active& out,unsigned& selected,
+                       practical_cal::Active* older=nullptr){
         namespace pc=practical_cal;
-        out={};selected=0;
+        out={};selected=0;if(older)*older={};
         if(!device||fault_)return false;
         unsigned present=0;
         for(unsigned slot=0;slot<2;++slot){
@@ -778,7 +806,10 @@ private:
             // Strict conflict policy: equal revisions are ambiguous even if
             // their non-cryptographic payload digest happens to match.
             if(a.binding.revision==out.binding.revision)return false;
-            if(a.binding.revision>out.binding.revision){out=a;selected=slot;}
+            if(a.binding.revision>out.binding.revision){
+                if(older)*older=out;
+                out=a;selected=slot;
+            }else if(older)*older=a;
         }
         return out.binding.revision||!present;
     }

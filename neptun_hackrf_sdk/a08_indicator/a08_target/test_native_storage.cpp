@@ -262,6 +262,32 @@ int main(int argc,char** argv){
         assert(importer.prepare_import_owner(client,&ctx,1,binding)&&binding.revision==2);
         assert(client.get(binding,ctx,out)&&out.value.correction==-127);
         std::puts("RFCAL_IMPORT_OWNER_HOST_PASS local consent, swapped payload/receipt, A/B and verified client");
+        pc::Active current{},previous{};
+        assert(importer.read_rollback(current,previous));
+        assert(current.binding.revision==2&&previous.binding.revision==1);
+        assert(!importer.rollback_import_owner(previous,current)); // stale/reversed consent
+        const auto older_marker=files[50],current_marker=files[51];
+        const auto older_payload=files[48],current_payload=files[49];
+        for(size_t cut=0;cut<pc::active_bytes;++cut){
+            files[50]=older_marker;
+            ns::Store writer(true);budget=cut;
+            assert(!writer.rollback_import_owner(current,previous));
+            budget=std::numeric_limits<size_t>::max();
+            ns::Store reader(true);
+            assert(reader.prepare_import_owner(client,&ctx,1,binding)&&binding.revision==2);
+            assert(client.get(binding,ctx,out)&&out.value.correction==-127);
+            assert(files[51]==current_marker&&files[48]==older_payload&&files[49]==current_payload);
+        }
+        files[50]=older_marker;
+        ns::Store rollback(true);
+        assert(rollback.rollback_import_owner(current,previous));
+        assert(!rollback.rollback_import_owner(current,previous)); // old confirmation cannot replay
+        ns::Store after_rollback(true);
+        assert(after_rollback.prepare_import_owner(client,&ctx,1,binding)&&binding.revision==3);
+        assert(client.get(binding,ctx,out)&&out.value.correction==-128);
+        assert(files[51]==current_marker&&files[48]==older_payload&&files[49]==current_payload);
+        assert(after_rollback.read_rollback(current,previous)&&current.binding.revision==3&&previous.binding.revision==2);
+        std::puts("RFCAL_ROLLBACK_HOST_PASS 32 torn marker positions, stale consent, readback, payload preservation");
         std::puts("RFCAL_STORE_FAIL_CLOSED_HOST_PASS");
         reset();
     }
