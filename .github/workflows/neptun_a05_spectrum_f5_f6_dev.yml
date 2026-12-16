@@ -1118,7 +1118,7 @@ jobs:
           assert not f17_cache(m.replace("archive_end_>archive_rows_","false"))
           assert not f17_cache(m.replace("begin_archive_job(StorageJob::ProjectRef,c,packet)","true"))
           assert "packet.n==5&&neptun_spectrum::get32(packet.data+1)==archive_rows_" in m
-          assert "neptun_export::encode<FileSink,false>" in m and "edit_setup_value<false>" in m
+          assert "neptun_export::encode<FileSink,false,true>" in m and "edit_setup_value<false>" in m
           assert "if(rx_enabled_||live_running_||pending_||!live_quiet_||record_open_||storage_job_!=StorageJob::Idle||!open_hold_raw())" in m
           def f174_writer(source):
               b=source.split("bool M4LabView::cache_rows(",1)[1].split("bool M4LabView::csv_rpc(",1)[0]
@@ -1262,6 +1262,26 @@ jobs:
           assert not f186_reuse(m.replace("if(rc!=FR_NO_FILE&&rc!=FR_NO_PATH)return rc;",""))
           assert not f186_reuse(m.replace("const unsigned mask=row?24u:6u;","const unsigned mask=6u;"))
           print("F18.6 SHARED PATH / SCRATCH / PACKET / DISPLAY SOURCE PASS")
+          # F18.7: the production owned-export specialization must require
+          # a checked lease; no relaxation of the generic full validation.
+          e=Path("neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp").read_text()
+          s=Path("neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp").read_text()
+          def f187_owned(source,encode,stream):
+              return ("neptun_export::encode<FileSink,false,true>" in source
+                  and "recording_.append<FileSink,true,true>" in source
+                  and "if(export_lease_.active()){live_fault(\"EXPORT BUFFER OWNED\");return;}" in source
+                  and "if(export_lease_.active())return false;" in source
+                  and "export_lease_.release();export_token_=0;" in source
+                  and "if(!lease||!lease->matches(token,bins,n,f.seq,f.tick,0))return false;" in encode
+                  and "else for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;" in encode
+                  and "if(!lease||!lease->matches(token,bins,count,first,tick,uint32_t(index)))return fail();" in stream
+                  and "else for(unsigned k=0;k<count;++k)if(bins[k]>80)return fail();" in stream)
+          assert f187_owned(m,e,s)
+          assert not f187_owned(m.replace("neptun_export::encode<FileSink,false,true>","neptun_export::encode<FileSink,false>"),e,s)
+          assert not f187_owned(m,e.replace("if(!lease||!lease->matches(token,bins,n,f.seq,f.tick,0))return false;",""),s)
+          assert not f187_owned(m,e,s.replace("if(!lease||!lease->matches(token,bins,count,first,tick,uint32_t(index)))return fail();",""))
+          assert not f187_owned(m.replace("if(export_lease_.active())return false;",""),e,s)
+          print("F18.7 OWNED EXPORT SOURCE AND NEGATIVE CONTROLS PASS")
           print("F18.4 NATIVE SNAPSHOT / SHARED HOLD / EXACT PROJECTION SOURCE PASS")
 
 
