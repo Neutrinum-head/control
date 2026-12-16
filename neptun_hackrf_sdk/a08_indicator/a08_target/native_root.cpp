@@ -316,6 +316,15 @@ private:
            portapack::persistent_memory::config_freq_rx_correction()!=0){
             status("RX START BLOCKED",false);return;
         }
+#if defined(NEPTUN_RF_CAL_ROLE)
+        // source_ready() requires the single borrowed preview entry.
+        // Retain the same range/RF validity checks, without multi-channel traversal.
+        constexpr size_t count=1;
+        const auto& entry=rx_entry(0);
+        if(entry.settings.range.stop<=entry.settings.range.start||!bp::valid(entry.rf)){
+            status("INVALID PROFILE",false);return;
+        }
+#else
         const size_t count=rx_count();
         bool any=false;
         for(size_t j=0;j<count;++j){
@@ -327,6 +336,7 @@ private:
             any=true;
         }
         if(!any){status("ENABLE CHANNEL",false);return;}
+#endif
         if(watchdog_thread_){status("WATCHDOG BUSY",false);return;}
 #if !defined(NEPTUN_RF_CAL_ROLE)
         // Missing/stale calibration must not block absolute MANUAL RX.
@@ -452,9 +462,15 @@ private:
         return gs::applied(e.lna,e.vga,rx_state(j).range.step);
     }
     __attribute__((noipa)) void prime_next(){
+#if defined(NEPTUN_RF_CAL_ROLE)
+        // One admitted preview is the only possible RF-CAL source.
+        if(!preview_||!source_ready()||session_.next!=0){fail_live();return;}
+        constexpr size_t j=0;
+#else
         const size_t j=enabled_from(session_.next);
-        const auto& e=rx_entry(j);
         if(!rx_enabled(j))return;
+#endif
+        const auto& e=rx_entry(j);
         if(!reset_gain(j)){fail_live();return;}
         const auto& s=e.settings;
         const auto slice=bp::slice(s.range.start,s.range.stop,rx_state(j).cursor,e.rf);
@@ -587,11 +603,20 @@ private:
             if(row.flags&neptun_indicator::presentation::SecondaryBar)state.peaks.act.observe(row.secondary_count,tick);
         }
         const bool whole_band=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop);
+#if defined(NEPTUN_RF_CAL_ROLE)
+        // Fixed gain was admitted by start_preview and checked at both
+        // ends of capture. No auto-range mutation or multi-channel walk.
+        if(j!=0||!preview_||state.range.automatic||state.range.step)return false;
+        state.cursor=bp::advance(slice,s.range.stop);
+        session_.next=0;
+        session_.tuned=whole_band;
+#else
         const bool changed=state.range.observe(e.lna,e.vga,state.diag.rate==rate,fresh,state.rails,state.diag.peak_power);
         if(changed){clear_channel(j);reset_pending_|=uint8_t(1u<<j);}
         state.cursor=bp::advance(slice,s.range.stop);
         session_.next=j+1;if(session_.next==rx_count())session_.next=0;
         session_.tuned=!changed&&whole_band&&enabled_from(session_.next)==j;
+#endif
         state.timing[0]=timing_.issue_end_tick-timing_.issue_start_tick;
         state.timing[3]=timing_.have_finish?timing_.issue_start_tick-timing_.last_finish_tick:0;
         state.timing[4]=timing_.issue_delay;
@@ -638,11 +663,19 @@ private:
         uint64_t now=0;
         if(!clock_now(now)){fail_live();return;}
         // Display event only ages and renders. Recovery uses periodic local wake.
+#if defined(NEPTUN_RF_CAL_ROLE)
+        if(preview_){
+            const auto& state=rx_state(0);
+            if(cr::expired(state.record,state.rails,now,rx_entry(0).settings.max_age_us))
+                clear_reading(0);
+        }
+#else
         for(size_t j=0;j<rx_count();++j){
             const auto& state=rx_state(j);
             if(cr::expired(state.record,state.rails,now,rx_entry(j).settings.max_age_us))
                 clear_reading(j);
         }
+#endif
         if(preview_){
             const auto& state=rx_state(0);
             preview_->meter->present(state.record,state.rails,state.peaks.packed(chTimeNow()));
