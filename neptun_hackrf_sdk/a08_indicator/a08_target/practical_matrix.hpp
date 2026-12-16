@@ -37,8 +37,11 @@ inline int16_t interpolate(int16_t a,int16_t b,unsigned x,unsigned n){
 }
 // One verified sequential pass. Visitor state is private scratch: never
 // publish any result until this function has accepted the complete file.
-template<class Visitor>
-inline bool scan(uint64_t size,void* ctx,Read read,Visitor visit){
+using Visit=void(*)(void*,Key,Cell);
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool scan_rows(uint64_t size,void* ctx,Read read,void* visitor,Visit visit){
     if(!read||size<header_bytes)return false;
     uint8_t p[header_bytes];
     if(!read(ctx,p,sizeof p)||private_codec::get32(p)!=magic||
@@ -55,9 +58,18 @@ inline bool scan(uint64_t size,void* ctx,Read read,Visitor visit){
         const uint32_t rank=order(k);
         if(!key_valid(k)||!valid_cell(c)||rank<=previous)return false;
         previous=rank;sum=digest(sum,p,row_bytes);
-        visit(k,c);
+        if(visit)visit(visitor,k,c);
     }
     return sum==expected;
+}
+template<class Visitor>
+inline bool scan(uint64_t size,void* ctx,Read read,Visitor visit){
+    return scan_rows(size,ctx,read,&visit,[](void* v,Key k,Cell c){
+        (*static_cast<Visitor*>(v))(k,c);
+    });
+}
+inline bool validate_matrix(uint64_t size,void* ctx,Read read){
+    return scan_rows(size,ctx,read,nullptr,nullptr);
 }
 // Exact point is the inclusive left endpoint. An explicitly unavailable
 // field remains unavailable; never search past an invalid field.

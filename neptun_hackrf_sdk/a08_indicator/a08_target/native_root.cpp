@@ -767,10 +767,11 @@ private:
     void clear_bench_display(){
         bench_hold_=false;cal_meter().present(empty_record());
     }
+    __attribute__((noipa)) void bench_text(const char* context,const char* info,const char* hint){
+        cal_context(context);cal_info(info);cal_hint(hint);
+    }
     __attribute__((noipa)) void bench_idle_text(){
-        cal_context("GLOBAL RECEIVER NOISE");
-        cal_info("CONNECT 50 OHM / NO RF INPUT");
-        cal_hint("MEASURED PLAN REQUIRED");
+        bench_text("GLOBAL RECEIVER NOISE","CONNECT 50 OHM / NO RF INPUT","MEASURED PLAN REQUIRED");
     }
     void disarm_bench(bool completed=false){
         if(!bench_usb_)return;
@@ -808,21 +809,15 @@ private:
         bench_usb_.emplace(bench_rx);
         if(conducted){
             cal_usb_control().set_text("USB STOP");
-            cal_context("GAIN / RAW DBFS");
-            cal_info("CONDUCTED ONLY");
-            cal_hint("RF OFF / HOST ADMISSION");
+            bench_text("GAIN / RAW DBFS","CONDUCTED ONLY","RF OFF / HOST ADMISSION");
             cal_status().set_text("USB GAIN READY");
         }else if(link_only){
             cal_link_control().set_text("LINK STOP");
-            cal_context("USB ONLY / NO RX");
-            cal_info("NO RF SOURCE");
-            cal_hint("HELLO / END ONLY");
+            bench_text("USB ONLY / NO RX","NO RF SOURCE","HELLO / END ONLY");
             cal_status().set_text("USB LINK READY");
         }else{
             cal_usb_control().set_text("USB STOP");
-            cal_context("100 MHz / RAW DBFS");
-            cal_info("LNA 16 / VGA 16 / AMP OFF");
-            cal_hint("WAITING FOR MEASURE");
+            bench_text("100 MHz / RAW DBFS","LNA 16 / VGA 16 / AMP OFF","WAITING FOR MEASURE");
             cal_status().set_text("USB BENCH READY");
         }
     }
@@ -1158,9 +1153,7 @@ private:
             cal_confirmed_=false;gain_pending_=true;
             cal_control().set_text("CANCEL");
             cal_link_control().set_text("CONFIRM GAIN");
-            cal_context("GAIN / CONDUCTED ONLY");
-            cal_info("RF OFF / ATT / BIAS OFF");
-            cal_hint("CONFIRM ACTUAL CONNECTION");
+            bench_text("GAIN / CONDUCTED ONLY","RF OFF / ATT / BIAS OFF","CONFIRM ACTUAL CONNECTION");
             return;
         }
         if(command==Command::Settings||command==Command::Profiles){arm_bench(command==Command::Profiles);return;}
@@ -1168,9 +1161,7 @@ private:
         if(session_.owned){cal_confirmed_=false;stop_live();return;}
         if(!cal_confirmed_){
             clear_bench_display();
-            cal_context("GLOBAL RECEIVER NOISE");
-            cal_info("CONNECT 50 OHM / NO RF INPUT");
-            cal_hint("USB BENCH=NOISE / GAIN SET");
+            bench_text("GLOBAL RECEIVER NOISE","CONNECT 50 OHM / NO RF INPUT","USB BENCH=NOISE / GAIN SET");
             cal_link_control().set_text("GAIN SET");
             cal_confirmed_=true;cal_status().set_text("CONNECT 50 OHM");
             cal_control().set_text("CONFIRM 50 OHM");return;

@@ -478,7 +478,7 @@ public:
         // inactive payload. No full profile allocation and no new SD driver.
         ActiveCopy copy{this,source,input};
         pc::BoundInput bound{&copy,copy_active,admitted.binding.payload_digest};
-        ok=pc::scan(admitted.bytes,&bound,pc::BoundInput::next,[](pc::Key,pc::Cell){});
+        ok=pc::validate_matrix(admitted.bytes,&bound,pc::BoundInput::next);
         const bool source_closed=finish(source);
         const bool payload_closed=finish_write(ok&&source_closed);
         if(!ok||!source_closed||!payload_closed||
@@ -661,7 +661,7 @@ private:
         if(!open_read(active_path(slot,false),missing,slot))return false;
         pc::BoundInput input{this,read_owned,a.binding.payload_digest};
         const bool ok=f_size(&file_)==a.bytes&&
-            pc::scan(a.bytes,&input,pc::BoundInput::next,[](pc::Key,pc::Cell){});
+            pc::validate_matrix(a.bytes,&input,pc::BoundInput::next);
         const bool closed=close();
         return ok&&closed;
     }
