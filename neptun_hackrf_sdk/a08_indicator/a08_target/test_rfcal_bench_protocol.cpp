@@ -107,6 +107,40 @@ int main(){
     assert(!g.admit({2,b::WideBatchOff,1000,72}));
     g.reset(true,true);assert(g.admit({1,b::LinkHello}));
     assert(!g.admit({2,b::WideBatchOn,1000,72}));
+    // Conducted gain is a separate local authorization. It cannot be
+    // selected by an ordinary, link-only or terminated-noise session.
+    for(unsigned flags=0;flags<8;++flags){
+        b::Gate admission;admission.reset(flags&1,flags&2,flags&4);
+        const bool allowed=flags==4;
+        assert(admission.admit({1,b::GainHello})==allowed);
+        if(allowed){
+            assert(!admission.admit({2,b::WideOff,1,191}));
+            assert(!admission.admit({2,b::WideBatchOn,60000,191}));
+            assert(!admission.admit({2,b::GridMeasure,100,72}));
+            assert(admission.admit({2,b::GainOff,1,191}));
+            assert(!admission.admit({2,b::GainOn,60000,191}));
+            assert(admission.admit({3,b::GainOn,60000,191}));
+            assert(admission.admit({4,b::End}));
+            assert(!admission.admit({5,b::GainOn,1,0}));
+        }
+    }
+    g.reset(false,true);assert(g.admit({1,b::WideHello}));
+    assert(!g.admit({2,b::GainOn,60000,191}));
+    assert(g.admit({2,b::WideOn,60000,191}));
+    for(unsigned code:{0u,1u,9u,10u,60000u,60001u,65535u})
+        for(unsigned gain=0;gain<256;++gain)
+            for(unsigned op:{unsigned(b::GainOff),unsigned(b::GainOn)}){
+                request(p,100,uint8_t(op));p[9]=uint8_t(code);p[10]=uint8_t(code>>8);p[11]=uint8_t(gain);
+                c::put32(p+12,c::checksum(p,12));
+                const bool expected=code>=1&&code<=60000&&gain<192;
+                assert(b::decode(p,r)==expected);
+                if(expected){
+                    assert(b::gain(r)&&b::wide(r)&&!b::batch(r));
+                    assert(b::amp(r)==(op==b::GainOn));
+                    assert(b::frequency(r)==uint64_t(code)*100000u);
+                }
+            }
+    std::puts("RFCAL_GAIN_ADMISSION_HOST_PASS exclusive local modes and wide single RX");
     b::Batch batch;
     assert(batch.retire(true,true)==b::Completion::Invalid);
     batch.begin({1,b::WideOff,1000,72});

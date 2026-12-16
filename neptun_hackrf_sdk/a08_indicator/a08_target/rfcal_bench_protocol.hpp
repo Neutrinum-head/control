@@ -15,7 +15,7 @@ constexpr int16_t unavailable=INT16_MIN;
 constexpr uint64_t reference_hz=100000000ull;
 constexpr uint32_t rate_hz=20000000u, width_hz=1000000u;
 constexpr uint64_t tuned_hz=97500000ull;
-enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4,GridMeasure=5,GridHello=6,WideOff=7,WideOn=8,WideHello=9,CheckHello=10,WideBatchOff=11,WideBatchOn=12};
+enum Op:uint8_t {Hello=1,Measure=2,End=3,LinkHello=4,GridMeasure=5,GridHello=6,WideOff=7,WideOn=8,WideHello=9,CheckHello=10,WideBatchOff=11,WideBatchOn=12,GainHello=13,GainOff=14,GainOn=15};
 enum Status:uint8_t {Ready=1,Raw=2,Ended=3,Invalid=4};
 // New opt-in session, legacy packets and replies stay byte-identical.
 // Grid first envelope: integer MHz 10..800, AMP off, total nominal gain
@@ -27,9 +27,10 @@ struct Request {
 // Wide mode keeps the 16-byte frame: 100 kHz frequency code,
 // full nominal gain byte, separate AMP operation.
 inline bool batch(const Request& r){return r.op==WideBatchOff||r.op==WideBatchOn;}
-inline bool wide(const Request& r){return r.op==WideOff||r.op==WideOn||batch(r);}
+inline bool gain(const Request& r){return r.op==GainOff||r.op==GainOn;}
+inline bool wide(const Request& r){return r.op==WideOff||r.op==WideOn||batch(r)||gain(r);}
 inline bool grid(const Request& r){return r.op==GridMeasure||wide(r);}
-inline bool amp(const Request& r){return r.op==WideOn||r.op==WideBatchOn;}
+inline bool amp(const Request& r){return r.op==WideOn||r.op==WideBatchOn||r.op==GainOn;}
 inline unsigned lna(const Request& r){return grid(r)?8u*(r.gain>>5):16u;}
 inline unsigned vga(const Request& r){return grid(r)?2u*(r.gain&31u):16u;}
 inline uint64_t frequency(const Request& r){
@@ -43,7 +44,7 @@ inline bool context_valid(const Request& r){
 }
 inline bool decode(const uint8_t* b,Request& r){
     if(codec::get32(b)!=request_magic||!codec::get32(b+4)||
-       b[8]<Hello||b[8]>WideBatchOn||
+       b[8]<Hello||b[8]>GainOn||
        codec::get32(b+12)!=codec::checksum(b,12))return false;
     const Request next{codec::get32(b+4),b[8],uint16_t(unsigned(b[9])|(unsigned(b[10])<<8)),b[11]};
     if(!context_valid(next))return false;
@@ -83,22 +84,28 @@ public:
 class Gate {
     uint32_t last_{};
     uint8_t mode_{};
-    bool link_only_{},wide_allowed_{};
+    bool link_only_{},wide_allowed_{},gain_allowed_{};
 public:
-    void reset(bool link_only=false,bool wide_allowed=false){
-        last_=0;mode_=0;link_only_=link_only;wide_allowed_=wide_allowed;
+    void reset(bool link_only=false,bool wide_allowed=false,bool gain_allowed=false){
+        last_=0;mode_=0;link_only_=link_only;
+        // Explicit conducted admission is exclusive of terminated/link.
+        gain_allowed_=!link_only&&!wide_allowed&&gain_allowed;
+        wide_allowed_=!gain_allowed&&wide_allowed;
     }
     bool checking()const{return mode_==CheckHello;}
     bool admit(Request r){
         if(!r.sequence||r.sequence<=last_||!context_valid(r))return false;
         // Wide mode requires independent local confirmation.
         if(!mode_){
-            if(link_only_?r.op!=LinkHello:(r.op!=Hello&&r.op!=GridHello&&r.op!=CheckHello&&
-               !(wide_allowed_&&r.op==WideHello)))return false;
+            if(link_only_?r.op!=LinkHello:gain_allowed_?r.op!=GainHello:
+               (r.op!=Hello&&r.op!=GridHello&&r.op!=CheckHello&&
+                !(wide_allowed_&&r.op==WideHello)))return false;
             mode_=r.op;
         }else if(r.op!=End){
             if(mode_==LinkHello)return false;
-            if(mode_==WideHello?!wide(r):r.op!=(mode_==GridHello?GridMeasure:Measure))return false;
+            if(mode_==GainHello?!gain(r):
+               mode_==WideHello?(!wide(r)||gain(r)):
+               r.op!=(mode_==GridHello?GridMeasure:Measure))return false;
         }
         last_=r.sequence;if(r.op==End)mode_=0;return true;
     }

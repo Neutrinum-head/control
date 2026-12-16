@@ -163,7 +163,7 @@ private:
     PreviewPort* preview_{};
 #if defined(NEPTUN_RF_CAL_ROLE)
     PreviewPort cal_port_{};
-    bool cal_confirmed_{};
+    bool cal_confirmed_{},gain_pending_{};
     // Allocated only during a guided GLOBAL CAL session; no second
     // RX owner and no permanent multi-context M4 state allocation.
     using CalContext=neptun_indicator::rf_observation::Context;
@@ -776,6 +776,7 @@ private:
         if(!bench_usb_)return;
         if(bench_running_&&session_.owned)stop_live();
         bench_running_=bench_pending_=bench_connected_=false;
+        cal_confirmed_=gain_pending_=false;
         bench_usb_.reset();bench_owner_=nullptr;
         bench_input_.reset();bench_gate_.reset();bench_batch_.reset();
         cal_usb_control().set_text("USB BENCH");
@@ -789,7 +790,7 @@ private:
             bench_idle_text();
         }
     }
-    void arm_bench(bool link_only){
+    void arm_bench(bool link_only,bool conducted=false){
         if(bench_usb_){disarm_bench();return;}
         clear_bench_display();
         bench_idle_text();
@@ -797,13 +798,21 @@ private:
            portapack::get_antenna_bias()){
             cal_status().set_text("USB BENCH BLOCKED");return;
         }
-        const bool wide_allowed=!link_only&&cal_confirmed_;
-        cal_confirmed_=false;bench_input_.reset();bench_gate_.reset(link_only,wide_allowed);bench_batch_.reset();
+        const bool wide_allowed=!link_only&&!conducted&&cal_confirmed_;
+        cal_confirmed_=gain_pending_=false;
+        bench_input_.reset();bench_gate_.reset(link_only,wide_allowed,conducted);bench_batch_.reset();
+        cal_link_control().set_text("USB LINK");
         bench_pending_=bench_running_=false;
         bench_connected_=portapack::usb_serial.serial_connected();
         bench_tick_=chTimeNow();bench_owner_=this;
         bench_usb_.emplace(bench_rx);
-        if(link_only){
+        if(conducted){
+            cal_usb_control().set_text("USB STOP");
+            cal_context("GAIN / RAW DBFS");
+            cal_info("CONDUCTED ONLY");
+            cal_hint("RF OFF / HOST ADMISSION");
+            cal_status().set_text("USB GAIN READY");
+        }else if(link_only){
             cal_link_control().set_text("LINK STOP");
             cal_context("USB ONLY / NO RX");
             cal_info("NO RF SOURCE");
@@ -856,7 +865,7 @@ private:
         }
         if(!bench_pending_||bench_running_)return;
         bench_pending_=false;bench_tick_=chTimeNow();
-        if(bench_request_.op==rb::Hello||bench_request_.op==rb::LinkHello||bench_request_.op==rb::GridHello||bench_request_.op==rb::WideHello||bench_request_.op==rb::CheckHello){
+        if(bench_request_.op==rb::Hello||bench_request_.op==rb::LinkHello||bench_request_.op==rb::GridHello||bench_request_.op==rb::WideHello||bench_request_.op==rb::CheckHello||bench_request_.op==rb::GainHello){
             if(bench_request_.op==rb::GridHello||bench_request_.op==rb::WideHello){
                 cal_context("GRID / RAW DBFS");
                 cal_info(bench_request_.op==rb::WideHello?"WIDE / 50 OHM / HOST":"AMP OFF / HOST CONTEXT");
@@ -900,7 +909,7 @@ private:
         const bool check=bench_gate_.checking();
         const bool good=s.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&
             !s.rails&&tuned_context_matches()&&
-            (rb::batch(bench_request_)?rb::batch_valid(v):rb::valid(v));
+            ((rb::batch(bench_request_)||rb::gain(bench_request_))?rb::batch_valid(v):rb::valid(v));
         const auto completed=bench_batch_.retire(good,session_.tuned);
         if(completed==rb::Completion::Continue){
             // Existing finite transaction is retired; do not restart RF or M4.
@@ -1134,19 +1143,40 @@ private:
     }
 #else
     void dispatch_request(Command command,unsigned){
+        if(bench_usb_){
+            if(command==Command::Run||command==Command::Settings||command==Command::Profiles)disarm_bench();
+            return;
+        }
+        if(gain_pending_){
+            gain_pending_=false;
+            if(command==Command::Profiles){arm_bench(false,true);return;}
+            cal_control().set_text("START CAL");
+            cal_link_control().set_text("USB LINK");
+            bench_idle_text();cal_status().set_text("GAIN CANCELLED");return;
+        }
+        if(command==Command::Profiles&&cal_confirmed_&&!session_.owned){
+            cal_confirmed_=false;gain_pending_=true;
+            cal_control().set_text("CANCEL");
+            cal_link_control().set_text("CONFIRM GAIN");
+            cal_context("GAIN / CONDUCTED ONLY");
+            cal_info("RF OFF / ATT / BIAS OFF");
+            cal_hint("CONFIRM ACTUAL CONNECTION");
+            return;
+        }
         if(command==Command::Settings||command==Command::Profiles){arm_bench(command==Command::Profiles);return;}
         if(command!=Command::Run)return;
-        if(bench_usb_){disarm_bench();return;}
         if(session_.owned){cal_confirmed_=false;stop_live();return;}
         if(!cal_confirmed_){
             clear_bench_display();
             cal_context("GLOBAL RECEIVER NOISE");
             cal_info("CONNECT 50 OHM / NO RF INPUT");
-            cal_hint("USB BENCH = WIDE NOISE");
+            cal_hint("USB BENCH=NOISE / GAIN SET");
+            cal_link_control().set_text("GAIN SET");
             cal_confirmed_=true;cal_status().set_text("CONNECT 50 OHM");
             cal_control().set_text("CONFIRM 50 OHM");return;
         }
         cal_confirmed_=false;
+        cal_link_control().set_text("USB LINK");
         if(!begin_cal(&cal_port_))cal_control().set_text("START CAL");
         else cal_control().set_text("STOP CAL");
     }
