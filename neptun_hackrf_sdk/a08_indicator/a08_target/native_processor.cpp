@@ -45,7 +45,6 @@ namespace an=neptun_indicator::adaptive_noise;
 #endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
 namespace pc=neptun_indicator::pcm_control;
-namespace sd=neptun_indicator::simple_demod;
 namespace pw=neptun_indicator::pcm_window;
 namespace nf=neptun_indicator::native_fp32;
 #endif
@@ -106,7 +105,7 @@ public:
                 else if(!deferred_.idle())run_deferred();
                 else if(gr::pending(shared_memory.bb_data.data))reset_gain();
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                else if(pc::pending(shared_memory.bb_data.data))fault_=true; // retired PCM dialect is not live in HYB
+                else if(pc::pending(shared_memory.bb_data.data))fault_=true; // obsolete PCM request
 #endif
                 return;}
             if(mode==SpectrumStreamingConfigMessage::Mode::Running){
@@ -142,8 +141,7 @@ public:
                 chThdSleepMilliseconds(1);
             const bool drained=played&&neptun_audio::released()&&!(LPC_I2S0->STATE&(15u<<16));
 #else
-            const auto modulation=hybrid_.signature();hybrid_.discard();
-            const bool drained=neptun_audio::play_tone(tone->freq,true,audio_clock_,modulation)==neptun_audio::ToneStatus::Complete&&neptun_audio::released();
+            const bool drained=neptun_audio::play_tone(tone->freq,true,audio_clock_)==neptun_audio::ToneStatus::Complete&&neptun_audio::released();
 #endif
             if(!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,tone->freq,drained)||!drained)
                 fault_=true;
@@ -176,12 +174,15 @@ private:
 #endif
             )){fault_=true;return;}
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        hybrid_requested_=audio_mode!=0;hybrid_.discard();
-        if(hybrid_requested_&&!audio_clock_){fault_=true;return;}
+        if(audio_mode&&!audio_clock_){fault_=true;return;}
 #endif
         if(delay)chThdSleepMilliseconds(delay);
         uint32_t rails=0;
-        capture(rails);
+        capture(rails
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            ,audio_mode
+#endif
+            );
         if(fault_||transaction_!=id.transaction||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
            neptun_rx::ownership_fault||
            (neptun_rx::initialized&&(!neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE))||
@@ -215,8 +216,6 @@ private:
     }
     rc::Deferred deferred_;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    sd::Hybrid hybrid_{};
-    bool hybrid_requested_{};
     // Evaluate the common retirement boundary afresh for each command.
     // Never cache physical DMA/codec quiescence across a transaction.
     __attribute__((noipa)) bool retired_quiet()const{
@@ -370,11 +369,7 @@ private:
         neptun_indicator::fractional_moments::Block one{};
         const bool ok=neptun_indicator::band_moments::measure(band,[](unsigned i){
             const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
-        },width,one,shift,&rails,rate,&last_diag_,decimate
-#if !defined(NEPTUN_RF_CAL_ROLE)
-            ,nullptr,sd::Mode::Off,hybrid_requested_&&block+1==blocks?&hybrid_:nullptr
-#endif
-            );
+        },width,one,shift,&rails,rate,&last_diag_,decimate);
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
         if(ok)selected.band.remember(band);
 #endif
@@ -406,7 +401,11 @@ private:
 #if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
     __attribute__((noipa))
 #endif
-    void capture(uint32_t& rails){
+    void capture(uint32_t& rails
+#if !defined(NEPTUN_RF_CAL_ROLE)
+                 ,uint8_t sound_mode
+#endif
+                 ){
         if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
         if(producer_.state()==ipc::State::Idle&&!producer_.open(epoch_)){fault_=true;return;}
         // One authoritative snapshot and acceptance by the pinned CORE
@@ -441,6 +440,7 @@ private:
         bt::Context context{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate};
 #else
         nf::Context context{true,rate,&selected->pulse,&slice,decimate?rate/2:rate};
+        context.sound_mode=sound_mode;
         // A fresh local pulse memory yields this visit's peak excess, not
         // the previous visit's held ACT. VisualFlash owns the UI history.
         nf::Pulse immediate{};

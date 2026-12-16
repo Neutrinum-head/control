@@ -42,11 +42,27 @@ struct Config32 {
         tone_log_span=0.69314718056f*(fn::log2_positive(tone_max)-fn::log2_positive(minimum));
         return tone_inverse>0&&std::isfinite(tone_inverse)&&tone_log_span>=0&&std::isfinite(tone_log_span);
     }
-    uint16_t tone(float db)const{
-        if(!std::isfinite(db)||db<squelch)return 0;
+    uint16_t pitch(float db)const{
         const float x=std::clamp((tone_high-db)*tone_inverse,0.0f,1.0f);
         const float hz=tone_max*fn::exp_neg(x*tone_log_span);
         return hz>=1.0f&&hz<=65535.0f?uint16_t(hz+0.5f):0;
+    }
+    uint16_t tone(float db)const{
+        if(!std::isfinite(db)||db<squelch)return 0;
+        return pitch(db);
+    }
+    // SND retains its exact pitch and squelch. ACT and MIX use the
+    // already projected activity bar, not another IQ or DSP pass.
+    // Carrier-level squelch is independent of the activity pitch.
+    uint16_t sound_tone(float level,uint32_t cells,bool valid,uint8_t mode)const{
+        if(!mode)return tone(level);
+        if(mode>2||!std::isfinite(level)||level<squelch)return 0;
+        if(!valid||!cells||cells>60)return mode==2?pitch(level):0;
+        const float activity=tone_low+(tone_high-tone_low)*(float(cells)*(1.0f/60.0f));
+        if(!std::isfinite(activity))return 0;
+        const float selected=mode==1?activity:
+            0.5f*std::clamp(level,tone_low,tone_high)+0.5f*activity;
+        return pitch(selected);
     }
 };
 struct Pulse {
@@ -76,6 +92,7 @@ struct Context {
     uint32_t moment_rate{};
     visit_average::Average* average{};
     unsigned average_depth{};
+    uint8_t sound_mode{};
 };
 // Keep the original wire finite range and independent validity masks.
 // Zero energy remains absent, not a fabricated finite dB reading.
@@ -183,7 +200,8 @@ public:
         // Native GUARD does not compute or emit a variable-frequency tone.
         if(settings_.audio&&settings_.mode!=ch::Mode::Guard&&(result.valid_mask&1u)&&
            (!automatic||primary>0)){
-            result.tone_hz=config_.tone(automatic?primary+config_.tone_low:primary);
+            result.tone_hz=config_.sound_tone(automatic?primary+config_.tone_low:primary,
+                result.secondary_count,(result.valid_mask&32u)!=0,context.sound_mode);
             if(result.tone_hz)result.valid_mask|=64u;
         }
         return w::result_valid(result);

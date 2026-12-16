@@ -208,13 +208,11 @@ __attribute__((noipa))
 #endif
 bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    ,simple_demod::Visit* pcm=nullptr,simple_demod::Mode audio_mode=simple_demod::Mode::Off,
-    simple_demod::Hybrid* hybrid=nullptr
+    ,simple_demod::Visit* pcm=nullptr,simple_demod::Mode audio_mode=simple_demod::Mode::Off
 #endif
     ){
 #if !defined(NEPTUN_RF_CAL_ROLE)
     if(pcm)pcm->discard();
-    if(hybrid)hybrid->discard();
 #endif
     if(rail_count)*rail_count=0;
     if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>rate/2||
@@ -241,8 +239,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #if !defined(NEPTUN_RF_CAL_ROLE)
     if constexpr(fractional){
         if(pcm&&!pcm->begin(audio_mode,dsp_rate,total-skip))pcm=nullptr;
-        if(hybrid&&!hybrid->begin(dsp_rate,total-skip))hybrid=nullptr;
-    }else {pcm=nullptr;hybrid=nullptr;}
+    }else pcm=nullptr;
 #endif
     Block block{};
     static_assert(n%bm::chunk_count==0,"complete bounded chunks");
@@ -292,7 +289,6 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
                 // Same warm, filtered IQ and already calculated envelope.
                 // Audio failure cannot turn valid RF moments into NoData.
                 if(pcm&&!pcm->push(i,q,p,env))pcm=nullptr;
-                if(hybrid&&!hybrid->push(i,q,p))hybrid=nullptr;
 #endif
                 ++block.count;block.sum_power+=power;block.sum_envelope+=env;
                 block.sum_envelope_squared+=uint64_t(env*env);
@@ -312,7 +308,6 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     const bool qualified=!rails&&block.count==total-skip&&valid(block);
 #if !defined(NEPTUN_RF_CAL_ROLE)
     if(pcm)pcm->finish(qualified);
-    if(hybrid)hybrid->finish(qualified);
 #endif
     if(!qualified)return false;
     out=block;return true;

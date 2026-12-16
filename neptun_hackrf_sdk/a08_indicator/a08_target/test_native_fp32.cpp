@@ -160,5 +160,74 @@ int main(){
         }
         assert(ca.close(true)&&cb.close(true)&&pa.close(true)&&pb.close(true));
     }
+    // Sound modes use identical accepted measurements, and the original
+    // SND pitch remains the independent reference. Invalid/zero activity
+    // never creates an ACT tone. MIX falls back exactly to SND.
+    {
+        auto cfg=seed;cfg.audio=true;cfg.mode=channel::Mode::Manual;
+        cfg.tone_scale.low=-100;cfg.tone_scale.high=-20;
+        cfg.tone_scale.min_hz=100;cfg.tone_scale.max_hz=4000;
+        cfg.tone_scale.squelch=-90;
+        f::Config32 c{};assert(c.prepare(cfg));
+        auto ref=c;ref.squelch=-1000;
+        unsigned cases=0;
+        for(int db=-150;db<=0;++db){
+            uint16_t previous=0;
+            for(unsigned a=0;a<=61;++a){
+                for(bool valid:{false,true}){
+                    const float level=float(db);
+                    assert(c.sound_tone(level,a,valid,0)==c.tone(level));
+                    const auto act=c.sound_tone(level,a,valid,1);
+                    const auto mix=c.sound_tone(level,a,valid,2);
+                    if(level<c.squelch)assert(!act&&!mix);
+                    else if(!valid||!a||a>60){
+                        assert(!act&&mix==c.tone(level));
+                    }else{
+                        const float mapped=c.tone_low+(c.tone_high-c.tone_low)*(float(a)*(1.0f/60.0f));
+                        const float combined=0.5f*std::clamp(level,c.tone_low,c.tone_high)+0.5f*mapped;
+                        assert(act==ref.tone(mapped)&&mix==ref.tone(combined));
+                        assert(act>=100&&act<=4000&&mix>=100&&mix<=4000);
+                        assert(act>=previous);previous=act;
+                    }
+                    assert(!c.sound_tone(level,a,valid,3));
+                    ++cases;
+                }
+            }
+        }
+        for(uint8_t m=0;m<3;++m){
+            assert(!c.sound_tone(std::numeric_limits<float>::infinity(),30,true,m));
+            assert(!c.sound_tone(std::numeric_limits<float>::quiet_NaN(),30,true,m));
+        }
+        // The production State projects all modes through the same result
+        // and does not alter any non-audio measurement or status field.
+        f::State states[3];
+        for(auto& state:states)assert(state.configure(cfg,0,7000000000LL)&&state.set_running(true));
+        unsigned differing=0;
+        for(unsigned k=1;k<=2048;++k){
+            fractional_moments::Block b{};
+            const uint32_t x=4096u+k%4096u,y=x+(k%64u)*128u;
+            b.count=2048;b.sum_envelope=(x+y)*1024u;b.peak_power=y*y;
+            b.sum_power=b.sum_envelope_squared=(uint64_t(x)*x+uint64_t(y)*y)*1024u;
+            w::IndicatorResult result[3]{};
+            for(uint8_t m=0;m<3;++m){
+                f::Context context{true,5000000};
+                context.sound_mode=m;
+                assert(states[m].measure(states[m].ticket(),k,{true,k,uint64_t(k)*1000,1000},b,5000000,context,result[m]));
+            }
+            for(unsigned m=1;m<3;++m){
+                const auto& a=result[0];const auto& v=result[m];
+                assert(a.profile==v.profile&&a.channel==v.channel&&a.sequence==v.sequence&&
+                    a.end_ticks==v.end_ticks&&a.ticks_per_second==v.ticks_per_second&&
+                    a.quality==v.quality&&a.unit==v.unit&&
+                    (a.valid_mask&~64u)==(v.valid_mask&~64u)&&
+                    a.primary_db10==v.primary_db10&&a.secondary_db10==v.secondary_db10&&
+                    a.absolute_db10==v.absolute_db10&&a.primary_count==v.primary_count&&
+                    a.secondary_count==v.secondary_count);
+                if(a.tone_hz!=v.tone_hz)++differing;
+            }
+        }
+        assert(differing>0);
+        std::printf("A09_SOUND_MODES_HOST_PASS cases=%u measurements=2048 differing=%u\n",cases,differing);
+    }
     std::printf("A09_NATIVE_FP32_WIRE_DIFFERENTIAL_PASS cases=%u\n",checks);
 }

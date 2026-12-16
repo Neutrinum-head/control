@@ -122,7 +122,7 @@ private:
         size_t index{};
         systime_t settle_tick{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        uint8_t pcm{},blocks{};
+        uint8_t blocks{};
         bool whole_band{};
 #endif
     };
@@ -186,7 +186,7 @@ private:
     }
     uint8_t reset_pending_{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    uint8_t pcm_modes_[capacity]{}; // session preference; NIP1 bool unchanged
+    uint8_t sound_modes_[capacity]{}; // session preference; NIP1 bool unchanged
     // GUARD reuses its existing persisted comparison field as LED position.
     // The legacy comparison mathematics is no longer used by INDICATOR.
     static __attribute__((noipa)) uint8_t guard_level(const pe::Entry& e){
@@ -519,12 +519,12 @@ private:
         const auto delay=rc::settle_remaining(chTimeNow(),session_.capture.settle_tick,MS2ST(e.settle_ms));
 #if !defined(NEPTUN_RF_CAL_ROLE)
         const size_t j=session_.capture.index;
-        session_.capture.pcm=!preview_&&s.audio&&!rx_state(j).guard&&pcm_modes_[j]?1:0;
+        const uint8_t sound_mode=!preview_&&s.audio&&!rx_state(j).guard?sound_modes_[j]:0;
 #endif
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
                                     session_.owned,uint16_t(delay)
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                                    ,session_.capture.pcm
+                                    ,sound_mode
 #endif
                                     )){fail_live();return;}
         timing_.issue_end_tick=chTimeNow();
@@ -684,7 +684,7 @@ private:
         if(mode==Reset::Profile){
             reset_pending_=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            std::memset(pcm_modes_,0,sizeof pcm_modes_);
+            std::memset(sound_modes_,0,sizeof sound_modes_);
 #endif
         }
     }
@@ -863,7 +863,7 @@ private:
         *end++='-';
         end=pe::append_rf_hz(end,e.settings.range.stop);
         auto& state=runtime_[j];state.guard=guard_level(e);
-        present_metadata(i,e.name.text(),std::string_view(range,size_t(end-range)),e.enabled,e.settings.audio,state.range.automatic,pcm_modes_[j],state.guard);
+        present_metadata(i,e.name.text(),std::string_view(range,size_t(end-range)),e.enabled,e.settings.audio,state.range.automatic,sound_modes_[j],state.guard);
     }
     __attribute__((noipa)) void refresh(){
         if(session_.page>=active_.count)session_.page=0;
@@ -933,11 +933,11 @@ private:
         }
         else{
             auto& on=banks_.active()[j].settings.audio;
-            auto& mode=pcm_modes_[j];
+            auto& mode=sound_modes_[j];
             if(runtime_[j].guard){on=!on;mode=0;}
             else if(!on){on=true;mode=0;}
-            else if(!mode){
-                mode=1;
+            else if(mode<2){
+                ++mode;
                 refresh();queue_next();return; // no profile write for a session-only choice
             }else{on=false;mode=0;}
         }

@@ -88,51 +88,6 @@ int main(){
             assert(!v.begin(mode,384000,2048)&&!v.data());
         }
     std::printf("PCM_VISIT_HOST_PASS cases=%u state=%zu\n",visits,sizeof(Visit));
-    unsigned hyb_checks=0;
-    for(unsigned fs:{2500000u,5000000u,10000000u,20000000u}){
-        for(unsigned hz:{1000u,2000u}){
-            for(unsigned kind=0;kind<4;++kind){
-                Hybrid h;assert(h.begin(fs,2048));
-                double phase=0;
-                for(unsigned j=0;j<2048;++j){
-                    const double m=std::sin(2*pi*hz*j/fs);
-                    const double amp=(kind==1||kind==3)?60+25*m:60;
-                    phase+=2*pi*(17000+(kind>=2?25000*m:0))/fs;
-                    const float i=float(amp*std::cos(phase)),q=float(amp*std::sin(phase));
-                    assert(h.push(i,q,i*i+q*q));
-                }
-                assert(h.finish(true));
-                const auto s=h.signature();
-                if(!kind)assert(!s.depth);
-                else assert(s.depth>=8&&s.depth<=192);
-                if(kind==1)assert(!s.fm);
-                if(kind==2)assert(s.fm);
-                ++hyb_checks;
-                uint32_t audio[240];
-                for(auto& v:audio)v=0x08000800u;
-                texture(audio,s);
-                unsigned lo=65535,hi=0;
-                for(auto v:audio){assert((v&65535u)==(v>>16));const unsigned u=v&65535u;
-                    assert(u>=512&&u<=2048);if(u<lo)lo=u;if(u>hi)hi=u;}
-                assert(kind?lo<hi:lo==hi);
-                h.discard();assert(!h.signature().depth);
-            }
-        }
-        Hybrid h;assert(h.begin(fs,2048));
-        for(unsigned j=0;j<2048;++j)assert(h.push(0,0,0));
-        assert(h.finish(true)&&!h.signature().depth);
-        assert(h.begin(fs,2048)&&h.push(32,0,1024));
-        assert(!h.finish(true)&&!h.signature().depth);
-        assert(h.begin(fs,1)&&h.push(32,0,1024));
-        assert(!h.finish(false)&&!h.signature().depth);
-        assert(h.begin(fs,1)&&!h.push(0,0,-1)&&!h.signature().depth);
-        assert(!h.begin(fs,2049)&&!h.signature().depth);
-    }
-    // Negative packed PCM and zero-depth must preserve stereo and bounds.
-    uint32_t negative[240];for(auto& v:negative)v=0xf800f800u;
-    texture(negative,{192,true});
-    for(auto v:negative)assert((v&65535u)==(v>>16)&&(v&65535u)>=0xf800u&&(v&65535u)<=0xfe00u);
-    std::printf("HYBRID_AUDIO_HOST_PASS cases=%u state=%zu\n",hyb_checks,sizeof(Hybrid));
     Demod d;assert(!d.begin(Mode::FM,4000000));assert(!d.begin(Mode::Off,5000000));
     std::printf("SIMPLE_DEMOD_HOST_PASS cases=%u worst_tone_correlation=%.8f state=%zu\n",cases,worst,sizeof(Demod));
 }

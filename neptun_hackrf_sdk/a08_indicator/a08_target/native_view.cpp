@@ -152,12 +152,12 @@ __attribute__((noipa)) void NativeView::Row::set_initialized(bool value){
     initialized=value;
     name.set_focusable(value);audio.set_focusable(value);enable.set_focusable(value);
 }
-void NativeView::present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic,uint8_t pcm_mode,uint8_t guard){
+void NativeView::present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic,uint8_t sound_mode,uint8_t guard){
     if(slot>=geom::visible_rows)return;
     auto& row=rows_[slot];char nm[16],fq[21];label(nm,sizeof nm,name);label(fq,sizeof fq,range);
     row.name.set_text(nm);row.frequency.set_text(fq);
     row.enable.set_text(enabled?(automatic?"AR":"ON"):"OFF");
-    row.audio.set_text(audio?(guard?"ALM":pcm_mode?"HYB":"SND"):"MUT");
+    row.audio.set_text(audio?(guard?"ALM":sound_mode==1?"ACT":sound_mode==2?"MIX":"SND"):"MUT");
     if(!row.initialized)row.set_initialized(true);
  }
 void NativeView::clear(unsigned slot){
