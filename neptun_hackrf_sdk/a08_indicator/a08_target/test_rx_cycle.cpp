@@ -39,5 +39,24 @@ int main(){
             ++timing;
         }
     }
+    // The actual finite IRQ latch: no lost early notification, duplicate
+    // callback or TC+error in one IRQ may signal twice. Reset occurs only
+    // on a new physically retired transaction, never from a competing ISR.
+    unsigned irq_cases=0;
+    for(unsigned length=1;length<=8;++length){
+        for(unsigned pattern=0;pattern<(1u<<length);++pattern){
+            volatile bool done=false,error=false;
+            bool want_done=false,want_error=false;
+            unsigned signals=0;
+            for(unsigned i=0;i<length;++i){
+                const bool failed=(pattern>>i)&1u;
+                if(failed)want_error=true;else want_done=true;
+                terminal_irq(done,error,failed,[&]{assert(done||error);++signals;});
+                assert(done==want_done&&error==want_error&&signals==1);
+            }
+            ++irq_cases;
+        }
+    }
+    std::printf("A09_RX_IRQ_LATCH_HOST_PASS cases=%u\n",irq_cases);
     std::printf("RX_CYCLE_HOST_PASS published=%u discarded=%u timing=%u\n",published,discarded,timing);
 }

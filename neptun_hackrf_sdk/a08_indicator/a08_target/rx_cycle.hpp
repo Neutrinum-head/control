@@ -12,6 +12,15 @@ constexpr uint32_t settle_remaining(uint32_t now,uint32_t tuned,uint32_t settle)
     const uint32_t elapsed=now-tuned;
     return elapsed>=settle?0:settle-elapsed;
 }
+// Called only from the serialized, already locked DMA ISR callbacks.
+// Latch every terminal flag, but notify the waiter only once per arm.
+// A late error after TC must still dominate the physical stop snapshot.
+template<class Signal> inline void terminal_irq(volatile bool& complete,volatile bool& error,
+                                              bool failed,Signal signal){
+   const bool first=!complete&&!error;
+   if(failed)error=true;else complete=true;
+   if(first)signal();
+}
 enum class Phase:uint8_t { Idle, Pending, Drain, Fault };
 enum class Result:uint8_t { Ignore, Publish, Discard, Fault };
 class Cycle {

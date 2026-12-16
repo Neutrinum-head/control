@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "pcm_window_dsp.hpp"
+#include "rx_cycle.hpp"
 #include <new>
 #include <type_traits>
 // Include only from the existing sole RX processor, after rx_m4_adapter.
@@ -11,7 +12,17 @@ namespace rx=neptun_rx;
 namespace hw=neptun_rx::dma_hw;
 // One native RX transaction boundary for both finite measurement and PCM.
 // The existing adapter owns the channel, IRQ flags and static IQ buffer.
-static __attribute__((noipa)) bool start_rx(const hw::channel::LLI& descriptor){
+// The pinned GPDMA IRQ invokes callbacks with the ChibiOS ISR lock held.
+// A counting semaphore latches an early IRQ; it also preserves the finite
+// 100ms timeout. The physical stop/ownership check remains authoritative.
+static Semaphore finite_signal;
+static void finite_tc(){
+   rx_cycle::terminal_irq(rx::complete_irq,rx::error_irq,false,[]{chSemSignalI(&finite_signal);});
+}
+static void finite_error(){
+   rx_cycle::terminal_irq(rx::complete_irq,rx::error_irq,true,[]{chSemSignalI(&finite_signal);});
+}
+static __attribute__((noipa)) bool start_rx(const hw::channel::LLI& descriptor,bool irq_wait=false){
     if(rx::ownership_fault||!rx::dma_inactive()){rx::ownership_fault=true;return false;}
     if(!rx::initialized){rx::sgpio.init();rx::initialized=true;}
     if(!rx::prepare_disabled_gate()){rx::gate_fault();return false;}
@@ -22,7 +33,11 @@ static __attribute__((noipa)) bool start_rx(const hw::channel::LLI& descriptor){
     chSysLock();
     if(!rx::dma_inactive()){chSysUnlock();rx::ownership_fault=true;return false;}
     rx::complete_irq=false;rx::error_irq=false;
-    rx::channel.configure(descriptor,cfg);rx::channel.set_handlers(rx::tc_handler,rx::err_handler);
+    // Only the sole serialized owner can arm, after prior quiescence.
+    // Initialize under the lock before installing handlers/enabling DMA.
+    if(irq_wait)chSemInit(&finite_signal,0);
+    rx::channel.configure(descriptor,cfg);
+    rx::channel.set_handlers(irq_wait?finite_tc:rx::tc_handler,irq_wait?finite_error:rx::err_handler);
 #if defined(PORTAPACK_BASEBAND_DMA_NO_SYNC)
     LPC_GPDMA->SYNC|=1u;
 #endif
@@ -45,9 +60,11 @@ static rx::CaptureStatus finite_capture(){
     constexpr hw::channel::Control ctl{1024,0,0,2,2,0,1,0,1,0,0,0,1};
     const hw::channel::LLI descriptor{reinterpret_cast<uint32_t>(&LPC_SGPIO->REG_SS[0]),
         reinterpret_cast<uint32_t>(rx::samples),0,ctl};
-    if(!start_rx(descriptor))return rx::CaptureStatus::OwnershipFault;
-    const auto began=chTimeNow();
-    while(!rx::complete_irq&&!rx::error_irq&&chTimeNow()-began<MS2ST(100))chThdSleepMilliseconds(1);
+    if(!start_rx(descriptor,true))return rx::CaptureStatus::OwnershipFault;
+    // Do not round every finite RX completion up to a scheduler tick.
+    // A signal before the wait is retained. Timeout is not proof of DMA
+    // retirement; the unchanged stop below snapshots TC/error and gate.
+    (void)chSemWaitTimeout(&finite_signal,MS2ST(100));
     bool done=false,error=false;
     if(!stop_rx(done,error))return rx::CaptureStatus::OwnershipFault;
     if(error)return rx::CaptureStatus::DmaError;
