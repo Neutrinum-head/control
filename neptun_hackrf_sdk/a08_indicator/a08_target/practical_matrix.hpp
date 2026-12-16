@@ -10,6 +10,7 @@ namespace neptun_indicator::practical_cal {
 constexpr uint32_t magic=0x314d504eu, sdk_tag=0x5a2d755eu, rate=20000000u;
 constexpr unsigned header_bytes=24, row_bytes=8, max_rows=60000;
 using Read=bool(*)(void*,uint8_t*,size_t);
+using Close=bool(*)(void*);
 struct Key{uint16_t frequency;uint8_t gain,amp;}; // units 100 kHz
 struct Match{Cell value{};bool interpolated{},found{};};
 inline bool key_valid(Key k){return k.frequency&&k.frequency<=60000&&k.gain<192&&k.amp<=1;}
@@ -124,6 +125,85 @@ public:
             out=values_[i];return true;
         }
         return false;
+    }
+};
+
+// Consumer boundary: the binding comes from an externally verified profile
+// owner; this type does not claim to discover device identity or activate SD.
+// A zero token/revision means the binding has not been admitted.
+struct Binding {
+    uint64_t device_token{};
+    uint32_t revision{};
+    uint32_t payload_digest{};
+    bool same(const Binding& b)const{
+        return device_token&&revision&&device_token==b.device_token&&
+            revision==b.revision&&payload_digest==b.payload_digest;
+    }
+};
+struct Context {
+    uint64_t frequency_hz{};
+    uint32_t sample_rate{},width_hz{},rf_bandwidth{};
+    uint8_t lna{},vga{},amp{},dc{};
+    // Explicitly name the measured quantity; zero is never a valid metric.
+    enum class Metric:uint8_t { Unknown, SelectedBandIntegrated };
+    Metric metric{Metric::Unknown};
+};
+inline bool context_key(const Context& c,Key& out){
+    out={};
+    if(c.frequency_hz<100000ull||c.frequency_hz>6000000000ull||
+       c.frequency_hz%100000ull||c.sample_rate!=rate||c.rf_bandwidth!=12000000u||
+       c.dc!=2||c.metric!=Context::Metric::SelectedBandIntegrated||
+       c.width_hz!=(c.frequency_hz<1000000ull?100000u:1000000u)||
+       c.lna>40||c.lna%8||c.vga>62||c.vga%2||c.amp>1)return false;
+    out={uint16_t(c.frequency_hz/100000ull),uint8_t((c.lna/8u)*32u+c.vga/2u),c.amp};
+    return true;
+}
+// Same existing scan and cache. The owner must serialize prepare/get/reset,
+// hand off an already opened read stream, and supply its close callback.
+// Cache publication occurs only after successful close and digest binding.
+// No read, close, heap allocation or profile parsing in get().
+template<unsigned Capacity>
+class VerifiedClient {
+    Client<Capacity> client_;
+    Binding binding_{};
+    struct Input {
+        void* owner;
+        Read read;
+        uint32_t digest;
+        bool header{true};
+    };
+    static bool read_bound(void* opaque,uint8_t* dst,size_t n){
+        auto& in=*static_cast<Input*>(opaque);
+        if(!in.read(in.owner,dst,n))return false;
+        if(in.header){
+            in.header=false;
+            if(n!=header_bytes||private_codec::get32(dst+8)!=in.digest)return false;
+        }
+        return true;
+    }
+public:
+    void reset(){client_.reset();binding_={};}
+    bool prepare(uint64_t size,void* owner,Read read,Close close,
+                 const Binding& binding,const Context* contexts,unsigned n){
+        reset();
+        if(!close)return false; // invalid owner contract; no acquisition performed here
+        bool ok=read&&binding.same(binding)&&contexts&&n&&n<=Capacity;
+        Key keys[Capacity]{};
+        if(ok)for(unsigned i=0;i<n;++i)if(!context_key(contexts[i],keys[i])){ok=false;break;}
+        if(ok){
+            Input input{owner,read,binding.payload_digest};
+            ok=client_.prepare(size,&input,read_bound,keys,n);
+        }
+        const bool closed=close(owner);
+        if(!ok||!closed){reset();return false;}
+        binding_=binding;
+        return true;
+    }
+    bool get(const Binding& current,const Context& context,Match& out)const{
+        out={};
+        if(!binding_.same(current))return false;
+        Key key{};
+        return context_key(context,key)&&client_.get(key,out);
     }
 };
 }

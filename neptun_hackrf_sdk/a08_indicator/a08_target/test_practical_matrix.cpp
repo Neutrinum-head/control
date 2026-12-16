@@ -6,7 +6,8 @@
 #include <initializer_list>
 namespace p=neptun_indicator::practical_cal;
 namespace c=neptun_indicator::private_codec;
-struct Memory{uint8_t bytes[48]{};unsigned cursor{};};
+struct Memory{uint8_t bytes[48]{};unsigned cursor{},closes{};bool fail_close{};};
+static bool close(void* v){auto& m=*static_cast<Memory*>(v);++m.closes;return !m.fail_close;}
 static bool read(void* v,uint8_t* b,size_t n){
     auto& m=*static_cast<Memory*>(v);
     if(n>sizeof m.bytes-m.cursor)return false;
@@ -95,6 +96,46 @@ int main(int argc,char** argv){
     assert(a.value.correction==p::unavailable&&a.value.terminated_floor==-594);
     m.cursor=0;assert(p::lookup(sizeof m.bytes,&m,read,{8000,72,0},a)&&a.found&&!a.interpolated);
     assert(a.value.correction==-128);
+    // Verify the consumer-side binding and close contract independently
+    // of the existing scalar and legacy cache regression above.
+    row(m.bytes+24,1000,72,0,-128,-589);
+    row(m.bytes+32,2000,72,0,-148,-609);
+    row(m.bytes+40,3000,72,0,p::unavailable,-629);seal(m);
+    const p::Binding binding{42,7,c::get32(m.bytes+8)};
+    p::Context ctx{150000000ull,20000000,1000000,12000000,16,16,0,2,
+                   p::Context::Metric::SelectedBandIntegrated};
+    p::VerifiedClient<2> verified;
+    assert(verified.prepare(sizeof m.bytes,&m,read,close,binding,&ctx,1));
+    assert(m.closes==1&&m.cursor==sizeof m.bytes);
+    assert(verified.get(binding,ctx,a)&&a.found&&a.value.correction==-138);
+    for(unsigned i=0;i<4096;++i)assert(verified.get(binding,ctx,a));
+    assert(m.closes==1&&m.cursor==sizeof m.bytes);
+    auto changed=binding;++changed.revision;assert(!verified.get(changed,ctx,a)&&!a.found);
+    changed=binding;++changed.device_token;assert(!verified.get(changed,ctx,a)&&!a.found);
+    changed=binding;++changed.payload_digest;assert(!verified.get(changed,ctx,a)&&!a.found);
+    auto bad=ctx;
+    ++bad.frequency_hz;assert(!verified.get(binding,bad,a)&&!a.found);
+    bad=ctx;bad.width_hz=100000;assert(!verified.get(binding,bad,a)&&!a.found);
+    bad=ctx;bad.sample_rate=10000000;assert(!verified.get(binding,bad,a)&&!a.found);
+    bad=ctx;bad.rf_bandwidth=10000000;assert(!verified.get(binding,bad,a)&&!a.found);
+    bad=ctx;bad.dc=1;assert(!verified.get(binding,bad,a)&&!a.found);
+    bad=ctx;bad.metric=p::Context::Metric::Unknown;assert(!verified.get(binding,bad,a)&&!a.found);
+    bad=ctx;bad.lna=15;assert(!verified.get(binding,bad,a)&&!a.found);
+    bad=ctx;bad.vga=17;assert(!verified.get(binding,bad,a)&&!a.found);
+    bad=ctx;bad.amp=2;assert(!verified.get(binding,bad,a)&&!a.found);
+    m.cursor=0;m.fail_close=true;
+    assert(!verified.prepare(sizeof m.bytes,&m,read,close,binding,&ctx,1));
+    assert(m.closes==2&&!verified.get(binding,ctx,a)&&!a.found);
+    m.fail_close=false;m.cursor=0;
+    assert(!verified.prepare(sizeof m.bytes,&m,read,close,changed,&ctx,1));
+    assert(m.closes==3&&!verified.get(binding,ctx,a)&&!a.found);
+    m.cursor=0;
+    assert(!verified.prepare(sizeof m.bytes,&m,read,close,binding,&bad,1));
+    assert(m.closes==4&&m.cursor==0&&!verified.get(binding,ctx,a));
+    m.cursor=0;
+    assert(verified.prepare(sizeof m.bytes,&m,read,close,binding,&ctx,1));
+    verified.reset();assert(!verified.get(binding,ctx,a)&&!a.found);
+    std::puts("RFCAL_VERIFIED_CLIENT_HOST_PASS binding geometry close and cache");
     if(argc==2){
         auto* f=std::fopen(argv[1],"rb");assert(f);
         Memory cross{};assert(std::fread(cross.bytes,1,sizeof cross.bytes,f)==sizeof cross.bytes);
