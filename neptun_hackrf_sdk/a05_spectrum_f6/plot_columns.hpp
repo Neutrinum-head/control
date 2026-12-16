@@ -114,14 +114,14 @@ F10E_MATH_ATTR inline void raster_read(const void* source,ReadColumn read,Column
                             neptun_module::Frequency step,bool dense){
     for(unsigned i=0;i<plot_width;++i)runs[i].reset();
     neptun_module::Column prev{},cur{};
-    unsigned prev_x=0;bool have=false;
+    unsigned prev_x=0,prev_y=0;bool have=false;
     for(unsigned x=0;x<plot_width;++x){
         if(!read(source,x,cur)||!cur.valid||!cur.generation)continue;
         const unsigned y=plot_y(cur.level,depth,h);
         if(have&&neptun_core::connect_columns(prev,prev_x,cur,x,step,dense,true)){
-            raster_segment(runs,prev_x,plot_y(prev.level,depth,h),x,y);
+            raster_segment(runs,prev_x,prev_y,x,y);
         }else runs[x].add(y,y);
-        prev=cur;prev_x=x;have=true;
+        prev=cur;prev_x=x;prev_y=y;have=true;
     }
 }
 F10E_MATH_ATTR inline bool read_live_column(const void* source,unsigned x,neptun_module::Column& out){

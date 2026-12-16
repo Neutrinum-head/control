@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "F17.7 exact native PRALINE geometry and shared LIVE/CSV/HOLD run projection; optimization only",
+  "baseline": "01dea25c1208a693bd247649c0c2f4c1ce9f2e7c",
+  "sdk_toolchain": "CI99 n_261211 PRALINE GCC9.2.1 unchanged; no new dependencies",
+  "api_evidence": "CI99 job 153514295092 reports M0 42812 B, M4 20652 B, combined reserve 2068 B. Production Grid uses integral kHz endpoints/rates/widths, FFT256..2048, 205-column viewport. Original Q11 interface and CSV wire layout retained. Generic unrestricted 64-bit HOST geometry remains available. Local GCC differential normal/UBSan and Clang17 Cortex-M0 freestanding focused object evidence; pinned target gain not yet established.",
+  "memory_lifecycle": "Compact native Grid and tile counter, Q8 unsigned local magnitudes, original 64-bit absolute coordinate boundaries, shared clipped run projector with synchronous callback. No allocation, no new persistent state, no new capture, storage or IPC format, no DMA/lifecycle change. LIVE uses validated tile clip without repeating lower2. Archive input level validation and half-open crop retained. Raster caches previous Y; stream index formatting uses uint32 only for validated native grid. Original FP32 DSP untouched.",
+  "placement_review": "Keep physical 65536 B, mandatory reserve 2048 B, checksum 4 B, virtual window 43008 and all existing import/relocation/ABI/resource/negative gates unchanged. Local focused M0 object reduction is not linked image evidence. Compare actual pinned linked M0/M4, PPMA and reserve before accepting optimization. HW timing regression remains separately required.",
+  "test_plan": "Retain every existing HOST/UBSan and CI source/resource gate. Add exact F17.6 source oracle and native geometry/Trace differential test; compile actual native path of existing CSV v5/v6/v7, CSV RPC and archive, byte-equivalent export and shared raster tests in normal and UBSan modes, including existing packed metadata/math variant. Verify full target MCO and PPMA then separate hardware test.",
+  "rollback": "CI99 exact source 01dea25c1208a693bd247649c0c2f4c1ce9f2e7c; preserve archive F18 and existing history.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f177_native.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
