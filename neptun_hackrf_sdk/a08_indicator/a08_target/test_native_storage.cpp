@@ -258,7 +258,15 @@ int main(int argc,char** argv){
         auto incoming=next;incoming.binding.revision=1;
         pc::encode_active(marker,incoming);files[54].assign(marker,marker+sizeof marker);
         assert(!importer.activate_import(consent)); // receipt changed since consent
-        assert(importer.read_import(consent)&&importer.activate_import(consent));
+        assert(importer.read_import(consent));
+        // Shared publication must preserve the active profile when the new
+        // import payload closes with a short write, before marker publication.
+        budget=newer.size()-1;
+        assert(!importer.activate_import(consent));
+        budget=std::numeric_limits<size_t>::max();
+        assert(importer.prepare_import_owner(client,&ctx,1,binding)&&binding.revision==1);
+        assert(files[48]==preserved&&files[50]==preserved_marker);
+        assert(importer.activate_import(consent));
         assert(importer.prepare_import_owner(client,&ctx,1,binding)&&binding.revision==2);
         assert(client.get(binding,ctx,out)&&out.value.correction==-127);
         std::puts("RFCAL_IMPORT_OWNER_HOST_PASS local consent, swapped payload/receipt, A/B and verified client");

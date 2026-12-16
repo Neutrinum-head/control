@@ -128,9 +128,16 @@ function Get-WideContexts([switch]$Extended) {
 # 798 MHz is used at the upper edge so all source points remain <=800 MHz.
 # This is the existing conducted source envelope, not a claim of full
 # amplitude qualification. The remaining contexts are explicitly unavailable.
+function Get-WideGainAdmission($Context){
+    # Report actual unresolved admission reasons, not synthetic K values.
+    # Keep the existing conducted source envelope until independently qualified.
+    if($Context.Code -lt 80 -or $Context.Code -gt 8000){return 'SOURCE_FREQUENCY'}
+    if($Context.Amp -ne 0){return 'AMP_UNQUALIFIED'}
+    if(($Context.Lna+$Context.Vga) -gt 32){return 'GAIN_UNQUALIFIED'}
+    return 'ADMITTED'
+}
 function Test-WideGainSource($Context){
-    return ($Context.Code -ge 80 -and $Context.Code -le 8000 -and
-            $Context.Amp -eq 0 -and ($Context.Lna+$Context.Vga) -le 32)
+    return ((Get-WideGainAdmission $Context) -eq 'ADMITTED')
 }
 function Get-ResponseCenters { @(10,20,50,100,200,400,798) }
 function Get-ResponseOffsets { @(-2000000,-1500000,-1000000,-750000,-625000,-500000,-375000,-250000,-125000,0,125000,250000,375000,500000,625000,750000,1000000,1500000,2000000) }
@@ -333,6 +340,16 @@ if($SelfTest){
     if($extendedContexts.Count -ne 11904){throw 'Extended inventory'}
     $admitted=@($extendedContexts|Where-Object {Test-WideGainSource $_})
     if(!$admitted.Count -or @($admitted|Where-Object {$_.Amp -ne 0 -or ($_.Lna+$_.Vga) -gt 32}).Count){throw 'Wide source envelope'}
+    $counts=@{}
+    foreach($c in $extendedContexts){
+        $reason=Get-WideGainAdmission $c
+        if(!$counts.ContainsKey($reason)){$counts[$reason]=0}
+        $counts[$reason]++
+        $old=($c.Code -ge 80 -and $c.Code -le 8000 -and $c.Amp -eq 0 -and ($c.Lna+$c.Vga) -le 32)
+        if($old -ne ($reason -eq 'ADMITTED')){throw 'Gain admission regression'}
+    }
+    if($counts.Count -ne 4 -or $counts['ADMITTED'] -ne $admitted.Count){throw 'Gain admission inventory'}
+    Write-Host '[PASS] GAIN inventory: 11904 admission classifications, legacy safety envelope unchanged' -ForegroundColor Green
     $wideContexts=@(Get-WideContexts)
     if($wideContexts.Count -ne 11136){throw 'Wide inventory'}
     foreach($ctx in $wideContexts){$null=New-Request 1 (7+$ctx.Amp) $ctx.Code $ctx.Lna $ctx.Vga;$null=New-Request 1 (11+$ctx.Amp) $ctx.Code $ctx.Lna $ctx.Vga}
@@ -612,11 +629,15 @@ try{
     if($WideGain){
         $gainResults=New-Object 'System.Collections.Generic.List[object]'
         $lastCode=-1
+        $admissionCounts=@{}
         foreach($ctx in (Get-WideContexts -Extended)){
             $width=1000000;if($ctx.Code -lt 10){$width=100000}
             $row=[ordered]@{Code=$ctx.Code;Lna=$ctx.Lna;Vga=$ctx.Vga;Amp=$ctx.Amp;
                 WidthHz=$width;SourceMode='UNAVAILABLE';ReferenceId=$null;Qualified=$false;Observations=@()}
-            if(Test-WideGainSource $ctx){
+            $reason=Get-WideGainAdmission $ctx
+            if(!$admissionCounts.ContainsKey($reason)){$admissionCounts[$reason]=0}
+            $admissionCounts[$reason]++
+            if($reason -eq 'ADMITTED'){
                 if($lastCode -ne $ctx.Code){
                     Set-BenchSourceFrequency ([int64]$ctx.Code*100000)
                     $lastCode=$ctx.Code
@@ -630,6 +651,9 @@ try{
                 $row.Observations=$result.Observations
             }
             $gainResults.Add([pscustomobject]$row)
+        }
+        foreach($reason in @('ADMITTED','SOURCE_FREQUENCY','AMP_UNQUALIFIED','GAIN_UNQUALIFIED')){
+            Write-Host ("[GAIN COVERAGE] {0}: {1}" -f $reason,$admissionCounts[$reason]) -ForegroundColor Cyan
         }
     }elseif($Grid){
         $gridResults=@()

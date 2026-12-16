@@ -511,7 +511,7 @@ public:
         if(!source||f_open(source.get(),import_path(false),FA_READ)!=FR_OK)return false;
         if(f_size(source.get())!=admitted.bytes){f_close(source.get());return false;}
         admitted.binding.revision=prior.binding.revision+1;
-        return activate_practical(admitted,source.get(),read,close_import);
+        return write_practical(admitted,source.get(),read,close_import,prior.binding.revision?slot^1u:slot);
     }
     template<unsigned Capacity>
     bool prepare_import_owner(practical_cal::VerifiedClient<Capacity>& client,
@@ -541,12 +541,7 @@ public:
            current.binding.revision==UINT32_MAX)return false;
         previous.binding.revision=current.binding.revision+1;
         slot^=1u;
-        uint8_t marker[pc::active_bytes];pc::encode_active(marker,previous);
-        if(!open_write(active_path(slot,true)))return false;
-        if(!finish_write(write(&file_,marker,sizeof marker)))return false;
-        pc::Active check{};unsigned selected=0;
-        return select_active(owner.binding.device_token,check,selected)&&selected==slot&&
-            check.bytes==previous.bytes&&check.binding.same(previous.binding);
+        return publish_active(previous,slot);
     }
     // Device-side active matrix API. Call only while RX is retired and SD
     // ownership is exclusive. The caller is responsible for independently
@@ -578,13 +573,20 @@ public:
             prior.binding.revision!=UINT32_MAX&&
             admitted.binding.revision==prior.binding.revision+1;
         if(!ok){finish(source);return false;}
-        if(prior.binding.revision)slot^=1u;
-        if(!open_write(active_path(slot,false))){finish(source);return false;}
+        return write_practical(admitted,source,input,finish,prior.binding.revision?slot^1u:slot);
+    }
+private:
+    // Selected by the stopped exclusive owner; both public activation paths
+    // have validated the revision and prior slot before this shared write.
+    __attribute__((noipa)) bool write_practical(const practical_cal::Active& admitted,void* source,
+                              practical_cal::Read input,practical_cal::Close finish,unsigned slot){
+        namespace pc=practical_cal;
+        if(!pc::active_valid(admitted)||!open_write(active_path(slot,false))){finish(source);return false;}
         // Stream through the same strict NPM1 scanner while writing the
         // inactive payload. No full profile allocation and no new SD driver.
         ActiveCopy copy{this,source,input};
         pc::BoundInput bound{&copy,copy_active,admitted.binding.payload_digest};
-        ok=pc::validate_matrix(admitted.bytes,&bound,pc::BoundInput::next);
+        const bool ok=pc::validate_matrix(admitted.bytes,&bound,pc::BoundInput::next);
         const bool source_closed=finish(source);
         const bool payload_closed=finish_write(ok&&source_closed);
         if(!ok||!source_closed||!payload_closed||
@@ -592,6 +594,10 @@ public:
         // Only now publish the small commit marker. A torn marker cannot
         // displace a valid previous generation; an old marker may at most
         // refer to the unchanged old payload digest and revision.
+        return publish_active(admitted,slot);
+    }
+    __attribute__((noipa)) bool publish_active(const practical_cal::Active& admitted,unsigned slot){
+        namespace pc=practical_cal;
         uint8_t marker[pc::active_bytes];pc::encode_active(marker,admitted);
         if(!open_write(active_path(slot,true)))return false;
         if(!finish_write(write(&file_,marker,sizeof marker)))return false;
@@ -599,6 +605,7 @@ public:
         return select_active(admitted.binding.device_token,check,selected)&&
             selected==slot&&check.bytes==admitted.bytes&&check.binding.same(admitted.binding);
     }
+public:
     // Same FatFs owner, same read/write/sync/close helpers as profiles.
     // Load before saving. A missing file is distinguishable from a damaged
     // file; never overwrite two damaged records or an ambiguous same revision.

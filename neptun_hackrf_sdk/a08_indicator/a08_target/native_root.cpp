@@ -163,7 +163,9 @@ private:
     PreviewPort* preview_{};
 #if defined(NEPTUN_RF_CAL_ROLE)
     PreviewPort cal_port_{};
-    bool cal_confirmed_{},gain_pending_{},import_pending_{},rollback_pending_{};
+    bool cal_confirmed_{},gain_pending_{};
+    enum class MatrixAction:uint8_t {None,Import,Rollback};
+    MatrixAction matrix_pending_{MatrixAction::None};
     pc::Active import_candidate_{},rollback_current_{};
     // Autonomous NPM2 noise sweep reuses the same single USB/RX entry.
     bool local_noise_{},cal_transition_{};
@@ -1106,67 +1108,58 @@ private:
         ++active_.revision;dirty_=true;save_profile();refresh();queue_next();
     }
 #else
-    void import_matrix(){
-        if(session_.owned||bench_usb_||local_noise_)return;
-        if(!storage_)storage_.emplace(true);
-        if(import_pending_){
-            import_pending_=false;
-            cal_import_control().set_text("IMPORT");
-            const bool ok=storage_->activate_import(import_candidate_);
-            cal_status().set_text(ok?"MATRIX ACTIVE":"IMPORT FAILED");
-            cal_hint(ok?"NOMINAL / PAIRED PROFILE":"PREVIOUS PROFILE RETAINED");
-            return;
-        }
-        clear_bench_display();
-        if(!storage_->read_import(import_candidate_)){
-            cal_status().set_text("NO IMPORT RECEIPT");return;
-        }
-        // Show the same 64-bit operator-pair token printed by the PC.
-        // This is a local pairing check, not automatic hardware identity.
-        char token[17];uint64_t value=import_candidate_.binding.device_token;
-        for(int i=15;i>=0;--i){const unsigned d=unsigned(value&15u);
-            token[i]=char(d<10?'0'+d:'A'+d-10);value>>=4;}
-        token[16]=0;
-        cal_context("CONFIRM PAIRED MATRIX");
-        cal_info(token);cal_hint("IMPORT=CONFIRM / OTHER=CANCEL");
-        cal_import_control().set_text("CONFIRM");
-        import_pending_=true;cal_status().set_text("VERIFY PC TOKEN");
+    __attribute__((noipa)) LocalButton& matrix_button(MatrixAction action){
+        return action==MatrixAction::Rollback?cal_rollback_control():cal_import_control();
     }
-    void rollback_matrix(){
+    __attribute__((noipa)) void clear_matrix_pending(){
+        const auto action=matrix_pending_;
+        matrix_pending_=MatrixAction::None;
+        matrix_button(action).set_text(action==MatrixAction::Rollback?"ROLLBACK":"IMPORT");
+    }
+    void matrix_action(MatrixAction action){
         if(session_.owned||bench_usb_||local_noise_)return;
         if(!storage_)storage_.emplace(true);
-        if(rollback_pending_){
-            rollback_pending_=false;cal_rollback_control().set_text("ROLLBACK");
-            const bool ok=storage_->rollback_import_owner(rollback_current_,import_candidate_);
-            cal_status().set_text(ok?"MATRIX RESTORED":"ROLLBACK FAILED");
-            cal_hint(ok?"PREVIOUS MATRIX / NEW REV":"CHECK ACTIVE MATRIX");
+        const bool rollback=action==MatrixAction::Rollback;
+        if(matrix_pending_==action){
+            clear_matrix_pending();
+            const bool ok=rollback?storage_->rollback_import_owner(rollback_current_,import_candidate_):
+                storage_->activate_import(import_candidate_);
+            cal_status().set_text(ok?(rollback?"MATRIX RESTORED":"MATRIX ACTIVE"):
+                (rollback?"ROLLBACK FAILED":"IMPORT FAILED"));
+            cal_hint(ok?(rollback?"PREVIOUS MATRIX / NEW REV":"NOMINAL / PAIRED PROFILE"):
+                (rollback?"CHECK ACTIVE MATRIX":"PREVIOUS PROFILE RETAINED"));
             return;
         }
         clear_bench_display();
-        if(!storage_->read_rollback(rollback_current_,import_candidate_)){
-            cal_status().set_text("NO PRIOR MATRIX");return;
+        const bool ready=rollback?storage_->read_rollback(rollback_current_,import_candidate_):
+            storage_->read_import(import_candidate_);
+        if(!ready){cal_status().set_text(rollback?"NO PRIOR MATRIX":"NO IMPORT RECEIPT");return;}
+        if(rollback){
+            bench_text("RESTORE PRIOR MATRIX","CURRENT PAYLOAD RETAINED","ROLLBACK=CONFIRM");
+            cal_status().set_text("CONFIRM ROLLBACK");
+        }else{
+            // Explicit operator pairing, not automatic hardware identity.
+            char token[17];uint64_t value=import_candidate_.binding.device_token;
+            for(int i=15;i>=0;--i){const unsigned d=unsigned(value&15u);
+                token[i]=char(d<10?'0'+d:'A'+d-10);value>>=4;}
+            token[16]=0;
+            cal_context("CONFIRM PAIRED MATRIX");cal_info(token);
+            cal_hint("IMPORT=CONFIRM / OTHER=CANCEL");cal_status().set_text("VERIFY PC TOKEN");
         }
-        rollback_pending_=true;cal_rollback_control().set_text("CONFIRM");
-        bench_text("RESTORE PRIOR MATRIX","CURRENT PAYLOAD RETAINED","ROLLBACK=CONFIRM");
-        cal_status().set_text("CONFIRM ROLLBACK");
+        matrix_pending_=action;matrix_button(action).set_text("CONFIRM");
     }
     void dispatch_request(Command command,unsigned){
-        if(rollback_pending_){
-            if(command==Command::Enable){rollback_matrix();return;}
-            rollback_pending_=false;cal_rollback_control().set_text("ROLLBACK");
-            bench_idle_text();cal_status().set_text("ROLLBACK CANCELLED");return;
+        const auto action=command==Command::Page?MatrixAction::Import:
+            command==Command::Enable?MatrixAction::Rollback:MatrixAction::None;
+        if(matrix_pending_!=MatrixAction::None){
+            if(action==matrix_pending_){matrix_action(action);return;}
+            const bool rollback=matrix_pending_==MatrixAction::Rollback;
+            clear_matrix_pending();bench_idle_text();
+            cal_status().set_text(rollback?"ROLLBACK CANCELLED":"IMPORT CANCELLED");return;
         }
-        if(command==Command::Enable&&!import_pending_){
-            if(!bench_usb_&&!session_.owned&&!cal_confirmed_&&!gain_pending_)rollback_matrix();
+        if(action!=MatrixAction::None){
+            if(!bench_usb_&&!session_.owned&&!cal_confirmed_&&!gain_pending_)matrix_action(action);
             return;
-        }
-        if(command==Command::Page){
-            if(!bench_usb_&&!session_.owned&&!cal_confirmed_&&!gain_pending_)import_matrix();
-            return;
-        }
-        if(import_pending_){
-            import_pending_=false;cal_import_control().set_text("IMPORT");
-            bench_idle_text();cal_status().set_text("IMPORT CANCELLED");return;
         }
         if(bench_usb_){
             if(command==Command::Run||command==Command::Settings||command==Command::Profiles)disarm_bench();
