@@ -64,5 +64,21 @@ int main(){
             for(unsigned k=t.first;k<t.end;++k,f+=g.step())assert(f==g.bin(t,k));
         }
     }
-    std::cout<<"F187 actual target CSV/lease/parser/geometry equivalence PASS\n";
+    // F18.8: same requested bins and exact half-open limits after
+    // normalization. Existing legacy parser and public wire remain unchanged.
+    for(unsigned fs:{1250000u,2500000u,5000000u,10000000u,20000000u})for(unsigned n:{256u,512u,1024u,2048u})for(unsigned lo:{0u,1u,123456u,7000000u})for(unsigned span:{1u,625u,626u,10001u,70001u,7000000u}){
+        const unsigned hi=span>7100000u-lo?7100000u:lo+span;
+        if(!g.configure_praline(lo,hi,fs,n,fs>10000000u?10000000u:fs)||g.count()>710)continue;
+        neptun_a05::ArchiveRows rows;if(!rows.setup(g))continue;
+        for(unsigned f:{0u,lo,lo+(hi-lo)/2,hi-1u,hi,7100000u})assert(rows.lower_uniform(g,f,fs/1000u)==rows.lower(g,int64_t(f)*2048000));
+        for(unsigned i:{0u,g.count()/2,g.count()-1}){
+            neptun_module::Tile tile;assert(g.tile(i,tile));
+            for(auto edge:{tile.low_hz,tile.high_hz})if(edge>=0&&edge<=7100000000LL){
+                const unsigned f=unsigned(edge/1000);
+                assert(rows.lower_uniform(g,f,fs/1000u)==rows.lower(g,int64_t(f)*2048000));
+                if(f<7100000u)assert(rows.lower_uniform(g,f+1u,fs/1000u)==rows.lower(g,int64_t(f+1u)*2048000));
+            }
+        }
+    }
+    std::cout<<"F187/F188 actual target CSV/lease/parser/geometry equivalence PASS\n";
 }

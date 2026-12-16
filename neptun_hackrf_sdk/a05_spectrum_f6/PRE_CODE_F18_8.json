@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "F18.8 common compact-row projection snapshot candidate",
+  "baseline": "3bd958a6bd42b63a6818c198d0685308aaf2a923",
+  "sdk_toolchain": "Existing n_261211 PRALINE / GCC9.2.1; no dependency or firmware changes.",
+  "api_evidence": "Existing ArchiveRows::setup/project, ArchiveBlock 128+4, cache_rows and CSV Begin/Feed/Finish/Meta/Page reused; no new wire ops. Existing optional direct mode retained, not mandatory.",
+  "memory_lifecycle": "Only requested genuine bins in independent projection snapshot; full NSP source preserved, HOLD/export raw unchanged. Full raw tile hash/sequence/level/extent validation before publishing. Narrow capture protected with separate caller-owned 128-byte stack scratch; ArchiveBlock remains independent write staging. ArchiveRows layout cached once; no heap/index changes.",
+  "placement_review": "No gate/budget change. Additional fixed ArchiveRows member and scratch stack must be measured; source candidate not resource-qualified.",
+  "test_plan": "Actual header equivalence + full HOST/UBSan, corruption/short/write/close/ownership, snapshot independent of original, measured SD timing, all existing gates. F16/F17/F18 source predicates require semantics-preserving migration before branch update.",
+  "rollback": "CI97 branch unchanged; CI86 working baseline retained.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f187_integration.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_f187_integration.cpp"
+    }
+  ],
+  "reviews": {}
+}

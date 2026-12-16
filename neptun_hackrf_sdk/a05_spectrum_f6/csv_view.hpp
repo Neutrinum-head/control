@@ -148,6 +148,19 @@ struct ArchiveRows {
         while(a<b){const auto m=a+(b-a)/2;if(first_frequency+m*g.step()<f)a=m+1;else b=m;}
         return a;
     }
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+    // setup() proves a contiguous uniform row stream. Rate is the validated
+    // original acquisition rate in kHz. Split the product before multiplying.
+    __attribute__((noipa)) uint32_t lower_uniform(const neptun_module::Grid& g,uint32_t f,uint32_t rate_khz)const{
+        if(f<=g.low_khz())return 0;
+        if(f>=g.high_khz())return total;
+        const uint32_t d=uint32_t(int32_t(f*2u)-g.center2(0)+int32_t(rate_khz));
+        const uint32_t den=rate_khz*2u,q=d/den,r=d-q*den;
+        const uint32_t fft=g.fft(),bin=q*fft+(r*fft+den-1u)/den;
+        if(bin<=first_bin)return 0;
+        const uint32_t row=bin-first_bin;return row<total?row:total;
+    }
+#endif
     bool project(SavedTrace& t,uint32_t offset,const uint8_t* data,unsigned n)const{
         if(!data||offset>total||n>total-offset)return false;
         for(unsigned i=0;i<n;++i)if(data[i]>80)return false;
