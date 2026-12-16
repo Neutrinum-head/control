@@ -91,8 +91,17 @@ public:
         if(!limit||partial_>t.end-t.first)return fail();
         if(partial_&&(part_first_!=first||part_last_!=last||part_tick_!=tick))return fail();
         part_first_=first;part_last_=last;part_tick_=tick;
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+        auto frequency=grid_->bin(t,t.first+partial_);
+        const auto frequency_step=grid_->step();
+#endif
         for(unsigned k=t.first+partial_;k<t.end&&limit;++k,--limit,++partial_){
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+            const auto hz=int64_t((uint64_t(frequency)+1024u)>>11u);
+            frequency+=frequency_step;
+#else
             const auto hz=int64_t((uint64_t(grid_->bin(t,k))+1024u)>>11u);
+#endif
             const uint8_t v=bins[k];
             Line l;
 #if defined(NEPTUN_F187_PRALINE_GEOMETRY)

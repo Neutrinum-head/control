@@ -1539,8 +1539,12 @@ F10E_STORAGE_ATTR bool M4LabView::seek_native_range(){
     auto& file=buffers_.cache_input;
     const unsigned stride=sizeof(neptun_export::CacheTile)+g.fft();
     project_seq_=0;
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+    if(!neptun_a05::raw_tile_range_khz(g,incoming.view_lo,incoming.view_hi,export_index_,project_end_))return false;
+#else
     const int64_t lo=neptun_mk::khz_hz(incoming.view_lo),hi=neptun_mk::khz_hz(incoming.view_hi);
     if(!neptun_a05::raw_tile_range(g,lo,hi,export_index_,project_end_))return false;
+#endif
     return export_index_==project_end_||f_lseek(&file,sizeof(neptun_export::CacheHeader)+export_index_*stride)==FR_OK;
 }
 

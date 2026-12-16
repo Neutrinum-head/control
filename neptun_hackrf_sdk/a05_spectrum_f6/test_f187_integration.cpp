@@ -49,5 +49,20 @@ int main(){
         oracle_module::Grid old;const bool aa=g.configure_praline(0,span,fs,n,w),bb=(w%1000u==0&&old.configure(0,int64_t(span)*1000,7100000000LL,fs,n,w));assert(aa==bb);if(!aa)continue;
         for(uint32_t i:{uint32_t(0),g.count()/2,g.count()-1}){neptun_module::Tile x;oracle_module::Tile y;assert(g.tile(i,x)&&old.tile(i,y));assert(x.center_hz==y.center_hz&&x.low_hz==y.low_hz&&x.high_hz==y.high_hz&&x.first==y.first&&x.end==y.end);}
     }
+    // Compare production compact range to the unchanged legacy Hz search.
+    for(unsigned fs:{1250000u,2500000u,5000000u,10000000u,20000000u})for(unsigned n:{256u,512u,1024u,2048u})for(unsigned w:{fs,fs/2,10000000u,15000000u})for(unsigned span:{1u,10u,625u,626u,20001u,7100000u}){
+        if(!g.configure_praline(0,span,fs,n,w)||g.count()>710)continue;
+        for(unsigned lo:{0u,span/2,span-1,span})for(unsigned hi:{span/2,span,7100000u}){
+            unsigned a=123,b=456,x=a,y=b;
+            assert(neptun_a05::raw_tile_range(g,int64_t(lo)*1000,int64_t(hi)*1000,a,b)==
+                   neptun_a05::raw_tile_range_khz(g,lo,hi,x,y));
+            assert(a==x&&b==y);
+        }
+        for(unsigned i:{0u,g.count()/2,g.count()-1}){
+            neptun_module::Tile t;assert(g.tile(i,t));
+            auto f=g.bin(t,t.first);
+            for(unsigned k=t.first;k<t.end;++k,f+=g.step())assert(f==g.bin(t,k));
+        }
+    }
     std::cout<<"F187 actual target CSV/lease/parser/geometry equivalence PASS\n";
 }

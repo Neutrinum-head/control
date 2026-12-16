@@ -41,7 +41,7 @@ struct SavedTrace {
     }
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
 #if defined(NEPTUN_F187_PRALINE_GEOMETRY)
-        project_run(tile*2048u+bin,f,&v,1);
+        (void)f;project_run(tile*2048u+bin,&v,1);
 #else
         add_key(marker_column(low(),high(),f),tile*2048u+bin,v);
 #endif
@@ -54,10 +54,14 @@ struct SavedTrace {
         auto& ctx=*static_cast<RunContext*>(opaque);
         ctx.trace->add_key(unsigned(column),ctx.key+peak,value);
     }
-    __attribute__((noipa)) void project_run(uint32_t key,neptun_module::Frequency,const uint8_t* bins,unsigned n){
+    // Specialized compact-key adapter does not need an already expanded frequency.
+    __attribute__((noipa)) void project_run(uint32_t key,const uint8_t* bins,unsigned n){
         RunContext ctx{this,key};
         neptun_module::project_key_runs(grid,view_hi?view_lo:grid.low_khz(),
             view_hi?view_hi:grid.high_khz(),key>>11,key&2047u,bins,n,&ctx,accept_run);
+    }
+    void project_run(uint32_t key,neptun_module::Frequency,const uint8_t* bins,unsigned n){
+        project_run(key,bins,n);
     }
 #else
     __attribute__((noipa)) void project_run(uint32_t key,neptun_module::Frequency f,const uint8_t* bins,unsigned n){
@@ -70,7 +74,11 @@ struct SavedTrace {
         if(!bins||first>grid.fft()||n>grid.fft()-first)return false;
         for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
         const unsigned k=first>t.first?first:t.first,end=first+n<t.end?first+n:t.end;
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+        if(k<end)project_run(index*2048u+k,bins+(k-first),end-k);
+#else
         if(k<end)project_run(index*2048u+k,grid.bin(t,k),bins+(k-first),end-k);
+#endif
         return true;
     }
     bool project_tile(unsigned index,const uint8_t* bins,unsigned n){
@@ -96,6 +104,18 @@ __attribute__((noipa)) inline bool raw_tile_range(const neptun_module::Grid& g,i
     }
     end=a;return true;
 }
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+// Integral-kHz PRALINE view: exact half-open tile range, no repeated
+// construction of 64-bit Tile geometry. Legacy Hz API remains unchanged.
+inline __attribute__((noipa)) bool raw_tile_range_khz(const neptun_module::Grid& g,uint32_t lo,uint32_t hi,unsigned& first,unsigned& end){
+    if(hi<=lo||hi>7100000u||!g.count()||g.count()>710u)return false;
+    const int32_t center=g.center2(0),pitch=g.center2(1)-center;
+    const int32_t edge=center-pitch/2;
+    first=lo<=g.low_khz()?0u:lo>=g.high_khz()?g.count():uint32_t(int32_t(lo*2u)-edge)/uint32_t(pitch);
+    end=hi<=g.low_khz()?0u:hi>=g.high_khz()?g.count():(uint32_t(int32_t(hi*2u)-edge)+uint32_t(pitch)-1u)/uint32_t(pitch);
+    return true;
+}
+#endif
 // Session cache: only genuine included bins, no synthetic padding in the
 // logical row stream. The first/last tiles may be cropped. Interior tiles
 // have the same number of bins because Grid validates an integral stride.
@@ -131,8 +151,10 @@ struct ArchiveRows {
     bool project(SavedTrace& t,uint32_t offset,const uint8_t* data,unsigned n)const{
         if(!data||offset>total||n>total-offset)return false;
         for(unsigned i=0;i<n;++i)if(data[i]>80)return false;
+#if !defined(NEPTUN_F187_PRALINE_GEOMETRY)
         const auto step=t.grid.step();
         auto f=first_frequency+offset*step;
+#endif
         while(n){
             unsigned index=0,bin=first_bin+offset,available=first_count-offset;
             if(offset>=first_count){
@@ -142,7 +164,11 @@ struct ArchiveRows {
                 bin=(t.grid.fft()-stride)/2+within;available=stride-within;
             }
             const unsigned run=n<available?n:available;
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+            t.project_run(index*2048u+bin,data,run);
+#else
             t.project_run(index*2048u+bin,f,data,run);f+=run*step;
+#endif
             offset+=run;data+=run;n-=run;
         }
         return true;
