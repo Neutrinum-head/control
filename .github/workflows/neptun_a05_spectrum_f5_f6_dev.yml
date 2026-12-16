@@ -1161,7 +1161,7 @@ jobs:
           assert not f176_helpers(m.replace("settings_pending_=true;settings_changed_=chTimeNow();","settings_pending_=true;"))
           print("F17.6 SHARED VIEW / REFERENCE / SETTINGS SIDE EFFECTS PASS")
           def f18_native(source):
-              b=source.split("bool M4LabView::read_hold_tile(unsigned n,neptun_a05::SavedTrace* incoming,uint8_t* scratch){",1)[1].split("void M4LabView::storage_step()",1)[0]
+              b=source.split("bool M4LabView::read_hold_tile(unsigned n,neptun_a05::SavedTrace* incoming,uint8_t* scratch){",1)[1].split("bool M4LabView::acquire_export(",1)[0]
               o=source.split("bool M4LabView::begin_archive_job(",1)[1].split("void M4LabView::open_csv(",1)[0]
               return ("header.decode(incoming.config,incoming.grid)" in o and "read_raw_header(header)" in o and "header.valid_extent(f_size(&file))" in source
                   and "tile.index!=export_index_" in b and "tile.seq!=project_seq_+1u" in b
@@ -1212,7 +1212,7 @@ jobs:
           assert not f182_split(m.replace("if(n<256u||n>2048u||(n&127u)||","if(false||"))
           print("F18.2 SEPARATE MARKER WORKING SET / CHECKED SLICE / SHARED STORAGE FNV SOURCE PASS")
           def f184_snapshot(source,projection):
-              b=source.split("bool M4LabView::read_hold_tile(unsigned n,neptun_a05::SavedTrace* incoming,uint8_t* scratch){",1)[1].split("void M4LabView::storage_step()",1)[0]
+              b=source.split("bool M4LabView::read_hold_tile(unsigned n,neptun_a05::SavedTrace* incoming,uint8_t* scratch){",1)[1].split("bool M4LabView::acquire_export(",1)[0]
               o=source.split("bool M4LabView::begin_archive_job(",1)[1].split("void M4LabView::open_csv(",1)[0]
               f=source.split("void M4LabView::finish_storage(bool ok){",1)[1].split("void M4LabView::save_measurement()",1)[0]
               return ("job==StorageJob::ProjectHold||(reading&&native_read_)||(job==StorageJob::ProjectRef&&native_direct_)" in source
