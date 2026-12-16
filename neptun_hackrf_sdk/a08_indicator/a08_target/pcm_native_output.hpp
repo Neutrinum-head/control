@@ -33,11 +33,13 @@ static __attribute__((noipa)) ToneStatus transfer_prepared(unsigned count){
     if(LPC_I2S0->STATE&(15u<<16)){sticky_fault=true;return ToneStatus::Fault;}
     return ToneStatus::Complete;
 }
-inline ToneStatus play_tone(uint32_t hz,bool exclusive_audio,bool clock_ready){
+inline ToneStatus play_tone(uint32_t hz,bool exclusive_audio,bool clock_ready,
+        neptun_indicator::simple_demod::HybridSignature modulation={}){
     if(sticky_fault)return ToneStatus::Fault;
     if(!exclusive_audio||!clock_ready||hz<100||hz>4000)return ToneStatus::Rejected;
     if(!inactive()){sticky_fault=true;return ToneStatus::Fault;}
     if(!render(pcm,hz,phase))return ToneStatus::Rejected;
+    neptun_indicator::simple_demod::texture(pcm,modulation);
     return transfer_prepared(samples);
 }
 inline ToneStatus play_pcm(const int16_t* mono,unsigned count,bool exclusive_audio,bool clock_ready){

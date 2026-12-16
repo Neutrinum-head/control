@@ -106,7 +106,7 @@ public:
                 else if(!deferred_.idle())run_deferred();
                 else if(gr::pending(shared_memory.bb_data.data))reset_gain();
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                else if(pc::pending(shared_memory.bb_data.data))play_visit();
+                else if(pc::pending(shared_memory.bb_data.data))fault_=true; // retired PCM dialect is not live in HYB
 #endif
                 return;}
             if(mode==SpectrumStreamingConfigMessage::Mode::Running){
@@ -142,7 +142,8 @@ public:
                 chThdSleepMilliseconds(1);
             const bool drained=played&&neptun_audio::released()&&!(LPC_I2S0->STATE&(15u<<16));
 #else
-            const bool drained=neptun_audio::play_tone(tone->freq,true,audio_clock_)==neptun_audio::ToneStatus::Complete&&neptun_audio::released();
+            const auto modulation=hybrid_.signature();hybrid_.discard();
+            const bool drained=neptun_audio::play_tone(tone->freq,true,audio_clock_,modulation)==neptun_audio::ToneStatus::Complete&&neptun_audio::released();
 #endif
             if(!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,tone->freq,drained)||!drained)
                 fault_=true;
@@ -154,9 +155,6 @@ public:
         }
     }
     bool retire(){
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        if(!pcm_.released())return false;
-#endif
         if(!owns_||fault_||!deferred_.idle()||!neptun_audio::released()||(audio_clock_&&(LPC_I2S0->STATE&(15u<<16)))||neptun_rx::ownership_fault||
            !neptun_rx::dma_inactive()||
            (neptun_rx::initialized&&(!neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE)))return false;
@@ -178,8 +176,8 @@ private:
 #endif
             )){fault_=true;return;}
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        pcm_mode_=audio_mode;pcm_rate_=0;
-        if(pcm_mode_&&!audio_clock_){fault_=true;return;}
+        hybrid_requested_=audio_mode!=0;hybrid_.discard();
+        if(hybrid_requested_&&!audio_clock_){fault_=true;return;}
 #endif
         if(delay)chThdSleepMilliseconds(delay);
         uint32_t rails=0;
@@ -217,33 +215,13 @@ private:
     }
     rc::Deferred deferred_;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    pw::NativeWindow pcm_{};
-    uint32_t pcm_rate_{};
-    int32_t pcm_shift_{};
-    uint8_t pcm_mode_{};
+    sd::Hybrid hybrid_{};
+    bool hybrid_requested_{};
     // Evaluate the common retirement boundary afresh for each command.
     // Never cache physical DMA/codec quiescence across a transaction.
     __attribute__((noipa)) bool retired_quiet()const{
         return producer_.state()==ipc::State::Ready&&neptun_rx::dma_inactive()&&
                neptun_audio::released()&&!(LPC_I2S0->STATE&(15u<<16));
-    }
-    void play_visit(){
-        const ipc::Identity id{epoch_,transaction_};
-        uint8_t mode=0;unsigned ignored=0;
-        const bool rx_idle=!(LPC_GPDMA->CH[portapack::i2s0_rx_gpdma_channel_number].CONFIG&((1u<<0)|(1u<<17)));
-        if(!configured_||!audio_clock_||!rx_idle||!deferred_.idle()||
-           !retired_quiet()||
-           !pc::receive(shared_memory.bb_data.data,512,id,pc::request,mode,ignored)||
-           mode!=pcm_mode_){fault_=true;return;}
-        const auto captured=pcm_.capture(static_cast<sd::Mode>(mode),pcm_rate_,pcm_shift_);
-        if(captured==pw::NativeWindow::Result::Fault||!pcm_.released()){fault_=true;return;}
-        const unsigned valid=captured==pw::NativeWindow::Result::Complete?pcm_.valid_frames():0;
-        const unsigned play=valid?pcm_.play_frames():0;
-        if(play&&neptun_audio::play_pcm(pcm_.data(),play,true,audio_clock_)!=neptun_audio::ToneStatus::Complete){
-            fault_=true;return;
-        }
-        pcm_mode_=0;pcm_rate_=0;
-        if(!pc::send(shared_memory.bb_data.data,512,id,pc::ack,mode,valid))fault_=true;
     }
 #endif
 #if defined(NEPTUN_A09_OUTLINE) && defined(__ARM_ARCH_7EM__)
@@ -392,7 +370,11 @@ private:
         neptun_indicator::fractional_moments::Block one{};
         const bool ok=neptun_indicator::band_moments::measure(band,[](unsigned i){
             const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
-        },width,one,shift,&rails,rate,&last_diag_,decimate);
+        },width,one,shift,&rails,rate,&last_diag_,decimate
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            ,nullptr,sd::Mode::Off,hybrid_requested_&&block+1==blocks?&hybrid_:nullptr
+#endif
+            );
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
         if(ok)selected.band.remember(band);
 #endif
@@ -444,9 +426,6 @@ private:
         const uint32_t rate=bp::sample_rate(rf);
         const auto width=bp::filter_width(slice.stop-slice.start,rf);
         const auto shift=bp::shift(request.start_hz,request.stop_hz,rf);
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        if(pcm_mode_){pcm_rate_=rate;pcm_shift_=shift;}
-#endif
         const bool decimate=neptun_indicator::band_moments::can_decimate(width,rate,shift);
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
         auto& band=shared_band_;

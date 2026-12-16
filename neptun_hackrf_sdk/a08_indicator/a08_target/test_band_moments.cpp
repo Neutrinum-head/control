@@ -534,9 +534,38 @@ int main(){
                 assert(!d::measure(audio,rail,width,y,0,nullptr,rate,nullptr,decimate,&pcm,mode)&&!pcm.data());
                 assert(d::measure(audio,read,width,y,0,nullptr,rate,nullptr,decimate,&pcm,simple_demod::Mode::Off)&&!pcm.data());
                 assert(!d::measure(audio,read,0,y,0,nullptr,rate,nullptr,decimate,&pcm,mode)&&!pcm.data());
+                simple_demod::Hybrid hybrid;
+                assert(d::measure(audio,read,width,y,0,nullptr,rate,nullptr,decimate,nullptr,simple_demod::Mode::Off,&hybrid));
+                assert(x.count==y.count&&x.sum_power==y.sum_power&&x.sum_envelope==y.sum_envelope&&
+                       x.sum_envelope_squared==y.sum_envelope_squared&&x.peak_power==y.peak_power&&x.rail_count==y.rail_count);
+                assert(!d::measure(audio,rail,width,y,0,nullptr,rate,nullptr,decimate,nullptr,simple_demod::Mode::Off,&hybrid)&&!hybrid.signature().depth);
                 ++pcm_checks;
             }
     std::printf("A09_PCM_SHARED_MOMENTS_HOST_PASS cases=%u\n",pcm_checks);
+    // Exercise the actual warm filter with quantized coherent IQ. In this
+    // test geometry the carrier and both sidebands lie inside the passband.
+    unsigned hyb_band_checks=0;
+    for(uint32_t rate:{5000000u,10000000u,20000000u}){
+        for(unsigned kind=0;kind<3;++kind){
+            const uint32_t width=rate/8;
+            const auto signal=[=](unsigned j){
+                constexpr double tau=6.2831853071795864769;
+                const double t=double(j)/rate;
+                const double a=kind==1?60.0+25.0*std::sin(tau*1000*t):60.0;
+                const double ph=tau*17000*t+(kind==2?25.0*(1.0-std::cos(tau*1000*t)):0.0);
+                return IQ8{int8_t(std::lround(a*std::cos(ph))),int8_t(std::lround(a*std::sin(ph)))};
+            };
+            d::Workspace w{};
+            simple_demod::Hybrid h;
+            fractional_moments::Block b{};
+            assert(d::measure(w,signal,width,b,0,nullptr,rate,nullptr,false,nullptr,simple_demod::Mode::Off,&h));
+            if(!kind)assert(!h.signature().depth);
+            else assert(h.signature().depth>=8);
+            ++hyb_band_checks;
+        }
+    }
+    std::printf("A09_HYB_FILTERED_IQ_PASS cases=%u\n",hyb_band_checks);
+
 #endif
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
 }

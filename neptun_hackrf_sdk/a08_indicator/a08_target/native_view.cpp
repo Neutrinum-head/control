@@ -157,7 +157,7 @@ void NativeView::present_metadata(unsigned slot,std::string_view name,std::strin
     auto& row=rows_[slot];char nm[16],fq[21];label(nm,sizeof nm,name);label(fq,sizeof fq,range);
     row.name.set_text(nm);row.frequency.set_text(fq);
     row.enable.set_text(enabled?(automatic?"AR":"ON"):"OFF");
-    row.audio.set_text(audio?(guard?"ALM":pcm_mode==1?"AM":pcm_mode==2?"FM":"SND"):"MUT");
+    row.audio.set_text(audio?(guard?"ALM":pcm_mode?"HYB":"SND"):"MUT");
     if(!row.initialized)row.set_initialized(true);
  }
 void NativeView::clear(unsigned slot){
