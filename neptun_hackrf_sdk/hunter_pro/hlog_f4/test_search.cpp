@@ -8,7 +8,12 @@ static void complete(ArchiveSearch& scan,HlogSource& src){unsigned calls=0;while
 int main(int argc,char** argv){
     assert(argc==3);std::ifstream in(argv[1],std::ios::binary);data.assign(std::istreambuf_iterator<char>(in),{});assert(!data.empty());
     const auto original=data;unsigned observations=0;for(unsigned i=0;i<data.size()/48;++i)if(uint8_t(data[i*48])==2)++observations;assert(observations==129);
-    for(unsigned i=0;i<45;++i)entries.push_back({"HUNTER_test"+std::to_string(i)+".nhj"});entries.push_back({"OTHER.nhj"});entries.push_back({"HUNTER_dir.nhj",true});entries.push_back({"HUNTER_../bad.nhj"});
+    for(unsigned i=0;i<45;++i){
+        entries.push_back({"HUNTER_test"+std::to_string(i)+".nhj"});
+    }
+    entries.push_back({"OTHER.nhj"});
+    entries.push_back({"HUNTER_dir.nhj",true});
+    entries.push_back({"HUNTER_../bad.nhj"});
     HlogSource src;ArchiveSearch scan;sr::Query q;assert(scan.begin(src,q,""));complete(scan,src);
     assert(scan.state()==ArchiveSearch::State::done&&scan.visited()==45&&scan.valid()==45&&scan.bad()==0&&scan.pages().files()==45&&scan.pages().records()==uint64_t(45)*observations);
     assert(scan.pages().record_used()==9&&scan.pages().file_used()==9&&scan.pages().record(0).ordinal==1);
