@@ -50,6 +50,11 @@ static_assert(sizeof(CacheHeader)==48&&sizeof(CacheTile)==16,"F9 cache wire exte
 // Explicit full-pass transaction. Caller owns file and validated RF data.
 // END is emitted only after all ordered tiles and bins have been written.
 class StreamCapture {
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+    using Index=neptun_module::TileIndex;
+#else
+    using Index=uint64_t; // legacy SDK header remains source-compatible
+#endif
 public:
     template<class Sink,bool Bulk=false>
     __attribute__((noipa)) bool begin(Sink& sink,const neptun_module::Grid& g,const neptun_config::Channel& c){
@@ -73,7 +78,7 @@ public:
         grid_=&g;active_=true;return true;
     }
     template<class Sink,bool Bulk=false,bool Owned=false>
-    __attribute__((noipa)) bool append(Sink& sink,neptun_module::TileIndex index,const uint8_t* bins,unsigned count,
+    __attribute__((noipa)) bool append(Sink& sink,Index index,const uint8_t* bins,unsigned count,
                 uint32_t first,uint32_t last,uint32_t tick,unsigned limit=UINT32_MAX,const ExportLease* lease=nullptr,uint32_t token=0){
         neptun_module::Tile t{};
         if(!active_||index!=next_||!grid_->tile(index,t)||!bins||count!=grid_->fft()||
@@ -114,7 +119,7 @@ public:
 private:
     bool fail(){active_=false;return false;}
     const neptun_module::Grid* grid_{};
-    neptun_module::TileIndex next_{};
+    Index next_{};
     uint32_t rows_{},last_seq_{},part_first_{},part_last_{},part_tick_{};
     unsigned partial_{};
     int64_t peak_hz_{};
