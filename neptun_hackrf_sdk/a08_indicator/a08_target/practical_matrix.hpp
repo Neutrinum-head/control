@@ -140,6 +140,55 @@ struct Binding {
             revision==b.revision&&payload_digest==b.payload_digest;
     }
 };
+// Device-side commit record. A separate marker is written only after the
+// inactive NPM1 payload has been closed and independently read back.
+// Integrity checks detect accidental corruption, not hostile modification.
+// Binding.device_token must originate from a verified profile owner.
+constexpr uint32_t active_magic=0x3141504eu; // NPA1
+constexpr unsigned active_bytes=32;
+struct Active {
+    Binding binding{};
+    uint32_t bytes{};
+};
+inline bool active_valid(const Active& a){
+    return a.binding.same(a.binding)&&a.bytes>=header_bytes+row_bytes&&
+        a.bytes<=header_bytes+max_rows*row_bytes&&
+        (a.bytes-header_bytes)%row_bytes==0;
+}
+inline void encode_active(uint8_t (&b)[active_bytes],const Active& a){
+    private_codec::put32(b,active_magic);
+    private_codec::put32(b+4,a.binding.revision);
+    private_codec::put64(b+8,a.binding.device_token);
+    private_codec::put32(b+16,a.bytes);
+    private_codec::put32(b+20,a.binding.payload_digest);
+    private_codec::put32(b+24,sdk_tag);
+    private_codec::put32(b+28,private_codec::checksum(b,28));
+}
+inline bool decode_active(const uint8_t (&b)[active_bytes],Active& out){
+    out={};
+    if(private_codec::get32(b)!=active_magic||private_codec::get32(b+24)!=sdk_tag||
+       private_codec::get32(b+28)!=private_codec::checksum(b,28))return false;
+    Active a{{private_codec::get64(b+8),private_codec::get32(b+4),
+              private_codec::get32(b+20)},private_codec::get32(b+16)};
+    if(!active_valid(a))return false;
+    out=a;return true;
+}
+// Shared bound stream adapter; scan still validates all cells and checksums.
+struct BoundInput {
+    void* owner;
+    Read read;
+    uint32_t digest;
+    bool header{true};
+    static bool next(void* opaque,uint8_t* dst,size_t n){
+        auto& in=*static_cast<BoundInput*>(opaque);
+        if(!in.read||!in.read(in.owner,dst,n))return false;
+        if(in.header){
+            in.header=false;
+            if(n!=header_bytes||private_codec::get32(dst+8)!=in.digest)return false;
+        }
+        return true;
+    }
+};
 struct Context {
     uint64_t frequency_hz{};
     uint32_t sample_rate{},width_hz{},rf_bandwidth{};
@@ -166,21 +215,6 @@ template<unsigned Capacity>
 class VerifiedClient {
     Client<Capacity> client_;
     Binding binding_{};
-    struct Input {
-        void* owner;
-        Read read;
-        uint32_t digest;
-        bool header{true};
-    };
-    static bool read_bound(void* opaque,uint8_t* dst,size_t n){
-        auto& in=*static_cast<Input*>(opaque);
-        if(!in.read(in.owner,dst,n))return false;
-        if(in.header){
-            in.header=false;
-            if(n!=header_bytes||private_codec::get32(dst+8)!=in.digest)return false;
-        }
-        return true;
-    }
 public:
     void reset(){client_.reset();binding_={};}
     bool prepare(uint64_t size,void* owner,Read read,Close close,
@@ -191,8 +225,8 @@ public:
         Key keys[Capacity]{};
         if(ok)for(unsigned i=0;i<n;++i)if(!context_key(contexts[i],keys[i])){ok=false;break;}
         if(ok){
-            Input input{owner,read,binding.payload_digest};
-            ok=client_.prepare(size,&input,read_bound,keys,n);
+            BoundInput input{owner,read,binding.payload_digest};
+            ok=client_.prepare(size,&input,BoundInput::next,keys,n);
         }
         const bool closed=close(owner);
         if(!ok||!closed){reset();return false;}

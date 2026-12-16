@@ -15,8 +15,8 @@ using UINT=unsigned;
 enum FRESULT {FR_OK,FR_NO_FILE,FR_DISK_ERR,FR_EXIST,FR_NO_PATH};
 constexpr unsigned FA_READ=1,FA_WRITE=2,FA_CREATE_ALWAYS=8;
 struct FIL {unsigned slot{};size_t pos{};bool writing{},open{};};
-static std::vector<uint8_t> files[48];
-static bool exists[48]{},dirs[4]{},sync_fail{},close_fail{},mkdir_fail{};
+static std::vector<uint8_t> files[52];
+static bool exists[52]{},dirs[4]{},sync_fail{},close_fail{},mkdir_fail{};
 static FRESULT f_mkdir(const TCHAR* path){
     if(mkdir_fail)return FR_DISK_ERR;
     const std::u16string_view n(path);
@@ -29,7 +29,11 @@ static size_t budget=std::numeric_limits<size_t>::max();
 static FRESULT f_open(FIL* f,const TCHAR* path,unsigned mode){
     const std::u16string_view name(path);
     unsigned s=0;
-    if(name==u"/NEPTUN/RF_CAL/CAL_MATRIX.BIN"){if(!dirs[3])return FR_NO_PATH;s=47;}
+    if(name==u"/NEPTUN/RF_CAL/MATRIX_A.BIN"){if(!dirs[3])return FR_NO_PATH;s=48;}
+    else if(name==u"/NEPTUN/RF_CAL/MATRIX_B.BIN"){if(!dirs[3])return FR_NO_PATH;s=49;}
+    else if(name==u"/NEPTUN/RF_CAL/MATRIX_A.OK"){if(!dirs[3])return FR_NO_PATH;s=50;}
+    else if(name==u"/NEPTUN/RF_CAL/MATRIX_B.OK"){if(!dirs[3])return FR_NO_PATH;s=51;}
+    else if(name==u"/NEPTUN/RF_CAL/CAL_MATRIX.BIN"){if(!dirs[3])return FR_NO_PATH;s=47;}
     else if(name==u"/NEPTUN/RF_CAL/PLAN.BIN"){if(!dirs[3])return FR_NO_PATH;s=46;}
     else if(name==u"/NEPTUN/RF_CAL/CAL_A.BIN"){if(!dirs[3])return FR_NO_PATH;s=44;}
     else if(name==u"/NEPTUN/RF_CAL/CAL_B.BIN"){if(!dirs[3])return FR_NO_PATH;s=45;}
@@ -77,7 +81,7 @@ static pe::Profile profile(pe::Entry* entries,uint64_t rev){
     pe::Profile p{};p.entries=entries;p.capacity=1;p.generation=1;p.revision=rev;
     assert(p.name.assign("Lab"));return p;
 }
-static void reset(){for(unsigned i=0;i<48;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
+static void reset(){for(unsigned i=0;i<52;++i){files[i].clear();exists[i]=false;}for(auto& d:dirs)d=false;sync_fail=close_fail=mkdir_fail=false;budget=std::numeric_limits<size_t>::max();}
 int main(int argc,char** argv){
     // Optional cross-language synthetic fixture, never an SD deployment file.
     if(argc==2){
@@ -134,6 +138,73 @@ int main(int argc,char** argv){
         close_fail=false;
         ns::Store reopened(true);
         assert(reopened.practical_lookup(key,out)&&out.found&&files[47]==data);
+        // Actual production Store methods, with the existing deterministic
+        // FatFs mock. Tokens here are explicitly synthetic, not hardware IDs.
+        struct Source{const std::vector<uint8_t>* bytes;size_t pos;bool closed,fail;};
+        auto input=[](void* o,uint8_t* dst,size_t n){
+            auto& q=*static_cast<Source*>(o);
+            if(q.closed||n>q.bytes->size()-q.pos)return false;
+            std::memcpy(dst,q.bytes->data()+q.pos,n);q.pos+=n;return true;
+        };
+        auto finish=[](void* o){auto& q=*static_cast<Source*>(o);q.closed=true;
+            return !q.fail&&q.pos==q.bytes->size();};
+        const pc::Context ctx{100000000ull,20000000,1000000,12000000,16,16,0,2,
+            pc::Context::Metric::SelectedBandIntegrated};
+        pc::VerifiedClient<1> client;pc::Binding binding{};
+        const pc::Active first{{42,1,wire::get32(data.data()+8)},uint32_t(data.size())};
+        Source src{&data,0,false,false};
+        assert(reopened.activate_practical(first,&src,input,finish)&&src.closed);
+        assert(reopened.prepare_active(client,42,&ctx,1,binding)&&binding.revision==1);
+        assert(client.get(binding,ctx,out)&&out.found&&out.value.correction==-128);
+        const auto old_payload=files[48],old_marker=files[50];
+        auto newer=data;newer[28]=0x81;
+        wire::put32(newer.data()+8,pc::digest(2166136261u,newer.data()+24,8));
+        wire::put32(newer.data()+20,wire::checksum(newer.data(),20));
+        const pc::Active next{{42,2,wire::get32(newer.data()+8)},uint32_t(newer.size())};
+        // Fail every byte of the new payload and commit marker. Previous
+        // generation must survive, including after Store reconstruction.
+        for(size_t cut=0;cut<newer.size()+pc::active_bytes;++cut){
+            files[49].clear();files[51].clear();exists[49]=exists[51]=false;
+            ns::Store writer(true);budget=cut;src={&newer,0,false,false};
+            assert(!writer.activate_practical(next,&src,input,finish)&&src.closed);
+            budget=std::numeric_limits<size_t>::max();
+            ns::Store reader(true);
+            assert(reader.prepare_active(client,42,&ctx,1,binding)&&binding.revision==1);
+            assert(client.get(binding,ctx,out)&&out.value.correction==-128);
+            assert(files[48]==old_payload&&files[50]==old_marker);
+        }
+        files[49].clear();files[51].clear();exists[49]=exists[51]=false;
+        src={&newer,0,false,true};
+        assert(!reopened.activate_practical(next,&src,input,finish));
+        assert(reopened.prepare_active(client,42,&ctx,1,binding)&&binding.revision==1);
+        src={&newer,0,false,false};sync_fail=true;
+        assert(!reopened.activate_practical(next,&src,input,finish));sync_fail=false;
+        assert(reopened.prepare_active(client,42,&ctx,1,binding)&&binding.revision==1);
+        src={&newer,0,false,false};
+        assert(reopened.activate_practical(next,&src,input,finish));
+        ns::Store rebooted(true);
+        assert(rebooted.prepare_active(client,42,&ctx,1,binding)&&binding.revision==2);
+        assert(client.get(binding,ctx,out)&&out.value.correction==-127);
+        assert(!rebooted.prepare_active(client,43,&ctx,1,binding)&&!binding.revision);
+        assert(!client.get(next.binding,ctx,out));
+        files[51][0]^=1;
+        assert(rebooted.prepare_active(client,42,&ctx,1,binding)&&binding.revision==1);
+        files[51][0]^=1;
+        files[49][31]^=1;
+        assert(rebooted.prepare_active(client,42,&ctx,1,binding)&&binding.revision==1);
+        files[49][31]^=1;
+        // Same-revision marker, valid distinct payload: explicit conflict.
+        auto conflict=next;conflict.binding.revision=1;
+        uint8_t marker[pc::active_bytes];pc::encode_active(marker,conflict);
+        files[51].assign(marker,marker+sizeof marker);
+        assert(!rebooted.prepare_active(client,42,&ctx,1,binding)&&!binding.revision);
+        assert(!client.get(first.binding,ctx,out));
+        pc::encode_active(marker,next);files[51].assign(marker,marker+sizeof marker);
+        close_fail=true;
+        assert(!rebooted.prepare_active(client,42,&ctx,1,binding)&&!binding.revision);
+        close_fail=false;
+        assert(files[47]==data&&files[48]==old_payload&&files[50]==old_marker);
+        std::puts("RFCAL_ACTIVE_STORE_HOST_PASS 64 torn-write positions, sync, source close, foreign identity, conflict, cache");
         std::puts("RFCAL_STORE_FAIL_CLOSED_HOST_PASS");
         reset();
     }

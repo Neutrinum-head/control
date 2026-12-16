@@ -442,6 +442,57 @@ public:
         if(close()&&ok)return true;
         result={};return false;
     }
+    // Device-side active matrix API. Call only while RX is retired and SD
+    // ownership is exclusive. The caller is responsible for independently
+    // admitting the source evidence and verifying the actual device token.
+    // No staging package or legacy CAL_MATRIX.BIN is automatically activated.
+    template<unsigned Capacity>
+    bool prepare_active(practical_cal::VerifiedClient<Capacity>& client,uint64_t device,
+                        const practical_cal::Context* contexts,unsigned n,
+                        practical_cal::Binding& binding){
+        namespace pc=practical_cal;
+        client.reset();binding={};
+        pc::Active chosen{};unsigned slot=0;
+        if(!select_active(device,chosen,slot)||!chosen.binding.revision)return false;
+        unsigned missing=0;
+        if(!open_read(active_path(slot,false),missing,slot))return false;
+        // VerifiedClient owns this read/close handoff; publish only after
+        // the exact selected payload has been verified again.
+        if(!client.prepare(f_size(&file_),this,read_owned,close_owned,
+                           chosen.binding,contexts,n))return false;
+        binding=chosen.binding;return true;
+    }
+    bool activate_practical(const practical_cal::Active& admitted,void* source,
+                            practical_cal::Read input,practical_cal::Close finish){
+        namespace pc=practical_cal;
+        if(!finish)return false;
+        pc::Active prior{};unsigned slot=0;
+        bool ok=!fault_&&input&&pc::active_valid(admitted)&&
+            select_active(admitted.binding.device_token,prior,slot)&&
+            prior.binding.revision!=UINT32_MAX&&
+            admitted.binding.revision==prior.binding.revision+1;
+        if(!ok){finish(source);return false;}
+        if(prior.binding.revision)slot^=1u;
+        if(!open_write(active_path(slot,false))){finish(source);return false;}
+        // Stream through the same strict NPM1 scanner while writing the
+        // inactive payload. No full profile allocation and no new SD driver.
+        ActiveCopy copy{this,source,input};
+        pc::BoundInput bound{&copy,copy_active,admitted.binding.payload_digest};
+        ok=pc::scan(admitted.bytes,&bound,pc::BoundInput::next,[](pc::Key,pc::Cell){});
+        const bool source_closed=finish(source);
+        const bool payload_closed=finish_write(ok&&source_closed);
+        if(!ok||!source_closed||!payload_closed||
+           !verify_active_payload(admitted,slot))return false;
+        // Only now publish the small commit marker. A torn marker cannot
+        // displace a valid previous generation; an old marker may at most
+        // refer to the unchanged old payload digest and revision.
+        uint8_t marker[pc::active_bytes];pc::encode_active(marker,admitted);
+        if(!open_write(active_path(slot,true)))return false;
+        if(!finish_write(write(&file_,marker,sizeof marker)))return false;
+        pc::Active check{};unsigned selected=0;
+        return select_active(admitted.binding.device_token,check,selected)&&
+            selected==slot&&check.bytes==admitted.bytes&&check.binding.same(admitted.binding);
+    }
     // Same FatFs owner, same read/write/sync/close helpers as profiles.
     // Load before saving. A missing file is distinguishable from a damaged
     // file; never overwrite two damaged records or an ambiguous same revision.
@@ -587,6 +638,63 @@ private:
         if(!open_read(general_path(slot,legacy),missing,slot))return false;
         const bool ok=f_size(&file_)==sizeof b&&read(&file_,b,sizeof b);
         return close()&&ok;
+    }
+    static const TCHAR* active_path(unsigned slot,bool marker){
+        return reinterpret_cast<const TCHAR*>(marker?(slot?u"/NEPTUN/RF_CAL/MATRIX_B.OK":u"/NEPTUN/RF_CAL/MATRIX_A.OK"):
+            (slot?u"/NEPTUN/RF_CAL/MATRIX_B.BIN":u"/NEPTUN/RF_CAL/MATRIX_A.BIN"));
+    }
+    static bool read_owned(void* ctx,uint8_t* b,size_t n){
+        auto& self=*static_cast<Store*>(ctx);
+        UINT got=0;
+        if(f_read(&self.file_,b,UINT(n),&got)!=FR_OK){self.fault_=true;return false;}
+        return got==n;
+    }
+    static bool close_owned(void* ctx){return static_cast<Store*>(ctx)->close();}
+    struct ActiveCopy{Store* store;void* source;practical_cal::Read input;};
+    static bool copy_active(void* ctx,uint8_t* b,size_t n){
+        auto& c=*static_cast<ActiveCopy*>(ctx);
+        return c.input(c.source,b,n)&&write(&c.store->file_,b,n);
+    }
+    bool verify_active_payload(const practical_cal::Active& a,unsigned slot){
+        namespace pc=practical_cal;
+        unsigned missing=0;
+        if(!open_read(active_path(slot,false),missing,slot))return false;
+        pc::BoundInput input{this,read_owned,a.binding.payload_digest};
+        const bool ok=f_size(&file_)==a.bytes&&
+            pc::scan(a.bytes,&input,pc::BoundInput::next,[](pc::Key,pc::Cell){});
+        const bool closed=close();
+        return ok&&closed;
+    }
+    bool select_active(uint64_t device,practical_cal::Active& out,unsigned& selected){
+        namespace pc=practical_cal;
+        out={};selected=0;
+        if(!device||fault_)return false;
+        unsigned present=0;
+        for(unsigned slot=0;slot<2;++slot){
+            unsigned missing=0;
+            if(!open_read(active_path(slot,true),missing,slot)){
+                if(fault_)return false;
+                // An orphan payload is uncommitted. Never silently overwrite
+                // it on a first activation: preserve for explicit recovery.
+                if(open_read(active_path(slot,false),missing,slot)){
+                    ++present;if(!close())return false;
+                }else if(fault_)return false;
+                continue;
+            }
+            ++present;
+            uint8_t marker[pc::active_bytes];pc::Active a{};
+            const bool valid=f_size(&file_)==sizeof marker&&
+                read_owned(this,marker,sizeof marker)&&pc::decode_active(marker,a);
+            if(!close()||fault_)return false;
+            if(!valid)continue;
+            if(!verify_active_payload(a,slot)){if(fault_)return false;continue;}
+            if(a.binding.device_token!=device)return false;
+            // Strict conflict policy: equal revisions are ambiguous even if
+            // their non-cryptographic payload digest happens to match.
+            if(a.binding.revision==out.binding.revision)return false;
+            if(a.binding.revision>out.binding.revision){out=a;selected=slot;}
+        }
+        return out.binding.revision||!present;
     }
     __attribute__((noipa)) bool close(){if(f_close(&file_)==FR_OK)return true;fault_=true;return false;}
     __attribute__((noipa)) bool open_read(const TCHAR* filename,unsigned& missing,unsigned slot){
