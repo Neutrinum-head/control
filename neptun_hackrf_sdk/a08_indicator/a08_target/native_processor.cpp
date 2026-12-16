@@ -359,7 +359,12 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
         const auto status=neptun_rx::capture();
 #else
-        const auto status=pw::finite_capture();
+        // The low-rate path overlaps the existing DSP loop with the second
+        // half of one finite IQ block. Higher rates retain #774 capture.
+        pw::SplitCapture split;
+        const bool pipelined=rate==5000000u;
+        const auto status=pipelined?(split.begin()?neptun_rx::CaptureStatus::Complete:split.status()):
+            pw::finite_capture();
 #endif
         const auto dsp_start=chTimeNow();
         capture_ms+=uint32_t(dsp_start-capture_start);
@@ -369,7 +374,24 @@ private:
         neptun_indicator::fractional_moments::Block one{};
         const bool ok=neptun_indicator::band_moments::measure(band,[](unsigned i){
             const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
-        },width,one,shift,&rails,rate,&last_diag_,decimate);
+        },width,one,shift,&rails,rate,&last_diag_,decimate
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            ,nullptr,neptun_indicator::simple_demod::Mode::Off,
+            [&](unsigned base){return !pipelined||split.ready(base);}
+#endif
+            );
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(pipelined){
+            split.abort(); // also covers an early math-validation failure
+            capture_ms+=split.waited();
+            if(split.status()!=neptun_rx::CaptureStatus::Complete){
+                last_diag_={};rails=0;
+                if(split.status()==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
+                if(split.status()==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
+                return bt::Capture::Fault;
+            }
+        }
+#endif
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
         if(ok)selected.band.remember(band);
 #endif
@@ -388,7 +410,12 @@ private:
 #else
         (void)selected;
 #endif
-        dsp_ms+=uint32_t(chTimeNow()-dsp_start);
+        const auto dsp_elapsed=uint32_t(chTimeNow()-dsp_start);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        dsp_ms+=dsp_elapsed-std::min(dsp_elapsed,split.waited());
+#else
+        dsp_ms+=dsp_elapsed;
+#endif
         last_diag_.capture_ms=capture_ms;
         last_diag_.dsp_ms=dsp_ms;
         last_diag_.coverage=diag::coverage(blocks,block+1);

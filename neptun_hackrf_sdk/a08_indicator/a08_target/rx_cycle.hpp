@@ -21,6 +21,13 @@ template<class Signal> inline void terminal_irq(volatile bool& complete,volatile
    if(failed)error=true;else complete=true;
    if(first)signal();
 }
+// A terminal IRQ may be coalesced. Final proof is independent of the
+// count of callbacks: channel quiet, last descriptor consumed, no
+// residual words, and destination advanced to the exact exclusive end.
+constexpr bool split_complete(bool quiet,bool error,uint32_t lli,uint32_t control,
+                              uint32_t destination,uint32_t end){
+    return quiet&&!error&&!lli&&!(control&0xfffu)&&destination==end;
+}
 enum class Phase:uint8_t { Idle, Pending, Drain, Fault };
 enum class Result:uint8_t { Ignore, Publish, Discard, Fault };
 class Cycle {

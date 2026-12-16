@@ -202,7 +202,8 @@ struct NoiseBandwidthCache {
         return value;
     }
 };
-template<class Reader,class Block=bm::Block>
+struct ReadyAll { constexpr bool operator()(unsigned)const{return true;} };
+template<class Reader,class Block=bm::Block,class Ready=ReadyAll>
 #if defined(NEPTUN_A09_SPLIT_PIPELINE) && defined(__ARM_ARCH_7EM__)
 __attribute__((noipa))
 #endif
@@ -210,7 +211,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #if !defined(NEPTUN_RF_CAL_ROLE)
     ,simple_demod::Visit* pcm=nullptr,simple_demod::Mode audio_mode=simple_demod::Mode::Off
 #endif
-    ){
+    ,Ready ready={}){
 #if !defined(NEPTUN_RF_CAL_ROLE)
     if(pcm)pcm->discard();
 #endif
@@ -242,9 +243,12 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     }else pcm=nullptr;
 #endif
     Block block{};
-    static_assert(n%bm::chunk_count==0,"complete bounded chunks");
+    static_assert(n%bm::chunk_count==0&&(n/2)%bm::chunk_count==0,"complete bounded chunks and DMA halves");
     // Widen once per chunk; no modulo or first-sample branch per IQ.
     for(unsigned base=0;base<n;base+=bm::chunk_count){
+        if constexpr(!std::is_same<Ready,ReadyAll>::value){
+            if((base==0||base==n/2)&&!ready(base))return false;
+        }
         uint32_t squares=0;
         for(unsigned pos=base;pos<base+bm::chunk_count;++pos){
             const auto v=read(pos);

@@ -57,6 +57,16 @@ int main(){
             ++irq_cases;
         }
     }
+    unsigned split_cases=0;
+    for(unsigned mask=0;mask<32;++mask){
+        const bool quiet=mask&1,error=mask&2;
+        const uint32_t lli=(mask&4)?16:0;
+        const uint32_t control=0x88480000u|((mask&8)?1u:0u);
+        const uint32_t end=0x10084000u,dest=end-((mask&16)?4u:0u);
+        assert(split_complete(quiet,error,lli,control,dest,end)==(mask==1));
+        ++split_cases;
+    }
+    std::printf("A09_SPLIT_DMA_RETIRE_HOST_PASS cases=%u\n",split_cases);
     std::printf("A09_RX_IRQ_LATCH_HOST_PASS cases=%u\n",irq_cases);
     std::printf("RX_CYCLE_HOST_PASS published=%u discarded=%u timing=%u\n",published,discarded,timing);
 }

@@ -537,6 +537,57 @@ int main(){
                 ++pcm_checks;
             }
     std::printf("A09_PCM_SHARED_MOMENTS_HOST_PASS cases=%u\n",pcm_checks);
+    // The real DSP loop must never read a sample beyond the admitted DMA
+    // prefix, including FIR lookback. Same input and operation order must
+    // give exactly the same moments, raw diagnostics and filter state.
+    unsigned split_checks=0;
+    for(uint32_t rate:{5000000u,10000000u,20000000u})
+        for(bool decimate:{false,true})
+            for(unsigned kind=0;kind<4;++kind){
+                const uint32_t width=rate/(decimate?64u:8u);
+                const auto input=[=](unsigned i){
+                    return IQ8{int8_t(kind==3&&i==1023?127:
+                        kind==1?(i>=1010&&i<1038?80:0):int((i*17u+kind)%81)-40),
+                        int8_t(kind==1?0:int((i*29u+kind)%81)-40)};
+                };
+                d::Workspace a{},b{};
+                fm::Block x{},y{};
+                rf_diag::Stats dx{},dy{};
+                uint32_t rx=0,ry=0;
+                const bool expected=d::measure(a,input,width,x,0,&rx,rate,&dx,decimate);
+                unsigned admitted=0,calls=0;
+                auto read=[&](unsigned i){assert(i<admitted);return input(i);};
+                auto gate=[&](unsigned base){
+                    assert(base==admitted&&calls<2);
+                    admitted+=d::n/2;++calls;return true;
+                };
+                assert(expected==d::measure(b,read,width,y,0,&ry,rate,&dy,decimate,
+                    nullptr,simple_demod::Mode::Off,gate));
+                assert(admitted==d::n&&calls==2&&rx==ry&&dx.sum_i==dy.sum_i&&
+                    dx.sum_q==dy.sum_q&&dx.sum_power==dy.sum_power&&
+                    dx.peak_power==dy.peak_power&&dx.rails==dy.rails&&dx.rate==dy.rate);
+                if(expected)assert(x.count==y.count&&x.sum_power==y.sum_power&&
+                    x.sum_envelope==y.sum_envelope&&x.sum_envelope_squared==y.sum_envelope_squared&&
+                    x.rail_count==y.rail_count&&x.peak_power==y.peak_power);
+                for(unsigned fail:{0u,d::n/2}){
+                    admitted=0;calls=0;
+                    auto reject=[&](unsigned base){
+                        assert(base==admitted);
+                        if(base==fail)return false;
+                        admitted+=d::n/2;return true;
+                    };
+                    fm::Block untouched=x;rf_diag::Stats dz{};
+                    assert(!d::measure(b,read,width,untouched,0,nullptr,rate,&dz,decimate,
+                        nullptr,simple_demod::Mode::Off,reject));
+                    assert(untouched.count==x.count&&untouched.sum_power==x.sum_power&&
+                        untouched.sum_envelope==x.sum_envelope&&untouched.sum_envelope_squared==x.sum_envelope_squared&&
+                        untouched.peak_power==x.peak_power&&untouched.rail_count==x.rail_count);
+                    ++split_checks;
+                }
+                ++split_checks;
+            }
+    std::printf("A09_SPLIT_DMA_DSP_HOST_PASS cases=%u\n",split_checks);
+
 #endif
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
 }
