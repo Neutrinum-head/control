@@ -52,6 +52,10 @@ jobs:
           echo '21a550a28b26736dc8fdb932ec74d37ed05bd2e19d35dbe04d90baf1e56885e2  neptun_hackrf_sdk/hunter_pro/hlog_f42/PRE_CODE_PLAN.json' | sha256sum -c
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f42/PRE_CODE_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f42/PRE_CODE_PLAN.json --report evidence/hlog_f42_source_review.json
+          git diff --exit-code 1611dd6802feb5a236e341b831dc196a4b9bd115 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/main.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_search_core.hpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_browser.hpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/test_bound_rr.cpp' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/RR_PRE_CODE_PLAN.json' ':!neptun_hackrf_sdk/hunter_pro/hlog_f42/SHA256SUMS.txt' ':!.github/workflows/neptun_hunter_pro_arm.yml'
+          echo 'ceed5af8f893a3571c2840eb35bb2903ea59bbb3305325714b5f00a6673b34fe  neptun_hackrf_sdk/hunter_pro/hlog_f42/RR_PRE_CODE_PLAN.json' | sha256sum -c
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f42/RR_PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f42/RR_PRE_CODE_PLAN.json --report evidence/hlog_f42_rr_review.json
           git diff --exit-code 01d0af6428b02717e9049f9c92a4ca5283a9f13c -- . ':!neptun_hackrf_sdk/hunter_pro/**' ':!.github/workflows/neptun_hunter_pro_arm.yml'
           echo 'ceeaea35f1be8190968074797bd757cad672465b6a2dbed18d2611089e3f5199  neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip' | sha256sum -c
           unzip -q neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
@@ -171,6 +175,10 @@ jobs:
               /tmp/hlog_f42_bounds
               g++ -std=c++17 "$opt" -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f42 ../hlog_f42/test_bounds.cpp -o /tmp/hlog_f42_bounds_m0
               /tmp/hlog_f42_bounds_m0
+              g++ -std=c++17 "$opt" -Wall -Wextra -Werror "${opts[@]}" -I../hlog_f42 ../hlog_f42/test_bound_rr.cpp -o /tmp/hlog_f42_bound_rr
+              /tmp/hlog_f42_bound_rr
+              g++ -std=c++17 "$opt" -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f42 ../hlog_f42/test_bound_rr.cpp -o /tmp/hlog_f42_bound_rr_m0
+              /tmp/hlog_f42_bound_rr_m0
             done
             g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f42/mock_ui -I../hlog_f42/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference ../hlog_f42/test_ui_f42.cpp -o /tmp/hlog_f42_ui
             /tmp/hlog_f42_ui /tmp/neptun_hlog_f2.nhj

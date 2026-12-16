@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "F4.2 RR-02: recover code reserve through bounded 32-bit numeric parser, one calendar validator and shared format helpers",
+  "baseline": "1611dd6802feb5a236e341b831dc196a4b9bd115",
+  "sdk_toolchain": "Unchanged Mayhem n_261211 PRALINE GCC 9.2.1 and pinned source 5a2d755e436bfb364c1058334e7387ba322cc96a. CI47 evidence SHA256 22adf9fe25ffa66f65fdfc9028298d5b10bb9a94edd32ab0b9213e4c24cffa01 verified, CRC PASS; actual section 31212 bytes.",
+  "api_evidence": "CI47 ARM object shows fixed 340 B, civil 196 B, clock_valid 164 B, two duplicate digit formatters 42 B each. Reuse ArchivePrefix::clock_valid through compile-time function parameter, no new SDK import. Existing private drawing ABI and keyboard unchanged.",
+  "memory_lifecycle": "Numeric accumulation bounded by UINT32_MAX; signed conversion after magnitude check; calendar date/time independently bounded by digit counts, no dynamic allocations. Existing range domain checks, transactional edits, buffers, heap and code reserve unchanged.",
+  "placement_review": "All code in established M0 namespace; no changes to compiler/linker or validation. Existing function used by direct compile-time template binding. No new tables, external sections or imports intended. Verify actual target after full qualification.",
+  "test_plan": "Preserve original CI47 tests and all previous gates; add differential parser tests against original fixed() for valid 32-bit domains and rejection outside domain, full 2020-2099 civil dates, default and target namespaces, -Os/-O2 HOST/UBSan. UI and search regressions unchanged. Actual code reserve at least 2048 mandatory.",
+  "rollback": "CI47 commit 1611dd6802feb5a236e341b831dc196a4b9bd115, run 49841427633 retained. CI46 rollback untouched; no PPMA release if reserve gate fails.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f42/main.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f42/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_search_core.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_search_core.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_browser.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_browser.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f42/test_bound_rr.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

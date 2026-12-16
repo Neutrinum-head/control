@@ -36,7 +36,7 @@ public:
         if(key==KeyEvent::Select){activate();return true;}
         if(key==KeyEvent::Up){
             if(!field_)return false; // SDK focus manager owns the system header.
-            if(mode()==Mode::search){if(field_>=14)field_=13;else if(field_>=3&&field_<=10)field_-=2;else if(field_==13)field_=12;else if(field_>=11)field_-=2;else field_=0;}
+            if(mode()==Mode::search){if(field_>=14)field_=13;else if(field_==13)--field_;else if(field_>=3)field_-=2;else field_=0;}
             else field_=0;
             set_dirty();return true;
         }
@@ -256,7 +256,7 @@ private:
     __attribute__((always_inline)) void label(int y,const char* key,const char* val,int x=64,uint16_t c=pal::primary){draw_label(unsigned(x/8)|(unsigned(y/16)<<5)|(uint32_t(c)<<10),key,val);}
     void duration_line(int y,const char* key,uint32_t ms){char s[15];uc::duration(s,ms);label(y,key,s,104,pal::time);}
     void error_line(int y){const char* s="";if(error_==Error::directory)s="DIRECTORY ERROR";else if(error_==Error::invalid)s="INVALID / INCOMPLETE NHJ";else if(error_==Error::read)s="READ / CRC ERROR";else if(error_==Error::close)s="CLOSE ERROR";else if(error_==Error::rename)s="RENAME FAILED / EXISTS";else if(error_==Error::remove)s="DELETE FAILED";else if(error_==Error::ram)s="RAM LOW: KEYBOARD";text(0,y,s,pal::danger);}
-    void preview_lines(const HlogPreview& v,int y){if(!v.valid){text(0,y,"NO VALID SUMMARY",pal::warning);return;}char t[18];hlog_stamp(t,v.start);label(y,"START",t,64,pal::time);hlog_stamp(t,v.end);label(y+16,"~END",t,64,pal::time);text(0,y+32,"RECORDS",pal::muted);number(72,y+32,v.observations,10);duration_line(y+48,"DURATION",v.duration);}
+    void preview_lines(const HlogPreview& v,int y){if(!v.valid){text(0,y,"NO VALID SUMMARY",pal::warning);return;}char t[18];hlog_stamp(t,v.start);label(y,"START",t,64,pal::time);hlog_stamp(t,v.end);label(y+16,"~END",t,64,pal::time);field_number(0,y+32,"RECORDS",72,v.observations,10);duration_line(y+48,"DURATION",v.duration);}
     void file_leaf(int y,const ArchiveRow& row,bool sel){const auto ink=uc::row(sel);rect(0,y,232,16,ink.bg);if(sel&&field_==0)rect(0,y,2,16,pal::accent);
         const char* stem=row.key.name+7;const size_t n=std::strlen(stem)-4;char leaf[29]{};
         // Only canonical filenames matching the validated session date become a human-readable date.
@@ -365,7 +365,7 @@ private:
         if(f==13){if(!sr::name_valid(s.c_str()))return "INVALID FILE NAME";std::strcpy(query_.name,s.c_str());return nullptr;}
         if(s.size()>=sizeof bound_text_[0])return "VALUE TOO LONG";
         if(f<=10)for(auto& c:s)if(c==',')c='.';
-        const auto e=sr::edit_bound(query_,f,s.c_str(),*bound_text_[(f-1)^1u]!=0);
+        const auto e=sr::edit_bound<hm::ArchivePrefix::clock_valid>(query_,f,s.c_str(),*bound_text_[(f-1)^1u]!=0);
         if(e==sr::EditError::order)return "MIN > MAX";
         if(e==sr::EditError::range)return "VALUE OUT OF RANGE";
         if(e!=sr::EditError::none)return f>=11?"INVALID DATE / TIME":"INVALID NUMBER";

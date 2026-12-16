@@ -41,10 +41,11 @@ template<class T> bool pair(const char* s,unsigned decimals,int64_t low,int64_t 
     out={T(a),T(b),true};return true;
 }
 // Exactly fourteen decimal digits, Gregorian dates in the NHJ RTC range.
-inline bool civil(uint64_t v){const uint32_t date=uint32_t(v/1000000u),time=uint32_t(v%1000000u);const unsigned y=date/10000u,m=date/100%100,d=date%100;
+inline bool civil_parts(uint32_t date,uint32_t time){const unsigned y=date/10000u,m=date/100%100,d=date%100;
     if(y<2020||y>2099||m<1||m>12||d<1||time/10000>=24||time/100%100>=60||time%100>=60)return false;
     const unsigned days=m==2?28u+(y%4==0):((m==4||m==6||m==9||m==11)?30u:31u);return d<=days;
 }
+inline bool civil(uint64_t v){return v<=20991231235959ULL&&civil_parts(uint32_t(v/1000000u),uint32_t(v%1000000u));}
 inline bool rtc_pair(const char* s,Range<uint64_t>& out){
     if(!*s){out={};return true;}uint64_t a=0,b=0;
     for(unsigned i=0;i<14;++i){if(*s<'0'||*s>'9')return false;a=a*10u+unsigned(*s++-'0');}if(*s++!=',')return false;
@@ -55,32 +56,51 @@ inline bool rtc_pair(const char* s,Range<uint64_t>& out){
 // Transactional, independently editable inclusive endpoints. Missing endpoints
 // use the physical/parser domain, not a fabricated active bound.
 enum class EditError:uint8_t {none,format,range,order};
-template<class T> __attribute__((noinline)) EditError put_bound(Range<T>& r,bool upper,bool other,bool present,T v,T low,T high){
-    if(present&&(v<low||v>high))return EditError::range;
-    const T lo=upper?(other?r.lo:low):(present?v:low);
-    const T hi=upper?(present?v:high):(other?r.hi:high);
-    if(lo>hi)return EditError::order;
-    r={lo,hi,other||present};return EditError::none;
+// All non-calendar values are at most UINT32_MAX in their scaled units.
+// Accumulate decimal digits in one 32-bit pass; overflow is never wrapped.
+inline EditError bound_number(const char* s,unsigned decimals,int64_t& v){
+    const bool neg=*s=='-';if(neg||*s=='+')++s;
+    if(*s<'0'||*s>'9')return EditError::format;
+    uint32_t n=0;bool point=false;
+    for(;*s;++s){
+        if(*s=='.'&&!point&&decimals){point=true;if(s[1]<'0'||s[1]>'9')return EditError::format;continue;}
+        if(*s<'0'||*s>'9'||(point&&!decimals))return EditError::format;
+        if(point)--decimals;
+        const unsigned d=unsigned(*s-'0');
+        if(n>429496729u||(n==429496729u&&d>5u))return EditError::range;
+        n=n*10u+d;
+    }
+    while(decimals--){if(n>429496729u)return EditError::range;n*=10u;}
+    v=neg?-int64_t(n):int64_t(n);return EditError::none;
 }
+// Domain is checked once by the caller. Bits: upper, other present, new present.
+template<class T> __attribute__((noinline)) EditError put_bound(Range<T>& r,unsigned flags,T v,T lo,T hi){
+    if(flags&1u){if(flags&2u)lo=r.lo;if(flags&4u)hi=v;}
+    else{if(flags&2u)hi=r.hi;if(flags&4u)lo=v;}
+    if(lo>hi)return EditError::order;
+    r={lo,hi,bool(flags&6u)};return EditError::none;
+}
+template<bool (*valid_clock)(uint32_t,uint32_t)=civil_parts>
 inline EditError edit_bound(Query& q,unsigned field,const char* s,bool other){
     if(field<1||field>12)return EditError::format;
     const bool upper=(field&1u)==0,present=*s!=0;
+    const unsigned flags=unsigned(upper)|(unsigned(other)<<1)|(unsigned(present)<<2);
     if(field>=11){
-        uint64_t v=0;unsigned n=0;
-        for(;*s;++s){if(*s<'0'||*s>'9'||n==14)return EditError::format;v=v*10u+unsigned(*s-'0');++n;}
-        if(present){if(n==8)v=v*1000000u+(upper?235959u:0u);else if(n!=14)return EditError::format;if(!civil(v))return EditError::format;}
-        return put_bound(q.rtc,upper,other,present,v,uint64_t(20200101000000ULL),uint64_t(20991231235959ULL));
+        uint32_t date=0,time=0;unsigned n=0;
+        for(;*s;++s){if(*s<'0'||*s>'9'||n==14)return EditError::format;auto& part=n<8?date:time;part=part*10u+unsigned(*s-'0');++n;}
+        if(present){if(n==8)time=upper?235959u:0u;else if(n!=14)return EditError::format;if(!valid_clock(date,time))return EditError::format;}
+        return put_bound(q.rtc,flags,uint64_t(date)*1000000u+time,uint64_t(20200101000000ULL),uint64_t(20991231235959ULL));
     }
     const unsigned k=(field-1)/2;
     int64_t v=0;
-    if(present&&(!fixed(s,k==0||k==4?3:k==2?0:1,v)||*s))return EditError::format;
+    if(present){const auto err=bound_number(s,k==0||k==4?3:k==2?0:1,v);if(err!=EditError::none)return err;}
     if(k==1||k==3){
         if(v<INT32_MIN||v>INT32_MAX)return EditError::range;
-        return put_bound(k==1?q.level:q.delta,upper,other,present,int32_t(v),int32_t(INT32_MIN),int32_t(INT32_MAX));
+        return put_bound(k==1?q.level:q.delta,flags,int32_t(v),int32_t(INT32_MIN),int32_t(INT32_MAX));
     }
     const uint32_t low=k==2?1u:0u,high=k==0?7100000u:UINT32_MAX;
     if(present&&(v<low||v>high))return EditError::range;
-    return put_bound(k==0?q.freq:k==2?q.width:q.elapsed,upper,other,present,uint32_t(v),low,high);
+    return put_bound(k==0?q.freq:k==2?q.width:q.elapsed,flags,uint32_t(v),low,high);
 }
 struct Sample {uint32_t khz=0,ms=0,bw=0;int32_t db10=0,bg10=0;uint64_t rtc=0;};
 inline bool matches(const Query& q,const Sample& s){

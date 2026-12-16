@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "hlog_cursor.hpp"
+#include "neptun_ui_common.hpp"
 #include <cstring>
 namespace ui::external_app::neptun_ui_lab {
 namespace hm=hunter_pro::p03;
@@ -30,7 +31,13 @@ struct HlogPreview {
     }
 };
 // Render-only helpers. All output buffers have explicit width and a terminator.
-inline void hlog_digits(char* p,unsigned n,uint32_t v){while(n){p[--n]=char('0'+v%10);v/=10;}}
+inline __attribute__((always_inline)) void hlog_digits(char* p,unsigned n,uint32_t v){
+#if defined(LPC43XX_M0) || defined(HP03_M0_NAMESPACE_TEST)
+    neptun::ui_common::fixed_digits(p,n,v);
+#else
+    ::neptun::ui_common::fixed_digits(p,n,v);
+#endif
+}
 inline void hlog_unsigned(char* p,unsigned n,uint32_t v){for(unsigned i=0;i<n;++i)p[i]=' ';unsigned i=n;do{if(!i){std::memset(p,'#',n);return;}p[--i]=char('0'+v%10);v/=10;}while(v);}
 inline void hlog_time(char (&p)[10],uint32_t ms){
     // 9 columns: seconds.milliseconds; for >99999s show hours/minutes explicitly.
@@ -39,7 +46,7 @@ inline void hlog_time(char (&p)[10],uint32_t ms){
 }
 inline void hlog_freq(char (&p)[9],uint32_t khz){hlog_unsigned(p,4,khz/1000);p[4]='.';hlog_digits(p+5,3,khz%1000);p[8]=0;}
 inline void hlog_db(char (&p)[7],int32_t db10){
-    const uint32_t a=db10<0?uint32_t(-int64_t(db10)):uint32_t(db10);hlog_unsigned(p,4,a/10);
+    const uint32_t a=db10<0?0u-uint32_t(db10):uint32_t(db10);hlog_unsigned(p,4,a/10);
     unsigned i=0;while(i<3&&p[i]==' ')++i;if(i)p[i-1]=db10<0?'-':'+';else p[0]='#';p[4]='.';p[5]=char('0'+a%10);p[6]=0;
 }
 inline void hlog_stamp(char (&p)[18],HlogStamp s){
