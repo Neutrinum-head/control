@@ -40,8 +40,7 @@ public:
                 const auto origin=reader_.origin_before();const auto stamp=stamp_add({origin.date,origin.time},obs.session_ms/1000u);
                 const sr::Sample sample{obs.khz,obs.session_ms,obs.width_khz,obs.db10,obs.bg10,rtc_key(stamp)};
                 if(sr::matches(query_,sample)){
-                    sr::Hit hit{};std::strcpy(hit.name,name_);std::memcpy(hit.frame,frame.bytes,sizeof hit.frame);hit.physical=index_;hit.ordinal=reader_.observations();hit.rtc=sample.rtc;
-                    if(!pages_.add(hit)){finish(src,State::error);break;}
+                    if(!pages_.add(name_,frame.bytes,index_,reader_.observations(),sample.rtc)){finish(src,State::error);break;}
                 }
             }
             ++index_;

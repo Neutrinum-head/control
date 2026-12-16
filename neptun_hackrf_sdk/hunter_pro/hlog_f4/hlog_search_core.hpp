@@ -70,10 +70,16 @@ public:
     static constexpr unsigned capacity=9;
     void reset(uint64_t records_first=0,uint64_t files_first=0){record_first_=records_first;file_first_=files_first;records_=files_=0;record_used_=file_used_=0;begin_file();}
     void begin_file(){pending_=0;pending_used_=0;first_={};}
-    bool add(const Hit& h){if(pending_==UINT32_MAX||records_>UINT64_MAX-pending_-1)return false;
-        if(!pending_)first_=h;
+    bool add(const Hit& h){return add(h.name,h.frame,h.physical,h.ordinal,h.rtc);}
+    // Materialize only the first match and the requested page, never a per-match temporary.
+    bool add(const char* name,const uint8_t* frame,uint32_t physical,uint32_t ordinal,uint64_t rtc){
+        if(pending_==UINT32_MAX||records_>UINT64_MAX-pending_-1)return false;
         const uint64_t rank=records_+pending_;
-        if(rank>=record_first_&&rank-record_first_<capacity){if(record_used_+pending_used_>=capacity)return false;record_rows_[record_used_+pending_used_++]=h;}
+        const bool in_page=rank>=record_first_&&rank-record_first_<capacity;
+        if(in_page&&record_used_+pending_used_>=capacity)return false;
+        if((!pending_||in_page)&&std::strlen(name)>=sizeof first_.name)return false;
+        if(!pending_)store(first_,name,frame,physical,ordinal,rtc);
+        if(in_page){auto& dst=record_rows_[record_used_+pending_used_++];if(!pending_)dst=first_;else store(dst,name,frame,physical,ordinal,rtc);}
         ++pending_;return true;
     }
     bool commit(const char* name,uint64_t start,bool empty_match){
@@ -88,6 +94,11 @@ public:
     unsigned record_used()const{return record_used_;}unsigned file_used()const{return file_used_;}
     const Hit& record(unsigned i)const{return record_rows_[i];}const FileHit& file(unsigned i)const{return file_rows_[i];}
 private:
+    static void store(Hit& dst,const char* name,const uint8_t* frame,uint32_t physical,uint32_t ordinal,uint64_t rtc){
+        const auto len=std::strlen(name)+1; // add() verifies length before store()
+        std::memcpy(dst.name,name,len);std::memset(dst.name+len,0,sizeof dst.name-len);
+        std::memcpy(dst.frame,frame,sizeof dst.frame);dst.physical=physical;dst.ordinal=ordinal;dst.rtc=rtc;
+    }
     Hit record_rows_[capacity]{},first_{};FileHit file_rows_[capacity]{};
     uint64_t record_first_=0,file_first_=0,records_=0,files_=0;uint32_t pending_=0;unsigned record_used_=0,file_used_=0,pending_used_=0;
 };

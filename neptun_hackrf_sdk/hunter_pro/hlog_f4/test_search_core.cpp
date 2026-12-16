@@ -23,5 +23,15 @@ int main(){
         unsigned k=0;uint64_t rank=0;for(unsigned f=0;f<31;++f)if(f%5!=0)for(unsigned n=0;n<f%8;++n,++rank)if(rank>=first&&rank-first<9){assert(p.record(k).physical==f*100+n);++k;++checks;}assert(k==p.record_used());
     }
     p.reset();assert(p.add(hit));assert(p.records()==0&&p.record_used()==0);p.discard();assert(p.record_used()==0);assert(p.commit(hit.name,0,true));assert(p.files()==1&&p.records()==0&&p.file(0).first.ordinal==0);
+    // Exercise the actual direct-store path and stale-tail removal after reusing a page.
+    p.reset();uint8_t raw[48];for(unsigned i=0;i<48;++i)raw[i]=uint8_t(i+1);
+    assert(p.add("HUNTER_abcdefghijklmnopqrstuvwxyz.nhj",raw,77,5,20261201000000ULL));
+    assert(p.commit("HUNTER_abcdefghijklmnopqrstuvwxyz.nhj",123,false));
+    assert(p.record(0).physical==77&&p.record(0).ordinal==5&&p.record(0).rtc==20261201000000ULL);
+    assert(!std::memcmp(p.record(0).frame,raw,48)&&!std::memcmp(p.file(0).first.frame,raw,48));
+    p.reset();assert(p.add("A.nhj",raw,99,7,456));assert(p.add("B.nhj",raw,100,8,457));assert(p.commit("A.nhj",1,false));
+    assert(p.record(0).physical==99&&p.record(1).physical==100&&p.file(0).first.ordinal==7);
+    for(unsigned i=6;i<48;++i)assert(p.record(0).name[i]==0);
+    p.reset();char too_long[49];std::memset(too_long,'x',48);too_long[48]=0;assert(!p.add(too_long,raw,1,1,0));assert(p.records()==0&&p.record_used()==0);
     std::printf("F4 search core PASS: %u page checks; Pages=%zu Query=%zu\n",checks,sizeof(Pages),sizeof(Query));
 }
