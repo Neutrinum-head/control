@@ -96,6 +96,34 @@ def prepare_f3():
     EV.mkdir(parents=True,exist_ok=True)
     (EV/'reused_ci39.json').write_text(json.dumps({'run':49329192688,'artifact':16778280001,'hashes':expected,'scope':'HUNTER unchanged; HLOG F2 retained as rollback; HLOG F3 new M0 build'},indent=2)+'\n')
     print('HLOG F3 source prepared in clean SDK; CI39 HUNTER reused; no M4 registration')
+def prepare_f4():
+    # No HUNTER recompilation or source switch in a populated build tree.
+    prior=ROOT/'prior_ci41'
+    expected={"n-HUNTER.ppma":"85dea24da2494901f011dbfc0ad6c1623d803e37d953e9e0e3ca8ac22a7000c8","n-HLOG.ppma":"fefe856ebb40afb6363d4dc99a7b43820b3e67d29382d49e16d23240cbce611a","TARGET.json":"61155dbc89d056357617bf3a560a7b658114e9ebd3ad29bf2856f044907ed1b5","HLOG_TARGET.json":"62ddee58fa34e3da7031c1700ca268a32dae043cc0b81373cf86c43924bac53d","SHA256SUMS.txt":"8fb363373e3bf3760bd065bf0a78de2eaf8f34ec2cb2a78f7c6096447e582f3d"}
+    req(all((prior/k).is_file() and sha(prior/k)==v for k,v in expected.items()),'CI41 artifact hash mismatch')
+    req(json.loads((prior/'HLOG_TARGET.json').read_text())['status']=='HLOG_M0_STATIC_PASS' and json.loads((prior/'HLOG_TARGET.json').read_text())['hlog_version']=='F3','CI41 HLOG rollback status')
+    req(json.loads((prior/'TARGET.json').read_text())['hunter_commit']=='4932b5511a0b0c87876d4d59b194f4a3ac022858','CI41 HUNTER provenance')
+    req(not (UP/'build').exists() and not APP.exists(),'F4 requires fresh build tree')
+    req(subprocess.check_output(['git','-C',str(UP),'rev-parse','HEAD'],text=True).strip()=='5a2d755e436bfb364c1058334e7387ba322cc96a','SDK pin')
+    req(not subprocess.check_output(['git','-C',str(UP),'status','--porcelain'],text=True).strip(),'SDK not clean')
+    # Existing p05 helper registers only a tier-0 M0 app, without touching baseband.
+    f4=LANE/'hlog_f4'
+    subprocess.run([sys.executable,str(ROOT/'migration_sdk/p05/prepare.py'),str(f4/'main.cpp')],check=True)
+    common=('hunter_pro_measurement.hpp','p02_protocol.hpp','p02_sdk_bridge.hpp','rx_capture_guard.hpp','range_plan.hpp','hunter_pro_p03_m0.hpp','history.hpp','session.hpp','storage.hpp','log_batch.hpp','archive_owner.hpp','archive_stream.hpp','archive_reducer.hpp','notification_sequence.hpp')
+    for name in common:
+        shutil.copyfile(TARGET/name,APP/name)
+        req(sha(TARGET/name)==sha(APP/name),'M0 dependency copy '+name)
+    for name in ('main.cpp','hlog_fat_source.hpp','hlog_cursor.hpp','hlog_browser.hpp','neptun_ui_common.hpp','hlog_catalog.hpp','hlog_navigation.hpp','hlog_catalog_adapter.hpp','hlog_search.hpp','hlog_search_core.hpp'):
+        shutil.copyfile(f4/name,APP/name)
+        req(sha(f4/name)==sha(APP/name),'F4 source copy '+name)
+    shutil.copyfile(SRC/'hlog_reader.hpp',APP/'hlog_reader.hpp')
+    req(sha(SRC/'hlog_reader.hpp')==sha(APP/'hlog_reader.hpp'),'reader copy')
+    req(not subprocess.check_output(['git','-C',str(UP),'diff','--name-only','--','firmware/baseband'],text=True).strip(),'baseband change forbidden')
+    (ROOT/'candidate').mkdir()
+    for name in ('n-HUNTER.ppma','TARGET.json'):shutil.copyfile(prior/name,ROOT/'candidate'/name)
+    EV.mkdir(parents=True,exist_ok=True)
+    (EV/'reused_ci41.json').write_text(json.dumps({'run':49659330642,'artifact':16936863072,'hashes':expected,'scope':'HUNTER unchanged; HLOG F3 retained as rollback; HLOG F4 new M0 build'},indent=2)+'\n')
+    print('HLOG F4 source prepared in clean SDK; CI41 HUNTER reused; no M4 registration')
 def command(root):
     rows=[r for r in json.loads((root/'build/compile_commands.json').read_text()) if r['file'].endswith('/firmware/application/external/neptun_ui_lab/main.cpp')]
     req(len(rows)==1,'HLOG compile command')
@@ -152,4 +180,4 @@ def final(version="F2"):
     print(json.dumps(report,indent=2))
 if __name__=='__main__':
     req(not sys.flags.optimize,'Python optimized')
-    {'prepare':prepare,'prepare-f2':prepare_f2,'prepare-f3':prepare_f3,'compile':compile_object,'preflight':preflight,'final':final,'final-f3':lambda:final('F3')}[sys.argv[1]]()
+    {'prepare':prepare,'prepare-f2':prepare_f2,'prepare-f3':prepare_f3,'prepare-f4':prepare_f4,'compile':compile_object,'preflight':preflight,'final':final,'final-f3':lambda:final('F3'),'final-f4':lambda:final('F4')}[sys.argv[1]]()

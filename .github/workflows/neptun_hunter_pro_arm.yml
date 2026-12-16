@@ -1,4 +1,4 @@
-name: NEPTUN HLOG F3 n_261211 ARM qualification (reuse exact CI39 HUNTER)
+name: NEPTUN HLOG F4 n_261211 ARM qualification (reuse exact CI41 HUNTER)
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -30,12 +30,16 @@ jobs:
           git merge-base --is-ancestor 01d0af6428b02717e9049f9c92a4ca5283a9f13c HEAD
           git merge-base --is-ancestor 4932b5511a0b0c87876d4d59b194f4a3ac022858 HEAD
           # Only F2 files and its qualification may differ; exact prior HUNTER remains qualified.
-          git diff --exit-code 4932b5511a0b0c87876d4d59b194f4a3ac022858 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f2/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f3/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml'
-          git diff --exit-code 35c3cc90bdf01258ad2e281c2c211f1bd03a9d59 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f3/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml'
+          git diff --exit-code 4932b5511a0b0c87876d4d59b194f4a3ac022858 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f2/**' ':!neptun_hackrf_sdk/hunter_pro/hlog_f3/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f4/**'
+          git diff --exit-code 35c3cc90bdf01258ad2e281c2c211f1bd03a9d59 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f3/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml' ':!neptun_hackrf_sdk/hunter_pro/hlog_f4/**'
+          git diff --exit-code cfb71507ea83fd2cdd7c299069c3994dcec96c13 HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/hlog_f4/**' ':!neptun_hackrf_sdk/hunter_pro/qualify_hlog.py' ':!.github/workflows/neptun_hunter_pro_arm.yml'
           test "$(git hash-object neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py)" = "75215620d65e03d1a4e8df50b1d52fd801c96ca0"
           echo 'cfda30c56eb0d38ea7b2dead0034f81326eae66618fb86461c66397185a317e8  neptun_hackrf_sdk/hunter_pro/hlog_f3/PRE_CODE_PLAN.json' | sha256sum -c
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f3/PRE_CODE_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f3/PRE_CODE_PLAN.json --report evidence/hlog_f3_source_review.json
+          echo '7714a1c37292c68a86d5342b67a7ffdee5bbb9f0e6051edfa74a397073931d75  neptun_hackrf_sdk/hunter_pro/hlog_f4/PRE_CODE_PLAN.json' | sha256sum -c
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_pro/hlog_f4/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter_pro/hlog_f4/PRE_CODE_PLAN.json --report evidence/hlog_f4_source_review.json
           git diff --exit-code 01d0af6428b02717e9049f9c92a4ca5283a9f13c -- . ':!neptun_hackrf_sdk/hunter_pro/**' ':!.github/workflows/neptun_hunter_pro_arm.yml'
           echo 'ceeaea35f1be8190968074797bd757cad672465b6a2dbed18d2611089e3f5199  neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip' | sha256sum -c
           unzip -q neptun_hackrf_sdk/hunter_pro/F9_0_INTERNAL_AUDIT_SOURCE.zip -d neptun_hackrf_sdk/hunter_pro
@@ -96,6 +100,25 @@ jobs:
             g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f3/mock_ui -I../hlog_f3/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference ../hlog_f3/test_ui_f3.cpp -o /tmp/hlog_f3_ui
             /tmp/hlog_f3_ui /tmp/neptun_hlog_f2.nhj
           done
+          (cd ../hlog_f4 && sha256sum -c SHA256SUMS.txt)
+          for san in plain ubsan; do
+            opts=()
+            if test "$san" = ubsan; then opts=(-fsanitize=undefined -fno-sanitize-recover=all); fi
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror "${opts[@]}" -I../hlog_f4 ../hlog_f4/test_search_core.cpp -o /tmp/hlog_f4_core
+            /tmp/hlog_f4_core
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f4 ../hlog_f4/test_search_core.cpp -o /tmp/hlog_f4_core_m0
+            /tmp/hlog_f4_core_m0
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror "${opts[@]}" -Iaudit_f92/hlog/host_reference ../hlog_f4/test_cursor.cpp -o /tmp/hlog_f4_cursor
+            /tmp/hlog_f4_cursor /tmp/neptun_hlog_f2.nhj /tmp/neptun_hlog_f2_empty.nhj
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f4/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference ../hlog_f4/test_browser.cpp -o /tmp/hlog_f4_browser
+            /tmp/hlog_f4_browser /tmp/neptun_hlog_f2.nhj /tmp/neptun_hlog_f2_empty.nhj
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f4/mock_ui -I../hlog_f4/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference ../hlog_f4/test_ui_f3.cpp -o /tmp/hlog_f4_ui_f3_regression
+            /tmp/hlog_f4_ui_f3_regression /tmp/neptun_hlog_f2.nhj
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f4/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference ../hlog_f4/test_search.cpp -o /tmp/hlog_f4_search
+            /tmp/hlog_f4_search /tmp/neptun_hlog_f2.nhj /tmp/neptun_hlog_f2_empty.nhj
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -DHP03_M0_NAMESPACE_TEST "${opts[@]}" -I../hlog_f4/mock_ui -I../hlog_f4/mock -Iaudit_f92/hlog -Iaudit_f92/hlog/host_reference ../hlog_f4/test_search_ui.cpp -o /tmp/hlog_f4_search_ui
+            /tmp/hlog_f4_search_ui /tmp/neptun_hlog_f2.nhj
+          done
       - name: Obtain legacy qualified common ABI evidence (migration delta)
         uses: actions/download-artifact@v4
         with:
@@ -155,19 +178,19 @@ jobs:
           path: reference
       - name: Validate exact reused stock files and ABI
         run: python3 neptun_hackrf_sdk/hunter_pro/migrate_n261211.py reuse-reference
-      - name: Reuse exact qualified HUNTER CI39 and preserve HLOG F2 rollback
+      - name: Reuse exact qualified HUNTER CI41 and preserve HLOG F3 rollback
         uses: actions/download-artifact@v4
         with:
-          name: NEPTUN_HLOG_F2_n_261211_HARDWARE_AUDIT_CANDIDATES
-          run-id: 49329192688
+          name: NEPTUN_HLOG_F3_n_261211_HARDWARE_AUDIT_CANDIDATES
+          run-id: 49659330642
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: prior_ci39
-      - name: Prepare HLOG F3 only in fresh pinned SDK checkout
+          path: prior_ci41
+      - name: Prepare HLOG F4 only in fresh pinned SDK checkout
         run: |
           set -euo pipefail
           test ! -e mayhem/build
           python3 neptun_hackrf_sdk/hunter_pro/NEPTUN_HUNTER_PRO_F8/prepare_target.py
-          python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py prepare-f3
+          python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py prepare-f4
       - name: Verify reproducible reference timestamp with qualified ARM GCC
         run: |
           set -euo pipefail
@@ -214,13 +237,13 @@ jobs:
           cmp reference/mayhem/build/firmware/portapack-mayhem-firmware.bin mayhem/build/firmware/portapack-mayhem-firmware.bin
           echo 'Exact stock firmware byte-for-byte PASS'
           python3 migration_sdk/p05/firmware_qa.py HLOG_firmware_qa.json
-          python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py final-f3
+          python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py final-f4
           (cd candidate && echo "85dea24da2494901f011dbfc0ad6c1623d803e37d953e9e0e3ca8ac22a7000c8  n-HUNTER.ppma" | sha256sum -c)
           (cd candidate && sha256sum n-HUNTER.ppma n-HLOG.ppma > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
       - name: Preserve both internal candidates pending hardware review
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_HLOG_F3_n_261211_HARDWARE_AUDIT_CANDIDATES
+          name: NEPTUN_HLOG_F4_n_261211_HARDWARE_AUDIT_CANDIDATES
           path: candidate/
           if-no-files-found: error
       - name: Preserve failed stock firmware comparison inputs
@@ -260,6 +283,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_HLOG_F3_n_261211_EVIDENCE
+          name: NEPTUN_HLOG_F4_n_261211_EVIDENCE
           path: evidence/
           if-no-files-found: warn
