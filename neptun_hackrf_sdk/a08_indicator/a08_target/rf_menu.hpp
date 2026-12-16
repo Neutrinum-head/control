@@ -26,6 +26,7 @@ struct ChannelRuntime {
     bool timing_valid{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
     uint8_t guard{};
+    uint32_t physical_blocks{},shared_visits{},rejected_visits{},reuse_source{};
 #endif
     __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
 };
@@ -127,15 +128,15 @@ static constexpr char rf_labels[]=
     "GAP/SET ms\0"
     "CAP/DSP ms\0"
     "LAST Fs Hz\0"
-    "REC\0"
+    "REC RX/SH\0"
     "DIAG TIME >\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
 static constexpr uint16_t rf_label_offsets[]={0,56,115,200,218,253,326,382};
-static_assert(sizeof(rf_labels)==464&&sizeof(rf_label_offsets)==16,"label pool compact index");
+static_assert(sizeof(rf_labels)==470&&sizeof(rf_label_offsets)==16,"label pool compact index");
 // Independent compact 64-entry offsets are compile-time only. Prove
 // every label offset including all empty slots and invalid fallbacks.
 constexpr bool label_offsets_match(){
-    constexpr uint16_t previous[]={0,7,14,21,30,44,54,55,56,57,58,66,75,85,95,105,115,128,134,147,160,171,179,190,200,201,202,203,204,205,206,217,218,219,220,221,222,228,236,245,253,258,266,277,285,292,304,312,326,336,344,354,355,361,371,381,382,391,403,414,425,436,447,451};
+    constexpr uint16_t previous[]={0,7,14,21,30,44,54,55,56,57,58,66,75,85,95,105,115,128,134,147,160,171,179,190,200,201,202,203,204,205,206,217,218,219,220,221,222,228,236,245,253,258,266,277,285,292,304,312,326,336,344,354,355,361,371,381,382,391,403,414,425,436,447,457};
     for(unsigned i=0;i<64;++i)
         if(mr::label_at(rf_labels,rf_label_offsets,i)!=rf_labels+previous[i])return false;
     return mr::label_at(rf_labels,rf_label_offsets,64)==rf_labels+previous[35]&&
@@ -286,8 +287,11 @@ private:
         if(!state.timing_valid){b.set_text("---");return;}
         const auto& t=state.timing;
         if(i==5){
-            number(b,t[5]);
-            return;
+            // R = recovered notification; counts distinguish actual
+            // accepted physical blocks from logical shared observations.
+            char pair[24];pair[0]=t[5]?'R':' ';pair[1]=' ';
+            neptun_indicator::local_format::unsigned_pair(pair+2,state.physical_blocks,state.shared_visits);
+            b.set_text(pair);return;
         }
         if(i==1){
             char pair[10];

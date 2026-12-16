@@ -116,6 +116,36 @@ int main(){
         assert(!std::memcmp(b,prefix,sizeof prefix));++pcm_checks;
     }
     std::printf("A09_PCM_CONTROL_HOST_PASS cases=%u\n",pcm_checks);
+    unsigned shared_checks=0;
+    for(unsigned k=0;k<32;++k){
+        assert(client.submit(req));const auto id=client.identity();
+        const uint32_t origin=k&1u?id.transaction-1:0;
+        const uint16_t delay0=origin?0:20;
+        assert(!rx_mailbox::publish(b,id,0,0,id.transaction,true));
+        assert(!rx_mailbox::publish(b,id,0,0,id.transaction-1,false));
+        assert(!rx_mailbox::publish(b,id,1,0,id.transaction-1,true));
+        assert(!rx_mailbox::publish(b,id,0,1,0,true));
+        assert(rx_mailbox::publish(b,id,delay0,0,origin,true));
+        uint8_t mode=99;uint16_t delay=99;uint32_t source=99;bool muted=false;
+        assert(!rx_mailbox::read(b,id,rx_mailbox::request,delay,mode));
+        assert(rx_mailbox::read(b,id,rx_mailbox::request,delay,mode,source,muted)&&
+               delay==delay0&&!mode&&source==origin&&muted);
+        for(unsigned bit=0;bit<256;++bit){
+            b[rx_mailbox::offset+bit/8]^=uint8_t(1u<<(bit%8));
+            assert(!rx_mailbox::read(b,id,rx_mailbox::request,delay,mode,source,muted));
+            b[rx_mailbox::offset+bit/8]^=uint8_t(1u<<(bit%8));++shared_checks;
+        }
+        IndicatorRequest got{};assert(producer.accept(got));
+        IndicatorResult r{};r.profile=1;r.channel=2;r.sequence=202+pcm_checks+k;
+        r.ticks_per_second=1000;r.valid_mask=1;r.quality=1;r.unit=1;
+        assert(producer.complete(Status::Complete,&r,true));
+        rf_diag::Stats raw{};raw.rate=5000000;raw.sum_power=2048;raw.peak_power=1;
+        assert(rf_diag::publish(b,sizeof b,id,raw));
+        Status status=Status::Fault;IndicatorResult actual{};
+        assert(client.collect(true,actual,status)&&status==Status::Complete);
+        assert(!std::memcmp(b,prefix,sizeof prefix));
+    }
+    std::printf("A09_MUT_REUSE_MAILBOX_HOST_PASS transactions=32 corrupt=%u\n",shared_checks);
 #endif
     assert(client.close(true)&&producer.close(true)&&wire.clear_after_release(true));
     assert(!std::memcmp(b,prefix,sizeof prefix));

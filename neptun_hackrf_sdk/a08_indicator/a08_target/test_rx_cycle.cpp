@@ -2,6 +2,7 @@
 #include "rx_cycle.hpp"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 using namespace neptun_indicator::rx_cycle;
 int main(){
     Cycle c;Deferred m4;
@@ -57,16 +58,56 @@ int main(){
             ++irq_cases;
         }
     }
-    unsigned split_cases=0;
-    for(unsigned mask=0;mask<32;++mask){
-        const bool quiet=mask&1,error=mask&2;
-        const uint32_t lli=(mask&4)?16:0;
-        const uint32_t control=0x88480000u|((mask&8)?1u:0u);
-        const uint32_t end=0x10084000u,dest=end-((mask&16)?4u:0u);
-        assert(split_complete(quiet,error,lli,control,dest,end)==(mask==1));
-        ++split_cases;
-    }
-    std::printf("A09_SPLIT_DMA_RETIRE_HOST_PASS cases=%u\n",split_cases);
     std::printf("A09_RX_IRQ_LATCH_HOST_PASS cases=%u\n",irq_cases);
+    unsigned pair_cases=0;
+    for(unsigned blocks:{1u,2u,4u,8u}){
+        Pair p;
+        assert(!p.arm(2)&&p.arm(0)&&!p.arm(1)&&p.pending());
+        for(unsigned k=0;k<blocks;++k){
+            const unsigned slot=k&1u;
+            assert(!p.retire(true,false)&&p.pending()&&!p.take(slot));
+            assert(p.retire(true,true)&&!p.pending());
+            assert(!p.arm(slot^1u)&&p.take(slot)&&!p.take(slot)&&!p.arm(slot));
+            if(k+1<blocks)assert(p.arm(slot^1u)&&!p.arm(slot));
+            assert(!p.release(slot^1u)&&p.release(slot)&&!p.release(slot));
+            ++pair_cases;
+        }
+        assert(!p.pending()&&p.arm(0)&&p.retire(false,true)&&!p.take(0)&&p.arm(1));
+        assert(p.retire(false,true)&&!p.pending());
+    }
+    // Abort with DSP and DMA owners live. No reuse on uncertain quiet.
+    {
+        Pair p;assert(p.arm(0)&&p.retire(true,true)&&p.take(0)&&p.arm(1));
+        assert(!p.retire(false,false)&&p.pending()&&!p.arm(0));
+        assert(p.retire(false,true)&&!p.take(1)&&p.release(0)&&p.arm(1));
+        assert(p.retire(false,true));
+    }
+    const ReuseKey key{99900000,100100000,5000000,12000000,0x00200800};
+    unsigned reuse_cases=0;
+    for(unsigned first=0;first<6;++first){
+        ReuseGroup g;g.begin(key,first,100000);
+        assert(!g.eligible(key,(first+1)%6,100000,1000000));
+        g.source=7;
+        assert(!g.eligible(key,first,100000,1000000));
+        for(unsigned off=1;off<6;++off){
+            const unsigned j=(first+off)%6;
+            assert(g.eligible(key,j,120000,20000));
+            assert(!g.eligible(key,j,120001,1000000));
+            assert(!g.eligible(key,j,99999,1000000));
+            assert(!g.eligible(key,j,100001,0));
+            assert(!g.eligible(key,j,100002,1));
+            assert(!g.eligible(key,8,100000,1000000));
+            for(unsigned field=0;field<5;++field){
+                auto other=key;
+                if(field==0)++other.lo;else if(field==1)++other.hi;
+                else if(field==2)other.rate*=2;else if(field==3)++other.bandwidth;else other.analog^=0x100;
+                assert(!g.eligible(other,j,100000,1000000));++reuse_cases;
+            }
+            g.mark(j);assert(!g.eligible(key,j,100000,1000000));
+            assert(g.source==7&&g.oldest==100000);
+        }
+        g.clear();assert(!g.eligible(key,0,100000,1000000));
+    }
+    std::printf("A09_BOUNDED_PAIR_REUSE_HOST_PASS pair=%u key_negatives=%u\n",pair_cases,reuse_cases);
     std::printf("RX_CYCLE_HOST_PASS published=%u discarded=%u timing=%u\n",published,discarded,timing);
 }

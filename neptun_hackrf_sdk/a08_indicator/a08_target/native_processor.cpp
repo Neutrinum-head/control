@@ -111,12 +111,12 @@ public:
             if(mode==SpectrumStreamingConfigMessage::Mode::Running){
                 uint16_t delay;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                uint8_t audio_mode=0;
+                uint8_t audio_mode=0;uint32_t source=0;bool muted=false;
 #endif
                 if(!configured_||transaction_==UINT32_MAX||
                    !mb::read(shared_memory.bb_data.data,{epoch_,transaction_+1},mb::request,delay
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                       ,audio_mode
+                       ,audio_mode,source,muted
 #endif
                        )||
                    !deferred_.queue()){fault_=true;return;}
@@ -166,11 +166,11 @@ private:
         const ipc::Identity id{epoch_,transaction_+1};
         uint16_t delay=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        uint8_t audio_mode=0;
+        uint8_t audio_mode=0;uint32_t source=0;bool muted=false;
 #endif
         if(!mb::read(shared_memory.bb_data.data,id,mb::request,delay
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,audio_mode
+            ,audio_mode,source,muted
 #endif
             )){fault_=true;return;}
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -180,7 +180,7 @@ private:
         uint32_t rails=0;
         capture(rails
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,audio_mode
+            ,audio_mode,source,muted
 #endif
             );
         if(fault_||transaction_!=id.transaction||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
@@ -249,7 +249,7 @@ private:
         }
         c.pulse.reset();
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        c.average.reset();
+        c.average.reset();cache_.group.clear();
 #endif
         if(!gr::send(shared_memory.bb_data.data,512,id,index,gr::ack))fault_=true;
     }
@@ -354,42 +354,50 @@ private:
             uint32_t& rails,neptun_indicator::fractional_moments::Block& b,unsigned blocks){
         if(!bp::supported(width,rf))return bt::Capture::NoData;
         uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        // Whole-band fast visits still use the exact #774 single capture.
+        // A multi-block transaction can prefetch ONLY the same RF context.
+        pw::FinitePair pair;
+        const bool pipelined=blocks>1;
+        if(pipelined){
+            const auto at=chTimeNow();
+            if(pair.begin(0)!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
+            capture_ms+=uint32_t(chTimeNow()-at);
+        }
+#endif
         for(unsigned block=0;block<blocks;++block){
         last_diag_={};const auto capture_start=chTimeNow();
 #if defined(NEPTUN_RF_CAL_ROLE)
         const auto status=neptun_rx::capture();
 #else
-        // The low-rate path overlaps the existing DSP loop with the second
-        // half of one finite IQ block. Higher rates retain #774 capture.
-        pw::SplitCapture split;
-        const bool pipelined=rate==5000000u;
-        const auto status=pipelined?(split.begin()?neptun_rx::CaptureStatus::Complete:split.status()):
-            pw::finite_capture();
+        const auto status=pipelined?pair.finish():pw::finite_capture();
 #endif
-        const auto dsp_start=chTimeNow();
-        capture_ms+=uint32_t(dsp_start-capture_start);
+        capture_ms+=uint32_t(chTimeNow()-capture_start);
         if(status==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
         if(status==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
         if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
-        neptun_indicator::fractional_moments::Block one{};
-        const bool ok=neptun_indicator::band_moments::measure(band,[](unsigned i){
-            const auto v=neptun_rx::samples[i];return neptun_indicator::IQ8{v.real(),v.imag()};
-        },width,one,shift,&rails,rate,&last_diag_,decimate
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,nullptr,neptun_indicator::simple_demod::Mode::Off,
-            [&](unsigned base){return !pipelined||split.ready(base);}
-#endif
-            );
-#if !defined(NEPTUN_RF_CAL_ROLE)
+        const unsigned slot=block&1u;
         if(pipelined){
-            split.abort(); // also covers an early math-validation failure
-            capture_ms+=split.waited();
-            if(split.status()!=neptun_rx::CaptureStatus::Complete){
-                last_diag_={};rails=0;
-                if(split.status()==neptun_rx::CaptureStatus::DmaError)return bt::Capture::DmaError;
-                if(split.status()==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
-                return bt::Capture::Fault;
+            if(!pair.take(slot))return bt::Capture::Fault;
+            if(block+1<blocks){
+                const auto at=chTimeNow();
+                if(pair.begin(slot^1u)!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
+                capture_ms+=uint32_t(chTimeNow()-at);
             }
+        }
+        const auto* input=pipelined?pw::FinitePair::data(slot):neptun_rx::samples;
+#else
+        const auto* input=neptun_rx::samples;
+#endif
+        const auto dsp_start=chTimeNow();
+        neptun_indicator::fractional_moments::Block one{};
+        const bool ok=neptun_indicator::band_moments::measure(band,[input](unsigned i){
+            const auto v=input[i];return neptun_indicator::IQ8{v.real(),v.imag()};
+        },width,one,shift,&rails,rate,&last_diag_,decimate);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(pipelined&&!pair.release(slot)){
+            (void)pair.discard();return bt::Capture::Fault;
         }
 #endif
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
@@ -410,18 +418,22 @@ private:
 #else
         (void)selected;
 #endif
-        const auto dsp_elapsed=uint32_t(chTimeNow()-dsp_start);
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        dsp_ms+=dsp_elapsed-std::min(dsp_elapsed,split.waited());
-#else
-        dsp_ms+=dsp_elapsed;
-#endif
+        dsp_ms+=uint32_t(chTimeNow()-dsp_start);
         last_diag_.capture_ms=capture_ms;
         last_diag_.dsp_ms=dsp_ms;
         last_diag_.coverage=diag::coverage(blocks,block+1);
         diag::retain_capture_peak(last_diag_,capture_peak);
-        if(!ok)return bt::Capture::NoData;
-        if(!block)b=one;else if(!neptun_indicator::fractional_moments::merge(b,one,b))return bt::Capture::NoData;
+        if(ok&&!block)b=one;
+        if(!ok||(block&&!neptun_indicator::fractional_moments::merge(b,one,b))){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            if(pipelined){
+                const auto discarded=pair.discard();
+                if(discarded==neptun_rx::CaptureStatus::OwnershipFault)return bt::Capture::Fault;
+                if(discarded==neptun_rx::CaptureStatus::DmaError){last_diag_={};rails=0;return bt::Capture::DmaError;}
+            }
+#endif
+            return bt::Capture::NoData;
+        }
         }
         return bt::Capture::Complete;
     }
@@ -430,7 +442,7 @@ private:
 #endif
     void capture(uint32_t& rails
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                 ,uint8_t sound_mode
+                 ,uint8_t sound_mode,uint32_t source,bool muted
 #endif
                  ){
         if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
@@ -460,14 +472,46 @@ private:
         auto& band=selected->band;
 #endif
         const unsigned blocks=bp::visit_blocks(rf,fast);
+#if defined(NEPTUN_RF_CAL_ROLE)
         auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
             return acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b,blocks);
         };
+#else
+        // M0 verifies applied RF readback and original age before authorizing
+        // reuse. M4 independently checks geometry, source transaction,
+        // channel uniqueness and its own clock. Never restamp cached data.
+        const unsigned index=unsigned(selected-states_.get());
+        const rc::ReuseKey key{slice.start,slice.stop,rate,width,uint32_t(rf.dc)};
+        const bool share=fast&&muted&&blocks==1;
+        bt::Stamp measured{};
+        auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
+            if(source){
+                const auto now=stamp();
+                if(!share||cache_.group.source!=source||!now.qualified||
+                   !cache_.group.eligible(key,index,now.end_us,selected->state.settings().max_age_us)){
+                    cache_.group.clear();return bt::Capture::NoData;
+                }
+                b=cache_.block;last_diag_=cache_.raw;last_diag_.capture_ms=last_diag_.dsp_ms=0;
+                measured=cache_.stamp;cache_.group.mark(index);return bt::Capture::Complete;
+            }
+            cache_.group.clear();
+            const auto result=acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b,blocks);
+            if(result==bt::Capture::Complete){
+                measured=stamp();
+                if(share&&measured.qualified&&!rails){
+                    cache_.group.begin(key,index,measured.end_us);
+                    cache_.group.source=transaction_+1;
+                    cache_.block=b;cache_.raw=last_diag_;cache_.stamp=measured;
+                }
+            }
+            return result;
+        };
+#endif
 #if defined(NEPTUN_RF_CAL_ROLE)
         bt::Context context{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate};
 #else
         nf::Context context{true,rate,&selected->pulse,&slice,decimate?rate/2:rate};
-        context.sound_mode=sound_mode;
+        context.sound_mode=muted?3:sound_mode;
         // A fresh local pulse memory yields this visit's peak excess, not
         // the previous visit's held ACT. VisualFlash owns the UI history.
         nf::Pulse immediate{};
@@ -479,7 +523,7 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
         if(!bt::serve_accepted<true,neptun_indicator::fractional_moments::Block,true>(producer_,request,selected->state,sequence_,context,acquire,stamp)){
 #else
-        if(!nf::serve_accepted(producer_,request,selected->state,sequence_,context,acquire,stamp)){
+        if(!nf::serve_accepted(producer_,request,selected->state,sequence_,context,acquire,[&](){return measured;})){
 #endif
             fault_=true;return;
         }
@@ -496,6 +540,13 @@ private:
     diag::Stats last_diag_{};
 #if defined(NEPTUN_RF_CAL_ROLE)
     std::unique_ptr<NoiseScratch> noise_{};
+#else
+    struct MomentCache {
+        rc::ReuseGroup group{};
+        neptun_indicator::fractional_moments::Block block{};
+        diag::Stats raw{};
+        bt::Stamp stamp{};
+    } cache_;
 #endif
     uint64_t epoch_{},profile_{},sequence_{};
     uint32_t count_{},next_{},transaction_{};

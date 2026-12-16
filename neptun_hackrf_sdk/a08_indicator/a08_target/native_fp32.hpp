@@ -198,7 +198,7 @@ public:
         }else if(result.valid_mask&1u){result.absolute_db10=result.primary_db10;result.valid_mask|=4u;}
         // GUARD is an operator-set LED threshold in M0, not a second DSP mode.
         // Native GUARD does not compute or emit a variable-frequency tone.
-        if(settings_.audio&&settings_.mode!=ch::Mode::Guard&&(result.valid_mask&1u)&&
+        if(context.sound_mode<3&&settings_.audio&&settings_.mode!=ch::Mode::Guard&&(result.valid_mask&1u)&&
            (!automatic||primary>0)){
             result.tone_hz=config_.sound_tone(automatic?primary+config_.tone_low:primary,
                 result.secondary_count,(result.valid_mask&32u)!=0,context.sound_mode);

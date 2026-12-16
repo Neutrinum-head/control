@@ -69,11 +69,17 @@ struct Section {
         reset();
     }
     void reset(){i1=i2=q1=q2=0;}
+#if defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((always_inline))
+#endif
     inline float step(float x,float& z1,float& z2)const{
         const float t=b*x,y=t+z1;
         z1=2*t-a1*y+z2;z2=t-a2*y;return y;
     }
-    void apply(float& i,float& q){i=step(i,i1,i2);q=step(q,q1,q2);}
+#if defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((always_inline))
+#endif
+    inline void apply(float& i,float& q){i=step(i,i1,i2);q=step(q,q1,q2);}
 };
 struct Workspace {Section first,second;uint32_t width{},rate{};};
 static_assert(sizeof(Workspace)==64,"bounded cached direct filter workspace");
@@ -202,8 +208,7 @@ struct NoiseBandwidthCache {
         return value;
     }
 };
-struct ReadyAll { constexpr bool operator()(unsigned)const{return true;} };
-template<class Reader,class Block=bm::Block,class Ready=ReadyAll>
+template<class Reader,class Block=bm::Block>
 #if defined(NEPTUN_A09_SPLIT_PIPELINE) && defined(__ARM_ARCH_7EM__)
 __attribute__((noipa))
 #endif
@@ -211,7 +216,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #if !defined(NEPTUN_RF_CAL_ROLE)
     ,simple_demod::Visit* pcm=nullptr,simple_demod::Mode audio_mode=simple_demod::Mode::Off
 #endif
-    ,Ready ready={}){
+    ){
 #if !defined(NEPTUN_RF_CAL_ROLE)
     if(pcm)pcm->discard();
 #endif
@@ -243,12 +248,9 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     }else pcm=nullptr;
 #endif
     Block block{};
-    static_assert(n%bm::chunk_count==0&&(n/2)%bm::chunk_count==0,"complete bounded chunks and DMA halves");
+    static_assert(n%bm::chunk_count==0,"complete bounded chunks");
     // Widen once per chunk; no modulo or first-sample branch per IQ.
     for(unsigned base=0;base<n;base+=bm::chunk_count){
-        if constexpr(!std::is_same<Ready,ReadyAll>::value){
-            if((base==0||base==n/2)&&!ready(base))return false;
-        }
         uint32_t squares=0;
         for(unsigned pos=base;pos<base+bm::chunk_count;++pos){
             const auto v=read(pos);

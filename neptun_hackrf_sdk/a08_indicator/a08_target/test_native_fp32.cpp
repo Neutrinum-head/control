@@ -200,7 +200,7 @@ int main(){
         }
         // The production State projects all modes through the same result
         // and does not alter any non-audio measurement or status field.
-        f::State states[3];
+        f::State states[4];
         for(auto& state:states)assert(state.configure(cfg,0,7000000000LL)&&state.set_running(true));
         unsigned differing=0;
         for(unsigned k=1;k<=2048;++k){
@@ -208,13 +208,13 @@ int main(){
             const uint32_t x=4096u+k%4096u,y=x+(k%64u)*128u;
             b.count=2048;b.sum_envelope=(x+y)*1024u;b.peak_power=y*y;
             b.sum_power=b.sum_envelope_squared=(uint64_t(x)*x+uint64_t(y)*y)*1024u;
-            w::IndicatorResult result[3]{};
-            for(uint8_t m=0;m<3;++m){
+            w::IndicatorResult result[4]{};
+            for(uint8_t m=0;m<4;++m){
                 f::Context context{true,5000000};
                 context.sound_mode=m;
                 assert(states[m].measure(states[m].ticket(),k,{true,k,uint64_t(k)*1000,1000},b,5000000,context,result[m]));
             }
-            for(unsigned m=1;m<3;++m){
+            for(unsigned m=1;m<4;++m){
                 const auto& a=result[0];const auto& v=result[m];
                 assert(a.profile==v.profile&&a.channel==v.channel&&a.sequence==v.sequence&&
                     a.end_ticks==v.end_ticks&&a.ticks_per_second==v.ticks_per_second&&
@@ -223,11 +223,47 @@ int main(){
                     a.primary_db10==v.primary_db10&&a.secondary_db10==v.secondary_db10&&
                     a.absolute_db10==v.absolute_db10&&a.primary_count==v.primary_count&&
                     a.secondary_count==v.secondary_count);
-                if(a.tone_hz!=v.tone_hz)++differing;
+                if(m==3)assert(!v.tone_hz&&!(v.valid_mask&64u));
+                else if(a.tone_hz!=v.tone_hz)++differing;
             }
         }
         assert(differing>0);
         std::printf("A09_SOUND_MODES_HOST_PASS cases=%u measurements=2048 differing=%u\n",cases,differing);
+        std::puts("A09_MUT_PROJECTION_HOST_PASS cases=2048");
+    }
+    // One physical timestamp, independent logical channel identities and
+    // rolling AVG history. Use the actual producer/client and native State.
+    {
+        uint8_t bytes[512]{};w::SharedWindow win(bytes,512);
+        w::IndicatorClient client(win);w::IndicatorProducer producer(win);
+        assert(client.open(7)&&producer.open(7));
+        f::State state[6];visit_average::Average avg[6];
+        for(unsigned j=0;j<6;++j){
+            auto cfg=seed;cfg.id=9+j;cfg.audio=true;
+            assert(state[j].configure(cfg,0,7000000000LL)&&state[j].set_running(true));
+        }
+        uint64_t seq=0;
+        for(unsigned pass=1;pass<=256;++pass){
+            fractional_moments::Block block{};
+            const uint32_t x=4096u+pass*4,y=x+128;
+            block.count=2048;block.sum_envelope=(x+y)*1024u;block.peak_power=y*y;
+            block.sum_power=block.sum_envelope_squared=(uint64_t(x)*x+uint64_t(y)*y)*1024u;
+            const auto original=bt::Stamp{true,uint64_t(pass)*5,uint64_t(pass)*5000,1000};
+            for(unsigned j=0;j<6;++j){
+                const w::IndicatorRequest request{7,9+j,99900000,100100000};
+                assert(client.submit(request));w::IndicatorRequest accepted{};assert(producer.accept(accepted));
+                f::Context context{true,5000000};context.average=&avg[j];context.average_depth=4;context.sound_mode=3;
+                assert(f::serve_accepted(producer,accepted,state[j],seq,context,
+                    [&](fractional_moments::Block& out){out=block;return bt::Capture::Complete;},
+                    [&](){return original;}));
+                w::IndicatorResult actual{};w::Status status=w::Status::Fault;
+                assert(client.collect(true,actual,status)&&status==w::Status::Complete);
+                assert(actual.profile==7&&actual.channel==9+j&&actual.sequence==seq&&
+                    actual.end_ticks==original.end_ticks&&!actual.tone_hz&&!(actual.valid_mask&64u));
+            }
+        }
+        assert(seq==1536&&client.close(true)&&producer.close(true));
+        std::puts("A09_SHARED_STAMP_WIRE_HOST_PASS observations=1536");
     }
     std::printf("A09_NATIVE_FP32_WIRE_DIFFERENTIAL_PASS cases=%u\n",checks);
 }

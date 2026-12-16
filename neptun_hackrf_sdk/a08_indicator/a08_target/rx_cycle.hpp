@@ -21,13 +21,54 @@ template<class Signal> inline void terminal_irq(volatile bool& complete,volatile
    if(failed)error=true;else complete=true;
    if(first)signal();
 }
-// A terminal IRQ may be coalesced. Final proof is independent of the
-// count of callbacks: channel quiet, last descriptor consumed, no
-// residual words, and destination advanced to the exact exclusive end.
-constexpr bool split_complete(bool quiet,bool error,uint32_t lli,uint32_t control,
-                              uint32_t destination,uint32_t end){
-    return quiet&&!error&&!lli&&!(control&0xfffu)&&destination==end;
-}
+// Two immutable slots. A DMA destination is never a DSP source.
+// A failed retirement does not release the physical owner.
+class Pair {
+    static constexpr unsigned none=2;
+    uint8_t dma_{none},ready_{none},dsp_{none};
+public:
+    bool arm(unsigned i){
+        if(i>=none||dma_!=none||ready_!=none||i==dsp_)return false;
+        dma_=uint8_t(i);return true;
+    }
+    bool pending()const{return dma_!=none;}
+    bool retire(bool complete,bool quiet){
+        if(!pending()||!quiet)return false;
+        ready_=complete?dma_:none;dma_=none;return true;
+    }
+    bool take(unsigned i){
+        if(i>=none||ready_!=i||dsp_!=none)return false;
+        dsp_=uint8_t(i);ready_=none;return true;
+    }
+    bool release(unsigned i){
+        if(i>=none||dsp_!=i)return false;
+        dsp_=none;return true;
+    }
+};
+// Raw observation reuse is restricted to one round, unchanged geometry,
+// RF readback and a short age. The source time is never refreshed on reuse.
+struct ReuseKey {
+    uint64_t lo{},hi{};
+    uint32_t rate{},bandwidth{},analog{};
+    bool same(const ReuseKey& o)const{
+        return lo==o.lo&&hi==o.hi&&rate==o.rate&&bandwidth==o.bandwidth&&analog==o.analog;
+    }
+};
+struct ReuseGroup {
+    ReuseKey key{};
+    uint64_t oldest{};
+    uint32_t source{};
+    uint8_t seen{};
+    void clear(){source=0;seen=0;}
+    bool eligible(const ReuseKey& k,unsigned index,uint64_t now,uint64_t max_age)const{
+        return source&&max_age&&index<8&&!(seen&(1u<<index))&&key.same(k)&&
+            now>=oldest&&now-oldest<=20000&&now-oldest<=max_age;
+    }
+    void begin(const ReuseKey& k,unsigned index,uint64_t time){
+        clear();key=k;oldest=time;if(index<8)seen=uint8_t(1u<<index);
+    }
+    void mark(unsigned index){if(index<8)seen|=uint8_t(1u<<index);}
+};
 enum class Phase:uint8_t { Idle, Pending, Drain, Fault };
 enum class Result:uint8_t { Ignore, Publish, Discard, Fault };
 class Cycle {

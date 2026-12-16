@@ -187,6 +187,8 @@ private:
     uint8_t reset_pending_{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
     uint8_t sound_modes_[capacity]{}; // session preference; NIP1 bool unchanged
+    rc::ReuseGroup reuse_{};
+    uint32_t requested_source_{};
     // GUARD reuses its existing persisted comparison field as LED position.
     // The legacy comparison mathematics is no longer used by INDICATOR.
     static __attribute__((noipa)) uint8_t guard_level(const pe::Entry& e){
@@ -348,6 +350,7 @@ private:
         session_.running=true;session_.tuned=false;session_.next=0;reset_pending_=0;timing_.have_finish=false;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         session_.capture.rate=0; // first prime must establish a new settle origin
+        reuse_.clear();requested_source_=0;
 #endif
         reset_channels(Reset::Start);
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -414,6 +417,9 @@ private:
     }
     __attribute__((noipa)) bool reset_gain(size_t j){
         if(!(reset_pending_&(1u<<j)))return true;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        reuse_.clear();
+#endif
         const auto id=controller_.transaction_identity();
         if(id.transaction){
             unsigned ack_index=0;
@@ -468,7 +474,7 @@ private:
         // Keep the already elapsed settle period only when the serialized
         // RF model was unchanged. The first prime and every real RF change
         // use the original configured delay; no reduction of SETTLE.
-        if(changed)session_.capture.settle_tick=chTimeNow();
+        if(changed){session_.capture.settle_tick=chTimeNow();reuse_.clear();}
 #else
         session_.capture.settle_tick=chTimeNow();
 #endif
@@ -520,11 +526,27 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
         const size_t j=session_.capture.index;
         const uint8_t sound_mode=!preview_&&s.audio&&!rx_state(j).guard?sound_modes_[j]:0;
+        const bool muted=preview_||!s.audio;
+        const auto& cap=session_.capture;
+        auto& rx=portapack::receiver_model;
+        const rc::ReuseKey key{cap.slice.start,cap.slice.stop,cap.rate,rx.baseband_bandwidth(),
+            uint32_t(e.rf.dc)|(uint32_t(rx.lna())<<8)|(uint32_t(rx.vga())<<16)|(uint32_t(rx.rf_amp())<<24)};
+        const bool share=!preview_&&muted&&cap.whole_band&&cap.blocks==1&&!reset_pending_&&
+            rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
+        requested_source_=0;
+        if(share&&!delay&&reuse_.eligible(key,j,timing_.capture_begin,s.max_age_us)){
+            requested_source_=reuse_.source;reuse_.mark(j);
+            // Preserve the original conservative time bound on M0, too.
+            timing_.capture_begin=reuse_.oldest;
+        }else{
+            reuse_.clear();
+            if(share)reuse_.begin(key,j,timing_.capture_begin);
+        }
 #endif
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
                                     session_.owned,uint16_t(delay)
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                                    ,sound_mode
+                                    ,sound_mode,requested_source_,muted
 #endif
                                     )){fail_live();return;}
         timing_.issue_end_tick=chTimeNow();
@@ -566,7 +588,11 @@ private:
             );
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
         if(controller_.pending()){fail_live();return false;}
-        if(!publish){session_.tuned=false;return true;}
+        if(!publish){session_.tuned=false;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            reuse_.clear();
+#endif
+            return true;}
         // Native Complete coverage/rate/rails checked during retirement,
         // before CORE collect and before any AUDIO command.
         state.record=fresh?controller_.view():empty_record();
@@ -598,6 +624,17 @@ private:
 #endif
         const bool changed=state.range.observe(e.lna,e.vga,state.diag.rate==rate,fresh,state.rails,state.diag.peak_power);
         if(changed){clear_channel(j);reset_pending_|=uint8_t(1u<<j);}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(!fresh||changed)reuse_.clear();
+        else if(reuse_.seen&&!requested_source_)reuse_.source=id.transaction;
+        // Count only qualified observations. Shared visits never increment
+        // the physical-block count; rejected visits are separate.
+        if(fresh){
+            if(requested_source_){if(state.shared_visits!=UINT32_MAX)++state.shared_visits;}
+            else if(state.physical_blocks<=UINT32_MAX-blocks)state.physical_blocks+=blocks;
+        }else if(state.rejected_visits!=UINT32_MAX)++state.rejected_visits;
+        state.reuse_source=fresh?requested_source_:0;
+#endif
         state.cursor=bp::advance(slice,s.range.stop);
         session_.next=j+1;if(session_.next==rx_count())session_.next=0;
         session_.tuned=!changed&&whole_band&&enabled_from(session_.next)==j;
@@ -678,7 +715,11 @@ private:
             auto& state=rx_state(j);
             if(mode==Reset::Stop){clear_reading(j,true);continue;}
             clear_channel(j);state.timing_valid=false;
-            if(mode==Reset::Start){state.cursor=0;state.range.reset_run();}
+            if(mode==Reset::Start){state.cursor=0;state.range.reset_run();
+#if !defined(NEPTUN_RF_CAL_ROLE)
+                state.physical_blocks=state.shared_visits=state.rejected_visits=state.reuse_source=0;
+#endif
+            }
             else state.range.mode(false);
         }
         if(mode==Reset::Profile){
@@ -917,6 +958,7 @@ private:
         // All three live mutations retire exactly one prior request
         // before any profile, gain or audio state can change.
         if(!drain_capture(true)){fail_live();return;}
+        reuse_.clear();
         if(gain){
             runtime_[j].range.mode(on);clear_channel(j);
             if(session_.owned){reset_pending_|=uint8_t(1u<<j);if(session_.capture.index==j)session_.tuned=false;}

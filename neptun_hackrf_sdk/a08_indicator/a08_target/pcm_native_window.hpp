@@ -56,6 +56,45 @@ static __attribute__((noipa)) bool stop_rx(bool& done,bool& error){
     else rx::ownership_fault=true;
     asm volatile("dsb" ::: "memory");chSysUnlock();return quiet;
 }
+// Full block ping-pong, using only the proven single terminal-count
+// descriptor of #774. No linked/ring DMA or mid-block admission.
+alignas(4) static baseband::sample_t extra_samples[rx::capture_samples];
+class FinitePair {
+    rx_cycle::Pair pair_{};
+    uint32_t began_{};
+public:
+    static baseband::sample_t* data(unsigned slot){return slot?extra_samples:rx::samples;}
+    rx::CaptureStatus begin(unsigned slot){
+        if(!pair_.arm(slot)){rx::ownership_fault=true;return rx::CaptureStatus::OwnershipFault;}
+        constexpr hw::channel::Control ctl{1024,0,0,2,2,0,1,0,1,0,0,0,1};
+        const hw::channel::LLI descriptor{reinterpret_cast<uint32_t>(&LPC_SGPIO->REG_SS[0]),
+            reinterpret_cast<uint32_t>(data(slot)),0,ctl};
+        began_=chTimeNow();
+        return start_rx(descriptor,true)?rx::CaptureStatus::Complete:rx::CaptureStatus::OwnershipFault;
+    }
+    rx::CaptureStatus finish(){
+        if(!pair_.pending()){rx::ownership_fault=true;return rx::CaptureStatus::OwnershipFault;}
+        const auto elapsed=uint32_t(chTimeNow()-began_);
+        if(!rx::complete_irq&&!rx::error_irq&&elapsed<MS2ST(100))
+            (void)chSemWaitTimeout(&finite_signal,MS2ST(100)-elapsed);
+        bool done=false,error=false;
+        const bool quiet=stop_rx(done,error);
+        if(!pair_.retire(done&&!error,quiet)){rx::ownership_fault=true;return rx::CaptureStatus::OwnershipFault;}
+        if(error)return rx::CaptureStatus::DmaError;
+        return done?rx::CaptureStatus::Complete:rx::CaptureStatus::NoData;
+    }
+    bool take(unsigned slot){return pair_.take(slot);}
+    bool release(unsigned slot){return pair_.release(slot);}
+    rx::CaptureStatus discard(){
+        if(!pair_.pending())return rx::ownership_fault?rx::CaptureStatus::OwnershipFault:rx::CaptureStatus::Complete;
+        bool done=false,error=false;
+        const bool quiet=stop_rx(done,error);
+        if(!pair_.retire(false,quiet)||rx::ownership_fault){
+            rx::ownership_fault=true;return rx::CaptureStatus::OwnershipFault;
+        }
+        return error?rx::CaptureStatus::DmaError:rx::CaptureStatus::Complete;
+    }
+};
 static rx::CaptureStatus finite_capture(){
     constexpr hw::channel::Control ctl{1024,0,0,2,2,0,1,0,1,0,0,0,1};
     const hw::channel::LLI descriptor{reinterpret_cast<uint32_t>(&LPC_SGPIO->REG_SS[0]),
@@ -70,71 +109,6 @@ static rx::CaptureStatus finite_capture(){
     if(error)return rx::CaptureStatus::DmaError;
     return done?rx::CaptureStatus::Complete:rx::CaptureStatus::NoData;
 }
-// A bounded two-descriptor chain into the ORIGINAL IQ buffer. Both
-// destinations are disjoint; no circular reuse or second DMA owner.
-// Keep descriptor storage alive even on uncertain physical retirement.
-alignas(4) static hw::channel::LLI split_tail;
-class SplitCapture {
-    uint32_t began_{},waited_{};
-    bool active_{};
-    rx::CaptureStatus status_{rx::CaptureStatus::NoData};
-    static constexpr unsigned half=rx::capture_samples/2;
-    static_assert(half==1024,"two equal IQ halves");
-    bool pending_time()const{return uint32_t(chTimeNow()-began_)<MS2ST(100);}
-    bool close(bool full){
-        if(!active_)return status_==rx::CaptureStatus::Complete;
-        bool done=false,error=false;
-        const bool quiet=stop_rx(done,error);
-        active_=false;
-        status_=!quiet?rx::CaptureStatus::OwnershipFault:error?rx::CaptureStatus::DmaError:
-            full&&done?rx::CaptureStatus::Complete:rx::CaptureStatus::NoData;
-        return status_==rx::CaptureStatus::Complete;
-    }
-public:
-    bool begin(){
-        if(active_||rx::ownership_fault||!rx::dma_inactive()){
-            status_=rx::CaptureStatus::OwnershipFault;return false;
-        }
-        waited_=0;status_=rx::CaptureStatus::NoData;
-        constexpr hw::channel::Control ctl{half/2,0,0,2,2,0,1,0,1,0,0,0,1};
-        const auto src=reinterpret_cast<uint32_t>(&LPC_SGPIO->REG_SS[0]);
-        split_tail={src,reinterpret_cast<uint32_t>(rx::samples+half),0,ctl};
-        const hw::channel::LLI head{src,reinterpret_cast<uint32_t>(rx::samples),
-            reinterpret_cast<uint32_t>(&split_tail),ctl};
-        began_=chTimeNow();
-        if(!start_rx(head,true)){status_=rx::CaptureStatus::OwnershipFault;return false;}
-        active_=true;return true;
-    }
-    bool ready(unsigned base){
-        if(!active_)return status_==rx::CaptureStatus::Complete;
-        const auto at=chTimeNow();
-        if(base==0){
-            // The first TC proves all writes for descriptor one. If both
-            // TCs coalesced, the prefix is still complete. Never count IRQs
-            // to infer completion of the second descriptor.
-            if(!rx::complete_irq&&!rx::error_irq&&pending_time())
-                (void)chSemWaitTimeout(&finite_signal,MS2ST(100)-uint32_t(at-began_));
-            if(!rx::complete_irq||rx::error_irq){close(false);waited_+=uint32_t(chTimeNow()-at);return false;}
-            asm volatile("dmb" ::: "memory");
-            waited_+=uint32_t(chTimeNow()-at);return true;
-        }
-        if(base!=half){close(false);waited_+=uint32_t(chTimeNow()-at);return false;}
-        // Last LLI auto-disables the DMA channel. Do not read the suffix
-        // while either enable or FIFO-active is asserted. Final register
-        // readback must match the planned descriptor and extent, even if
-        // its IRQ was coalesced with the first.
-        while(!rx::dma_inactive()&&!rx::error_irq&&pending_time())chThdSleepMilliseconds(1);
-        const auto& reg=LPC_GPDMA->CH[portapack::sgpio_gpdma_channel_number];
-        const auto end=reinterpret_cast<uint32_t>(rx::samples+rx::capture_samples);
-        const bool full=rx_cycle::split_complete(rx::dma_inactive(),rx::error_irq,
-            reg.LLI,reg.CONTROL,reg.DESTADDR,end);
-        const bool ok=close(full);
-        waited_+=uint32_t(chTimeNow()-at);return ok;
-    }
-    void abort(){if(active_)close(false);}
-    rx::CaptureStatus status()const{return status_;}
-    uint32_t waited()const{return waited_;}
-};
 class NativeWindow {
     struct Storage {
         alignas(4) uint32_t ring[slots][chunk/2];
