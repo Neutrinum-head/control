@@ -18,4 +18,10 @@ for target in (m0,m4):
 shutil.copyfile(sdk/"spectrum_module_f6.hpp",m0/"spectrum_module.hpp")
 shutil.copyfile(sdk/"windowed_spectrum_f6.hpp",m4/"windowed_spectrum.hpp")
 shutil.copyfile(sdk/"windowed_spectrum_f6.hpp",m4/"windowed_spectrum_f6.hpp")
+native_shared=("khz_geometry.hpp","native_consumers.hpp","native_records.hpp","native_csv.hpp","native_csv_service.hpp")
+for n in native_shared:
+    for target in (m0,m4):
+        shutil.copyfile(sdk/n,target/n)
+for n in ("native_controls.hpp","native_raster.hpp","native_ui.hpp","native_setup_cursor.hpp"):
+    shutil.copyfile(sdk/n,m0/n)
 print("F6 DEV overlay installed")

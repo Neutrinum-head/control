@@ -13,13 +13,10 @@
 #include "config_wire.hpp"
 #include "target_dsp.hpp"
 #include "channel_config.hpp"
-#include "neptun_core/trace_tools.hpp"
-#include "plot_columns.hpp"
 #pragma GCC push_options
 #pragma GCC optimize ("Os")
-#include "csv_view.hpp"
 #include "csv_wire.hpp"
-#include "csv_service.hpp"
+#include "native_csv_service.hpp"
 #pragma GCC pop_options
 #include <memory>
 namespace {

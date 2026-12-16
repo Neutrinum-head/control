@@ -679,8 +679,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_5.json --report evidence/F17_5_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_6.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_6.json --report evidence/F17_6_source_audit.json
-          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_7.json
-          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_7.json --report evidence/F17_7_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_7A.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_7A.json --report evidence/F17_7A_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -730,24 +730,16 @@ jobs:
             g++ -std=c++17 -Wall -Wextra -Werror $flags -DNEPTUN_F10F_DIRTY_OUTLINE neptun_hackrf_sdk/a05_spectrum_f6/test_span_painter.cpp -o /tmp/f10f_painter
             /tmp/f10f_painter | tee -a evidence/F10F_source_variants.log
           done
-          # F17.7: compile the actual native geometry in addition to all existing HOST gates.
-          # Keep the exact CI99 source as the independent 64-bit oracle.
-          f177="$RUNNER_TEMP/f177_native"
-          mkdir -p "$f177/a05_spectrum_f6" "$f177/neptun_core" "$f177/spectrum_module"
-          git show 01dea25c1208a693bd247649c0c2f4c1ce9f2e7c:neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp > "$f177/baseline.hpp"
-          test "$(git hash-object "$f177/baseline.hpp")" = 7727234592643ba27a70b2b0a15838a44ac9e9f0
-          cp neptun_hackrf_sdk/a05_spectrum_f6/*.hpp "$f177/a05_spectrum_f6/"
-          cp neptun_hackrf_sdk/a05_spectrum_f6/test_f177_native.cpp neptun_hackrf_sdk/a05_spectrum_f6/test_csv_f6.cpp neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp neptun_hackrf_sdk/a05_spectrum_f6/test_shared_raster.cpp "$f177/a05_spectrum_f6/"
-          cp neptun_hackrf_sdk/neptun_core/trace_tools.hpp "$f177/neptun_core/"
-          cp neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp "$f177/spectrum_module/spectrum_module.hpp"
+          # New runtime sources: use the immutable CI99 exact geometry oracle.
+          lane=neptun_hackrf_sdk/a05_spectrum_f6
+          mkdir -p /tmp/f177a_oracle
+          git show 01dea25c1208a693bd247649c0c2f4c1ce9f2e7c:$lane/spectrum_module_f6.hpp > /tmp/f177a_oracle/f176_host_oracle.hpp
+          test "$(git hash-object /tmp/f177a_oracle/f176_host_oracle.hpp)" = 7727234592643ba27a70b2b0a15838a44ac9e9f0
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror $flags -I"$f177" "$f177/a05_spectrum_f6/test_f177_native.cpp" -o /tmp/f177_native
-            /tmp/f177_native | tee -a evidence/F17_7_native_math.log
-            for variants in "" "-DNEPTUN_F10E_PACKED_METADATA -DNEPTUN_F10E_COPY_CODEC -DNEPTUN_F10E_IPA_MATH"; do
-              for test in test_csv_f6 test_csv_rpc test_export_equivalence test_shared_raster; do
-                g++ -std=c++17 -Wall -Wextra -Werror $flags -DNEPTUN_F177_NATIVE32 $variants -Ineptun_hackrf_sdk/a05_spectrum -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 "$f177/a05_spectrum_f6/$test.cpp" -o "/tmp/f177_$test"
-                "/tmp/f177_$test" | tee -a evidence/F17_7_native_csv_raster.log
-              done
+            for src in "$lane"/native_tests/test_*.cpp; do
+              name=$(basename "$src" .cpp)
+              g++ -std=c++17 -Wall -Wextra -Werror $flags -I"$lane" -I/tmp/f177a_oracle -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 "$src" -o /tmp/f177a_test
+              /tmp/f177a_test | tee -a "evidence/F17_7A_$name.log"
             done
           done
           python3 neptun_hackrf_sdk/a05_spectrum_f6/prepare.py
@@ -1039,22 +1031,22 @@ jobs:
           assert not f16_transaction(m.replace("if(!retire_for_archive(resume))return;",""))
           assert "void live_changed(){spectrum_dirty_=true;peak_state_=0;set_dirty();}" in m
           assert "if(full||spectrum_dirty_){neptun_a05::raster_columns(" in m
-          assert "neptun_config::rounded_peak_hz(channel_,peak.sample.frequency)" in m
+          assert "captured_diag_.peak_key=level?peak.sample.key:0;" in m
           def f16_hold(source):
               p=source.split("void M4LabView::project_hold(",1)[1].split("bool M4LabView::export_cache()",1)[0]
               f=source.split("void M4LabView::save_measurement()",1)[1].split("void M4LabView::csv_file_note",1)[0]
               z=source.split("if(wide&&hold_){",1)[1].split("// Explicit operator SAVE only",1)[0]
               return ("c.start_khz<captured_config_.start_khz" in p and "c.stop_khz>captured_config_.stop_khz" in p
-                  and "incoming.project_tile(0,buffers_.captured_bins,grid_.fft())" in p
+                  and "incoming.project_tile(0,buffers_.captured_bins,grid_.fft)" in p
                   and "f_lseek(&file,sizeof(neptun_export::CacheHeader)+export_index_*stride)" in p and "open_hold_raw()" in p
                   and "got.matches(want)" in source
                   and "tile.valid(export_index_,buffers_.captured_bins,n)" in source
                   and "if(!read_hold_tile(n)||" in source and "ok=recording_.partial()||read_hold_tile(n);" in source
                   and "csv_file_no_=hold_raw_no_;" in z and "export_cache()" in z and "measure_live()" not in z
-                  and "recording_.begin<FileSink,true>(sink,grid_,captured_config_)" in source
+                  and "recording_.begin(sink,captured_config_,neptun_config::sample_rate(captured_config_))" in source
                   and "if(only)set_messages(\"HOLD / RF OFF\",\"\");" in source
                   and "if(wide&&hold_)" in f and source.count("tick,false,(col&1u)!=0);")==2
-                  and "captured_diag_,nullptr,export_index_,64" in source
+                  and "recording_.begin(sink,captured_config_,neptun_config::sample_rate(captured_config_),diag)" in source and "diag.d=captured_diag_;" in source
                   and all(x not in source for x in ("load_calibration(", "save_calibration(", "add_cal_point(", "calibration_.estimate10(")))
           assert f16_hold(m)
           assert not f16_hold(m.replace("got.matches(want)","true"))
@@ -1119,7 +1111,10 @@ jobs:
           assert not f17_cache(m.replace("archive_end_>archive_rows_","false"))
           assert not f17_cache(m.replace("begin_archive_job(StorageJob::ProjectRef,c,packet)","true"))
           assert "packet.n==5&&neptun_spectrum::get32(packet.data+1)==archive_rows_" in m
-          assert "neptun_export::encode<FileSink,false>" in m and "edit_setup_value<false>" in m
+          assert "recording_.append(sink,export_index_,buffers_.captured_bins,n," in m and "neptun_a05::edit_setup_value(c,ref,m,id,d,select,number)" in m
+          assert "recording_.finish(sink,job==StorageJob::Wide||captured_diag_.model_ok)" in m
+          assert "neptun_export::encode<" not in m and "read_slot(file,slot,2," not in m
+          assert "neptun_module::" not in m and "neptun_core::" not in m
           assert "if(rx_enabled_||live_running_||pending_||!live_quiet_||record_open_||storage_job_!=StorageJob::Idle||!open_hold_raw())" in m
           def f174_writer(source):
               b=source.split("bool M4LabView::cache_rows(",1)[1].split("bool M4LabView::csv_rpc(",1)[0]
@@ -1200,15 +1195,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py linked mayhem/build/firmware/application/application.map mayhem/build/firmware/baseband/NME2.bin evidence/F10H_adaptive_budget.json | tee evidence/F10H_linked_budget.log
-          # A green resource fit alone is insufficient for optimization-only F17.7.
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          b=json.loads(Path("evidence/F10H_adaptive_budget.json").read_text())
-          delta=63468-b["ppma_bytes"]
-          print("F17.7 linked PPMA delta vs CI99:", delta, "bytes saved")
-          assert delta>0, "F17.7 resource regression or no demonstrated linked saving"
-          PY
+          python3 -c 'import json; b=json.load(open("evidence/F10H_adaptive_budget.json")); assert b["ppma_bytes"]<63468, "F17.7a must reduce actual linked image relative to CI99"'
       - name: F7 linked DSP instruction evidence
         run: |
           set -euo pipefail
@@ -1277,6 +1264,12 @@ jobs:
           git diff --exit-code 61737ec0f0356acc54701a18c80daa39fdc53078 -- neptun_hackrf_sdk/neptun_core
           for n in keypad_entry.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum/$n mayhem/firmware/application/external/neptun_ui_lab/$n
+          done
+          for n in khz_geometry.hpp native_consumers.hpp native_records.hpp native_csv.hpp native_csv_service.hpp native_controls.hpp native_raster.hpp native_ui.hpp native_setup_cursor.hpp; do
+            cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/application/external/neptun_ui_lab/$n
+          done
+          for n in khz_geometry.hpp native_consumers.hpp native_records.hpp native_csv.hpp native_csv_service.hpp; do
+            cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/baseband/$n
           done
           for n in main.cpp spectrum_controls.hpp setup_controls.hpp settings_codec.hpp channel_config.hpp config_wire.hpp calibration.hpp calibration_record.hpp measurement_export.hpp stream_export.hpp csv_view.hpp plot_columns.hpp csv_wire.hpp csv_service.hpp native_number.hpp setup_cursor.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/application/external/neptun_ui_lab/$n

@@ -64,13 +64,7 @@ public:
         for(unsigned k=t.first+partial_;k<t.end&&limit;++k,--limit,++partial_){
             const auto hz=int64_t((uint64_t(grid_->bin(t,k))+1024u)>>11u);
             const uint8_t v=bins[k];
-            Line l;
-#if defined(NEPTUN_F177_NATIVE_GEOMETRY_ACTIVE)
-            l.field32(uint32_t(index)); // validated PRALINE tile count fits uint32_t
-#else
-            l.field(index);
-#endif
-            l.field32(k);l.field(t.center_hz);
+            Line l;l.field(index);l.field32(k);l.field(t.center_hz);
             l.field(hz);l.power(v);l.ch(',');l.field32(first);l.field32(last);l.field32(tick);
             if(!write_bin_line(sink,l,v))return fail();
             if(!rows_||v>peak_level_){peak_level_=v;peak_hz_=hz;}
@@ -89,11 +83,7 @@ public:
 private:
     bool fail(){active_=false;return false;}
     const neptun_module::Grid* grid_{};
-#if defined(NEPTUN_F177_NATIVE_GEOMETRY_ACTIVE)
-    uint32_t next_{};
-#else
     uint64_t next_{};
-#endif
     uint32_t rows_{},last_seq_{},part_first_{},part_last_{},part_tick_{};
     unsigned partial_{};
     int64_t peak_hz_{};

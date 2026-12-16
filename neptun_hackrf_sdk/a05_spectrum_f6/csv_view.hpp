@@ -12,12 +12,8 @@ struct SavedTrace {
     bool valid{false};
     __attribute__((noipa)) void reset(){valid=false;rate=0;view_lo=view_hi=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
     __attribute__((noipa)) neptun_module::Frequency frequency(unsigned x)const{
-#if defined(NEPTUN_F177_NATIVE_GEOMETRY_ACTIVE)
-        return grid.key_frequency(key[x]);
-#else
         neptun_module::Tile t{};
         return grid.tile(key[x]>>11,t)?grid.bin(t,key[x]&2047u):0;
-#endif
     }
     void clear_levels(){for(auto& x:level)x=255;}
     bool set_view(uint32_t lo,uint32_t hi){if(hi<=lo||hi>neptun_config::max_khz)return false;view_lo=lo;view_hi=hi;return true;}
@@ -36,31 +32,13 @@ struct SavedTrace {
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
         add_key(marker_column(low(),high(),f),tile*2048u+bin,v);
     }
-#if defined(NEPTUN_F177_NATIVE_GEOMETRY_ACTIVE)
-    // The same half-open run reducer as LIVE; key and tie order are unchanged.
-    __attribute__((noipa)) void project_range(unsigned index,unsigned first,const uint8_t* bins,unsigned n){
-        ProjectContext ctx{this,index*2048u+first};
-        neptun_module::project_runs(grid,view_hi?view_lo:grid.low_khz(),view_hi?view_hi:grid.high_khz(),
-                                    index,first,bins,n,&ctx,project_run);
-    }
-private:
-    struct ProjectContext {SavedTrace* trace;uint32_t base;};
-    static void project_run(void* opaque,unsigned x,unsigned peak,uint8_t v){
-        auto& c=*static_cast<ProjectContext*>(opaque);c.trace->add_key(x,c.base+peak,v);
-    }
-public:
-#endif
     // Shared projection of genuine stored bins. Validate before publishing any tile.
     bool project_tile(unsigned index,const uint8_t* bins,unsigned n){
         neptun_module::Tile t{};
         if(!bins||n!=grid.fft()||!grid.tile(index,t))return false;
         for(unsigned k=0;k<n;++k)if(bins[k]>80)return false;
-#if defined(NEPTUN_F177_NATIVE_GEOMETRY_ACTIVE)
-        project_range(index,t.first,bins+t.first,t.end-t.first);
-#else
         auto f=grid.bin(t,t.first);const auto step=grid.step(),lo=low(),hi=high();
         for(unsigned k=t.first;k<t.end&&f<hi;++k,f+=step)if(f>=lo)add_key(marker_column(lo,hi,f),index*2048u+k,bins[k]);
-#endif
         return true;
     }
 };
@@ -99,10 +77,8 @@ struct ArchiveRows {
     bool project(SavedTrace& t,uint32_t offset,const uint8_t* data,unsigned n)const{
         if(!data||offset>total||n>total-offset)return false;
         for(unsigned i=0;i<n;++i)if(data[i]>80)return false;
-#if !defined(NEPTUN_F177_NATIVE_GEOMETRY_ACTIVE)
         const auto step=t.grid.step(),lo=t.low(),hi=t.high();
         auto f=first_frequency+offset*step;
-#endif
         while(n){
             unsigned index=0,bin=first_bin+offset,available=first_count-offset;
             if(offset>=first_count){
@@ -112,11 +88,7 @@ struct ArchiveRows {
                 bin=(t.grid.fft()-stride)/2+within;available=stride-within;
             }
             const unsigned run=n<available?n:available;
-#if defined(NEPTUN_F177_NATIVE_GEOMETRY_ACTIVE)
-            t.project_range(index,bin,data,run);
-#else
             for(unsigned j=0;j<run;++j,f+=step)if(f>=lo&&f<hi)t.add_key(marker_column(lo,hi,f),index*2048u+bin+j,data[j]);
-#endif
             offset+=run;data+=run;n-=run;
         }
         return true;
