@@ -818,6 +818,12 @@ private:
     static __attribute__((noipa)) void assign_cal_range(pe::Entry& e,int64_t start,int64_t stop){
         e.settings.range.start=start;e.settings.range.stop=stop;
     }
+    // As with assign_cal_range, keep the runtime scalar stores separate
+    // from caller constants. The ARM external image cannot own an
+    // anonymous aggregate constant pool outside its registered sections.
+    static __attribute__((noipa)) void assign_cal_rf(pe::Entry& e,uint8_t rate,uint8_t dc,uint8_t average){
+        e.rf.rate=rate;e.rf.dc=dc;e.rf.average=average;
+    }
     // Shared fixed manual entry initialization, preserving caller geometry/gain.
     static __attribute__((noipa)) void prepare_cal_entry(pe::Entry& e){
         e.settings.profile_generation=1;e.settings.id=1;
@@ -845,7 +851,7 @@ private:
         const auto width=rb::width(bench_request_);
         assign_cal_range(e,int64_t(hz-width/2),int64_t(hz+width/2));
         e.lna=uint8_t(rb::lna(bench_request_));e.vga=uint8_t(rb::vga(bench_request_));
-        e.amp=rb::amp(bench_request_);e.rf={0,2,3};
+        e.amp=rb::amp(bench_request_);assign_cal_rf(e,0,2,3);
         if(rb::grid(bench_request_))show_cal_frequency(hz);
         return cal_entry_valid(e);
     }
