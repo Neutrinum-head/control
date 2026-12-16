@@ -2,6 +2,7 @@
 #pragma once
 #include <stdint.h>
 #include "calibration.hpp"
+#include "f187_contracts.hpp"
 namespace neptun_export {
 static constexpr char keys_measurement_0[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv.keys_measurement_0")))="fft_size\0fft_bin_millihz\0enbw_millihz\0window_code\0average_blocks\0lna_db\0vga_db\0rf_amp";
 static constexpr char keys_measurement_1[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv.keys_measurement_1")))="frame\0m4_tick\0start_hz\0stop_hz\0center_hz\0sample_rate_hz";
@@ -106,13 +107,14 @@ __attribute__((noipa)) bool acquisition(Sink& sink,const neptun_config::Channel&
     return metadata(sink,keys_measurement_0,values,8);
 }
 template<class Sink,bool LocalCal=true>
-__attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr,unsigned start=0,unsigned limit=UINT32_MAX){
+__attribute__((noipa)) bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Frame& f,const uint8_t* bins,const neptun_cal::Diagnostic* diag=nullptr,const neptun_cal::Calibration* cal=nullptr,unsigned start=0,unsigned limit=UINT32_MAX,const ExportLease* lease=nullptr,uint32_t token=0){
     if(!neptun_config::valid(c)||!f.seq)return false;
     if(!bins)return false;
     const unsigned n=neptun_config::fft_size(c);
     if(start>=n||!limit)return false;
     const unsigned end=start+(limit<n-start?limit:n-start);
-    for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
+    if(lease){if(!lease->matches(token,bins,n,f.seq,f.tick,0))return false;}
+    else for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
     if(!start){
 #if defined(NEPTUN_F10E_PACKED_METADATA)
     const uint32_t head[]={f.seq,f.tick,c.start_khz,c.stop_khz,

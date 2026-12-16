@@ -15,6 +15,69 @@ struct Tile {
 };
 // Geometry only: caller supplies permissible tuning domain and usable band.
 // No table indexed by tile count. Physical coverage must be checked upstream.
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+// PRALINE physical coordinates are exact multiples of 500 Hz at tile
+// centers/edges. Local FFT phase is exact Q7 (1/128 Hz).
+class Grid {
+public:
+    __attribute__((noipa)) bool configure_praline(uint32_t lo,uint32_t hi,
+                   uint32_t rate,unsigned fft,uint32_t usable){
+        count_=0;
+        if(hi<=lo||hi>7100000u||!rate||rate>20000000u||
+           !usable||usable>rate||rate%1000u||usable%1000u||
+           fft<256u||fft>2048u||(fft&(fft-1u)))return false;
+        const uint32_t w=usable/1000u,fs=rate/1000u;
+        if((w*fft)%fs||((rate<<3u)/(fft>>8u))%16u)return false;
+        const uint32_t span=hi-lo,tiles=1u+(span-1u)/w;
+        lo_=lo;hi_=hi;width_=w;fft_=fft;step_=(rate<<3u)/(fft>>8u)/16u;
+        edge_=int32_t(lo*2u)-int32_t(w-1u-(span-1u)%w);
+        const unsigned used=w*fft/fs;
+        first_=(fft-used+1u)/2u;end_=first_+used;count_=tiles;return true;
+    }
+    uint64_t count() const{return count_;}
+    unsigned fft() const{return fft_;}
+    Frequency low() const{return Frequency(lo_)*2048000u;}
+    Frequency high() const{return Frequency(hi_)*2048000u;}
+    Frequency step() const{return Frequency(step_)<<4;}
+    Frequency bin(const Tile& t,unsigned k) const{
+        return t.center_hz*units+(int64_t(k)-int64_t(fft_/2))*step();
+    }
+    int32_t center2(unsigned i) const{return edge_+int32_t(i*width_*2u+width_);}
+    // Caller has a valid index; clip a half-kHz boundary to this local FFT.
+    __attribute__((noipa)) unsigned lower2(int32_t center,int32_t edge) const{
+        const int32_t offset=edge-center;
+        // All supported sample rates <=20MHz; clamp before multiplication.
+        if(offset<=-20000)return 0;
+        if(offset>=20000)return fft_;
+        const uint32_t mid=step_*(fft_/2u);
+        const int32_t d=offset*64000;
+        if(d<0&&uint32_t(-d)>=mid)return 0;
+        if(d>=0&&uint32_t(d)>=mid)return fft_;
+        const uint32_t x=mid+uint32_t(d);
+        return (x+step_-1u)/step_;
+    }
+    __attribute__((noipa)) bool tile(uint64_t i,Tile& t) const{
+        if(i>=count_)return false;
+        const int32_t center=center2(unsigned(i)),a=center-int32_t(width_),b=center+int32_t(width_);
+        const int32_t lo=int32_t(lo_*2u),hi=int32_t(hi_*2u);
+        const int32_t l=a<lo?lo:a,h=b>hi?hi:b;
+        t.low_hz=int64_t(l)*500;t.high_hz=int64_t(h)*500;t.center_hz=int64_t(center)*500;
+        t.first=l==a?first_:lower2(center,l);t.end=h==b?end_:lower2(center,h);
+        return l<h&&t.first<=t.end;
+    }
+    bool same_geometry(const Grid& o)const{
+        return lo_==o.lo_&&hi_==o.hi_&&width_==o.width_&&step_==o.step_&&count_==o.count_&&edge_==o.edge_&&fft_==o.fft_&&first_==o.first_&&end_==o.end_;
+    }
+    bool center(uint64_t i,int64_t& hz)const{if(i>=count_)return false;hz=int64_t(center2(unsigned(i)))*500;return true;}
+    uint32_t step_q7() const{return step_;}
+    uint32_t low_khz() const{return lo_;}
+    uint32_t high_khz() const{return hi_;}
+private:
+    uint32_t lo_{},hi_{},width_{},step_{},count_{};
+    int32_t edge_{};
+    unsigned fft_{},first_{},end_{};
+};
+#else
 class Grid {
 public:
     __attribute__((noipa)) bool configure(int64_t lo,int64_t hi,int64_t domain_hi,
@@ -55,6 +118,9 @@ public:
     Frequency low() const{return low_*units;}
     Frequency high() const{return high_*units;}
     Frequency step() const{return step_;}
+    bool same_geometry(const Grid& o)const{
+        return low_==o.low_&&high_==o.high_&&edge_==o.edge_&&count_==o.count_&&width_==o.width_&&fft_==o.fft_&&step_==o.step_;
+    }
     Frequency bin(const Tile& t,unsigned k) const{
         return t.center_hz*units+(int64_t(k)-int64_t(fft_/2))*step_;
     }
@@ -67,6 +133,7 @@ public:
         t.first=lower(t,t.low_hz*units);t.end=lower(t,t.high_hz*units);
         return t.low_hz<t.high_hz&&t.first<=t.end;
     }
+    bool center(uint64_t i,int64_t& hz)const{Tile t{};if(!tile(i,t))return false;hz=t.center_hz;return true;}
 private:
     __attribute__((noipa)) unsigned lower(const Tile& t,Frequency hz) const{
         unsigned lo=0,hi=fft_;
@@ -82,6 +149,42 @@ private:
     unsigned fft_{};
     Frequency step_{};
 };
+#endif
+using RunConsumer=void(*)(void*,size_t,unsigned,uint8_t);
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+// Shared exact phase progression. View bounds are integral kHz, width 205.
+// Clip in local Q7 before phase generation; no 64-bit math in projection.
+// Internal pre-clipped kernel. Both adapters prove the half-open crop before entry.
+__attribute__((noipa)) inline void project_clipped_runs(const Grid& g,uint32_t lo,uint32_t hi,
+    int32_t center,unsigned first,unsigned start,unsigned end,const uint8_t* bins,void* context,RunConsumer emit){
+    if(start>=end)return;
+    const uint32_t step=g.step_q7();
+    const int32_t local=(int32_t(start)-int32_t(g.fft()/2u))*int32_t(step)+int32_t((center&1)*64000);
+    int32_t khz=(center/2)+local/128000;int32_t sub=local%128000;
+    if(sub<0){--khz;sub+=128000;}
+    const uint32_t extent=hi-lo,inc=step*205u;
+    const uint32_t scaled_sub=uint32_t(sub)*205u;
+    uint32_t q=(uint32_t(khz)-lo)*205u+scaled_sub/128000u,r=scaled_sub%128000u;
+    const uint32_t dq=inc/128000u,dr=inc%128000u;
+    unsigned col=q/extent,peak=start;uint32_t edge=(col+1u)*extent;
+    for(unsigned k=start+1;k<end;++k){
+        q+=dq;r+=dr;if(r>=128000u){r-=128000u;++q;}
+        if(q>=edge){emit(context,col,peak-first,bins[peak-first]);
+            do{++col;edge+=extent;}while(q>=edge);
+            peak=k;
+        }else if(bins[k-first]>bins[peak-first])peak=k;
+    }
+    emit(context,col,peak-first,bins[peak-first]);
+}
+__attribute__((noipa)) inline void project_key_runs(const Grid& g,uint32_t lo,uint32_t hi,
+    unsigned index,unsigned first,const uint8_t* bins,unsigned n,void* context,RunConsumer emit){
+    if(!bins||!n||hi<=lo||hi>7100000u||index>=g.count()||first>g.fft()||n>g.fft()-first)return;
+    const int32_t center=g.center2(index);
+    const unsigned a=g.lower2(center,int32_t(lo*2u)),b=g.lower2(center,int32_t(hi*2u));
+    const unsigned start=first>a?first:a,end=first+n<b?first+n:b;
+    project_clipped_runs(g,lo,hi,center,first,start,end,bins,context,emit);
+}
+#endif
 struct Column {
     Frequency frequency{};
     uint32_t generation{};
@@ -98,9 +201,12 @@ class Trace {
 public:
     __attribute__((noipa)) bool configure(const Grid& grid,Column* columns,size_t width){
         collecting_=false;columns_=nullptr;width_=0;complete_=false;generation_=0;
+        #if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+        if(width!=205)return false;
+#endif
         if(!grid.count()||!columns||!width||
            uint64_t(width)>UINT64_MAX/uint64_t(grid.high()-grid.low()))return false;
-        grid_=grid;columns_=columns;width_=width;
+        grid_=grid;columns_=columns;width_=width;plan_valid_=false;
         for(size_t i=0;i<width_;++i)columns_[i]=Column{};
         return true;
     }
@@ -110,15 +216,31 @@ public:
             for(size_t i=0;i<width_;++i)columns_[i]=Column{};
             generation_=0;
         }
-        ++generation_;next_=0;cursor_=0;pending_=Column{};
+        ++generation_;next_=0;cursor_=0;pending_=Column{};plan_valid_=false;
         collecting_=true;complete_=false;return true;
     }
+    // The plan is owned by Trace, scoped to the current pass and next tile.
+    // Only the validated current index can obtain a plan. Never accept an
+    // externally supplied Tile as proof of geometry.
+    __attribute__((noipa)) const Tile* prepare(uint64_t index){
+        if(!collecting_||index!=next_)return nullptr;
+        if(!plan_valid_){if(!grid_.tile(index,plan_))return nullptr;plan_valid_=true;}
+        return &plan_;
+    }
     __attribute__((noipa)) bool accept(uint64_t index,const uint8_t* values,size_t count){
-        Tile t{};
-        if(!collecting_||index!=next_||!grid_.tile(index,t)||
-           !values||count!=grid_.fft())return false;
+        if(!values||count!=grid_.fft())return false;
+        const Tile* plan=prepare(index);
+        if(!plan)return false;
+        const Tile& t=*plan;
         // Reject a bad frame before changing any visible column.
         for(size_t i=0;i<count;++i)if(values[i]>80)return false;
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+        if(t.first<t.end){
+            RunContext ctx{this,grid_.bin(t,t.first),grid_.step()};
+            project_clipped_runs(grid_,grid_.low_khz(),grid_.high_khz(),
+                grid_.center2(unsigned(index)),t.first,t.first,t.end,values+t.first,&ctx,accept_run);
+        }
+#else
         const Frequency low=grid_.low();
         const uint64_t span=uint64_t(grid_.high()-low);
         // A whole monotonic run of bins maps to one column. Compute its
@@ -153,7 +275,8 @@ public:
                 k=end;
             }
         }
-        ++next_;
+#endif
+        plan_valid_=false;++next_;
         if(next_==grid_.count()){
             commit_until(width_);collecting_=false;complete_=true;
         }
@@ -162,8 +285,10 @@ public:
     // STOP at a safe transaction boundary: retain displayed data; never
     // advertise an incomplete pass as a complete measurement.
     void freeze(){
+        plan_valid_=false;
         if(collecting_){pending_=Column{};collecting_=false;complete_=false;}
     }
+    bool geometry_matches(const Grid& g)const{return grid_.same_geometry(g);}
     bool collecting() const{return collecting_;}
     bool complete() const{return complete_;}
     uint32_t generation() const{return generation_;}
@@ -180,6 +305,17 @@ public:
         return found;
     }
 private:
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+    struct RunContext {Trace* trace;Frequency f,step;};
+    static void accept_run(void* opaque,size_t target,unsigned peak,uint8_t level){
+        auto& c=*static_cast<RunContext*>(opaque);auto& self=*c.trace;
+        self.commit_until(target);
+        if(!self.pending_.valid||level>self.pending_.level){
+            self.pending_.frequency=c.f+Frequency(peak)*c.step;
+            self.pending_.level=level;self.pending_.valid=true;
+        }
+    }
+#endif
     void commit_until(size_t target){
         while(cursor_<target){
             pending_.generation=generation_;columns_[cursor_]=pending_;
@@ -192,7 +328,8 @@ private:
     uint64_t next_{};
     uint32_t generation_{};
     Column pending_{};
-    bool collecting_{},complete_{};
+    Tile plan_{};
+    bool collecting_{},complete_{},plan_valid_{};
 };
 struct Layout {
     unsigned top{},height{},plot_x{},plot_y{},plot_width{},plot_height{};

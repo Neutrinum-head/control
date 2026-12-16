@@ -719,6 +719,10 @@ jobs:
             /tmp/f6_equiv | tee -a evidence/F6_equiv.log
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp -o /tmp/f6_export_equiv
             /tmp/f6_export_equiv | tee -a evidence/F6_export_equiv.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/p07a -Ineptun_hackrf_sdk/a04_f3 neptun_hackrf_sdk/a05_spectrum_f6/test_f187_integration.cpp -o /tmp/f187_integration
+            /tmp/f187_integration | tee -a evidence/F187_integration.log
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -DNEPTUN_F187_PRALINE_GEOMETRY neptun_hackrf_sdk/a05_spectrum_f6/test_f187_contracts.cpp -o /tmp/f187_contracts
+            /tmp/f187_contracts | tee -a evidence/F187_contracts.log
             # Both exact serializers and both SD codecs pass normal + UBSan.
             # Optional local math IPA attributes are also compiled here.
             variants="-DNEPTUN_F10E_PACKED_METADATA -DNEPTUN_F10E_COPY_CODEC -DNEPTUN_F10E_IPA_MATH"
@@ -1404,7 +1408,7 @@ jobs:
           for n in keypad_entry.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
-          for n in main.cpp spectrum_controls.hpp setup_controls.hpp settings_codec.hpp channel_config.hpp config_wire.hpp calibration.hpp calibration_record.hpp measurement_export.hpp stream_export.hpp csv_view.hpp plot_columns.hpp csv_wire.hpp csv_service.hpp native_number.hpp setup_cursor.hpp; do
+          for n in main.cpp f187_contracts.hpp spectrum_controls.hpp setup_controls.hpp settings_codec.hpp channel_config.hpp config_wire.hpp calibration.hpp calibration_record.hpp measurement_export.hpp stream_export.hpp csv_view.hpp plot_columns.hpp csv_wire.hpp csv_service.hpp native_number.hpp setup_cursor.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
           for n in trace_tools.hpp frequency_range.hpp; do

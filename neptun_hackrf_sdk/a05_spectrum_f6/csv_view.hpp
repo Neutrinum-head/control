@@ -13,7 +13,11 @@ struct SavedTrace {
     __attribute__((noipa)) void reset(){valid=false;native=false;rate=0;view_lo=view_hi=0;config=neptun_config::Channel{};for(unsigned i=0;i<plot_width;++i)level[i]=255;}
     __attribute__((noipa)) neptun_module::Frequency frequency(unsigned x)const{
         neptun_module::Tile t{};
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+        return (key[x]&2047u)<grid.fft()&&grid.center(key[x]>>11,t.center_hz)?grid.bin(t,key[x]&2047u):0;
+#else
         return grid.tile(key[x]>>11,t)?grid.bin(t,key[x]&2047u):0;
+#endif
     }
     void clear_levels(){for(auto& x:level)x=255;}
     bool set_view(uint32_t lo,uint32_t hi){if(hi<=lo||hi>neptun_config::max_khz)return false;view_lo=lo;view_hi=hi;return true;}
@@ -30,15 +34,32 @@ struct SavedTrace {
         if(x<plot_width&&(level[x]==255||v>level[x])){level[x]=v;key[x]=k;}
     }
     void add(unsigned tile,unsigned bin,neptun_module::Frequency f,uint8_t v){
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+        project_run(tile*2048u+bin,f,&v,1);
+#else
         add_key(marker_column(low(),high(),f),tile*2048u+bin,v);
+#endif
     }
     // Shared exact max-bin projection for raw tiles and compact-row archives.
     // Caller validates the complete extent and level domain before entering.
+#if defined(NEPTUN_F187_PRALINE_GEOMETRY)
+    struct RunContext {SavedTrace* trace;uint32_t key;};
+    static void accept_run(void* opaque,size_t column,unsigned peak,uint8_t value){
+        auto& ctx=*static_cast<RunContext*>(opaque);
+        ctx.trace->add_key(unsigned(column),ctx.key+peak,value);
+    }
+    __attribute__((noipa)) void project_run(uint32_t key,neptun_module::Frequency,const uint8_t* bins,unsigned n){
+        RunContext ctx{this,key};
+        neptun_module::project_key_runs(grid,view_hi?view_lo:grid.low_khz(),
+            view_hi?view_hi:grid.high_khz(),key>>11,key&2047u,bins,n,&ctx,accept_run);
+    }
+#else
     __attribute__((noipa)) void project_run(uint32_t key,neptun_module::Frequency f,const uint8_t* bins,unsigned n){
         const auto step=grid.step(),lo=low(),hi=high();
         for(unsigned i=0;i<n&&f<hi;++i,f+=step)
             if(f>=lo)add_key(marker_column(lo,hi,f),key+i,bins[i]);
     }
+#endif
     __attribute__((noipa)) bool project_slice(unsigned index,const neptun_module::Tile& t,unsigned first,const uint8_t* bins,unsigned n){
         if(!bins||first>grid.fft()||n>grid.fft()-first)return false;
         for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
