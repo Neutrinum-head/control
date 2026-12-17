@@ -94,7 +94,7 @@ inline EditError edit_bound(Query& q,unsigned field,const char* s,bool other){
         uint32_t date=0,time=0;unsigned n=0;
         for(;*s;++s){if(*s<'0'||*s>'9'||n==14)return EditError::format;auto& part=n<8?date:time;part=part*10u+unsigned(*s-'0');++n;}
         if(present){if(n==8)time=upper?235959u:0u;else if(n!=14)return EditError::format;if(!valid_clock(date,time))return EditError::format;}
-        return put_bound(q.rtc,flags,present?ck::encode_valid(date,time):0u,1u,ck::limit);
+        return put_bound<uint32_t>(q.rtc,flags,present?ck::encode_valid(date,time):0u,1u,ck::limit);
     }
     const unsigned k=(field-1)/2;
     uint32_t mag=0;bool neg=false;

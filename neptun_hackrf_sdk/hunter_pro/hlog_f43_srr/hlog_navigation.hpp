@@ -8,6 +8,18 @@ namespace ui::external_app::neptun_ui_lab::neptun::hlog {
 namespace neptun::hlog {
 #endif
 enum class Screen:uint8_t { files,info,records,history,tools,confirm,record_nav,search,search_run,search_results,count };
+// Compact screen rules; valid Screen values are guaranteed by Navigation.
+static_assert(unsigned(Screen::files)==0&&unsigned(Screen::info)==1&&unsigned(Screen::records)==2&&unsigned(Screen::history)==3&&unsigned(Screen::tools)==4&&unsigned(Screen::confirm)==5&&unsigned(Screen::record_nav)==6&&unsigned(Screen::search)==7&&unsigned(Screen::search_run)==8&&unsigned(Screen::search_results)==9&&unsigned(Screen::count)==10,"screen descriptor layout");
+constexpr unsigned control_start(Screen s){
+    return s==Screen::search?20u:(0x080002c1u>>(3u*unsigned(s)))&7u;
+}
+constexpr unsigned control_max(Screen s,bool hit){
+    return s==Screen::search?22u:s==Screen::records&&hit?5u:(0x1810a794u>>(3u*unsigned(s)))&7u;
+}
+// UI filter field minus one is bounded to 0..14 by the caller.
+constexpr unsigned filter_row(unsigned n){return (n*11u)>>5;}
+constexpr unsigned filter_col(unsigned n){return n-3u*filter_row(n);}
+constexpr unsigned filter_bound(unsigned n){return 1u+n-filter_row(n);}
 class Navigation {
 public:
     Screen current()const{return path_[depth_-1];}

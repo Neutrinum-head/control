@@ -107,8 +107,8 @@ private:
         if(y>=192&&y<224)return 19;
         return UINT32_MAX;
     }
-    unsigned action_start()const{const Mode m=mode();return m==Mode::search?20:m==Mode::records?3:(m==Mode::files||m==Mode::history||m==Mode::search_results?1:0);}
-    unsigned max_field()const{const auto m=mode();return m==Mode::confirm?1:m==Mode::search_run?0:m==Mode::record_nav?4:m==Mode::files?4:m==Mode::records&&!hit_view_?6:action_start()+2;}
+    unsigned action_start()const{return catalog::control_start(mode());}
+    unsigned max_field()const{return catalog::control_max(mode(),hit_view_);}
     static constexpr uint32_t all_bands=(1u<<18)-1,buttons_bands=7u<<15;
     uint32_t redraw_mask(Mode m){
         uint32_t first=0,sel=0,count=0;unsigned variant=0;
@@ -392,11 +392,11 @@ private:
     }
     void edit_filter(unsigned f){
         if(f==19){rank_mode_=(rank_mode_+1)&3u;set_dirty();return;}
-        if(f>0&&f<16){const unsigned row=(f-1)/3,col=(f-1)%3;if(col==2){
+        if(f>0&&f<16){const unsigned row=catalog::filter_row(f-1),col=f-1-3u*row;if(col==2){
             if(*bound_text_[2*row]||*bound_text_[2*row+1])query_.inverted^=1u<<row;
             else query_.inverted&=~(1u<<row);
             set_dirty();return;
-        }f=1+2*row+col;}
+        }f-=row;}
         else if(f>=16)f-=5;
         edit_search(f);
     }
@@ -468,7 +468,7 @@ private:
         if(input_error_)text(0,224,input_error_,pal::danger);
         else if(query_.scope==sr::Scope::period&&!query_.rtc.enabled)text(0,224,"PERIOD NEEDS DATE",pal::warning);
         else if(field_>=16&&field_<=17)text(0,224,"YYYYMMDD[hhmmss]",pal::muted);
-        else if(field_>0&&field_<16&&(field_-1)%3<2){const unsigned f=1+2*((field_-1)/3)+(field_-1)%3;text(0,224,*filter_value(f)?filter_value(f):"EMPTY = OFF",pal::muted);}
+        else if(field_>0&&field_<16&&catalog::filter_col(field_-1)<2){const unsigned f=catalog::filter_bound(field_-1);text(0,224,*filter_value(f)?filter_value(f):"EMPTY = OFF",pal::muted);}
         else text(0,224,"ACTIVE FILTERS COMBINED",pal::muted);
         buttons("BACK","RESET","START","");
     }
