@@ -41,6 +41,17 @@ def plan(att):
     hi = min(-20, -50 + att)
     return hi - 10, hi
 
+def high_gain_plan(att,lna,vga,amp):
+    # Independent context-specific conservative level cap. No inference
+    # of physical output, no nominal values below the rated accuracy band.
+    require(type(att) is int and att in ATT+(50,60,70,80),"high gain ATT")
+    require(type(lna) is int and lna in range(0,41,8)
+            and type(vga) is int and vga in range(0,63,2)
+            and type(amp) is int and amp in (0,1),"high gain context")
+    extra=max(0,lna+vga-32)+20*amp
+    hi=(min(-20,-50+att-extra)//5)*5
+    return (-70,hi) if hi>=-65 else None
+
 def db10(db):
     # Explicit ties away from zero. No float on device.
     value = math.floor(abs(db)*10 + 0.5)
@@ -55,7 +66,7 @@ def signal(off, on):
     snr = 10*math.log10(ratio)
     return (off["DB10"]/10 + snr, snr)
 
-def sample(row, att, previous):
+def sample(row, att, previous, bounds=None):
     fields(row, KEYS)
     require(row["AttDb"] == att and type(row["AttDb"]) is int, "ATT mismatch")
     e = integer(row["Epoch"], 1, (1 << 64)-1)
@@ -74,7 +85,7 @@ def sample(row, att, previous):
     if label == "OFF":
         require(row["RxNominal"] is None, "OFF input level")
     else:
-        lo, hi = plan(att)
+        lo, hi = plan(att) if bounds is None else bounds
         require(label in [str(x) for x in range(lo, hi+1, 5)], "source level")
         require(type(row["RxNominal"]) is int and row["RxNominal"] == int(label)-att,
                 "nominal input mismatch")
@@ -138,14 +149,14 @@ def compile_responses(responses, att, previous):
                            total_enbw_qualified=False))
     return result
 
-def compile_context_observations(ctx, att, previous):
-    """Shared validation of the legacy bounded nominal source sweep."""
-    lo, hi = plan(att)
+def compile_context_observations(ctx, att, previous, bounds=None):
+    """Shared validation of bounded nominal source sweeps."""
+    lo, hi = plan(att) if bounds is None else bounds
     require(type(ctx["Qualified"]) is bool, "qualification type")
     rows = ctx["Observations"]
     require(type(rows) is list and 3 <= len(rows) <= (hi-lo)//5+3, "sample count")
     for row in rows:
-        previous = sample(row, att, previous)
+        previous = sample(row, att, previous, bounds)
     require(rows[0]["SourceNominal"] == rows[-1]["SourceNominal"] == "OFF", "OFF brackets")
     require(abs(rows[-1]["DB10"]-rows[0]["DB10"]) <= 10, "background drift")
     levels = [int(r["SourceNominal"]) for r in rows[1:-1]]

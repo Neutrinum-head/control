@@ -75,8 +75,10 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     rows_[0].name.set_text("GLOBAL RECEIVER NOISE");
     rows_[0].frequency.as_label();place(rows_[0].frequency,{4,62,232,20},small_);
     rows_[0].frequency.set_text("CONNECT 50 OHM / NO RF INPUT");
-    place_button(rows_[0].audio,{4,82,232,24},24,heading_,this,selected);
+    place_button(rows_[0].audio,{4,82,114,24},24,heading_,this,selected);
     rows_[0].audio.set_text("QUICK CHECK");
+    place_button(rows_[0].enable,{122,82,114,24},25,heading_,this,selected);
+    rows_[0].enable.set_text("FULL CAL");
     rows_[0].meter.set_parent_rect({0,108,240,30});add_child(&rows_[0].meter);
     rows_[1].frequency.as_label();place(rows_[1].frequency,{4,150,232,20},small_);
     rows_[1].frequency.set_text("USB CONTROLLER / CAL MATRIX");
@@ -130,10 +132,10 @@ void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){
 #endif
 void NativeView::dispatch(LocalButton& b){
 #if defined(NEPTUN_RF_CAL_ROLE)
-    if(!actions_.request||b.id<18||b.id>24)return;
+    if(!actions_.request||b.id<18||b.id>25)return;
     const Command cmd=b.id==18?Command::Run:b.id==19?Command::Settings:
         b.id==20?Command::Profiles:b.id==21?Command::Page:b.id==22?Command::Enable:
-        b.id==23?Command::Select:Command::Audio;
+        b.id==23?Command::Select:b.id==24?Command::Audio:Command::BankNext;
     actions_.request(actions_.context,cmd,0);
 #else
     if(!actions_.request||b.id<0||b.id>22)return;

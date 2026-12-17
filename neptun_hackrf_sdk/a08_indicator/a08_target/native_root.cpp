@@ -163,7 +163,7 @@ private:
     PreviewPort* preview_{};
 #if defined(NEPTUN_RF_CAL_ROLE)
     PreviewPort cal_port_{};
-    bool cal_confirmed_{},gain_pending_{},field_pending_{};
+    bool cal_confirmed_{},gain_pending_{},field_pending_{},full_pending_{},full_running_{};
     enum class MatrixAction:uint8_t {None,Import,Rollback};
     MatrixAction matrix_pending_{MatrixAction::None};
     pc::Active import_candidate_{},rollback_current_{};
@@ -436,7 +436,8 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
             port->control->set_text("NOISE CAL");
             if(local_noise_&&!cal_transition_){
-                local_noise_=false;storage_->noise_cancel();port->status->set_text("CAL CANCELLED");
+                local_noise_=false;full_running_=false;storage_->noise_cancel();
+                cal_full_control().set_text("FULL CAL");port->status->set_text("CAL CANCELLED");
             }
 #else
             port->control->set_text("PREVIEW");
@@ -1030,12 +1031,15 @@ private:
         if(complete&&storage_->noise_append(floor)){
             if(++noise_index_==pc::noise_count){
                 local_noise_=false;
-                cal_status().set_text(storage_->noise_finish()?"NOISE FILE SAVED":"CAL SD FAIL");
-                cal_hint("STAGED NPM2 / NOT ACTIVE");return true;
+                const bool saved=storage_->noise_finish();
+                cal_status().set_text(saved?(full_running_?"FULL: NEXT GAIN":"NOISE FILE SAVED"):"CAL SD FAIL");
+                cal_hint(saved&&full_running_?"PC GAIN / REUSE NOISE_NEW":"STAGED NPM2 / NOT ACTIVE");
+                full_running_=false;cal_full_control().set_text("FULL CAL");return true;
             }
             if(start_cal_context())return true;
         }
-        local_noise_=false;storage_->noise_cancel();
+        local_noise_=false;full_running_=false;storage_->noise_cancel();
+        cal_full_control().set_text("FULL CAL");
         cal_status().set_text("NOISE CAL FAILED");return true;
     }
 #endif
@@ -1205,6 +1209,25 @@ private:
             const bool rollback=matrix_pending_==MatrixAction::Rollback;
             clear_matrix_pending();bench_idle_text();
             cal_status().set_text(rollback?"ROLLBACK CANCELLED":"IMPORT CANCELLED");return;
+        }
+        if(full_pending_){
+            full_pending_=false;cal_full_control().set_text("FULL CAL");
+            if(command==Command::BankNext){
+                full_running_=true;
+                if(begin_cal(&cal_port_)){cal_full_control().set_text("STOP FULL");return;}
+                full_running_=false;cal_control().set_text("NOISE CAL");return;
+            }
+            bench_idle_text();cal_status().set_text("FULL CANCELLED");return;
+        }
+        if(full_running_){
+            if(command==Command::BankNext||command==Command::Run)stop_live();
+            return;
+        }
+        if(command==Command::BankNext&&!bench_usb_&&!session_.owned&&!cal_confirmed_&&!gain_pending_&&!field_pending_){
+            clear_bench_display();full_pending_=true;
+            cal_full_control().set_text("CONFIRM");
+            bench_text("FULL CAL / STEP 1","50 OHM / NO SOURCE","NOISE THEN PC GAIN / IMPORT");
+            cal_status().set_text("CONFIRM 50 OHM");return;
         }
         if(field_pending_){
             field_pending_=false;cal_field_control().set_text("QUICK CHECK");

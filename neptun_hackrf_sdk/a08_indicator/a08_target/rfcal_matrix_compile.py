@@ -85,17 +85,21 @@ def encode(rows):
 def wide_gain(d):
     # Offline admission only. Existing Wide USB is terminated noise only.
     # This schema does not authorize any RF source command.
-    grid.fields(d, ("Schema","DeviceId","Board","SDK","Generator","AttDb",
-                    "RateHz","Dc","EndAck","OffAck","Contexts"))
-    require(d["Schema"] in ("NEPTUN_GAIN_WIDE_RAW_1","NEPTUN_GAIN_WIDE_RAW_2") and d["Board"]=="PRALINE"
+    high=d.get("Schema")=="NEPTUN_GAIN_WIDE_RAW_3"
+    keys=("Schema","DeviceId","Board","SDK","Generator","AttDb",
+          "RateHz","Dc","EndAck","OffAck","Contexts")
+    grid.fields(d,keys+("HighGainConfirmed",) if high else keys)
+    require(not high or d["HighGainConfirmed"] is True,"high gain confirmation")
+    require(d["Schema"] in ("NEPTUN_GAIN_WIDE_RAW_1","NEPTUN_GAIN_WIDE_RAW_2","NEPTUN_GAIN_WIDE_RAW_3") and d["Board"]=="PRALINE"
             and d["SDK"]==grid.SDK and d["Generator"]=="tinySA4_v1.4-354-gd17726a",
             "wide gain identity")
     require(d["EndAck"] is True and d["OffAck"] is True,"wide gain session completion")
     require(type(d["RateHz"]) is int and d["RateHz"]==20000000
             and type(d["Dc"]) is int and d["Dc"]==2,"wide gain geometry")
     att=d["AttDb"]
-    grid.plan(att)
-    codes=CODES_EXT if d['Schema']=='NEPTUN_GAIN_WIDE_RAW_2' else CODES
+    if high:grid.high_gain_plan(att,0,0,0)
+    else:grid.plan(att)
+    codes=CODES if d['Schema']=='NEPTUN_GAIN_WIDE_RAW_1' else CODES_EXT
     expected=((f,l,v,a) for f in codes for a in (0,1)
               for l in range(0,41,8) for v in range(0,63,2))
     contexts=d["Contexts"]
@@ -121,7 +125,11 @@ def wide_gain(d):
             # Reference identifier records provenance, not physical truth.
             require(type(x["ReferenceId"]) is str and bool(x["ReferenceId"].strip()),
                     "source reference identity")
-            r,previous=grid.compile_context_observations(x,att,previous)
+            bounds=grid.high_gain_plan(att,l,v,a) if high else None
+            if high:
+                require(bounds is not None and x["ReferenceId"]=="ZS407_OPERATOR_VERIFIED_GAIN_PATH",
+                        "high gain context admission")
+            r,previous=grid.compile_context_observations(x,att,previous,bounds)
             correction=r.get("nominal_offset_db10",NA)
         result[(f,a,(l//8)*32+v//2)]=(correction,NA)
     return result
@@ -151,7 +159,7 @@ def build(raw_gain,raw_noise,*,native_noise=None,device_id=None):
     require(type(device) is str and bool(device.strip()) and device!="SYNTHETIC_SELFTEST","device ID")
     rows={}
     if gain is not None:
-        if gain.get("Schema") in ("NEPTUN_GAIN_WIDE_RAW_1","NEPTUN_GAIN_WIDE_RAW_2"):
+        if gain.get("Schema") in ("NEPTUN_GAIN_WIDE_RAW_1","NEPTUN_GAIN_WIDE_RAW_2","NEPTUN_GAIN_WIDE_RAW_3"):
             rows.update(wide_gain(gain))
         else:
             draft=grid.compile_evidence(gain)
@@ -437,6 +445,27 @@ def selftest():
     try:build(json.dumps(wide).encode(),None)
     except ValueError:pass
     else:raise AssertionError("synthetic wide evidence exported")
+    # Independently prove all gain/AMP context windows and their limits.
+    for att in grid.ATT+(50,60,70,80):
+        plans=[grid.high_gain_plan(att,l,v,a) for a in (0,1)
+               for l in range(0,41,8) for v in range(0,63,2)]
+        require(sum(x is not None for x in plans)=={0:84,3:96,6:147,10:169,
+            20:226,30:278,40:322,50:353,60:372,70:381,80:384}[att],"high gain inventory")
+    require(grid.high_gain_plan(0,40,62,1) is None and
+            grid.high_gain_plan(80,40,62,1)==(-70,-60),"high gain boundary")
+    testctx={"Qualified":True,"Observations":[dict(r) for r in fixture]}
+    for i,row in enumerate(testctx["Observations"]):
+        label=row["SourceNominal"]
+        if label!="OFF":
+            row["SourceNominal"]=str(int(label)-10)
+            row["RxNominal"]=int(row["SourceNominal"])-80
+        row["AttDb"]=80
+    # Existing fixture has two nominal source points 10 dB apart; the
+    # independent validator must reject a gap in the 5 dB sweep order.
+    try:grid.compile_context_observations(testctx,80,0,(-70,-60))
+    except ValueError:pass
+    else:raise AssertionError("invalid high gain sweep admitted")
+    print("RFCAL_HIGH_GAIN_PLAN_HOST_PASS complete gain/AMP inventory, bounded source and invalid sweep")
     # NPM2 is an extension, not a replacement of legacy NPM1.
     ext=encode({(f,a,g):(-128,-589) for f in CODES_EXT for a in (0,1) for g in range(192)})
     require(ext[:4]==b"NPM2" and len(ext)==24+11904*8 and matrix_inventory(ext)["rows"]==11904,"extended matrix inventory")

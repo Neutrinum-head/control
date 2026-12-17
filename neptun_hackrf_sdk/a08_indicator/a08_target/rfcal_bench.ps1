@@ -7,12 +7,12 @@ param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Grid,[switch]$WideGain,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$Batch,[switch]$ExtendedNoise,[switch]$QuickCheck,[switch]$ConfirmTermination,
       [string]$EvidencePath,[string]$DeviceId,
       [switch]$IntegratedCal,[string]$OutputDirectory,[string]$PythonExe,[string]$NativeNoisePath,
-      [switch]$ConfirmWideSource,
-      [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
+      [switch]$ConfirmWideSource,[switch]$ConfirmHighGain,
+      [ValidateSet('0','3','6','10','20','30','40','50','60','70','80')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 function Get-BenchPlan([int]$Att) {
-    if($Att -notin @(0,3,6,10,20,30,40)){throw 'Unsupported nominal external ATT'}
+    if($Att -notin @(0,3,6,10,20,30,40,50,60,70,80)){throw 'Unsupported nominal external ATT'}
     # Preserve the HW-tested legacy 20 dB scenario exactly.
     # Other ATT choices remain within the previously observed nominal
     # receiver input envelope, with source commands inside rated range.
@@ -23,6 +23,21 @@ function Get-BenchPlan([int]$Att) {
         throw 'Bench plan outside nominal source/RX envelope'
     }
     [pscustomobject]@{Att=$Att;Weak=$weak;Strong=$strong;Step=($strong-$weak)}
+}
+# Separate, conditional high gain sweep. 20 dB is an engineering
+# allowance for AMP ON, not an asserted RF gain. Preserve the original
+# nominal receiver cap and lower it for additional gain. Do not use
+# the unqualified source levels below -72 dBm.
+function Get-ContextGainPlan($Context,[int]$Att){
+    if($Att -notin @(0,3,6,10,20,30,40,50,60,70,80) -or
+       $Context.Amp -notin @(0,1) -or $Context.Lna -notin @(0,8,16,24,32,40) -or
+       $Context.Vga -lt 0 -or $Context.Vga -gt 62 -or $Context.Vga%2){
+        throw 'Invalid high gain context'
+    }
+    $extra=[Math]::Max(0,($Context.Lna+$Context.Vga)-32)+20*$Context.Amp
+    $cap=[int](5*[Math]::Floor([Math]::Min(-20,(-50+$Att-$extra))/5.0))
+    if($cap -lt -65){return $null}
+    return [pscustomobject]@{Att=$Att;Weak=-70;Strong=$cap;Step=($cap+70)}
 }
 # Host-only control, bounded by the existing fixed 100 MHz plan.
 # These are conservative admission thresholds, not calibrated ADC limits.
@@ -187,9 +202,10 @@ function Read-Reply([byte[]]$b,[uint32]$Seq,[byte]$Op,[byte]$Status) {
     return $o
 }
 # Reuse admitted transport modes. Wide Noise remains source-free.
-if($ConfirmWideSource -and !$WideGain -and !$IntegratedCal){
-    throw 'ConfirmWideSource requires WideGain or IntegratedCal'
+if(($ConfirmWideSource -or $ConfirmHighGain) -and !$WideGain -and !$IntegratedCal){
+    throw 'Extended source/gain confirmation requires WideGain or IntegratedCal'
 }
+if([int]$AttDb -gt 40 -and !$ConfirmHighGain){throw 'Extended ATT requires explicit high gain mode'}
 if($IntegratedCal){
     if($SelfTest -or $NoiseOnly -or $Wide -or $Batch -or $ExtendedNoise -or $Grid -or $WideGain -or $LinkOnly -or
        $Adaptive -or $QuickCheck -or $ConfirmBench -or $ConfirmGrid -or
@@ -253,7 +269,7 @@ if($IntegratedCal){
     }
     $gainArgs=@{GeneratorPort=$GeneratorPort;ReceiverPort=$ReceiverPort;WideGain=$true;
         ConfirmGrid=$true;ConfirmBench=$true;Apply=$true;DeviceId=$DeviceId;
-        EvidencePath=$gainPath;AttDb=$AttDb;ConfirmWideSource=$ConfirmWideSource}
+        EvidencePath=$gainPath;AttDb=$AttDb;ConfirmWideSource=$ConfirmWideSource;ConfirmHighGain=$ConfirmHighGain}
     & $PSCommandPath @gainArgs
     if(![IO.File]::Exists($gainPath)){throw 'Gain evidence missing; no profile'}
     Write-Host '[STEP 3/3] Verify and compile retained evidence into a staging package.' -ForegroundColor Cyan
@@ -391,6 +407,19 @@ if($SelfTest){
         throw 'Low source admission inventory'
     }
     $all=@($extendedContexts|Where-Object {(Get-WideGainAdmission $_ -AllowWideSource) -eq 'ADMITTED'})
+    $maxCount=0;$directCount=0
+    foreach($c in $extendedContexts){
+        $direct=Get-ContextGainPlan $c 0
+        if($null -ne $direct){$directCount++}
+        $p=Get-ContextGainPlan $c 80
+        if($null -eq $p -or $p.Weak -ne -70 -or $p.Strong -gt -20 -or
+           $p.Strong-$p.Att -gt (-50-[Math]::Max(0,($c.Lna+$c.Vga)-32)-20*$c.Amp)){
+            throw 'High gain envelope'
+        }
+        $maxCount++
+    }
+    if($maxCount -ne 11904 -or $directCount -ne 2604){throw 'High gain inventory'}
+    Write-Host '[PASS] Conditional high gain plans: 11904 at verified ATT80; 2604 at DIRECT; no physical qualification' -ForegroundColor Green
     if($all.Count -ne 1395 -or (Get-WideSourceCommand 'SINE') -ne 'output normal' -or
        (Get-WideSourceCommand 'SQUARE') -ne 'output normal' -or
        (Get-WideSourceCommand 'MIXER') -ne 'output mixer'){throw 'Wide source mode plan'}
@@ -470,6 +499,9 @@ if($WideGain){
     Write-Host '[PLAN] WIDE GAIN: 11904 context inventory; default 100 kHz to 800 MHz, AMP OFF, LNA+VGA <=32 dB.' -ForegroundColor Cyan
     if($ConfirmWideSource){
         Write-Host '[PLAN] Conditional wide source: all 31 frequency nodes, including experimental >6 GHz. Physical frequency/level confirmation required; nominal K only.' -ForegroundColor Yellow
+    }
+    if($ConfirmHighGain){
+        Write-Host '[PLAN] High gain/AMP: context-specific bounded level windows; unavailable if fewer than two levels fit. Actual input verification required.' -ForegroundColor Yellow
     }
     Write-Host '[PLAN] Nominal source-mode inventory: SINE=4992, SQUARE=6144, MIXER=768; mode capability is not level qualification.' -ForegroundColor Cyan
 }elseif($Grid){
@@ -691,6 +723,12 @@ try{
             throw 'Extended physical source envelope not confirmed'
         }
     }
+    if($WideGain -and $ConfirmHighGain){
+        Write-Host ("[SAFETY] High gain/AMP requires independently verified actual source levels and nominal external attenuation {0} dB, including all selected frequencies/modes. Never infer actual levels from command ACK." -f $AttDb) -ForegroundColor Yellow
+        if((Read-Host 'Type GAIN PATH VERIFIED only if the physical level/attenuation envelope has been verified') -cne 'GAIN PATH VERIFIED'){
+            throw 'High gain physical path not confirmed'
+        }
+    }
     $rx=Open-Port $ReceiverPort
     if($WideGain){$null=Invoke-Receiver 13 1}
     elseif($Grid){$null=Invoke-Receiver 6 1}
@@ -718,6 +756,10 @@ try{
             $row=[ordered]@{Code=$ctx.Code;Lna=$ctx.Lna;Vga=$ctx.Vga;Amp=$ctx.Amp;
                 WidthHz=$width;SourceMode='UNAVAILABLE';ReferenceId=$null;Qualified=$false;Observations=@()}
             $reason=Get-WideGainAdmission $ctx -AllowWideSource:$ConfirmWideSource
+            if($ConfirmHighGain -and $reason -ne 'SOURCE_FREQUENCY'){
+                $plan=Get-ContextGainPlan $ctx ([int]$AttDb)
+                $reason=if($null -eq $plan){'LEVEL_WINDOW'}else{'ADMITTED'}
+            }
             if($reason -eq 'ADMITTED'){
                 if($lastCode -ne $ctx.Code){
                     $sourceMode=Get-WideSourceMode $ctx.Code
@@ -736,7 +778,7 @@ try{
                     $result=Invoke-AdaptiveContext -AllowIncomplete
                     $row.SourceMode=$sourceMode
                     # Nominal source provenance, not a calibrated external standard.
-                    $row.ReferenceId=if($sourceMode -eq 'SINE'){'ZS407_PINNED_NOMINAL_CW'}else{'ZS407_OPERATOR_VERIFIED_WIDE_NOMINAL'}
+                    $row.ReferenceId=if($ConfirmHighGain){'ZS407_OPERATOR_VERIFIED_GAIN_PATH'}elseif($sourceMode -eq 'SINE'){'ZS407_PINNED_NOMINAL_CW'}else{'ZS407_OPERATOR_VERIFIED_WIDE_NOMINAL'}
                     $row.Qualified=$result.Qualified
                     $row.Observations=$result.Observations
                 }
@@ -745,7 +787,7 @@ try{
             $admissionCounts[$reason]++
             $gainResults.Add([pscustomobject]$row)
         }
-        foreach($reason in @('ADMITTED','SOURCE_FREQUENCY','AMP_UNQUALIFIED','GAIN_UNQUALIFIED','CW_UNRESOLVED')){
+        foreach($reason in @('ADMITTED','SOURCE_FREQUENCY','AMP_UNQUALIFIED','GAIN_UNQUALIFIED','CW_UNRESOLVED','LEVEL_WINDOW')){
             $count=0;if($admissionCounts.ContainsKey($reason)){$count=$admissionCounts[$reason]}
             Write-Host ("[GAIN COVERAGE] {0}: {1}" -f $reason,$count) -ForegroundColor Cyan
         }
@@ -811,6 +853,7 @@ if(!$LinkOnly){
     if(!$offConfirmed){throw 'Final source RF OFF acknowledgment missing'}
     if($WideGain){
         $evidence=[ordered]@{Schema='NEPTUN_GAIN_WIDE_RAW_2';DeviceId=$DeviceId;Board='PRALINE';SDK='5a2d755e436bfb364c1058334e7387ba322cc96a';Generator='tinySA4_v1.4-354-gd17726a';AttDb=[int]$AttDb;RateHz=20000000;Dc=2;EndAck=$true;OffAck=$true;Contexts=$gainResults}
+        if($ConfirmHighGain){$evidence.Schema='NEPTUN_GAIN_WIDE_RAW_3';$evidence.Add('HighGainConfirmed',$true)}
         Write-NewEvidence $evidence
         $qualified=@($gainResults|Where-Object {$_.Qualified}).Count
         Write-Host ("[PASS] Wide gain transport: {0}/{1} relative pairs; other contexts unqualified or unavailable; NOT full physical CAL." -f $qualified,$gainResults.Count) -ForegroundColor Green

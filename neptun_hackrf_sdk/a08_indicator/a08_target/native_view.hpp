@@ -49,6 +49,7 @@ public:
     LocalButton& cal_rollback_control(){return rows_[1].audio;}
     LocalButton& cal_gain_control(){return rows_[1].enable;}
     LocalButton& cal_field_control(){return rows_[0].audio;}
+    LocalButton& cal_full_control(){return rows_[0].enable;}
     LocalButton& cal_status(){return profile_;}
     void cal_context(std::string_view text){rows_[0].name.set_text(text);}
     void cal_info(std::string_view text){rows_[0].frequency.set_text(text);}
