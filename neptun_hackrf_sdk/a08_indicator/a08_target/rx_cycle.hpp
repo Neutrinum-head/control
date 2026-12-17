@@ -12,6 +12,13 @@ constexpr uint32_t settle_remaining(uint32_t now,uint32_t tuned,uint32_t settle)
     const uint32_t elapsed=now-tuned;
     return elapsed>=settle?0:settle-elapsed;
 }
+// M4 sleeps the entire requested delay before arming DMA. At 1 kHz
+// tick resolution, delay-1 ticks is a conservative lower bound on
+// elapsed wall time even at a tick boundary. Never restamp on reuse.
+inline uint64_t capture_oldest(uint64_t submitted,uint32_t delay_ms){
+    const uint64_t elapsed=delay_ms>1?uint64_t(delay_ms-1)*1000u:0;
+    return submitted<=UINT64_MAX-elapsed?submitted+elapsed:submitted;
+}
 // Called only from the serialized, already locked DMA ISR callbacks.
 // Latch every terminal flag, but notify the waiter only once per arm.
 // A late error after TC must still dominate the physical stop snapshot.
@@ -45,8 +52,26 @@ public:
         dsp_=none;return true;
     }
 };
+// A shared IQ source must cover the ENTIRE requested filter passband in
+// the same conservative central half of the sampled spectrum used by the
+// finite band planner. No widening or extrapolation from out-of-band IQ.
+// Signed offset is positive for a channel above the physical RF center.
+inline bool iq_offset(uint64_t center,uint64_t lo,uint64_t hi,uint32_t rate,
+                      uint32_t width,int32_t& offset){
+    offset=0;
+    if((rate!=5000000u&&rate!=10000000u&&rate!=20000000u)||
+       lo>=hi||hi>7000000000ULL||center>7000000000ULL||
+       width<(rate+255u)/256u||width>rate/2||hi-lo>width)return false;
+    const uint64_t mid=lo+(hi-lo)/2;
+    const bool positive=mid>=center;
+    const uint64_t distance=positive?mid-center:center-mid;
+    if(distance>rate/4u-(width+1u)/2u)return false;
+    offset=positive?int32_t(distance):-int32_t(distance);
+    return true;
+}
 // Raw observation reuse is restricted to one round, unchanged geometry,
 // RF readback and a short age. The source time is never refreshed on reuse.
+// For raw IQ groups, lo is the physical center and hi is zero (not a channel band).
 struct ReuseKey {
     uint64_t lo{},hi{};
     uint32_t rate{},bandwidth{},analog{};

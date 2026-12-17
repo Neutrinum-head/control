@@ -537,6 +537,55 @@ int main(){
                 ++pcm_checks;
             }
     std::printf("A09_PCM_SHARED_MOMENTS_HOST_PASS cases=%u\n",pcm_checks);
+    // A single immutable IQ block contains two frequency-separated
+    // signals: a CW and a burst. Each independent channel uses the
+    // actual production filter, not cached moments from the other.
+    unsigned shared_cases=0;
+    double worst_mix=0,worst_magnitude=0;
+    for(uint32_t rate:{5000000u,10000000u,20000000u}){
+        for(int k=-256;k<=256;++k){
+            const int32_t hz=int32_t(int64_t(rate)*k/1024);
+            d::SharedMixer m;m.setup(hz,rate);
+            for(unsigned pos=0;pos<2048;++pos){
+                float i=1,q=0;m.apply(i,q);
+                const double a=6.2831853071795864769*double(pos)*hz/rate;
+                worst_mix=std::max(worst_mix,std::hypot(double(i)-std::cos(a),double(q)+std::sin(a)));
+                worst_magnitude=std::max(worst_magnitude,std::abs(std::hypot(double(i),double(q))-1));
+                if((pos+1)%bounded::chunk_count==0)m.normalize();
+            }
+        }
+        const uint32_t width=rate/32;
+        const int32_t cw_hz=-int32_t(rate/10),burst_hz=int32_t(rate/12),empty_hz=int32_t(rate/5);
+        IQ8 iq[2048];
+        for(unsigned j=0;j<2048;++j){
+            const double a=6.2831853071795864769*j*cw_hz/rate;
+            const double b=6.2831853071795864769*j*burst_hz/rate;
+            const double amp=j>=800&&j<1100?50:0;
+            iq[j]={int8_t(std::lround(35*std::cos(a)+amp*std::cos(b))),
+                   int8_t(std::lround(35*std::sin(a)+amp*std::sin(b)))};
+        }
+        const auto reader=[&](unsigned pos){return iq[pos];};
+        d::Workspace wc{},wb{},we{};
+        fractional_moments::Block cw{},burst{},empty{};
+        rf_diag::Stats dc{},db{},de{};
+        uint32_t rails=0;
+        assert(d::measure(wc,reader,width,cw,0,&rails,rate,&dc,false,nullptr,simple_demod::Mode::Off,cw_hz)&&!rails);
+        assert(d::measure(wb,reader,width,burst,0,&rails,rate,&db,false,nullptr,simple_demod::Mode::Off,burst_hz)&&!rails);
+        assert(d::measure(we,reader,width,empty,0,&rails,rate,&de,false,nullptr,simple_demod::Mode::Off,empty_hz)&&!rails);
+        assert(cw.count==burst.count&&burst.count==empty.count);
+        const double pc=double(cw.sum_power)/cw.count/65536.0,pb=double(burst.sum_power)/burst.count/65536.0,pe=double(empty.sum_power)/empty.count/65536.0;
+        assert(pc>1100&&pc<1350&&pb>250&&pb<600&&pe<3);
+        assert(burst.peak_power>2000u*65536u&&cw.peak_power<1500u*65536u);
+        assert(dc.sum_power==db.sum_power&&db.sum_power==de.sum_power&&dc.peak_power==db.peak_power&&db.peak_power==de.peak_power);
+        // Reject unsupported offsets, simultaneous exact+general shift,
+        // and an unqualified pre-mixer decimation.
+        assert(!d::measure(wb,reader,width,burst,0,nullptr,rate,nullptr,false,nullptr,simple_demod::Mode::Off,int32_t(rate/4)));
+        assert(!d::measure(wb,reader,width,burst,256,nullptr,rate,nullptr,false,nullptr,simple_demod::Mode::Off,burst_hz));
+        assert(!d::measure(wb,reader,width,burst,0,nullptr,rate,nullptr,true,nullptr,simple_demod::Mode::Off,burst_hz));
+        ++shared_cases;
+    }
+    assert(worst_mix<0.002&&worst_magnitude<0.0001);
+    std::printf("A09R_SHARED_IQ_HOST_PASS rates=%u oscillator_error=%.9g magnitude_error=%.9g\n",shared_cases,worst_mix,worst_magnitude);
 #endif
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
 }

@@ -208,13 +208,37 @@ struct NoiseBandwidthCache {
         return value;
     }
 };
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Bounded complex oscillator for a translated channel of a shared IQ
+// block. Setup once per block, no trigonometric calls or divisions in
+// the sample loop. |angle| <= pi/2 by admission. Periodic Newton
+// normalization limits FP32 amplitude drift.
+struct SharedMixer {
+    float c{1},s{},dc{1},ds{};
+    void setup(int32_t hz,uint32_t rate){
+        const float x=6.283185307179586f*float(hz)/float(rate),z=x*x;
+        ds=x*(1.0f+z*(-1.0f/6+z*(1.0f/120+z*(-1.0f/5040+z*(1.0f/362880+z*(-1.0f/39916800+z/6227020800.0f))))));
+        dc=1.0f+z*(-1.0f/2+z*(1.0f/24+z*(-1.0f/720+z*(1.0f/40320+z*(-1.0f/3628800+z/479001600.0f)))));
+    }
+    inline void apply(float& i,float& q){
+        const float a=i*c+q*s;
+        q=q*c-i*s;i=a;
+        const float next=c*dc-s*ds;
+        s=s*dc+c*ds;c=next;
+    }
+    void normalize(){
+        const float gain=0.5f*(3.0f-(c*c+s*s));
+        c*=gain;s*=gain;
+    }
+};
+#endif
 template<class Reader,class Block=bm::Block>
 #if defined(NEPTUN_A09_SPLIT_PIPELINE) && defined(__ARM_ARCH_7EM__)
 __attribute__((noipa))
 #endif
 bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    ,simple_demod::Visit* pcm=nullptr,simple_demod::Mode audio_mode=simple_demod::Mode::Off
+    ,simple_demod::Visit* pcm=nullptr,simple_demod::Mode audio_mode=simple_demod::Mode::Off,int32_t shared_hz=0
 #endif
     ){
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -225,6 +249,16 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
        (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
     // Width is already validated: 6*rate+width fits uint32_t.
     if(decimate&&!can_decimate(width,rate,center_bin))return false;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    SharedMixer mixer;
+    const bool translate=center_bin||shared_hz;
+    if(shared_hz){
+        if(center_bin||decimate||shared_hz>int32_t(rate/4)||shared_hz< -int32_t(rate/4))return false;
+        const uint32_t distance=uint32_t(shared_hz<0?-shared_hz:shared_hz);
+        if(distance>rate/4-(uint32_t(width)+1u)/2u)return false;
+        mixer.setup(shared_hz,rate);
+    }
+#endif
     const auto w=uint32_t(width);
     const uint32_t dsp_rate=decimate?rate/2:rate;
     const unsigned total=decimate?fir_count:n;
@@ -266,12 +300,21 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
                 i=z.i;q=z.q;
                 sample_pos=(pos-fir_first)/2;
             }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            if(translate){
+                if(shared_hz)mixer.apply(i,q);
+                else{
+#else
             if(center_bin){
+#endif
                 // Exact Fs/8 mixer, 8 phases; no oscillator drift or table.
                 const unsigned phase=(center_bin>0?pos:0u-pos)&7u;
                 if(phase&1){const float x=(i+q)*0.70710678118f;q=(q-i)*0.70710678118f;i=x;}
                 if(phase&2){const float x=i;i=q;q=-x;}
                 if(phase&4){i=-i;q=-q;}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+                }
+#endif
             }
             ws.first.apply(i,q);ws.second.apply(i,q);
             if(sample_pos<skip)continue;
@@ -307,6 +350,9 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
                 if(power>block.peak_power)block.peak_power=power;
             }
         }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(shared_hz)mixer.normalize();
+#endif
         if constexpr(!fractional)block.sum_q4_squared+=squares;
     }
     if(rail_count)*rail_count=rails;

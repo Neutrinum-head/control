@@ -109,5 +109,36 @@ int main(){
         g.clear();assert(!g.eligible(key,0,100000,1000000));
     }
     std::printf("A09_BOUNDED_PAIR_REUSE_HOST_PASS pair=%u key_negatives=%u\n",pair_cases,reuse_cases);
+    // Shared IQ admission checks the full selected filter region, not
+    // just its center. Identical center and different widths are allowed.
+    unsigned geometry_cases=0;
+    for(uint32_t rate:{5000000u,10000000u,20000000u}){
+        constexpr uint64_t center=100000000;
+        int32_t offset=0;
+        for(uint32_t width:{rate/64,rate/32,rate/8,rate/2}){
+            const uint32_t room=rate/4-(width+1)/2;
+            for(int sign:{-1,1}){
+                const auto mid=uint64_t(int64_t(center)+int64_t(sign)*room);
+                const auto lo=mid-width/2;
+                assert(iq_offset(center,lo,lo+width,rate,width,offset));
+                assert(offset==int32_t(int64_t(sign)*room));
+                const auto outside=uint64_t(int64_t(mid)+sign)-width/2;
+                assert(!iq_offset(center,outside,outside+width,rate,width,offset));
+                geometry_cases+=2;
+            }
+        }
+        assert(!iq_offset(center,center,center,rate,rate/32,offset));
+        assert(!iq_offset(center,center,center+rate/4,rate,rate/32,offset));
+        assert(!iq_offset(center,center,center+rate,rate,rate,offset));
+        assert(!iq_offset(center,center,center+1,rate,1,offset));
+        assert(!iq_offset(center,center,center+rate/32,rate+1,rate/32,offset));
+        assert(!iq_offset(center,7000000000ULL,7000000001ULL,rate,rate/32,offset));
+        geometry_cases+=6;
+    }
+    for(unsigned delay=0;delay<=200;++delay){
+        assert(capture_oldest(100000,delay)==100000u+(delay>1?(delay-1)*1000u:0));
+    }
+    assert(capture_oldest(UINT64_MAX,20)==UINT64_MAX);
+    std::printf("A09R_IQ_GEOMETRY_HOST_PASS cases=%u settle_bounds=202\n",geometry_cases);
     std::printf("RX_CYCLE_HOST_PASS published=%u discarded=%u timing=%u\n",published,discarded,timing);
 }

@@ -123,7 +123,7 @@ private:
         systime_t settle_tick{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
         uint8_t blocks{};
-        bool whole_band{};
+        bool whole_band{},shared_center{};
 #endif
     };
     struct SessionState {
@@ -443,11 +443,26 @@ private:
         const auto slice=bp::slice(s.range.start,s.range.stop,rx_state(j).cursor,e.rf);
         const bool fast_visit=bp::fast_visit(true,s.range.start,s.range.stop,slice.start,slice.stop);
         const auto rf=bp::effective_visit(slice.stop-slice.start,e.rf,fast_visit);
-        const auto center=bp::tune(slice.start,slice.stop,rf);
+        const auto native_center=bp::tune(slice.start,slice.stop,rf);
+        auto center=native_center;
         const auto rate=bp::sample_rate(rf);
         auto& rx=portapack::receiver_model;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         const auto g=applied_gain(j);
+        // Reuse a physical IQ center, not another channel's indicator.
+        // Same rate, analog gain, DC policy and actual RF context.
+        if(!preview_&&!s.audio&&fast_visit&&!reset_pending_&&reuse_.source&&
+           rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis&&
+           rfctl::matches(rx,reuse_.key.lo,rate,{g.lna,g.vga,e.amp})&&
+           (rf.dc!=2||native_center==reuse_.key.lo)&&
+           !rc::settle_remaining(chTimeNow(),session_.capture.settle_tick,MS2ST(e.settle_ms))){
+            uint64_t now;int32_t offset=0;
+            const rc::ReuseKey key{reuse_.key.lo,0,rate,rx.baseband_bandwidth(),
+                uint32_t(rf.dc)|(uint32_t(g.lna)<<8)|(uint32_t(g.vga)<<16)|(uint32_t(e.amp)<<24)};
+            if(rc::iq_offset(key.lo,slice.start,slice.stop,rate,bp::filter_width(slice.stop-slice.start,rf),offset)&&
+               clock_now(now)&&reuse_.eligible(key,j,now,s.max_age_us))center=key.lo;
+        }
+        session_.capture.shared_center=center!=native_center;
         const bool changed=!session_.capture.rate||!rfctl::matches(rx,center,rate,{g.lna,g.vga,e.amp});
         if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
 #else
@@ -529,7 +544,7 @@ private:
         const bool muted=preview_||!s.audio;
         const auto& cap=session_.capture;
         auto& rx=portapack::receiver_model;
-        const rc::ReuseKey key{cap.slice.start,cap.slice.stop,cap.rate,rx.baseband_bandwidth(),
+        const rc::ReuseKey key{cap.center,0,cap.rate,rx.baseband_bandwidth(),
             uint32_t(e.rf.dc)|(uint32_t(rx.lna())<<8)|(uint32_t(rx.vga())<<16)|(uint32_t(rx.rf_amp())<<24)};
         const bool share=!preview_&&muted&&cap.whole_band&&cap.blocks==1&&!reset_pending_&&
             rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
@@ -540,7 +555,10 @@ private:
             timing_.capture_begin=reuse_.oldest;
         }else{
             reuse_.clear();
-            if(share)reuse_.begin(key,j,timing_.capture_begin);
+            // An expired translated request MUST NOT become a physical
+            // capture at the shared center. Re-prime its native RF first.
+            if(cap.shared_center){session_.tuned=false;queue_next();return;}
+            if(share)reuse_.begin(key,j,rc::capture_oldest(timing_.capture_begin,delay));
         }
 #endif
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
@@ -637,7 +655,11 @@ private:
 #endif
         state.cursor=bp::advance(slice,s.range.stop);
         session_.next=j+1;if(session_.next==rx_count())session_.next=0;
-        session_.tuned=!changed&&whole_band&&enabled_from(session_.next)==j;
+        session_.tuned=!changed&&whole_band&&enabled_from(session_.next)==j
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            &&!capture.shared_center
+#endif
+            ;
         state.timing[0]=timing_.issue_end_tick-timing_.issue_start_tick;
         state.timing[3]=timing_.have_finish?timing_.issue_start_tick-timing_.last_finish_tick:0;
         state.timing[4]=timing_.issue_delay;
