@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "component": "HLOG-F43-SRR-01 integrated structural resource recovery; preserve CI49 and CI48",
+  "baseline": "18774f967dfa9f0f4e6d74f1cf31d79a4334925e",
+  "sdk_toolchain": "Pinned Mayhem n_261211 PRALINE SDK 5a2d755e436bfb364c1058334e7387ba322cc96a; GCC ARM 9.2.1 existing qualified cache only, exact original ABI, compiler flags and stock image. CI49 evidence ZIP SHA256 ebd234bf8edecc25df15cf7b8f08b4ab20f0ded2c979c8c66d0b378de26e038b verified CRC; candidate section 34516, View 13944.",
+  "api_evidence": "Inspected exact archive_stream.hpp in pinned F9_2_CI_overlay.zip: ArchiveReader consumes each frame with CRC, sequence, header/context/ignore/RTC validation; origin allowed once before observations, footer closes reader, extra frames rejected. Cache validated origin once per session. Shared analysis helper collects only already validated observations and ignore frames, state published only after full successful open. Retain existing frame-order failure contract; producer sequence and epoch are distinct, sequence advances without reset on gain epoch. Existing pinned Painter font draws glyph foreground/background; direct full-row padded glyph updates and retained host raster comparison. Numeric keyboard SDK mode uint8_t unchanged.",
+  "memory_lifecycle": "Explicit active union Pages/Ranker placement construction/destruction and reset, no inactive reads in paint or navigation. 48 exact-key rank slots selected for larger working set without fixed archive-frequency limit; 2680-byte HOST Ranker versus 2032 prior. Existing 96-frequency local analysis and 64 ignore capacities retained, active cache seeded during validated cursor open, rescan only on missed selected keys. Share keyboard string/callback; uninitialized raw read cache only accessed after exact successful f_read; Pages committed rows completely written, empty record materialized explicitly. uint32 civil key range 1..2524608000 and zero unknown; preserve exact Delta outside int32 via overflow classification and NOT. Global counts remain uint64. No new SD writes.",
+  "placement_review": "Existing M0 namespace and no SDK/linker/global IPA modifications. Compact inline byte-string descriptors contain no pointers; actual import/placement check required. Shared drawing, reader reset and local cache helpers reduce duplicate paths; actual ARM code/stack and savings not yet measured. No budget increase. Preserve 30720-byte section limit, 30724 PPMA, View 14336 and heap reserve 2048.",
+  "test_plan": "Local four HOST/UBSan -Os/-O2 normal/M0 runs each: time key 233760 reference comparisons, rank 1173 comparisons. Preserve every earlier CI49 and F2-F4.2 regression. Candidate tests in both namespaces/optimization modes; original RTC assertions translated losslessly to new civil key and old Pages commit start field removed only because no consumer; independent prior tests still run unchanged. Add exact extreme Delta / NOT, actual NHJ shared initial-pass analytics, Pages/Ranker repeated transitions, retained raster versus full redraw and scrolling, CRC/EOF/STOP. Full unchanged ARM qualification and evidence; no artifact if code reserve below 2048. Hardware test separate.",
+  "rollback": "CI49 immutable commit 18774f967dfa9f0f4e6d74f1cf31d79a4334925e, run 49901852622, artifact 17047779823. CI48 PPMA rollback exact artifact 17028436823. No HUNTER or NHJ format change.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_browser.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/hlog_browser.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/hlog_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_fat_source.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/hlog_fat_source.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_rank.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/hlog_rank.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_search.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/hlog_search.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_search_core.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/hlog_search_core.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_time_key.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/main.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/mock_ui/ui_mock.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/mock_ui/ui_mock.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/test_bounds.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/test_bounds.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/test_delta_filter.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/test_rank_scan.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/test_rank_scan.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/test_scan_once.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/test_search_core.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/test_search_core.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/test_time_key.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/test_ui_f43.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43/test_ui_f43.cpp"
+    }
+  ],
+  "reviews": {}
+}

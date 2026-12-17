@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "component": "HLOG F4.1 offline archive UI, band redraw, explicit bottom FIND and bounded session statistics; immutable CI44 F4 rollback",
+  "baseline": "376e250bac333149effb94013bee4035a8cb2f77",
+  "sdk_toolchain": "SDK 5a2d755e436bfb364c1058334e7387ba322cc96a, n_261211 PRALINE, GCC 9.2.1 pinned existing qualified image; SOURCE_DATE_EPOCH 1797005559. CI44 original ZIP CRC and entry hashes verified.",
+  "api_evidence": "Read pinned firmware/common/ui_painter.cpp: Painter::paint_widget forces children dirty on parent paint; View::paint virtual in ui_widget.hpp. Use existing Page and Painter, existing DisplayFrameSync, ArchiveReader, scoped FatFs read only, no new SDK imports required by design. Preserve prior error and delete guards.",
+  "memory_lifecycle": "18 bands of height 16 pixels, no framebuffer. Only changed rows, selected metadata, headings and buttons invalidated; full invalidation on parent repaint or screen transition. 96 exact-frequency statistics slots; preseed current visible page, 64 initial ignore entries; cooperative bounded 128-frame reader pass, no I/O in paint, no invented final ignore or persistence rank. If unique key capacity exceeded, rank unavailable, visible-key stats still exact. Uncached viewport may require another pass. Existing file and directory owner, no new writes, 14336-byte View limit and 2048-byte free-heap reserve unchanged. Actual SD timing and stack/heap need hardware audit.",
+  "placement_review": "Use existing M0 namespace convention, no per-hit aggregate constants or linker changes. Pinned SDK parent virtual paint and full-refresh contract reviewed. Existing relocation/placement negative controls retained. New source review findings limited to exact virtual override lines. Source and actual machine code qualification required.",
+  "test_plan": "Eight local -Os/-O2 default/M0 namespace plain and UBSan tests of exact keys, unique frames, ties, rank overflow, ignore and peaks. Keep all F2/F3/F4 archived HOST/UBSan and prior F4 source gates. F4.1 actual NHJ FatFs mock UI tests for no-op/partial redraw, aligned columns, default RTC, bottom FIND, all existing search modes, STOP and original selection, analytics cycle, no writes, preserved standard browser/reader tests. Full unchanged ARM import/placement, ELF/PPMA, stock equality and HUNTER equality. HW audit separately.",
+  "rollback": "CI44 run 49771843334 artifact 16987195267, commit 376e250bac333149effb94013bee4035a8cb2f77; HLOG e4f756ac186affd5d078991276f8155e1cb69ff80eed427855fd1ed051e36de5; HUNTER 85dea24da2494901f011dbfc0ad6c1623d803e37d953e9e0e3ca8ac22a7000c8.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f41/hlog_analysis.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f41/main.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f4/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f41/mock_ui/ui_mock.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f4/mock_ui/ui_mock.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f41/test_analysis.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f41/test_ui_f41.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/qualify_hlog.py",
+      "reference": "neptun_hackrf_sdk/hunter_pro/qualify_hlog.py"
+    }
+  ],
+  "reviews": {
+    "24947a40f1e89e9037ef2dd72d61f12265b1cdbdd07456e9e4250bfbe41bfdd3": "Existing virtual signatures and focus body retained; only version literal changes. Unchanged ABI and import gates apply.",
+    "6f053cf87300522a878eb08cb10f10ec32196ce0f6953e7252020dc68fe0f4a4": "Pinned SDK View::paint is virtual; Painter::paint_widget forces each child dirty immediately after parent paint. Override invalidates child's region cache so parent repaint or keyboard return restores all pixels; no change to vtable interface or loader. Actual import/placement verified by retained ARM gates."
+  }
+}

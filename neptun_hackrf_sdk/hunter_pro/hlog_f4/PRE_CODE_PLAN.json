@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "component": "HLOG F4 universal archive search; independent M0-only offline NHJ v3 browser, existing F3 preserved",
+  "baseline": "cfb71507ea83fd2cdd7c299069c3994dcec96c13",
+  "sdk_toolchain": "SDK 5a2d755e436bfb364c1058334e7387ba322cc96a, n_261211 PRALINE, GCC 9.2.1 cached qualified image c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34; SOURCE_DATE_EPOCH 1797005559. CI41 archive/evidence hashes verified.",
+  "api_evidence": "Pinned event_m0.hpp and event_m0.cpp declare MessageHandlerRegistration and DisplayFrameSync; CI41 stock-identical main ELF contains ctor 0x7fd7d and dtor 0x7c5e5. Registration is Page-owned, destroyed before referenced state. Reuse exact F3 FatFs scoped read/rename/delete, text_prompt, Painter, ArchiveReader and ArchiveFrame. No new content-write, RF or M4 APIs.",
+  "memory_lifecycle": "Persistent scoped DIR and existing single FIL/cache. Bounded 9 record + 9 file rows; tentative rows committed only after full validated EOF and successful close; STOP discards current file, retains previously committed files. 128 bounded work items per display-frame event, no file I/O in paint. Pages beyond cached window rescan read-only archive with 64-bit counters, no on-card index. Saved navigation and verified reopen at exact ordinal/frame. Retain 14KiB View and 2048B free-heap reserve, keyboard guard. Actual stack/heap, SD latency and event lifetime require ARM/physical review.",
+  "placement_review": "Use proven CI40/41 conditional M0 namespace pattern on every new pure header; qualified absolute Rect/Point and bounded string buffers; no new generic switch or pointer table, no new nested root. Review exact source delta; verify official source gate in actual CI checkout before target preparation. New event callback/imports checked against reference ELF and archived positive/negative placement controls. No linker/compiler/gate changes.",
+  "test_plan": "Local default/M0 namespace C++17 and UBSan pure criteria/paging tests. Retain F2/F3 actual NHJ/FatFs and UI regression tests; F4 cursor/browser/F3 UI regression and new real NHJ combined filters, 45 journals, late pages, exact original frame, footer/truncated/I/O/STOP/empty cases, UI no I/O in paint, search state restoration. Early ARM compile/import/placement and full ELF/PPMA, HUNTER and stock byte-for-byte gates, HW acceptance separately. No release if any required check fails.",
+  "rollback": "Immutable F3 CI41 commit cfb71507ea83fd2cdd7c299069c3994dcec96c13, run 49659330642 artifact 16936863072; HLOG SHA256 fefe856ebb40afb6363d4dc99a7b43820b3e67d29382d49e16d23240cbce611a; HUNTER unchanged 85dea24da2494901f011dbfc0ad6c1623d803e37d953e9e0e3ca8ac22a7000c8.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/hlog_browser.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f3/hlog_browser.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/hlog_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f3/hlog_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/hlog_fat_source.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f3/hlog_fat_source.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/hlog_navigation.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f3/hlog_navigation.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/hlog_search.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/hlog_search_core.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/main.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f3/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/mock_ui/event_m0.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/test_search.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/test_search_core.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f4/test_search_ui.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/qualify_hlog.py",
+      "reference": "neptun_hackrf_sdk/hunter_pro/qualify_hlog.py"
+    }
+  ],
+  "reviews": {
+    "5dcbbeb089e83c81f4664a11be4c58720718d7e1ce47b2ba3991dc834b48a81d": "Existing F3 title and focus override signatures and body unchanged except displayed version literal; actual ABI/import/placement checked by retained ARM and ELF gates."
+  }
+}
