@@ -1,0 +1,43 @@
+name: NEPTUN A05-F5 LCD API audit
+on:
+  push:
+    branches: [work/neptun-spectrum]
+    paths: ['.github/workflows/neptun_a05_f5_lcd_audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lcd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_P01_CLEAN_BASELINE_n_261104_PRALINE
+          run-id: 46186100682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: reference
+      - name: Verify reference and inventory defined LCD symbols
+        run: |
+          set -euo pipefail
+          elf=reference/mayhem/build/firmware/application/application.elf
+          echo "240e6a878373fa6b747864a62db08d1ea1e4ea0b89260faa9af25987ea4eeeab  $elf" | sha256sum -c
+          mkdir -p evidence
+          readelf -sW "$elf" > evidence/p01_symbols.txt
+          python3 - <<'PY' | tee evidence/lcd_api.txt
+          import pathlib,subprocess
+          names=set()
+          for line in pathlib.Path("evidence/p01_symbols.txt").read_text().splitlines():
+              f=line.split()
+              if len(f)>=8 and f[0].endswith(":") and f[6]!="UND":
+                  names.add(f[7])
+          for n in sorted(names):
+              if "ILI9341" in n:
+                  print(n,subprocess.check_output(["c++filt",n],text=True).strip())
+          for n in ("_ZN3lcd7ILI934112start_pixelsEN2ui4RectE","_ZN3lcd7ILI934113stream_pixelsEPKN2ui5ColorEj","_ZN3lcd7ILI934111draw_pixelsEN2ui4RectEPKNS1_5ColorEj"):
+              print("LCD_API", n, "PRESENT" if n in names else "ABSENT")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_A05F5_LCD_API_EVIDENCE
+          path: evidence/
+          if-no-files-found: error

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+namespace neptun_a05 {
+struct SettingsRecord {
+    static constexpr unsigned size=56;
+    uint8_t bytes[size];
+};
+inline void put32(uint8_t* p,uint32_t v){for(unsigned i=0;i<4;++i){p[i]=uint8_t(v);v>>=8;}}
+inline uint32_t get32(const uint8_t* p){uint32_t v=0;for(unsigned i=0;i<4;++i)v|=uint32_t(p[i])<<(8u*i);return v;}
+inline void put64(uint8_t* p,uint64_t v){put32(p,uint32_t(v));put32(p+4,uint32_t(v>>32));}
+inline uint64_t get64(const uint8_t* p){return uint64_t(get32(p))|(uint64_t(get32(p+4))<<32);}
+inline uint32_t settings_checksum(const SettingsRecord& r){
+    uint32_t h=2166136261u;
+    for(unsigned i=0;i<52;++i){h^=r.bytes[i];h*=16777619u;}
+    return h;
+}
+inline bool settings_valid(const neptun_config::Channel& c,const neptun_cal::Reference& ref,const Markers& m){
+    constexpr int64_t max_hz=int64_t(neptun_config::max_khz)*1000;
+    return neptun_config::valid_request(c)&&ref.khz<=neptun_config::max_khz&&ref.input_dbm>=-120&&ref.input_dbm<=-20&&
+        (!ref.enabled||(!neptun_config::wide(c)&&neptun_cal::valid(ref,c)))&&
+        m.mode<=3&&m.level>=-80&&m.level<=0&&m.a_hz>=0&&m.a_hz<=max_hz&&m.b_hz>=0&&m.b_hz<=max_hz;
+}
+inline bool encode_settings(SettingsRecord& r,uint32_t gen,const neptun_config::Channel& c,const neptun_cal::Reference& ref,const Markers& m){
+    if(!settings_valid(c,ref,m))return false;
+    auto* p=r.bytes;
+    p[0]='N';p[1]='S';p[2]='P';p[3]='1';
+    put32(p+4,gen);put32(p+8,c.start_khz);put32(p+12,c.stop_khz);put32(p+16,c.step_khz);
+    p[20]=c.lna;p[21]=c.vga;p[22]=c.amp;p[23]=c.hann;p[24]=c.average;p[25]=c.depth;p[26]=c.fft_shift;
+    p[27]=m.mode;p[28]=uint8_t(int(m.level)+80);p[29]=ref.enabled?1:0;p[30]=uint8_t(int(ref.input_dbm)+120);p[31]=0;
+    put32(p+32,ref.khz);put64(p+36,uint64_t(m.a_hz));put64(p+44,uint64_t(m.b_hz));
+    put32(p+52,settings_checksum(r));return true;
+}
+inline bool decode_settings(const SettingsRecord& r,neptun_config::Channel& c,neptun_cal::Reference& ref,Markers& m){
+    const auto* p=r.bytes;
+    if(p[0]!='N'||p[1]!='S'||p[2]!='P'||p[3]!='1'||p[31]||p[28]>80||p[29]>1||p[30]>100||
+        get32(p+52)!=settings_checksum(r))return false;
+    neptun_config::Channel next;neptun_cal::Reference next_ref;Markers next_m;
+    next.start_khz=get32(p+8);next.stop_khz=get32(p+12);next.step_khz=get32(p+16);
+    next.lna=p[20];next.vga=p[21];next.amp=p[22];next.hann=p[23];next.average=p[24];next.depth=p[25];next.fft_shift=p[26];
+    next_m.mode=p[27];next_m.level=int8_t(int(p[28])-80);next_ref.enabled=p[29]!=0;next_ref.input_dbm=int16_t(int(p[30])-120);
+    next_ref.khz=get32(p+32);
+    const auto a=get64(p+36),b=get64(p+44);
+    constexpr uint64_t max_hz=uint64_t(neptun_config::max_khz)*1000u;
+    if(a>max_hz||b>max_hz)return false;
+    next_m.a_hz=int64_t(a);next_m.b_hz=int64_t(b);
+    if(!settings_valid(next,next_ref,next_m))return false;
+    c=next;ref=next_ref;m=next_m;return true;
+}
+inline bool same_payload(const SettingsRecord& a,const SettingsRecord& b){
+    for(unsigned i=8;i<52;++i)if(a.bytes[i]!=b.bytes[i])return false;
+    return true;
+}
+// Serial comparison remains valid across a single uint32 wrap.
+inline bool newer_generation(uint32_t a,uint32_t b){const uint32_t d=a-b;return d&&d<0x80000000u;}
+}

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "component": "F4-F10b shared M0 operations, exact frequency conversion and measured compiler probes",
+  "baseline": "65efaa9bdff9abf9b7dc5ea48048cc10261cc2e7",
+  "sdk_toolchain": "Existing Mayhem pin 834076356ef40c1cd5160a920ce6d912e83db427, ARM GCC9.2.1 unchanged. CI48423056545 job148729235974 exact HOST/UBSan/M4 link PASS, M0 42212/40960 (+1252); previous42544. NME2.bin21780 verified from artifact16343712503; archive digest checked.",
+  "api_evidence": "Actual ARM object f7e5ec9c794b01475833ac2af3890b5151ffe1d01810b2442c1de134b6720b7b inspected with existing llvm-objdump and nm. 45 lmul, 66 memcpy, 63 memset call relocations. paint_live3136 with 73 call relocations; finish_live1832, constructor1264, finish_storage896, storage_step628. FatFs f_write existing contract retained. HeaderPaint holds same painter/x/full; fixed width 231 and same style colors. Exact 125*k then shift 3, safe threshold and generic fallback; narrow bin offset reused with exact span and center. Seven-byte memcmp guarded by existing offset static_assert; step excluded as before.",
+  "memory_lifecycle": "Raw binary cache and record writes checked directly, formatted CSV staging still 512 B with same flush/close semantics. No new persistent buffers or dynamic allocation. HeaderPaint scoped to paint call. Shared UI transitions preserve event order. File formats, validation, RF quiet/ownership, calibration, FFT, timing and marker functionality retained.",
+  "placement_review": "R01-R08: no new callback, allocation, pointer tables, virtual functions or external linkage. Existing memcmp import used by write_record. Existing source audit and all target import/placement/link/combined/QA gates retained. Eight additional source-local compile probes use existing exact eligibility checks and size selection, no claim of faster execution without HW. Actual size to measure.",
+  "test_plan": "Retain F10/F10a tests; add 100000 full-domain kHz conversion and control byte equality differential cases incl boundaries and step-only changes. Existing exact v5/v6/v7 byte and sliced export equivalence checks guard CSV; all source/host/UBSan/ARM gates remain. Validate UI, CSV and RF on device after static gate, matched speed and stack/heap evidence.",
+  "rollback": "Immutable F10a 65efaa9bdff9abf9b7dc5ea48048cc10261cc2e7 failed-link reference; F9c static/speed reference, F7 scoped hardware rollback. Fast-forward only; no SDK/FPGA/firmware/CORE changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/micro_kernels.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/micro_kernels.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py"
+    }
+  ],
+  "reviews": {}
+}

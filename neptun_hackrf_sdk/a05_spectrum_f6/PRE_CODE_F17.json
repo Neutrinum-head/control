@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "F17 archive fast engine: validated packed row stream, borrowed M4 RAM and indexed SD",
+  "baseline": "87c1d21dd54762af2fcef4d4a5dc07e0934829b9",
+  "sdk_toolchain": "CI79 n_261211 PRALINE GCC9.2.1 unchanged",
+  "api_evidence": "CI79 actual application.map ext_f_lseek and ext_f_unlink; original Grid, SavedTrace, CSV decoder, existing 144-byte owned synchronous IPC, M4 target_work.storage union 24576 B, physical_lifecycle.exit_allowed. No shared RF/SDK ABI change.",
+  "memory_lifecycle": "CSV original rows emitted only after per-row validation. Session-owned exclusive .tmp cache uses 128-byte blocks and indexed digest, complete only after Finish/metadata and count checks. Existing CSV/RAW never overwritten or deleted. No unverified sidecar substitution. M4 uses only object representation of existing FFT/POWER union while RF retired, reconstructs General before RF dispatch, leaves independent tables intact. Bounded window plus adjacent prefetch; SD direct seek only requested/prefetch blocks. One staged 205-column reference for atomic HOLD pair and one 132-byte I/O block; assess actual runtime footprint. F16 HOLD RAW path retained, common reference projection for archive/HOLD/LIVE. No 2s delay on viewport, file selection retains it. Cache cleanup only session-owned path; crash may leave orphan .tmp.",
+  "placement_review": "CI79 M0 42144 M4 20372 PPMA62520 reserve3016, 968 above minimum. Actual linked and runtime gates mandatory; no relaxed thresholds. Expect structural budget pressure; not claim fit until CI.",
+  "test_plan": "Existing CSV v5/v6/v7 and RF gates plus emitted stream exact row count, independent parser projection equivalence, resident/miss/release, corruption and source lifecycle tests. Full HW latency, SD I/O, ownership and pair commit audit required.",
+  "rollback": "CI79 87c1d21dd54762af2fcef4d4a5dc07e0934829b9",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_wire.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_wire.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/proc_neptun_memory.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/proc_neptun_memory.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp"
+    }
+  ],
+  "reviews": {}
+}

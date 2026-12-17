@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "component": "F4-F10g compact UI maps and shared SD paths",
+  "baseline": "99e30d0f82b697981a12ba2c51795733ef069c5e",
+  "sdk_toolchain": "Pinned Mayhem834076356ef40c1cd5160a920ce6d912e83db427 GCC9.2.1 existing cache. #56 M0 41540/40960 +580, M4 21780. Original 44 candidates retained, one complementary dirty_line.",
+  "api_evidence": "Verified #56 archive66f14862238c7c6a615b6d28541e7e032f4890f743a82b041fd6d6d2912763bf, object affed3d748ec92d9484986e4d820ea3ed97c81c88e92b10efc3aa92cf5243ec2, map98847d3e3dcc758a773c940fd21cfbb41fe3988359dc7508534863aeab2a408b. Actual nm quick_field_at80 quick_value128 keep_markers_visible184 edit_controls224 paint_live2776. UTF16 load_settings160 load_calibration76; 6 exact filenames differ only slot digit. Byte field maps named application sections, no pointer table or external import. 32-bit gain product fits signed int32. Same existing FatFs result checking, same local path lifetime through synchronous read/write/verify. Existing khz_hz exact kernel reused.",
+  "memory_lifecycle": "No new heap or persistent buffers. UI maps read-only; path local 21 UTF16 code units (42B stack), same path remains valid through synchronous calls and readback. Current and legacy fallbacks, exact file sizes and checksum, exclusive CSV files and RF ownership retained. No new SDK calls or ABI. Same marker clamp and field semantics.",
+  "placement_review": "Manual introduced-line heuristic zero matches; exact named rodata sections for byte maps; original source audits and stock/import/placement/ABI/linked/combined/firmware QA unchanged, M0 40960/combined65536. No memory cap, SDK or loader change. Actual selected object SHA identity remains required.",
+  "test_plan": "All previous HOST/UBSan/ARM tests retained. Local standalone C++ expression oracle 64 ordinals and 6 SD filenames including sentinel PASS normal+UBSan; integrated same checks and existing 55680 SET hit-point and 40000 CSV navigation cases. Existing calibration/settings/CSV byte checks and marker differential. Actual ARM footprint, stack/RAM, HW F10 acceptance pending.",
+  "rollback": "Immutable F10f99e30d0f82b697981a12ba2c51795733ef069c5e failed-link baseline, F9c static/speed HW fail, F7 scoped hardware rollback. Fast-forward exact expected HEAD only. No firmware/FPGA/SDK/CORE or critical data changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/setup_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/setup_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/settings_codec.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/settings_codec.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/setup_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/setup_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py"
+    }
+  ],
+  "reviews": {}
+}

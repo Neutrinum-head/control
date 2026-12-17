@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "F16 unified LIVE/HOLD/CSV overlay, original-bin viewport, no duplicate DSP",
+  "baseline": "7b6e561e505769e68d538047fef65206a36a165a",
+  "sdk_toolchain": "CI77 n_261211 PRALINE GCC9.2.1 unchanged",
+  "api_evidence": "Existing Grid, SavedTrace, CsvDecoder, 144-byte app-local CSV RPC, F9 CacheHeader/CacheTile, checked FatFs reads; stock ext_f_lseek symbol in CI77 application.map 0x1ce00. No shared production RF ABI changes.",
+  "memory_lifecycle": "Reuse SavedTrace scratch union and captured_bins; no second full trace or IQ array. HOLD narrow uses last valid frame; HOLD wide explicit full pass at 10 MHz tile geometry, RAW numbered file, read selected tiles via seek and checked hash. Viewport distinct from captured config; original CSV v5/v6/v7 unchanged. Reference loading only after physical RX retirement, resume only on valid transaction; no raw substitution for unverified historical CSV. Old CSV reread on zoom, time-sliced. New persistent scalars only. Unsaved HOLD RAW retained, no delete/overwrite. Filename-only SD access occurs at finite retirement boundary (or stopped); existing exact RX ownership protection retained. Hold viewport is not written as acquisition settings; START validates live geometry.",
+  "placement_review": "CI77 M0 39600, M4 20188, PPMA59792, reserve5744, 43008 virtual M0. Keep 64KiB total, 2048 mandatory reserve, all placement/ABI/negative gates. Reclaim separate COMPARE/VIEW SAVED menu and code. Recheck actual ELF/MAP and RAM/stack, no claim of target fit before CI.",
+  "test_plan": "Preserve v5/v6/v7 decoder validation, marker and RF tests; add cropped RPC vs direct parser, disjoint crop, invalid viewport, original bin projection and corrupt tile, NONE circular navigation. Source gates verify filename-only deferred selection, transaction ordering and hold save without RX. HW tests LIVE/HOLD save, wide full pass, pan/zoom, overlay, four markers, error/abort, SD latency, speed and reserve.",
+  "rollback": "CI77 7b6e561e505769e68d538047fef65206a36a165a. No external firmware/SDK or other branch changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/setup_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/setup_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp"
+    }
+  ],
+  "reviews": {}
+}

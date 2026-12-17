@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "F4-F10d compact exact metadata and cached frequency geometry",
+  "baseline": "56c01cb91dd9ca052c673dd25823b82dd6690ddc",
+  "sdk_toolchain": "Existing Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, GCC9.2.1 and 20 local probes unchanged. #53 48509911964 HOST/UBSan/M4 PASS; M0 41844/40960 (+884), raw40435, M4 21780. No downloads of new dependencies.",
+  "api_evidence": "Actual #53 candidate.o SHA256 36e6898a3c6d91794f5a8c3437f6710937113775c6917433811dd0daf03603db, MAP SHA 60034e4faf83bc8f144d76fcf7407b9a00f107b48c63c4cf2c052328dc4d3850; llvm-objdump showed 30 lmul,63 memcpy,45 memset. Largest paint_live3012, finish_live1716, encode936, finish_storage900, edit_setup788, SET paint760. Constructor1612 includes prior separate SpectrumPlot constructor. Existing FileSink and Painter API unchanged. Packed metadata kinds preserve uint32, int32, kHz*1000, half-kHz*500, full int64 output, large generic tile count remains int64. Grid caches exact translation-invariant lower bounds at configure using original binary search. Affine scaled bins retain exact half-open coverage and checked unsigned bound. No new import.",
+  "memory_lifecycle": "Metadata arrays 32-bit instead of 64-bit, no new heap. Grid adds four unsigned cached bounds per instance; exact extent and target RAM to measure. Same source of truth for clipped edge bounds, invalid configure count=0, identical per-tile and sequence checks. Same CSV metadata order and exact text/END/record checks, same UI controls and labels, same F10 storage jobs and calibration.",
+  "placement_review": "R01-R08 no new virtual, allocation, pointer tables, callbacks, external linkage or switch. Existing official scan and all import/placement/ABI/linked/combined/firmware QA unchanged; F10D plan/scan adds scope. No M0 40960/PPMA65536 increase. Actual size savings not asserted.",
+  "test_plan": "All existing source/HOST/UBSan/ARM tests retained. New full uint32 metadata kind boundaries and exact narrow CSV with 7.099GHz half-kHz center, max sequence/tick, original reference bytes; existing wide v6/v7 chunk and corruption tests. 10000 generic odd-width/clipped geometry reference comparisons; existing progressive trace, all actual rates/FFT and full sweep tests. Actual linked sizes, stack/heap, target CSV response and matched >2GHz/s hardware audit still required.",
+  "rollback": "Immutable F10c 56c01cb91dd9ca052c673dd25823b82dd6690ddc failed-link baseline, F9c static/speed reference HW fail, F7 scoped HW rollback. Fast-forward only exact expected HEAD. No release if partial gates.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/stream_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/spectrum_module_f6.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_export_equivalence.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_footprint_equivalence.cpp"
+    }
+  ],
+  "reviews": {}
+}

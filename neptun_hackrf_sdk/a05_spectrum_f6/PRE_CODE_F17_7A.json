@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "component": "F17.7a native kHz geometry, bin identity, CSV8 and settings; one integrated SPECTRUM candidate",
+  "baseline": "01dea25c1208a693bd247649c0c2f4c1ce9f2e7c",
+  "sdk_toolchain": "CI99 n_261211 PRALINE GCC9.2.1 unchanged; full pinned target qualification mandatory",
+  "api_evidence": "CI99 actual M0 42812, M4 20652, PPMA 63468, reserve 2068. CI100 regression rejected. Stock RF center in Hz only at ReceiverModel boundary; original CSV packet ABI, RF retirement, DMA and shared workspace ownership unchanged.",
+  "memory_lifecycle": "Fixed 205-column LIVE key/generation store, compact archive pages, one checked CSV writer and parser, same exclusive SD lifecycle, current-format-only records, bounded parser and packet workspace. Verify actual root/stack/placement and both images.",
+  "placement_review": "Virtual and physical limits, 2048-byte reserve and import/relocation gates unchanged. Only native kHz modules enter runtime. Prior host algorithms remain test-only reference.",
+  "test_plan": "Retain historical host and source gates; add native geometry and trace differential tests, controls, raster, records, CSV and RPC HOST/UBSan, immutable packet/FFT/RF checks and actual linked PPMA regression check. No target claim before pinned GCC and hardware audit.",
+  "rollback": "CI99 source and qualified image; CI100 retained in Git ancestry. New experimental filenames, no migration or old file removal.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/proc_neptun_memory.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/proc_neptun_memory.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/prepare.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/prepare.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/khz_geometry.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_records.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_csv_service.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_csv.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_consumers.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_setup_cursor.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_controls.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_raster.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_khz_geometry.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_trace.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_consumers.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_controls_raster.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_csv.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_native_ui.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_native_csv_rpc.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_records.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "f4db8b939be84a9f5c56bf2f5b68fd4e1db361586083c42f67198c13bc28df9a": "Fourteen bounded automatic token pointers into the parser-owned character array, not a static pointer table. Validate token count before dispatch; existing linked placement gate remains mandatory.",
+    "974a2d5ec22d580edc393fedad2d5c5f6df60db70027332669452df8eff116ca": "Same eight existing bounded serialized CSV operations, only selected after the immutable physical retirement guard. No new RF operation or external dispatch; verify actual compiler placement."
+  }
+}
