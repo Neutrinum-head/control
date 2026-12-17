@@ -126,11 +126,28 @@ def wide_gain(d):
         result[(f,a,(l//8)*32+v//2)]=(correction,NA)
     return result
 
-def build(raw_gain,raw_noise):
+def native_noise_floors(payload):
+    # Native NOISE_NEW.BIN is an operator-paired result, not a device ID.
+    # Verify every row and the exact autonomous inventory before reusing N.
+    inventory=matrix_inventory(payload)
+    require(payload[:4]==b"NPM2" and inventory["rows"]==len(CODES_EXT)*384
+            and inventory["amplitude_rows"]==0,"native noise inventory")
+    expected=((f,a,g) for f in CODES_EXT for a in (0,1) for g in range(192))
+    floors={}
+    for (f,g,a,k,n),key in zip(struct.iter_unpack("<HBBhh",payload[24:]),expected):
+        require((f|((a&2)<<15),a&1,g)==key and k==NA
+                and (n==NA or -1200<=n<=-150),"native noise context/value")
+        floors[key]=n
+    require(any(n!=NA for n in floors.values()),"no valid native noise")
+    return floors
+
+def build(raw_gain,raw_noise,*,native_noise=None,device_id=None):
     gain=json.loads(raw_gain) if raw_gain else None
     noise=json.loads(raw_noise) if raw_noise else None
-    require(gain is not None or noise is not None,"no input evidence")
-    device=(gain or noise)["DeviceId"]
+    require(native_noise is None or (noise is None and device_id),"native noise requires explicit pairing; no mixed noise inputs")
+    require(gain is not None or noise is not None or native_noise is not None,"no input evidence")
+    device=(gain or noise)["DeviceId"] if gain is not None or noise is not None else device_id
+    require(device_id is None or device_id==device,"paired device mismatch")
     require(type(device) is str and bool(device.strip()) and device!="SYNTHETIC_SELFTEST","device ID")
     rows={}
     if gain is not None:
@@ -151,12 +168,19 @@ def build(raw_gain,raw_noise):
                     NA if r["integrated_floor_db10"] is None else r["integrated_floor_db10"] for r in refs}
         for key,n in floors.items():
             rows[key]=(rows.get(key,(NA,NA))[0],n)
-    return encode(rows),dict(device_id=device,rows=len(rows),
+    if native_noise is not None:
+        for key,n in native_noise_floors(native_noise).items():
+            rows[key]=(rows.get(key,(NA,NA))[0],n)
+    receipt=dict(device_id=device,rows=len(rows),
         expected_wide_rows=len(CODES_EXT if any(f>60000 for f,a,g in rows) else CODES)*384,
         physical_calibration_qualified=False,production_installable=False,
         amplitude_rows=sum(k!=NA for k,n in rows.values()),noise_rows=sum(n!=NA for k,n in rows.values()),
         gain_sha256=hashlib.sha256(raw_gain).hexdigest() if raw_gain else None,
-        noise_sha256=hashlib.sha256(raw_noise).hexdigest() if raw_noise else None)
+        noise_sha256=hashlib.sha256(native_noise if native_noise is not None else raw_noise).hexdigest()
+            if native_noise is not None or raw_noise else None)
+    if native_noise is not None:
+        receipt["noise_provenance"]="NATIVE_NPM2_OPERATOR_PAIRED"
+    return encode(rows),receipt
 
 def matrix_inventory(payload):
     # Independent decoder: validate the exact existing NPM1 wire contract.
@@ -421,6 +445,20 @@ def selftest():
     try:matrix_inventory(invalid)
     except ValueError:pass
     else:raise AssertionError("legacy accepted extended row")
+    native=encode({(f,a,g):(NA,-589) for f in CODES_EXT for a in (0,1) for g in range(192)})
+    floors=native_noise_floors(native)
+    require(len(floors)==11904 and floors[(70000,1,191)]==-589,"native floor decode")
+    merged,receipt_native=build(None,None,native_noise=native,device_id="NATIVE_TEST_ONLY")
+    require(merged==native and receipt_native["noise_rows"]==11904
+            and receipt_native["noise_provenance"]=="NATIVE_NPM2_OPERATOR_PAIRED","native staging")
+    for invalid in (native[:-1],ext,encode({(f,a,g):(NA,-1300) for f in CODES_EXT for a in (0,1) for g in range(192)})):
+        try:native_noise_floors(invalid)
+        except ValueError:pass
+        else:raise AssertionError("invalid native noise admitted")
+    try:build(None,None,native_noise=native)
+    except ValueError:pass
+    else:raise AssertionError("unpaired native noise admitted")
+    print("RFCAL_NATIVE_NOISE_REUSE_HOST_PASS 11904 contexts, pairing and invalid payload")
     # Staging package test stays in a private temporary directory.
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"NEPTUN_CAL_MATRIX_STAGING.zip"
@@ -501,6 +539,8 @@ def selftest():
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--gain",type=Path);p.add_argument("--noise",type=Path)
+    p.add_argument("--native-noise",type=Path)
+    p.add_argument("--verify-native-noise",type=Path)
     p.add_argument("--output",type=Path);p.add_argument("--package",type=Path)
     p.add_argument("--verify-package",type=Path);p.add_argument("--device-id")
     p.add_argument("--stage-generation",type=Path);p.add_argument("--staging-dir",type=Path)
@@ -508,6 +548,19 @@ def main():
     p.add_argument("--selftest",action="store_true")
     p.add_argument("--fixture-output",type=Path)
     a=p.parse_args()
+    if a.verify_native_noise:
+        require(a.device_id and not any((a.gain,a.noise,a.native_noise,a.output,a.package,a.verify_package,
+                a.stage_generation,a.staging_dir,a.prepare_import,a.import_dir,a.selftest,a.fixture_output)),
+                "exclusive native verification")
+        require(a.device_id!="SYNTHETIC_SELFTEST","synthetic device")
+        payload=a.verify_native_noise.read_bytes()
+        floors=native_noise_floors(payload)
+        print(json.dumps(dict(device_id=a.device_id,rows=len(floors),valid=sum(n!=NA for n in floors.values()),
+            sha256=hashlib.sha256(payload).hexdigest(),identity="OPERATOR_PAIRING_REQUIRED")))
+        return
+    if a.native_noise:
+        require(a.device_id and not any((a.noise,a.verify_package,a.stage_generation,a.prepare_import,a.selftest)),
+                "native noise requires explicit device pairing and staging mode")
     if a.prepare_import:
         require(a.device_id and a.import_dir and not any((a.gain,a.noise,a.output,a.package,a.verify_package,a.stage_generation,a.staging_dir,a.selftest,a.fixture_output)),"exclusive import preparation mode")
         print("PAIR TOKEN: "+prepare_import(a.import_dir,a.prepare_import,a.device_id))
@@ -534,11 +587,12 @@ def main():
         print(json.dumps(verify_package(a.verify_package,a.device_id),indent=2))
         print("STAGING VERIFIED; NOT AUTHORIZED FOR INSTALLATION")
         return
-    require(not a.device_id,"device ID only for package verification")
+    require(not a.device_id or a.native_noise,"device ID only for package verification or native pairing")
     require(bool(a.output)!=bool(a.package) and not a.fixture_output,"choose one staging output")
     require(not a.output or a.output.name=="CAL_MATRIX.BIN","staging output name")
     require(not a.package or a.package.name=="NEPTUN_CAL_MATRIX_STAGING.zip","staging package name")
-    b,receipt=build(a.gain.read_bytes() if a.gain else None,a.noise.read_bytes() if a.noise else None)
+    b,receipt=build(a.gain.read_bytes() if a.gain else None,a.noise.read_bytes() if a.noise else None,
+        native_noise=a.native_noise.read_bytes() if a.native_noise else None,device_id=a.device_id)
     receipt["matrix_sha256"]=hashlib.sha256(b).hexdigest()
     if a.package:
         package(a.package,b,receipt)

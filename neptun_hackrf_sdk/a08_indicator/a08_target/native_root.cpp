@@ -426,7 +426,7 @@ private:
             port->active=port->requested=false;
             port->meter->present(empty_record());
 #if defined(NEPTUN_RF_CAL_ROLE)
-            port->control->set_text("START CAL");
+            port->control->set_text("NOISE CAL");
             if(local_noise_&&!cal_transition_){
                 local_noise_=false;storage_->noise_cancel();port->status->set_text("CAL CANCELLED");
             }
@@ -546,7 +546,9 @@ private:
         timing_.issue_start_tick=started;timing_.issue_delay=delay;
     }
     __attribute__((noipa)) bool finish_capture(bool publish,bool recovered=false){
+#if !defined(NEPTUN_RF_CAL_ROLE)
         const uint32_t started=chTimeNow();
+#endif
         const auto id=controller_.transaction_identity();
         if(!image_idle())return false;
         uint64_t now;
@@ -591,12 +593,14 @@ private:
             state.band);
 #endif
         if(!image_idle()){fail_live();return false;}
+#if !defined(NEPTUN_RF_CAL_ROLE)
         const auto& row=state.record.row;
         if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
             const uint32_t tick=chTimeNow();
             if(row.flags&neptun_indicator::presentation::PrimaryBar)state.peaks.avg.observe(row.primary_count,tick);
             if(row.flags&neptun_indicator::presentation::SecondaryBar)state.peaks.act.observe(row.secondary_count,tick);
         }
+#endif
         const bool whole_band=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop);
 #if defined(NEPTUN_RF_CAL_ROLE)
         // Fixed gain was admitted by start_preview and checked at both
@@ -612,6 +616,7 @@ private:
         session_.next=j+1;if(session_.next==rx_count())session_.next=0;
         session_.tuned=!changed&&whole_band&&enabled_from(session_.next)==j;
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
         state.timing[0]=timing_.issue_end_tick-timing_.issue_start_tick;
         state.timing[3]=timing_.have_finish?timing_.issue_start_tick-timing_.last_finish_tick:0;
         state.timing[4]=timing_.issue_delay;
@@ -620,6 +625,9 @@ private:
         state.timing[2]=timing_.last_finish_tick-started;
         state.timing[5]=recovered?1:0;
         state.timing_valid=true;
+#else
+        (void)recovered;
+#endif
         return true;
     }
     bool drain_capture(bool publish){
@@ -673,7 +681,15 @@ private:
 #endif
         if(preview_){
             const auto& state=rx_state(0);
+#if defined(NEPTUN_RF_CAL_ROLE)
+            // RF-CAL displays the accepted integrated raw measurement,
+            // not INDICATOR's envelope bars or peak-history diagnostics.
+            // Expired and rejected data remains explicitly unavailable.
+            preview_->meter->present_raw(state.record.quality()==pe::c::Quality::Fresh&&!state.rails?
+                state.band:neptun_indicator::presentation::unavailable);
+#else
             preview_->meter->present(state.record,state.rails,state.peaks.packed(chTimeNow()));
+#endif
         }
 #if !defined(NEPTUN_RF_CAL_ROLE)
         else refresh_rows(false);
@@ -776,8 +792,9 @@ private:
         bench_usb_.reset();bench_owner_=nullptr;
         bench_input_.reset();bench_gate_.reset();bench_batch_.reset();
         cal_usb_control().set_text("USB BENCH");
+        cal_gain_control().set_text("GAIN CAL");
         cal_link_control().set_text("USB LINK");
-        cal_control().set_text("START CAL");
+        cal_control().set_text("NOISE CAL");
         cal_status().set_text("USB BENCH OFF");
         if(completed&&bench_hold_){
             cal_hint("HOLD / LAST SAMPLE / RX OFF");
@@ -804,6 +821,7 @@ private:
         bench_usb_.emplace(bench_rx);
         if(conducted){
             cal_usb_control().set_text("USB STOP");
+            cal_gain_control().set_text("GAIN STOP");
             bench_text("GAIN / RAW DBFS","CONDUCTED ONLY","RF OFF / HOST ADMISSION");
             cal_status().set_text("USB GAIN READY");
         }else if(link_only){
@@ -896,16 +914,19 @@ private:
             clear_bench_display();bench_invalid_display();
         }
     }
+    __attribute__((noipa)) bool cal_observation(neptun_ipc::Identity id,rb::Observation& v,bool bounded){
+        const auto& s=rx_state(0);const auto& d=s.diag;
+        v.epoch=id.epoch;v.transaction=id.transaction;v.rate=d.rate;v.sum=d.sum_power;
+        v.peak=d.peak_power;v.coverage=d.coverage;v.rails=uint16_t(d.rails);v.db10=s.band;
+        return s.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&!s.rails&&
+            tuned_context_matches()&&(bounded?rb::batch_valid(v):rb::valid(v));
+    }
     void bench_complete(neptun_ipc::Identity id){
         // Consume the same accepted finite RX result, then retire owner.
         // No second FFT, no noise-plan synthesis, no unqualified dBm.
-        const auto& s=rx_state(0);const auto& d=s.diag;
-        rb::Observation v{id.epoch,id.transaction,d.rate,d.sum_power,d.peak_power,
-                          d.coverage,uint16_t(d.rails),s.band};
+        rb::Observation v;
         const bool check=bench_gate_.checking();
-        const bool good=s.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&
-            !s.rails&&tuned_context_matches()&&
-            ((rb::batch(bench_request_)||rb::gain(bench_request_))?rb::batch_valid(v):rb::valid(v));
+        const bool good=cal_observation(id,v,rb::batch(bench_request_)||rb::gain(bench_request_));
         const auto completed=bench_batch_.retire(good,session_.tuned);
         if(completed==rb::Completion::Continue){
             // Existing finite transaction is retired; do not restart RF or M4.
@@ -968,11 +989,8 @@ private:
         cal_status().set_text("CAL START FAIL");return false;
     }
     bool cal_step(neptun_ipc::Identity id){
-        const auto& state=rx_state(0);const auto& d=state.diag;
-        const rb::Observation v{id.epoch,id.transaction,d.rate,d.sum_power,d.peak_power,
-            d.coverage,uint16_t(d.rails),state.band};
-        const bool good=state.record.quality()==pe::c::Quality::Fresh&&rd::valid(d)&&
-            !state.rails&&tuned_context_matches()&&rb::batch_valid(v)&&noise_samples_.add(v.db10);
+        rb::Observation v;
+        const bool good=cal_observation(id,v,true)&&noise_samples_.add(v.db10);
         if(good&&noise_samples_.count<32&&session_.tuned)return false;
         const bool complete=good&&noise_samples_.count==32;
         const auto floor=noise_samples_.result();
@@ -1162,20 +1180,21 @@ private:
             return;
         }
         if(bench_usb_){
-            if(command==Command::Run||command==Command::Settings||command==Command::Profiles)disarm_bench();
+            if(command==Command::Run||command==Command::Settings||command==Command::Profiles||command==Command::Select)disarm_bench();
             return;
         }
         if(gain_pending_){
-            gain_pending_=false;
-            if(command==Command::Profiles){arm_bench(false,true);return;}
-            cal_control().set_text("START CAL");
+            gain_pending_=false;cal_gain_control().set_text("GAIN CAL");
+            if(command==Command::Select||command==Command::Profiles){arm_bench(false,true);return;}
+            cal_control().set_text("NOISE CAL");
             cal_link_control().set_text("USB LINK");
             bench_idle_text();cal_status().set_text("GAIN CANCELLED");return;
         }
-        if(command==Command::Profiles&&cal_confirmed_&&!session_.owned){
+        if((command==Command::Select||(command==Command::Profiles&&cal_confirmed_))&&!session_.owned){
             cal_confirmed_=false;gain_pending_=true;
             cal_control().set_text("CANCEL");
             cal_link_control().set_text("CONFIRM GAIN");
+            cal_gain_control().set_text("CONFIRM");
             bench_text("GAIN / CONDUCTED ONLY","RF OFF / ATT / BIAS OFF","CONFIRM ACTUAL CONNECTION");
             return;
         }
@@ -1191,7 +1210,7 @@ private:
         }
         cal_confirmed_=false;
         cal_link_control().set_text("USB LINK");
-        if(!begin_cal(&cal_port_))cal_control().set_text("START CAL");
+        if(!begin_cal(&cal_port_))cal_control().set_text("NOISE CAL");
         else cal_control().set_text("STOP CAL");
     }
 #endif

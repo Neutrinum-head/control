@@ -6,7 +6,7 @@ param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$LinkOnly,[switch]$ConfirmLink,[switch]$Adaptive,
       [switch]$Grid,[switch]$WideGain,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$Batch,[switch]$ExtendedNoise,[switch]$QuickCheck,[switch]$ConfirmTermination,
       [string]$EvidencePath,[string]$DeviceId,
-      [switch]$IntegratedCal,[string]$OutputDirectory,[string]$PythonExe,
+      [switch]$IntegratedCal,[string]$OutputDirectory,[string]$PythonExe,[string]$NativeNoisePath,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -217,14 +217,26 @@ if($IntegratedCal){
     if($LASTEXITCODE -ne 0){throw 'Python 3.8+ required'}
     & $python $compiler --selftest
     if($LASTEXITCODE -ne 0){throw 'Matrix compiler selftest failed'}
-    Write-Host '[STEP 1/3] Generator disconnected; receiver bias OFF; connect 50 ohm terminator and locally arm WIDE NOISE.' -ForegroundColor Cyan
-    if((Read-Host 'Type TERMINATED after verifying actual connection and local receiver admission') -cne 'TERMINATED'){
-        throw 'Terminated acquisition not confirmed'
+    if($NativeNoisePath){
+        $native=[IO.Path]::GetFullPath($NativeNoisePath)
+        if(![IO.File]::Exists($native)){throw 'Native NOISE_NEW.BIN missing'}
+        Write-Host '[STEP 1/3] Reuse completed native NOISE CAL from this same receiver. No noise reacquisition.' -ForegroundColor Cyan
+        $nativeHash=(Get-FileHash -LiteralPath $native -Algorithm SHA256).Hash
+        & $python $compiler --verify-native-noise $native --device-id $DeviceId
+        if($LASTEXITCODE -ne 0){throw 'Native noise failed independent validation'}
+        if((Read-Host 'Type PAIRED after checking this completed terminated measurement belongs to the named receiver') -cne 'PAIRED'){
+            throw 'Native noise identity not confirmed'
+        }
+    }else{
+        Write-Host '[STEP 1/3] Generator disconnected; receiver bias OFF; connect 50 ohm terminator and locally arm WIDE NOISE.' -ForegroundColor Cyan
+        if((Read-Host 'Type TERMINATED after verifying actual connection and local receiver admission') -cne 'TERMINATED'){
+            throw 'Terminated acquisition not confirmed'
+        }
+        $noiseArgs=@{ReceiverPort=$ReceiverPort;NoiseOnly=$true;Wide=$true;Batch=$true;
+            ConfirmTermination=$true;ExtendedNoise=$true;Apply=$true;DeviceId=$DeviceId;EvidencePath=$noisePath}
+        & $PSCommandPath @noiseArgs
+        if(![IO.File]::Exists($noisePath)){throw 'Noise evidence missing; no gain phase'}
     }
-    $noiseArgs=@{ReceiverPort=$ReceiverPort;NoiseOnly=$true;Wide=$true;Batch=$true;
-        ConfirmTermination=$true;ExtendedNoise=$true;Apply=$true;DeviceId=$DeviceId;EvidencePath=$noisePath}
-    & $PSCommandPath @noiseArgs
-    if(![IO.File]::Exists($noisePath)){throw 'Noise evidence missing; no gain phase'}
     Write-Host '[STEP 2/3] Verify receiver USB BENCH OFF and source RF OFF. Replace termination with shielded conducted source and verified attenuation. Locally arm USB GAIN using its separate conducted confirmation, NOT wide noise.' -ForegroundColor Cyan
     if((Read-Host 'Type CONDUCTED after verifying source OFF, bias OFF, physical attenuation and local receiver admission') -cne 'CONDUCTED'){
         throw 'Conducted acquisition not confirmed; noise evidence retained'
@@ -235,7 +247,12 @@ if($IntegratedCal){
     & $PSCommandPath @gainArgs
     if(![IO.File]::Exists($gainPath)){throw 'Gain evidence missing; no profile'}
     Write-Host '[STEP 3/3] Verify and compile retained evidence into a staging package.' -ForegroundColor Cyan
-    & $python $compiler --gain $gainPath --noise $noisePath --package $packagePath
+    if($NativeNoisePath){
+        if((Get-FileHash -LiteralPath $native -Algorithm SHA256).Hash -cne $nativeHash){throw 'Native noise changed after pairing'}
+        & $python $compiler --gain $gainPath --native-noise $native --device-id $DeviceId --package $packagePath
+    }else{
+        & $python $compiler --gain $gainPath --noise $noisePath --package $packagePath
+    }
     if($LASTEXITCODE -ne 0){throw 'Matrix compiler failed; raw evidence retained'}
     & $python $compiler --verify-package $packagePath --device-id $DeviceId
     if($LASTEXITCODE -ne 0){throw 'Independent package verification failed; do not install'}
@@ -244,7 +261,7 @@ if($IntegratedCal){
     Write-Host '[PASS] Integrated staging workflow and local import files; PARTIAL amplitude coverage; local IMPORT confirmation required; HARDWARE CAL NOT QUALIFIED.' -ForegroundColor Green
     return
 }
-if($OutputDirectory -or $PythonExe){throw 'OutputDirectory and PythonExe require IntegratedCal'}
+if($OutputDirectory -or $PythonExe -or $NativeNoisePath){throw 'OutputDirectory, PythonExe and NativeNoisePath require IntegratedCal'}
 if($SelfTest){
     $b=New-Request 0x12345678 1
     if([BitConverter]::ToString($b) -ne '4E-43-42-31-78-56-34-12-01-00-00-00-F6-29-16-AC'){

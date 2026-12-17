@@ -78,8 +78,10 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     rows_[0].meter.set_parent_rect({0,100,240,30});add_child(&rows_[0].meter);
     rows_[1].frequency.as_label();place(rows_[1].frequency,{4,150,232,20},small_);
     rows_[1].frequency.set_text("USB CONTROLLER / CAL MATRIX");
-    place_button(footer_[0],{4,240,232,32},18,heading_,this,selected);
-    footer_[0].set_text("START CAL");
+    place_button(footer_[0],{4,240,114,32},18,heading_,this,selected);
+    footer_[0].set_text("NOISE CAL");
+    place_button(rows_[1].enable,{122,240,114,32},23,heading_,this,selected);
+    rows_[1].enable.set_text("GAIN CAL");
     place_button(footer_[1],{4,200,114,32},19,heading_,this,selected);
     footer_[1].set_text("USB BENCH");
     place_button(rows_[1].audio,{122,200,114,32},22,heading_,this,selected);
@@ -126,11 +128,10 @@ void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){
 #endif
 void NativeView::dispatch(LocalButton& b){
 #if defined(NEPTUN_RF_CAL_ROLE)
-    if(actions_.request&&b.id==18)actions_.request(actions_.context,Command::Run,0);
-    if(actions_.request&&b.id==19)actions_.request(actions_.context,Command::Settings,0);
-    if(actions_.request&&b.id==20)actions_.request(actions_.context,Command::Profiles,0);
-    if(actions_.request&&b.id==21)actions_.request(actions_.context,Command::Page,0);
-    if(actions_.request&&b.id==22)actions_.request(actions_.context,Command::Enable,0);
+    if(!actions_.request||b.id<18||b.id>23)return;
+    const Command cmd=b.id==18?Command::Run:b.id==19?Command::Settings:
+        b.id==20?Command::Profiles:b.id==21?Command::Page:b.id==22?Command::Enable:Command::Select;
+    actions_.request(actions_.context,cmd,0);
 #else
     if(!actions_.request||b.id<0||b.id>22)return;
     const unsigned id=unsigned(b.id);
@@ -150,7 +151,7 @@ void NativeView::focus(){run_button().focus();}
 void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
 #if defined(NEPTUN_RF_CAL_ROLE)
     (void)bank;profile_.set_text(name);
-    if(running_!=running){running_=running;run_button().set_text(running?"STOP CAL":"START CAL");}
+    if(running_!=running){running_=running;run_button().set_text(running?"STOP CAL":"NOISE CAL");}
 #else
     if(bank<10)bank_=uint8_t(bank);
     char line[48];bank_prefix(line,bank_);
