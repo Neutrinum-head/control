@@ -21,6 +21,10 @@ namespace uc=neptun::ui_common;
 namespace pal=uc::dark;
 namespace an=neptun::analysis;
 using Mode=catalog::Screen;
+// Explicit app-owned, read-only placement: embedded NULs prevent normal string pooling.
+// CI52 rejected anonymous .rodata; retain the qualified linker/placement checks.
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.number_scripts"))) static const char info_number_script[]="\000\221\033STEP kHz\0" "\360\222\043MRG kHz\0" "\200\030\061LNA\0" "\210\031\071VGA\0" "\220\032\051THR\0";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.number_scripts"))) static const char history_number_script[]="\240\054\025FIFO\0" "\260\256\034STORE\0" "\240\060\045DET\0" "\260\262\054STOP\0";
 static constexpr size_t heap_reserve=2048;
 static size_t free_heap(){size_t pool=0;chHeapStatus(nullptr,&pool);return pool+chCoreStatus();}
 __attribute__((noinline,noipa)) static View* push_owned(NavigationView& nav,View* view){return nav.push_view(std::unique_ptr<View>(view));}
@@ -249,7 +253,7 @@ private:
         const unsigned y=((layout>>10)&31u)*16u;draw_text(xy((layout&31u)*8u,y),key,colors(pal::muted,pal::background));
         draw_number(numeric_pos(((layout>>5)&31u)*8u,y,layout>>15),v,colors(pal::primary,pal::background));
     }
-    __attribute__((noinline)) void frame_numbers(const hm::ArchiveFrame& f,const char* script,unsigned count){
+    __attribute__((noinline,noipa)) void frame_numbers(const hm::ArchiveFrame& f,const char* script,unsigned count){
         while(count--){const uint32_t bits=uint8_t(script[0])|(uint32_t(uint8_t(script[1]))<<8)|(uint32_t(uint8_t(script[2]))<<16);const char* label=script+3;numeric_field(bits&0x7ffffu,label,f.word(bits>>19));script=label+std::strlen(label)+1;}
     }
     __attribute__((always_inline)) void field_number(int x,int y,const char* key,int vx,uint32_t v,unsigned width){numeric_field(unsigned(x/8)|(unsigned(vx/8)<<5)|(unsigned(y/16)<<10)|(width<<15),key,v);}
@@ -343,7 +347,7 @@ private:
     }
     void paint_info(){heading("SCAN INFO / NHJ v3");const auto& i=view_.info();const auto& h=i.header;const auto& c=i.context;
         char f[9],stamp[18];hlog_stamp(stamp,{c.word(0),c.word(1)});label(16,"START",stamp,64,pal::time);group(32,"FREQUENCY / MHz");hlog_freq(f,h.word(1));text(0,48,f,pal::accent);text(80,48,"TO",pal::muted);hlog_freq(f,h.word(2));text(112,48,f,pal::accent);
-        group(80,"RF SETTINGS / dB");frame_numbers(h,"\000\221\033STEP kHz\0" "\360\222\043MRG kHz\0" "\200\030\061LNA\0" "\210\031\071VGA\0" "\220\032\051THR\0",5);
+        group(80,"RF SETTINGS / dB");frame_numbers(h,info_number_script,5);
         field_bool(0,112,"AMP",32,bool(h.word(8)&1));field_number(64,112,"ATT",96,h.word(8)>>1&127,3);field_bool(136,112,"BG",168,bool(h.word(8)&256));
         group(128,"CONFIG / U1-U3 MHz");field_bool(0,144,"FM",24,bool(c.word(3)&1),true);field_bool(56,144,"GSM",88,bool(c.word(3)&2),true);field_bool(120,144,"W24",152,bool(c.word(3)&4),true);field_bool(184,144,"W58",216,bool(c.word(3)&8),true);
         label(160,"SOUND",c.word(4)==0?"OFF":c.word(4)==1?"BEEP":"TWO-TONE",56);field_number(144,160,"IGN",176,c.word(6),3);
@@ -354,7 +358,7 @@ private:
         if(!change_count_){text(0,32,error_==Error::none?"NO SETTINGS CHANGES":"HISTORY READ FAILED",error_==Error::none?pal::muted:pal::danger);group(64,"SESSION SUMMARY");duration_line(80,"DURATION",f.word(1));field_number(0,96,"RECORDS",72,view_.info().observations,10);}
         else{text(0,16,"EPOCH",pal::muted);text(88,16,"LNA VGA THR",pal::muted);text(184,16,"SEQ",pal::muted);
             for(unsigned i=0;i<change_count_;++i){if(!(dirty_bands_&(1u<<(i+2))))continue;const auto& a=changes_[i];char row[31];std::memset(row,' ',30);row[30]=0;hlog_unsigned(row,10,a.word(1));for(unsigned j=0;j<3;++j)hlog_unsigned(row+11+j*4,3,a.word(j+2));hlog_unsigned(row+23,7,a.word(0));text(0,32+i*16,row);}}
-        text(0,160,"CHG",pal::muted);char c[22];uc::counter(c,change_count_?change_first_+1:0,view_.info().settings_changes);text(40,160,c);frame_numbers(f,"\240\054\025FIFO\0" "\260\256\034STORE\0" "\240\060\045DET\0" "\260\262\054STOP\0",4);if(change_count_)duration_line(208,"DURATION",f.word(1));if(error_!=Error::none)error_line(224);else text(0,224,"EPOCH ONLY / NO RTC",pal::muted);buttons("BACK","INFO","VIEW","");
+        text(0,160,"CHG",pal::muted);char c[22];uc::counter(c,change_count_?change_first_+1:0,view_.info().settings_changes);text(40,160,c);frame_numbers(f,history_number_script,4);if(change_count_)duration_line(208,"DURATION",f.word(1));if(error_!=Error::none)error_line(224);else text(0,224,"EPOCH ONLY / NO RTC",pal::muted);buttons("BACK","INFO","VIEW","");
     }
     void full_name(int y,const char* name){char line[31]{};const size_t n=std::strlen(name);std::memcpy(line,name,n>30?30:n);text(0,y,line,pal::time);if(n>30)text(0,y+16,name+30,pal::time);}
     __attribute__((noinline)) void tool_preview(const char* name,const HlogPreview& preview){full_name(32,name);text(0,64,"PREVIEW - UNVERIFIED",pal::warning);preview_lines(preview,80);}
