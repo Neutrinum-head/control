@@ -4,7 +4,9 @@
 #include "native_records.hpp"
 #include "f176_host_oracle.hpp"
 using namespace neptun_khz;
-int main(){std::mt19937 rng(0x177b);unsigned long long records=0,bits=0,cal_checks=0;
+int main(){
+ {Markers m;Reference r;Diagnostic d{};assert(m.a_khz==99000&&m.b_khz==100000&&m.level==-40&&m.level2==-60&&m.mode==1);assert(r.khz==100000&&r.input_dbm==-60&&!r.enabled);assert(d.ref.khz==r.khz&&d.ref.input_dbm==r.input_dbm&&!d.ref.enabled&&!d.seq&&!d.rate&&!d.peak_key&&!d.dbfs&&!d.model_ok&&!d.peak_valid);}
+ std::mt19937 rng(0x177b);unsigned long long records=0,bits=0,cal_checks=0;
  for(unsigned i=0;i<1500;++i){Channel c;c.start_khz=rng()%7000000u;c.stop_khz=c.start_khz+10u+rng()%19991u;c.fft_shift=i%4;
    Reference ref{c.start_khz+(c.stop_khz-c.start_khz)/2,-40,true};Markers m{c.start_khz,c.stop_khz-1,-40,-60,uint8_t(i%32)};
    SettingsRecord rec;assert(encode_settings(rec,i,c,ref,m));Channel ch;Reference r;Markers mm;

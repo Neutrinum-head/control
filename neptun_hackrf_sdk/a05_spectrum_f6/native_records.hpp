@@ -4,8 +4,19 @@
 #include "native_consumers.hpp"
 namespace neptun_khz {
 using neptun_config::Channel;
-struct Markers {uint32_t a_khz{99000},b_khz{100000};int8_t level{-40},level2{-60};uint8_t mode{1};};
-struct Reference {uint32_t khz{100000};int16_t input_dbm{-60};bool enabled{false};};
+// F17.6 scalar constructor policy: keep default initialization in code,
+// not in an anonymous compiler-generated .rodata aggregate (PPMA placement).
+struct Markers {
+    uint32_t a_khz,b_khz;int8_t level,level2;uint8_t mode;
+    __attribute__((noipa)) Markers(){volatile Markers* self=this;self->a_khz=99000;self->b_khz=100000;self->level=-40;self->level2=-60;self->mode=1;}
+    Markers(uint32_t a,uint32_t b,int8_t l,int8_t l2,uint8_t m):a_khz(a),b_khz(b),level(l),level2(l2),mode(m){}
+};
+struct Reference {
+    uint32_t khz;int16_t input_dbm;bool enabled;
+    __attribute__((noipa)) Reference(){volatile Reference* self=this;self->khz=100000;self->input_dbm=-60;self->enabled=false;}
+    Reference(uint32_t f,int16_t dbm,bool on):khz(f),input_dbm(dbm),enabled(on){}
+};
+static_assert(sizeof(Markers)==12&&sizeof(Reference)==8,"native settings layout");
 inline bool valid_ref(const Reference& r,const Channel& c){return r.khz>=c.start_khz&&r.khz<c.stop_khz&&r.input_dbm>=-120&&r.input_dbm<=-20;}
 struct Diagnostic {Reference ref{};uint32_t seq{},rate{},peak_key{};int16_t dbfs{};bool model_ok{},peak_valid{};};
 struct CalPoint {uint32_t seq{},ref_khz{},key{};int16_t raw_dbfs{},input_dbm{};
