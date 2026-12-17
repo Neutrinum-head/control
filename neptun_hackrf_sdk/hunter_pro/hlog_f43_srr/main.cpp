@@ -260,7 +260,8 @@ private:
     __attribute__((always_inline)) void field_bool(int x,int y,const char* key,int vx,bool value,bool dim_off=false){bool_field(unsigned(x/8)|(unsigned(vx/8)<<5)|(unsigned(y/16)<<10)|(unsigned(dim_off)<<15),key,value);}
     static constexpr uint32_t button_spec(unsigned x,unsigned y,unsigned w,bool focus,bool destructive=false,bool align=false){return x|(y<<8)|(w<<17)|(unsigned(focus)<<25)|(unsigned(destructive)<<26)|(unsigned(align)<<27);}
     __attribute__((noinline)) void draw_button(uint32_t spec,const char* label){
-        if(!*label)return;const int x=spec&255u,y=(spec>>8)&511u,w=(spec>>17)&255u;const bool active=spec&(1u<<25),destructive=spec&(1u<<26);
+        if(!*label)return;
+        const int x=spec&255u,y=(spec>>8)&511u,w=(spec>>17)&255u;const bool active=spec&(1u<<25),destructive=spec&(1u<<26);
         const auto ink=uc::button(active,destructive);rect(x,y,w,32,ink.bg);if(active)rect(x,y,w,2,destructive?pal::danger:pal::accent);
         int dx=(w-int(std::strlen(label))*8)/2;if(spec&(1u<<27))dx&=~7;text(x+dx,y+8,label,ink.fg,ink.bg);
     }
