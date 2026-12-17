@@ -163,7 +163,7 @@ private:
     PreviewPort* preview_{};
 #if defined(NEPTUN_RF_CAL_ROLE)
     PreviewPort cal_port_{};
-    bool cal_confirmed_{},gain_pending_{};
+    bool cal_confirmed_{},gain_pending_{},field_pending_{};
     enum class MatrixAction:uint8_t {None,Import,Rollback};
     MatrixAction matrix_pending_{MatrixAction::None};
     pc::Active import_candidate_{},rollback_current_{};
@@ -414,6 +414,14 @@ private:
             fail_live();return;
         }
         session_.owned=false;session_.audio_ready=false;
+#if defined(NEPTUN_RF_CAL_ROLE)
+        if(bench_running_&&!bench_usb_){
+            bench_running_=false;bench_batch_.reset();
+            cal_field_control().set_text("QUICK CHECK");
+            cal_status().set_text("FIELD STOPPED");
+            cal_hint("RX OFF / SOURCE OFF MANUAL");
+        }
+#endif
         stop_watchdog();
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(!preview_)save_profile();
@@ -925,8 +933,9 @@ private:
         // Consume the same accepted finite RX result, then retire owner.
         // No second FFT, no noise-plan synthesis, no unqualified dBm.
         rb::Observation v;
-        const bool check=bench_gate_.checking();
-        const bool good=cal_observation(id,v,rb::batch(bench_request_)||rb::gain(bench_request_));
+        const bool field=!bench_usb_;
+        const bool check=field||bench_gate_.checking();
+        const bool good=cal_observation(id,v,field||rb::batch(bench_request_)||rb::gain(bench_request_));
         const auto completed=bench_batch_.retire(good,session_.tuned);
         if(completed==rb::Completion::Continue){
             // Existing finite transaction is retired; do not restart RF or M4.
@@ -964,9 +973,31 @@ private:
                 }else cal_info("NO MATCHING MATRIX");
             }
         }else clear_bench_display();
-        cal_status().set_text(accepted?"USB RAW READY":"USB RAW INVALID");
+        cal_status().set_text(field?(accepted?"FIELD RAW READY":"FIELD INVALID"):
+            (accepted?"USB RAW READY":"USB RAW INVALID"));
         if(!rb::grid(bench_request_))cal_context("100 MHz / RAW DBFS");
-        cal_hint(bench_hold_?"HOLD / LAST SAMPLE / RX OFF":"NO VALID SAMPLE");
+        cal_hint(field?"RX OFF / SOURCE OFF MANUAL":
+            (bench_hold_?"HOLD / LAST SAMPLE / RX OFF":"NO VALID SAMPLE"));
+    }
+    void start_field_check(){
+        clear_bench_display();
+        if(session_.owned||preview_||local_noise_||bench_usb_||
+           portapack::get_antenna_bias()||portapack::receiver_model.rf_amp()){
+            cal_status().set_text("FIELD BLOCKED");return;
+        }
+        bench_request_.sequence=1;bench_request_.op=rb::Measure;
+        bench_request_.mhz=0;bench_request_.gain=0;
+        if(!prepare_bench_entry()){cal_status().set_text("FIELD INVALID");return;}
+        bench_batch_.begin(bench_request_);bench_running_=true;
+        cal_field_control().set_text("STOP CHECK");
+        cal_status().set_text("FIELD ACQUIRE");
+        if(!start_preview(bench_entry_,&cal_port_)){
+            bench_running_=false;bench_batch_.reset();
+            if(session_.owned)stop_live();
+            cal_field_control().set_text("QUICK CHECK");
+            cal_status().set_text("FIELD FAILED");
+            cal_hint("SOURCE OFF MANUAL");
+        }
     }
     bool start_cal_context(){
         const auto key=pc::noise_key(noise_index_);
@@ -1175,9 +1206,24 @@ private:
             clear_matrix_pending();bench_idle_text();
             cal_status().set_text(rollback?"ROLLBACK CANCELLED":"IMPORT CANCELLED");return;
         }
+        if(field_pending_){
+            field_pending_=false;cal_field_control().set_text("QUICK CHECK");
+            if(command==Command::Audio){start_field_check();return;}
+            bench_idle_text();cal_status().set_text("FIELD CANCELLED");return;
+        }
+        if(bench_running_&&!bench_usb_){
+            if(command==Command::Run||command==Command::Audio)stop_live();
+            return;
+        }
         if(action!=MatrixAction::None){
             if(!bench_usb_&&!session_.owned&&!cal_confirmed_&&!gain_pending_)matrix_action(action);
             return;
+        }
+        if(command==Command::Audio&&!bench_usb_&&!session_.owned&&!cal_confirmed_&&!gain_pending_){
+            clear_bench_display();field_pending_=true;
+            cal_field_control().set_text("CONFIRM CHECK");
+            bench_text("100 MHz / NOMINAL -60 dBm","CONDUCTED / AMP+BIAS OFF","VERIFY INPUT / CONFIRM");
+            cal_status().set_text("FIELD QUICK CHECK");return;
         }
         if(bench_usb_){
             if(command==Command::Run||command==Command::Settings||command==Command::Profiles||command==Command::Select)disarm_bench();

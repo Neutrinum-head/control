@@ -7,6 +7,7 @@ param([string]$GeneratorPort,[string]$ReceiverPort,
       [switch]$Grid,[switch]$WideGain,[switch]$ConfirmGrid,[switch]$NoiseOnly,[switch]$Wide,[switch]$Batch,[switch]$ExtendedNoise,[switch]$QuickCheck,[switch]$ConfirmTermination,
       [string]$EvidencePath,[string]$DeviceId,
       [switch]$IntegratedCal,[string]$OutputDirectory,[string]$PythonExe,[string]$NativeNoisePath,
+      [switch]$ConfirmWideSource,
       [ValidateSet('0','3','6','10','20','30','40')][string]$AttDb='0')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -136,16 +137,22 @@ function Get-WideSourceMode([int]$Code){
     if($Code -le 60000){return 'SQUARE'}
     return 'MIXER'
 }
-function Get-WideGainAdmission($Context){
-    # Report actual unresolved admission reasons, not synthetic K values.
-    # Keep the existing conducted source envelope until independently qualified.
-    if($Context.Code -lt 80 -or $Context.Code -gt 8000){return 'SOURCE_FREQUENCY'}
+function Get-WideGainAdmission($Context,[switch]$AllowWideSource){
+    # Keep AMP and total IF/baseband gain limits. High output modes need
+    # separate physical source verification, not a command acknowledgement.
+    if($Context.Code -lt 1 -or $Context.Code -gt 70000){return 'SOURCE_FREQUENCY'}
+    if($Context.Code -gt 8000 -and !$AllowWideSource){return 'SOURCE_FREQUENCY'}
     if($Context.Amp -ne 0){return 'AMP_UNQUALIFIED'}
     if(($Context.Lna+$Context.Vga) -gt 32){return 'GAIN_UNQUALIFIED'}
     return 'ADMITTED'
 }
 function Test-WideGainSource($Context){
     return ((Get-WideGainAdmission $Context) -eq 'ADMITTED')
+}
+function Get-WideSourceCommand([string]$Mode){
+    if($Mode -in @('SINE','SQUARE')){return 'output normal'}
+    if($Mode -eq 'MIXER'){return 'output mixer'}
+    throw 'Unsupported source mode'
 }
 function Get-ResponseCenters { @(10,20,50,100,200,400,798) }
 function Get-ResponseOffsets { @(-2000000,-1500000,-1000000,-750000,-625000,-500000,-375000,-250000,-125000,0,125000,250000,375000,500000,625000,750000,1000000,1500000,2000000) }
@@ -180,6 +187,9 @@ function Read-Reply([byte[]]$b,[uint32]$Seq,[byte]$Op,[byte]$Status) {
     return $o
 }
 # Reuse admitted transport modes. Wide Noise remains source-free.
+if($ConfirmWideSource -and !$WideGain -and !$IntegratedCal){
+    throw 'ConfirmWideSource requires WideGain or IntegratedCal'
+}
 if($IntegratedCal){
     if($SelfTest -or $NoiseOnly -or $Wide -or $Batch -or $ExtendedNoise -or $Grid -or $WideGain -or $LinkOnly -or
        $Adaptive -or $QuickCheck -or $ConfirmBench -or $ConfirmGrid -or
@@ -243,7 +253,7 @@ if($IntegratedCal){
     }
     $gainArgs=@{GeneratorPort=$GeneratorPort;ReceiverPort=$ReceiverPort;WideGain=$true;
         ConfirmGrid=$true;ConfirmBench=$true;Apply=$true;DeviceId=$DeviceId;
-        EvidencePath=$gainPath;AttDb=$AttDb}
+        EvidencePath=$gainPath;AttDb=$AttDb;ConfirmWideSource=$ConfirmWideSource}
     & $PSCommandPath @gainArgs
     if(![IO.File]::Exists($gainPath)){throw 'Gain evidence missing; no profile'}
     Write-Host '[STEP 3/3] Verify and compile retained evidence into a staging package.' -ForegroundColor Cyan
@@ -370,10 +380,20 @@ if($SelfTest){
         $reason=Get-WideGainAdmission $c
         if(!$counts.ContainsKey($reason)){$counts[$reason]=0}
         $counts[$reason]++
-        $old=($c.Code -ge 80 -and $c.Code -le 8000 -and $c.Amp -eq 0 -and ($c.Lna+$c.Vga) -le 32)
-        if($old -ne ($reason -eq 'ADMITTED')){throw 'Gain admission regression'}
+        $low=($c.Code -ge 1 -and $c.Code -le 8000 -and $c.Amp -eq 0 -and ($c.Lna+$c.Vga) -le 32)
+        if($low -ne ($reason -eq 'ADMITTED')){throw 'Low source admission regression'}
+        $wide=($c.Amp -eq 0 -and ($c.Lna+$c.Vga) -le 32)
+        if($wide -ne ((Get-WideGainAdmission $c -AllowWideSource) -eq 'ADMITTED')){
+            throw 'Wide source admission regression'
+        }
     }
-    if($counts.Count -ne 4 -or $counts['ADMITTED'] -ne $admitted.Count){throw 'Gain admission inventory'}
+    if($counts.Count -ne 4 -or $counts['ADMITTED'] -ne 585 -or $admitted.Count -ne 585){
+        throw 'Low source admission inventory'
+    }
+    $all=@($extendedContexts|Where-Object {(Get-WideGainAdmission $_ -AllowWideSource) -eq 'ADMITTED'})
+    if($all.Count -ne 1395 -or (Get-WideSourceCommand 'SINE') -ne 'output normal' -or
+       (Get-WideSourceCommand 'SQUARE') -ne 'output normal' -or
+       (Get-WideSourceCommand 'MIXER') -ne 'output mixer'){throw 'Wide source mode plan'}
     foreach($edge in @(@(0,'UNAVAILABLE'),@(1,'SINE'),@(9000,'SINE'),@(9001,'SQUARE'),
                       @(60000,'SQUARE'),@(60001,'MIXER'),@(70000,'MIXER'),@(70001,'UNAVAILABLE'))){
         if((Get-WideSourceMode $edge[0]) -ne $edge[1]){throw 'Source mode boundary'}
@@ -386,8 +406,8 @@ if($SelfTest){
     }
     if($modeCounts['SINE'] -ne 4992 -or $modeCounts['SQUARE'] -ne 6144 -or
        $modeCounts['MIXER'] -ne 768){throw 'Source mode inventory'}
-    Write-Host '[PASS] GAIN waveform plan: 11904 contexts, capability only; no expanded RF admission' -ForegroundColor Green
-    Write-Host '[PASS] GAIN inventory: 11904 admission classifications, legacy safety envelope unchanged' -ForegroundColor Green
+    Write-Host '[PASS] GAIN waveform plan: 11904 contexts, 585 low-band and 1395 conditional wide candidates; gain/headroom limits retained' -ForegroundColor Green
+    Write-Host '[PASS] GAIN inventory: 11904 admission classifications; wide source requires physical qualification' -ForegroundColor Green
     $wideContexts=@(Get-WideContexts)
     if($wideContexts.Count -ne 11136){throw 'Wide inventory'}
     foreach($ctx in $wideContexts){$null=New-Request 1 (7+$ctx.Amp) $ctx.Code $ctx.Lna $ctx.Vga;$null=New-Request 1 (11+$ctx.Amp) $ctx.Code $ctx.Lna $ctx.Vga}
@@ -447,7 +467,10 @@ if($NoiseOnly){
     }
 }else{
 if($WideGain){
-    Write-Host '[PLAN] WIDE GAIN: 11904 context inventory, measurement only in existing admitted source/gain envelope; all others UNAVAILABLE.' -ForegroundColor Cyan
+    Write-Host '[PLAN] WIDE GAIN: 11904 context inventory; default 100 kHz to 800 MHz, AMP OFF, LNA+VGA <=32 dB.' -ForegroundColor Cyan
+    if($ConfirmWideSource){
+        Write-Host '[PLAN] Conditional wide source: all 31 frequency nodes, including experimental >6 GHz. Physical frequency/level confirmation required; nominal K only.' -ForegroundColor Yellow
+    }
     Write-Host '[PLAN] Nominal source-mode inventory: SINE=4992, SQUARE=6144, MIXER=768; mode capability is not level qualification.' -ForegroundColor Cyan
 }elseif($Grid){
     Write-Host '[PLAN] INTERNAL GRID: 42 contexts plus 7 fixed-RX response sweeps, AMP OFF, total nominal gain <=32; no SD writes.' -ForegroundColor Cyan
@@ -518,12 +541,24 @@ function Write-NewEvidence($Evidence) {
     try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush($true)}finally{$stream.Dispose()}
     if([IO.File]::ReadAllText($EvidencePath) -cne $json){throw 'Evidence readback mismatch'}
 }
-function Set-BenchSourceFrequency([int64]$Hz) {
-    if($Hz -lt 8000000 -or $Hz -gt 800000000){throw 'Source frequency outside bounded internal grid'}
+function Set-BenchSourceFrequency([int64]$Hz,[string]$Mode='',[switch]$AllowUnresolved) {
+    if($Mode){
+        if(!$WideGain -or $Hz -lt 100000 -or $Hz -gt 7000000000 -or
+           ($Hz -gt 800000000 -and !$ConfirmWideSource) -or
+           ($Mode -ne (Get-WideSourceMode ([int]($Hz/100000))) -and
+            !($Mode -eq 'MIXER' -and $Hz -gt 900000000 -and $ConfirmWideSource))){
+            throw 'Wide source frequency/mode outside admitted plan'
+        }
+    }elseif($Hz -lt 8000000 -or $Hz -gt 800000000){throw 'Source frequency outside bounded internal grid'}
     $null=Invoke-Generator 'output off'
+    if($Mode){$null=Invoke-Generator (Get-WideSourceCommand $Mode)}
     $null=Invoke-Generator ("sweep cw "+$Hz)
     $reply=Invoke-Generator 'sweep'
-    if($reply -notmatch ('(?m)^\s*'+$Hz+'\s+'+$Hz+'\s+\d+\s*$')){throw 'Grid CW readback mismatch'}
+    if($reply -notmatch ('(?m)^\s*'+$Hz+'\s+'+$Hz+'\s+\d+\s*$')){
+        if($AllowUnresolved){return $false}
+        throw 'Grid CW readback mismatch'
+    }
+    if($AllowUnresolved){return $true}
 }
 function Invoke-BenchSample([string]$Label) {
     if($Label -ne 'OFF'){
@@ -649,6 +684,13 @@ try{
     }
     $sourceIdentified=$true
     $null=Invoke-Generator 'output off'
+    if($WideGain -and $ConfirmWideSource){
+        Write-Host '[SAFETY] Verify actual source frequency and output levels for SQUARE and MIXER, including any required attenuation, before using the extended plan.' -ForegroundColor Yellow
+        Write-Host ("[SAFETY] All commanded levels {0}..{1} dBm; verified input must remain within the conducted envelope, RF OFF while changing connections." -f $plan.Weak,$plan.Strong) -ForegroundColor Yellow
+        if((Read-Host 'Type SOURCE VERIFIED only if the physical source envelope is independently confirmed for the requested modes and frequencies') -cne 'SOURCE VERIFIED'){
+            throw 'Extended physical source envelope not confirmed'
+        }
+    }
     $rx=Open-Port $ReceiverPort
     if($WideGain){$null=Invoke-Receiver 13 1}
     elseif($Grid){$null=Invoke-Receiver 6 1}
@@ -668,31 +710,44 @@ try{
     if($WideGain){
         $gainResults=New-Object 'System.Collections.Generic.List[object]'
         $lastCode=-1
+        $sourceMode='UNAVAILABLE'
+        $sourceReady=$false
         $admissionCounts=@{}
         foreach($ctx in (Get-WideContexts -Extended)){
             $width=1000000;if($ctx.Code -lt 10){$width=100000}
             $row=[ordered]@{Code=$ctx.Code;Lna=$ctx.Lna;Vga=$ctx.Vga;Amp=$ctx.Amp;
                 WidthHz=$width;SourceMode='UNAVAILABLE';ReferenceId=$null;Qualified=$false;Observations=@()}
-            $reason=Get-WideGainAdmission $ctx
-            if(!$admissionCounts.ContainsKey($reason)){$admissionCounts[$reason]=0}
-            $admissionCounts[$reason]++
+            $reason=Get-WideGainAdmission $ctx -AllowWideSource:$ConfirmWideSource
             if($reason -eq 'ADMITTED'){
                 if($lastCode -ne $ctx.Code){
-                    Set-BenchSourceFrequency ([int64]$ctx.Code*100000)
+                    $sourceMode=Get-WideSourceMode $ctx.Code
+                    $hz=[int64]$ctx.Code*100000
+                    $sourceReady=Set-BenchSourceFrequency $hz $sourceMode -AllowUnresolved
+                    # Normal high-band source may quantize CW frequency.
+                    # Retry the explicitly admitted mixer mode only while RF OFF.
+                    if(!$sourceReady -and $sourceMode -eq 'SQUARE' -and $ConfirmWideSource){
+                        $sourceMode='MIXER'
+                        $sourceReady=Set-BenchSourceFrequency $hz $sourceMode -AllowUnresolved
+                    }
                     $lastCode=$ctx.Code
                 }
-                $result=Invoke-AdaptiveContext -AllowIncomplete
-                $row.SourceMode='SINE'
-                # Provenance label for nominal source commands; not absolute
-                # metrological verification or production profile admission.
-                $row.ReferenceId='ZS407_PINNED_NOMINAL_CW'
-                $row.Qualified=$result.Qualified
-                $row.Observations=$result.Observations
+                if(!$sourceReady){$reason='CW_UNRESOLVED'}
+                else{
+                    $result=Invoke-AdaptiveContext -AllowIncomplete
+                    $row.SourceMode=$sourceMode
+                    # Nominal source provenance, not a calibrated external standard.
+                    $row.ReferenceId=if($sourceMode -eq 'SINE'){'ZS407_PINNED_NOMINAL_CW'}else{'ZS407_OPERATOR_VERIFIED_WIDE_NOMINAL'}
+                    $row.Qualified=$result.Qualified
+                    $row.Observations=$result.Observations
+                }
             }
+            if(!$admissionCounts.ContainsKey($reason)){$admissionCounts[$reason]=0}
+            $admissionCounts[$reason]++
             $gainResults.Add([pscustomobject]$row)
         }
-        foreach($reason in @('ADMITTED','SOURCE_FREQUENCY','AMP_UNQUALIFIED','GAIN_UNQUALIFIED')){
-            Write-Host ("[GAIN COVERAGE] {0}: {1}" -f $reason,$admissionCounts[$reason]) -ForegroundColor Cyan
+        foreach($reason in @('ADMITTED','SOURCE_FREQUENCY','AMP_UNQUALIFIED','GAIN_UNQUALIFIED','CW_UNRESOLVED')){
+            $count=0;if($admissionCounts.ContainsKey($reason)){$count=$admissionCounts[$reason]}
+            Write-Host ("[GAIN COVERAGE] {0}: {1}" -f $reason,$count) -ForegroundColor Cyan
         }
     }elseif($Grid){
         $gridResults=@()

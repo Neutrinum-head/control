@@ -181,6 +181,8 @@ def selftest():
         require(exact+4+size+4+RESERVE>65536,"one-word overflow")
         require(extended_link_applicable(size)==(exact>32768),"extended route applicability")
         geometry+=1
+    require(region_limit(28092)==35392 and extended_link_applicable(28092),
+            "RF-CAL #787 actual M4 budget")
     require(region_limit(28560)==34924 and region_limit(28564)==34920,"F18 boundary")
     require(extended_link_applicable(28560) and extended_link_applicable(28564),
             "F18 is historical telemetry, not an admission gate")
