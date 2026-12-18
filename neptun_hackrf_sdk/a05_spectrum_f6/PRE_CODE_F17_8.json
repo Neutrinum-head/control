@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "component": "F17.8 WINDOW MEASUREMENT, unified kHz window geometry, COMPUTE ONCE, and MANUAL CAL",
+  "baseline": "160166e53dd35422d9dfbde8ff1d0cbc2d8320a3",
+  "sdk_toolchain": "CI103 n_261211 PRALINE GCC9.2.1 unchanged; full pinned target qualification mandatory",
+  "api_evidence": "CI103 F17.7a baseline M0 39844, M4 20220, PPMA 60068, reserve 5468 (min 2048). Stock RF/FFT/DMA/IPC/CSV packet ABI unchanged.",
+  "memory_lifecycle": "Single 32-bit kHz window coordinate model across LIVE/STOP/HOLD/CSV; cached geometry and calibration offset K=AA-XX+80; no per-bin calibration arrays; no SD calibration I/O in RX critical loop; two-slot NCK1 manual calibration + RF-context record.",
+  "placement_review": "Preserve F17.7a noipa scalar constructors to prevent anonymous .rodata ABS32 relocations. Keep M0/M4/PPMA within CI103 budget and >=2048B reserve.",
+  "test_plan": "Retain all 8 native_tests HOST/UBSan suites; add unit tests for coordinate-only delta_f/delta_l without spectral data, ManualCal K=AA-XX+80, RF-context compatibility/invalidation, and CSV calibration metadata.",
+  "rollback": "work/neptun-spectrum at 160166e53dd35422d9dfbde8ff1d0cbc2d8320a3 (F17.7a CI103 HARDWARE PASS).",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8.json",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/manual_cal.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_setup_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_setup_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/prepare.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/prepare.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_f17_8.cpp",
+      "reference": null
+    }
+  ]
+}

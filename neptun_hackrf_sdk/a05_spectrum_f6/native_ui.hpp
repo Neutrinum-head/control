@@ -2,6 +2,7 @@
 #pragma once
 #include "native_controls.hpp"
 #include "native_raster.hpp"
+#include "manual_cal.hpp"
 // csv_wire.hpp is included by the application before this header.
 #define NEPTUN_CSV_CLIENT
 #include "native_csv_service.hpp"
@@ -81,8 +82,28 @@ F10E_MATH_ATTR inline bool adjust_quick(neptun_config::Channel& c,Markers& m,uns
     }
     keep_markers_visible(next,mark);c=next;m=mark;return true;
 }
-// The current F17.6 SPECTRUM delegates RF calibration to n-RF-CAL.
-// Preserve this lane's actual SET fields; no dormant local-CAL UI code.
+// Window measurement coordinate-only deltas (independent of spectral arrays).
+inline int32_t window_delta_khz(const Markers& m){return int32_t(m.b_khz)-int32_t(m.a_khz);}
+inline int window_delta_db(const Markers& m){return int(m.level2)-int(m.level);}
+// Compact MANUAL CAL editor for SET fields 11 (mode), 12 (RAW REF XX), 13 (dBm REF AA).
+F10E_MATH_ATTR inline bool edit_manual_cal(const neptun_config::Channel& c,neptun_cal::ManualCal& cal,unsigned id,int d,bool select){
+    if(id<11||id>13)return false;
+    if(select)d=1;if(!d)return false;
+    if(d>32)d=32;else if(d< -32)d=-32;
+    if(id==11){
+        const int next=(int(cal.mode)+(d>0?1:2))%3;
+        cal.mode=uint8_t(next);
+        if(cal.mode==1u&&!cal.context_valid){cal.context.capture(c);cal.context_valid=true;}
+        cal.recompute();return true;
+    }
+    if(id==12){
+        int v=int(cal.raw_ref)+d;if(v<0)v=0;else if(v>80)v=80;
+        cal.raw_ref=uint8_t(v);cal.context.capture(c);cal.context_valid=true;cal.recompute();return true;
+    }
+    int v=int(cal.dbm_ref)+d;if(v< -120)v=-120;else if(v>0)v=0;
+    cal.dbm_ref=int16_t(v);cal.context.capture(c);cal.context_valid=true;cal.recompute();return true;
+}
+// Preserve this lane's actual SET fields; MANUAL CAL uses edit_manual_cal().
 F10E_MATH_ATTR inline bool edit_setup_value(neptun_config::Channel& c,neptun_cal::Reference& r,Markers& m,unsigned id,int d,bool select,int32_t n){
     if(id>=field_count||neptun_khz::quick_field(id)||id==14||(id>=11&&id<=13))return false;
     auto nc=c;auto nm=m;
