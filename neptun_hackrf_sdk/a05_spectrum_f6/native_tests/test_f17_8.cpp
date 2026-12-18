@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <cassert>
 #include <cstdio>
+#include "spectrum_wire.hpp"
+#include "rx_result.hpp"
+namespace neptun_config_wire {constexpr unsigned offset=432;}
 #include "csv_wire.hpp"
 #include "native_ui.hpp"
 #include "native_setup_cursor.hpp"
