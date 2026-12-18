@@ -372,22 +372,19 @@ private:
         if(!bp::supported(width,rf))return bt::Capture::NoData;
         uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        // Whole-band fast visits still use the exact #774 single capture.
-        // A multi-block transaction can prefetch ONLY the same RF context.
+        // Single-block visits use slot zero (rx::samples) and never
+        // prefetch. Multiblock visits alternate slots in the same RF context.
         pw::FinitePair pair;
-        const bool pipelined=blocks>1;
-        if(pipelined){
-            const auto at=chTimeNow();
-            if(pair.begin(0)!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
-            capture_ms+=uint32_t(chTimeNow()-at);
-        }
+        const auto armed=chTimeNow();
+        if(pair.begin(0)!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
+        capture_ms+=uint32_t(chTimeNow()-armed);
 #endif
         for(unsigned block=0;block<blocks;++block){
         last_diag_={};const auto capture_start=chTimeNow();
 #if defined(NEPTUN_RF_CAL_ROLE)
         const auto status=neptun_rx::capture();
 #else
-        const auto status=pipelined?pair.finish():pw::finite_capture();
+        const auto status=pair.finish();
 #endif
         capture_ms+=uint32_t(chTimeNow()-capture_start);
         if(status==neptun_rx::CaptureStatus::NoData)return bt::Capture::NoData;
@@ -395,15 +392,13 @@ private:
         if(status!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         const unsigned slot=block&1u;
-        if(pipelined){
-            if(!pair.take(slot))return bt::Capture::Fault;
-            if(block+1<blocks){
-                const auto at=chTimeNow();
-                if(pair.begin(slot^1u)!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
-                capture_ms+=uint32_t(chTimeNow()-at);
-            }
+        if(!pair.take(slot))return bt::Capture::Fault;
+        if(block+1<blocks){
+            const auto at=chTimeNow();
+            if(pair.begin(slot^1u)!=neptun_rx::CaptureStatus::Complete)return bt::Capture::Fault;
+            capture_ms+=uint32_t(chTimeNow()-at);
         }
-        const auto* input=pipelined?pw::FinitePair::data(slot):neptun_rx::samples;
+        const auto* input=pw::FinitePair::data(slot);
 #else
         const auto* input=neptun_rx::samples;
 #endif
@@ -414,10 +409,10 @@ private:
             const auto v=input[i];return neptun_indicator::IQ8{v.real(),v.imag()};
         },width,one,shift,&rails,rate,&last_diag_,decimate);
 #else
-        const bool ok=measure_buffer(selected,band,input,width,rate,shift,decimate,rails,one,0);
+        const bool ok=measure_buffer(selected,band,input,width,rate,shift,decimate,rails,block?one:b,0);
 #endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(pipelined&&!pair.release(slot)){
+        if(!pair.release(slot)){
             (void)pair.discard();return bt::Capture::Fault;
         }
 #endif
@@ -444,14 +439,14 @@ private:
         last_diag_.dsp_ms=dsp_ms;
         last_diag_.coverage=diag::coverage(blocks,block+1);
         diag::retain_capture_peak(last_diag_,capture_peak);
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(ok&&!block)b=one;
+#endif
         if(!ok||(block&&!neptun_indicator::fractional_moments::merge(b,one,b))){
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            if(pipelined){
-                const auto discarded=pair.discard();
-                if(discarded==neptun_rx::CaptureStatus::OwnershipFault)return bt::Capture::Fault;
-                if(discarded==neptun_rx::CaptureStatus::DmaError){last_diag_={};rails=0;return bt::Capture::DmaError;}
-            }
+            const auto discarded=pair.discard();
+            if(discarded==neptun_rx::CaptureStatus::OwnershipFault)return bt::Capture::Fault;
+            if(discarded==neptun_rx::CaptureStatus::DmaError){last_diag_={};rails=0;return bt::Capture::DmaError;}
 #endif
             return bt::Capture::NoData;
         }
@@ -481,20 +476,23 @@ private:
         const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
         const bool fast=bp::fast_visit(true,
             logical.start,logical.stop,slice.start,slice.stop);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        const auto plan=bp::plan_visit(slice,selected->rf,fast);
+        const auto rf=plan.rf;
+        const auto rate=plan.rate;
+        const auto width=plan.width;
+        const auto shift=plan.bins;
+        int32_t offset_hz=0;
+        // A native visit fits by construction. OFFSET retains the exact
+        // Fs/8 mixer and can only reuse its own physical tuning.
+        const bool geometry=!source||(shift?plan.center==cache_.center:
+            rc::covers(cache_.center,plan.center,rate,width,offset_hz));
+        const bool decimate=!offset_hz&&neptun_indicator::band_moments::can_decimate(width,rate,shift);
+#else
         const auto rf=bp::effective_visit(slice.stop-slice.start,selected->rf,fast);
         const uint32_t rate=bp::sample_rate(rf);
         const auto width=bp::filter_width(slice.stop-slice.start,rf);
         const auto shift=bp::shift(request.start_hz,request.stop_hz,rf);
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        const auto native_center=bp::tune(slice.start,slice.stop,rf);
-        const auto physical_center=source?cache_.group.key.lo:native_center;
-        int32_t offset_hz=0;
-        const bool geometry=rc::iq_offset(physical_center,slice.start,slice.stop,rate,width,offset_hz)&&
-            (rf.dc!=2||native_center==physical_center);
-        // Explicit OFFSET retains the original exact Fs/8 mixer.
-        if(rf.dc==2)offset_hz=0;
-        const bool decimate=!offset_hz&&neptun_indicator::band_moments::can_decimate(width,rate,shift);
-#else
         const bool decimate=neptun_indicator::band_moments::can_decimate(width,rate,shift);
 #endif
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
@@ -513,16 +511,16 @@ private:
         // reuse. M4 independently checks geometry, source transaction,
         // channel uniqueness and its own clock. Never restamp cached data.
         const unsigned index=unsigned(selected-states_.get());
-        const rc::ReuseKey key{physical_center,0,rate,0,uint32_t(rf.dc)};
         const bool share=fast&&muted&&blocks==1;
         bt::Stamp measured{};
         auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
             if(source){
                 const auto now=stamp();
-                if(!share||!geometry||cache_.group.source!=source||!now.qualified||
+                if(!share||!geometry||cache_.rate!=rate||cache_.dc!=rf.dc||
+                   cache_.group.source!=source||!now.qualified||
                    !neptun_rx::dma_inactive()||neptun_rx::ownership_fault||
                    !neptun_rx::disable_asserted()||LPC_SGPIO->CTRL_ENABLE||
-                   !cache_.group.eligible(key,index,now.end_us,selected->state.settings().max_age_us)){
+                   !cache_.group.fresh(index,now.end_us,selected->state.settings().max_age_us)){
                     cache_.group.clear();return bt::Capture::NoData;
                 }
                 // Completed single finite DMA transfer into rx::samples.
@@ -534,7 +532,7 @@ private:
                 last_diag_.coverage=diag::coverage(1,1);
                 const auto ended=stamp();
                 if(!ok||!ended.qualified||
-                   !cache_.group.eligible(key,index,ended.end_us,selected->state.settings().max_age_us)){
+                   !cache_.group.fresh(index,ended.end_us,selected->state.settings().max_age_us)){
                     cache_.group.clear();last_diag_={};return bt::Capture::NoData;
                 }
                 measured=cache_.stamp;cache_.group.mark(index);return bt::Capture::Complete;
@@ -544,7 +542,8 @@ private:
             if(result==bt::Capture::Complete){
                 measured=stamp();
                 if(share&&geometry&&measured.qualified&&!rails){
-                    cache_.group.begin(key,index,measured.end_us);
+                    cache_.center=plan.center;cache_.rate=rate;cache_.dc=rf.dc;
+                    cache_.group.oldest=measured.end_us;cache_.group.mark(index);
                     cache_.group.source=transaction_+1;
                     cache_.stamp=measured;
                 }
@@ -587,7 +586,10 @@ private:
     std::unique_ptr<NoiseScratch> noise_{};
 #else
     struct IQSource {
-        rc::ReuseGroup group{};
+        rc::ReuseWindow group{};
+        uint64_t center{};
+        uint32_t rate{};
+        uint8_t dc{};
         bt::Stamp stamp{};
     } cache_;
 #endif

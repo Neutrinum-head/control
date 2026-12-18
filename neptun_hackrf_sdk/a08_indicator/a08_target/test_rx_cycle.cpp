@@ -83,6 +83,17 @@ int main(){
         assert(p.retire(false,true));
     }
     const ReuseKey key{99900000,100100000,5000000,12000000,0x00200800};
+    // A consumer arriving later cannot cure insufficient source settle.
+    // Include a wrapped tick counter and the exact threshold at capture.
+    for(unsigned elapsed=0;elapsed<=200;++elapsed){
+        const uint32_t tuned=0xfffffff8u,now=tuned+elapsed;
+        const auto delay=settle_remaining(now,tuned,5);
+        ReuseGroup g;g.begin(key,0,100000,uint32_t(now-tuned)+delay);g.source=1;
+        for(unsigned need=5;need<=200;++need)
+            assert(g.eligible(key,1,120000,20000,need)==(need<=5||elapsed>=need));
+        assert(!g.eligible(key,1,120001,20001,5));
+        g.clear();assert(!g.fresh(1,100000,20000));
+    }
     unsigned reuse_cases=0;
     for(unsigned first=0;first<6;++first){
         ReuseGroup g;g.begin(key,first,100000);

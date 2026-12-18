@@ -104,4 +104,34 @@ inline uint64_t tune(uint64_t start,uint64_t stop,Config c={}){
     return center>=offset?center-offset:center+offset;
 }
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Input is a slice() of a validated channel. A balanced tiled slice is
+// at least half the preferred cap, hence never needs minimum-rate repair.
+// Only span fits 32 bits. Endpoints and the tuned center remain 64-bit.
+struct Visit {
+    Config rf;
+    uint32_t rate,width;
+    uint64_t center;
+    int32_t bins;
+};
+inline Visit plan_visit(Slice s,Config c,bool whole){
+    const uint32_t span=uint32_t(s.stop-s.start);
+    if(whole){
+        // The span already fits the preferred ceiling. Select the slowest
+        // fitting rate even for spans that require minimum filter padding.
+        const uint32_t cap5=c.dc==2?1000000u:2500000u;
+        c.rate=span<=cap5?2:span<=2u*cap5?1:0;
+    }
+    const auto rate=sample_rate(c);
+    const auto minimum=(rate+255u)/256u;
+    uint64_t center=s.start+span/2u;
+    int32_t bins=0;
+    if(c.dc==2){
+        const auto delta=rate/8u;
+        if(center>=delta){center-=delta;bins=offset_bins;}
+        else{center+=delta;bins=-offset_bins;}
+    }
+    return {c,rate,span<minimum?minimum:span,center,bins};
+}
+#endif
 }

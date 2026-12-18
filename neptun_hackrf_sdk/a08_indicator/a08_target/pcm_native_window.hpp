@@ -95,20 +95,6 @@ public:
         return error?rx::CaptureStatus::DmaError:rx::CaptureStatus::Complete;
     }
 };
-static rx::CaptureStatus finite_capture(){
-    constexpr hw::channel::Control ctl{1024,0,0,2,2,0,1,0,1,0,0,0,1};
-    const hw::channel::LLI descriptor{reinterpret_cast<uint32_t>(&LPC_SGPIO->REG_SS[0]),
-        reinterpret_cast<uint32_t>(rx::samples),0,ctl};
-    if(!start_rx(descriptor,true))return rx::CaptureStatus::OwnershipFault;
-    // Do not round every finite RX completion up to a scheduler tick.
-    // A signal before the wait is retained. Timeout is not proof of DMA
-    // retirement; the unchanged stop below snapshots TC/error and gate.
-    (void)chSemWaitTimeout(&finite_signal,MS2ST(100));
-    bool done=false,error=false;
-    if(!stop_rx(done,error))return rx::CaptureStatus::OwnershipFault;
-    if(error)return rx::CaptureStatus::DmaError;
-    return done?rx::CaptureStatus::Complete:rx::CaptureStatus::NoData;
-}
 class NativeWindow {
     struct Storage {
         alignas(4) uint32_t ring[slots][chunk/2];

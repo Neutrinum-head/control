@@ -170,6 +170,19 @@ int main(){
     }
     // The shared actual rate policy preserves every old non-MANUAL/tiled
     // case; MANUAL whole-band selects the lowest full-covering rate.
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    unsigned plans=0;
+    auto compare_plan=[&](bp::Slice slice,bp::Config c,bool fast){
+        const auto span=slice.stop-slice.start;
+        const auto old=bp::effective_visit(span,c,fast);
+        const auto plan=bp::plan_visit(slice,c,fast);
+        assert(plan.rf.rate==old.rate&&plan.rf.dc==old.dc&&plan.rf.average==old.average);
+        assert(plan.rate==bp::sample_rate(old)&&plan.width==bp::filter_width(span,old));
+        assert(plan.center==bp::tune(slice.start,slice.stop,old));
+        assert(plan.bins==bp::shift(slice.start,slice.stop,old));
+        ++plans;
+    };
+#endif
     unsigned rate_checks=0;
     for(unsigned rate=0;rate<3;++rate)for(unsigned dc=0;dc<3;++dc)for(unsigned avg=0;avg<4;++avg){
         const bp::Config c{uint8_t(rate),uint8_t(dc),uint8_t(avg)};
@@ -184,6 +197,13 @@ int main(){
 #endif
             const auto a=bp::effective_visit(width,c,true),b=bp::effective_visit(width,c,false);
             assert(a.rate==expected&&b.rate==old&&a.dc==dc&&b.dc==dc&&a.average==avg&&b.average==avg);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            if(width&&width<=bp::max_width(c)){
+                compare_plan({0,width},c,true);
+                compare_plan({bp::max_hz-width,bp::max_hz},c,true);
+                compare_plan({4294967295ULL,4294967295ULL+width},c,true);
+            }
+#endif
             ++rate_checks;
         };
         for(uint64_t w=0;w<100000;++w)check(w);
@@ -191,7 +211,24 @@ int main(){
             for(int k=-128;k<=128;++k)check(edge+k);
         check(UINT64_MAX);
         uint64_t rng=1;for(unsigned k=0;k<10000;++k){rng=rng*6364136223846793005ULL+1;check(rng%12000000);}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        for(unsigned k=0;k<3;++k){
+            const uint64_t cap=bp::max_width(c),end=bp::max_hz;
+            const auto start=end-(k+1)*cap-1;
+            uint64_t cursor=0;
+            do{
+                const auto slice=bp::slice(start,end,cursor,c);
+                compare_plan(slice,c,false);
+                cursor=bp::advance(slice,end);
+            }while(cursor);
+        }
+        for(uint64_t mid:{624999ULL,625000ULL,625001ULL})
+            compare_plan({mid-50,mid+51},c,true);
+#endif
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    std::printf("A09_VISIT_PLAN_HOST_PASS plans=%u\n",plans);
+#endif
     std::printf("A09_ADAPTIVE_RATE_HOST_PASS checks=%u\n",rate_checks);
     const auto narrow=bp::effective(1,{0,2,0});
     assert(narrow.rate==2&&bp::filter_width(1,narrow)==19532);

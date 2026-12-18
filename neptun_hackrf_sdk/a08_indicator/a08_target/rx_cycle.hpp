@@ -56,18 +56,23 @@ public:
 // the same conservative central half of the sampled spectrum used by the
 // finite band planner. No widening or extrapolation from out-of-band IQ.
 // Signed offset is positive for a channel above the physical RF center.
+// For a validated plan: width <= rate/2 and both centers <= 7 GHz.
+// Bias [-room,+room] into [0,2*room]. Unsigned subtraction wraps for
+// points below the lower edge, rejecting them before any narrowing.
+inline bool covers(uint64_t center,uint64_t mid,uint32_t rate,uint32_t width,int32_t& offset){
+    const uint32_t room=rate/4u-(width+1u)/2u;
+    const uint64_t position=mid+room-center;
+    if(position>2u*room)return false;
+    offset=int32_t(position)-int32_t(room);
+    return true;
+}
 inline bool iq_offset(uint64_t center,uint64_t lo,uint64_t hi,uint32_t rate,
                       uint32_t width,int32_t& offset){
     offset=0;
     if((rate!=5000000u&&rate!=10000000u&&rate!=20000000u)||
        lo>=hi||hi>7000000000ULL||center>7000000000ULL||
        width<(rate+255u)/256u||width>rate/2||hi-lo>width)return false;
-    const uint64_t mid=lo+(hi-lo)/2;
-    const bool positive=mid>=center;
-    const uint64_t distance=positive?mid-center:center-mid;
-    if(distance>rate/4u-(width+1u)/2u)return false;
-    offset=positive?int32_t(distance):-int32_t(distance);
-    return true;
+    return covers(center,lo+(hi-lo)/2,rate,width,offset);
 }
 // Raw observation reuse is restricted to one round, unchanged geometry,
 // RF readback and a short age. The source time is never refreshed on reuse.
@@ -79,20 +84,27 @@ struct ReuseKey {
         return lo==o.lo&&hi==o.hi&&rate==o.rate&&bandwidth==o.bandwidth&&analog==o.analog;
     }
 };
-struct ReuseGroup {
-    ReuseKey key{};
+struct ReuseWindow {
     uint64_t oldest{};
     uint32_t source{};
     uint8_t seen{};
     void clear(){source=0;seen=0;}
-    bool eligible(const ReuseKey& k,unsigned index,uint64_t now,uint64_t max_age)const{
-        return source&&max_age&&index<8&&!(seen&(1u<<index))&&key.same(k)&&
+    bool fresh(unsigned index,uint64_t now,uint64_t max_age)const{
+        return source&&max_age&&index<8&&!(seen&(1u<<index))&&
             now>=oldest&&now-oldest<=20000&&now-oldest<=max_age;
     }
-    void begin(const ReuseKey& k,unsigned index,uint64_t time){
-        clear();key=k;oldest=time;if(index<8)seen=uint8_t(1u<<index);
-    }
     void mark(unsigned index){if(index<8)seen|=uint8_t(1u<<index);}
+};
+struct ReuseGroup : ReuseWindow {
+    ReuseKey key{};
+    uint32_t settled_ticks{};
+    bool eligible(const ReuseKey& k,unsigned index,uint64_t now,uint64_t max_age,uint32_t required=0)const{
+        return settled_ticks>=required&&key.same(k)&&fresh(index,now,max_age);
+    }
+    void begin(const ReuseKey& k,unsigned index,uint64_t time,uint32_t settled=0){
+        clear();key=k;oldest=time;settled_ticks=settled;
+        if(index<8)seen=uint8_t(1u<<index);
+    }
 };
 enum class Phase:uint8_t { Idle, Pending, Drain, Fault };
 enum class Result:uint8_t { Ignore, Publish, Discard, Fault };

@@ -442,33 +442,33 @@ private:
         const auto& s=e.settings;
         const auto slice=bp::slice(s.range.start,s.range.stop,rx_state(j).cursor,e.rf);
         const bool fast_visit=bp::fast_visit(true,s.range.start,s.range.stop,slice.start,slice.stop);
-        const auto rf=bp::effective_visit(slice.stop-slice.start,e.rf,fast_visit);
-        const auto native_center=bp::tune(slice.start,slice.stop,rf);
-        auto center=native_center;
-        const auto rate=bp::sample_rate(rf);
         auto& rx=portapack::receiver_model;
-#if !defined(NEPTUN_RF_CAL_ROLE)
         const auto g=applied_gain(j);
-        // Reuse a physical IQ center, not another channel's indicator.
-        // Same rate, analog gain, DC policy and actual RF context.
-        if(!preview_&&!s.audio&&fast_visit&&!reset_pending_&&reuse_.source&&
-           rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis&&
-           rfctl::matches(rx,reuse_.key.lo,rate,{g.lna,g.vga,e.amp})&&
-           (rf.dc!=2||native_center==reuse_.key.lo)&&
-           !rc::settle_remaining(chTimeNow(),session_.capture.settle_tick,MS2ST(e.settle_ms))){
-            uint64_t now;int32_t offset=0;
-            const rc::ReuseKey key{reuse_.key.lo,0,rate,rx.baseband_bandwidth(),
-                uint32_t(rf.dc)|(uint32_t(g.lna)<<8)|(uint32_t(g.vga)<<16)|(uint32_t(e.amp)<<24)};
-            if(rc::iq_offset(key.lo,slice.start,slice.stop,rate,bp::filter_width(slice.stop-slice.start,rf),offset)&&
-               clock_now(now)&&reuse_.eligible(key,j,now,s.max_age_us))center=key.lo;
-        }
-        session_.capture.shared_center=center!=native_center;
-        const bool changed=!session_.capture.rate||!rfctl::matches(rx,center,rate,{g.lna,g.vga,e.amp});
-        if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
+#if defined(NEPTUN_RF_CAL_ROLE)
+        const auto rf=bp::effective_visit(slice.stop-slice.start,e.rf,fast_visit);
+        const auto center=bp::tune(slice.start,slice.stop,rf);
+        const auto rate=bp::sample_rate(rf);
 #else
-        if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
-        const auto g=applied_gain(j);
+        const auto plan=bp::plan_visit(slice,e.rf,fast_visit);
+        const auto rf=plan.rf;
+        const auto rate=plan.rate;
+        auto center=plan.center;
+        // Only nominate an already applied physical center. kick() checks
+        // the complete key, source settle, modulation and age at dispatch.
+        // A rejected translation always re-primes at the native center.
+        bool translated=false;
+        const auto prior=reuse_.key.lo;
+        int32_t offset=0;
+        if(fast_visit&&reuse_.source&&!(reuse_.seen&(1u<<j))&&rf.dc!=2&&
+           !preview_&&!s.audio&&!reset_pending_&&prior!=center&&
+           rc::covers(prior,center,rate,plan.width,offset)&&
+           rfctl::matches(rx,prior,rate,{g.lna,g.vga,e.amp})){
+            center=prior;translated=true;
+        }
+        session_.capture.shared_center=translated;
+        const bool changed=!session_.capture.rate||(!translated&&!rfctl::matches(rx,center,rate,{g.lna,g.vga,e.amp}));
 #endif
+        if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
         rfctl::apply_gain(rx,{g.lna,g.vga,e.amp},false);
         if(uint64_t(rx.target_frequency())!=center){
             // SPECTRUM F4-F3 uses this scoped stock switch with finite DMA.
@@ -485,7 +485,7 @@ private:
         // Immutable visit geometry belongs to the tuned request. It is
         // reused for the retired coverage check and scheduler decision.
         session_.capture.blocks=uint8_t(bp::visit_blocks(rf,fast_visit));
-        session_.capture.whole_band=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop);
+        session_.capture.whole_band=fast_visit;
         // Keep the already elapsed settle period only when the serialized
         // RF model was unchanged. The first prime and every real RF change
         // use the original configured delay; no reduction of SETTLE.
@@ -537,7 +537,9 @@ private:
         }
 #endif
         if(!tuned_context_matches()||!clock_now(timing_.capture_begin)){fail_live();return;}
-        const auto delay=rc::settle_remaining(chTimeNow(),session_.capture.settle_tick,MS2ST(e.settle_ms));
+        const auto tick=chTimeNow();
+        const auto required=MS2ST(e.settle_ms);
+        const auto delay=rc::settle_remaining(tick,session_.capture.settle_tick,required);
 #if !defined(NEPTUN_RF_CAL_ROLE)
         const size_t j=session_.capture.index;
         const uint8_t sound_mode=!preview_&&s.audio&&!rx_state(j).guard?sound_modes_[j]:0;
@@ -549,7 +551,7 @@ private:
         const bool share=!preview_&&muted&&cap.whole_band&&cap.blocks==1&&!reset_pending_&&
             rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
         requested_source_=0;
-        if(share&&!delay&&reuse_.eligible(key,j,timing_.capture_begin,s.max_age_us)){
+        if(share&&!delay&&reuse_.eligible(key,j,timing_.capture_begin,s.max_age_us,required)){
             requested_source_=reuse_.source;reuse_.mark(j);
             // Preserve the original conservative time bound on M0, too.
             timing_.capture_begin=reuse_.oldest;
@@ -558,7 +560,9 @@ private:
             // An expired translated request MUST NOT become a physical
             // capture at the shared center. Re-prime its native RF first.
             if(cap.shared_center){session_.tuned=false;queue_next();return;}
-            if(share)reuse_.begin(key,j,rc::capture_oldest(timing_.capture_begin,delay));
+            // Waiting after DMA cannot stabilize an earlier IQ block.
+            if(share)reuse_.begin(key,j,rc::capture_oldest(timing_.capture_begin,delay),
+                                  uint32_t(tick-cap.settle_tick)+delay);
         }
 #endif
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
