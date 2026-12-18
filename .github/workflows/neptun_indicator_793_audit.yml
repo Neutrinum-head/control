@@ -1,0 +1,50 @@
+name: NEPTUN INDICATOR #793 controlled hardware audit admission
+on:
+  push:
+    branches: [audit/neptun-indicator-793]
+    paths: ['.github/workflows/neptun_indicator_793_audit.yml', 'neptun_hackrf_sdk/audit/indicator_793/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact immutable source scope and artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          candidate=a9bb8e9bddb9092d9503ff5758e31007216a8751
+          test "$(git rev-parse HEAD^)" = "$candidate"
+          test "$(git diff --name-only "$candidate" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_793_audit.yml neptun_hackrf_sdk/audit/indicator_793/admit.py neptun_hackrf_sdk/audit/indicator_793/operator.json)"
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp')" = 'abd35b099feb6199aafc97020d60a13bbc3b234b'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp')" = '3280db2665498b9e59e5ee7e74acabbb680ff840'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp')" = '90bd0b681131fdeb9608db6ec2d1e23d66c3e0ae'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp')" = '6d45ec8717fb58bd974c9da55348c6d5ba32e120'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_window.hpp')" = 'ab892235df0ce3ef73d9e10b0dc5878199c8107d'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp')" = '2be17f83c2adc797bbe906301a37cc4df3935095'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp')" = '9426b0f92e811e09bf1e60ba08ec4d6dabbebc58'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp')" = '34ad8dc20154a4f1d7ba881793302dd7f0e7b146'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp')" = '6610fb353630c4ada474666486baf10118e4b745'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp')" = '7dce7c29f015b168158510b0e5d5573667804aff'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp')" = 'f8f36240b6094bfaa0dda33cca41d04bc89c5289'
+          test "$(git hash-object 'neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp')" = 'ca19977403fa91d90b9938ee81e5fed8c58b84b7'
+          mkdir -p audit_input audit_output
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          get() { curl --fail --silent --show-error --location -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$1" -o "$2"; }
+          get "$api/runs/50244964582" audit_input/run.json
+          get "$api/runs/50244964582/jobs" audit_input/jobs.json
+          get "$api/runs/50244964582/artifacts" audit_input/artifacts.json
+          for id in 17204877018 17204742014; do get "$api/artifacts/$id/zip" "audit_input/$id.zip"; done
+          cp neptun_hackrf_sdk/audit/indicator_793/operator.json audit_input/operator.json
+          python3 neptun_hackrf_sdk/audit/indicator_793/admit.py audit_input audit_output/ADMISSION.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_INDICATOR_793_CONTROLLED_ADMISSION
+          path: audit_output/
+          if-no-files-found: error
