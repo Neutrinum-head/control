@@ -1,5 +1,10 @@
 name: NEPTUN A05-F5-F6 development qualification
 on:
+  push:
+    branches: [work/f17.8-window-cal]
+    paths:
+      - '.github/workflows/neptun_a05_spectrum_f5_f6_dev.yml'
+      - 'neptun_hackrf_sdk/a05_spectrum_f6/**'
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
     types: [opened, synchronize, reopened]
@@ -14,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ui-lab:
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/neptun-spectrum' }}
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/work/f17.8-window-cal') || (github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'work/neptun-spectrum' || github.head_ref == 'work/f17.8-window-cal')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
