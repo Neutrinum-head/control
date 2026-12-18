@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "A08.1 INDICATOR internal host-only measurement math, synthetic laboratory inputs; no PPMA, radio access or SDK integration.",
+  "baseline": "59853c7401f9d9235d293993847067f5c2320175",
+  "sdk_toolchain": "Inherited qualified Mayhem n_261104 PRALINE upstream 834076356ef40c1cd5160a920ce6d912e83db427 and GCC 9.2.1 per MASTER; reference F7-F3 d51286a8056d064b92606024ef27b9e99b9fff3b CI47148710847. Shared CORE 61737ec0f0356acc54701a18c80daa39fdc53078 CI47198471023. Existing host runner g++ C++17 normal/UBSan; no new dependencies or SDK copies. Actual ARM cache/compiler verification deferred to separate integration PRE-CODE.",
+  "api_evidence": "Reviewed AGENTS, START_HERE, 010B, 011H, 012A-C, coding rules and existing pre_code_audit.py plan/scan. Pure host model accepts synthetic signed int8 I/Q pairs or validated power blocks with sample counts, configuration generation and validity; no Mayhem imports. Existing CORE frequency_range.hpp uses signed 64-bit Hz endpoints and exact twice-center; do not duplicate or change it. Model separates power mean/RMS, envelope activity, display hysteresis and tone mapping; explicit full-scale convention and missing-data state. Later RF channel separation, profile adapter, UI, IPC and audio DMA are outside this source scope; inspect reference ELF and actual declarations separately. Pinned audio.hpp, audio_output.hpp and proc_audio_beep.cpp inspected in prior step, not qualified.",
+  "memory_lifecycle": "Caller-owned bounded plain state, no heap, RF, file I/O, hardware access or sample history buffers in mathematical header. Integer widening before square and accumulation, validate finite configuration and duration before arithmetic, reject invalid inputs without state mutation. State resets on explicit reset or incompatible configuration generation; missing observations never count as zero-power observations or continuous reception. Distinguish synthetic input and qualified measurements. No host size claim about target.",
+  "placement_review": "Target-local new header and test only; no virtuals, nested View, callbacks, SDK API, new global toolchain flags or shared source edits. Existing PRE-CODE plan/scan with exact finding IDs, normal and UBSan host tests. ARM code size, placement, imports, ABI, stock and M4 audio/RX ownership explicitly not qualified by host pass.",
+  "test_plan": "Synthetic CW, AM envelope, pulse and seeded noise only; exact signed sample extremes and mean power/RMS; zero/empty/invalid/overflow bounds; amplitude scaling in dBFS with documented reference; distinguish constant envelope from varying envelope without classifying protocol; attack/release and time units; missing blocks and generation reset; LED scale monotonicity and hysteresis, saturation and invalid values; monotonic laboratory tone mapping and mute on invalid input; controlled baseline comparison and reset semantics; host normal and UBSan. No real RF or demodulation in this candidate. Later distinct integrated A08 audit for AUTO/GUARD, scheduler, profiles, audio routing, DSP and UI, all exact ARM/ELF/stock gates and single hardware acceptance.",
+  "rollback": "Keep accepted F7-F3 and existing shared CORE/SDK/workflows unchanged. Isolated work/neptun-indicator branch; revert only A08 additions if needed. No PPMA or device changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/indicator_math.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/test_indicator_math.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

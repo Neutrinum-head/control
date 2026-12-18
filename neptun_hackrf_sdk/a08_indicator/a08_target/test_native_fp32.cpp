@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "native_fp32.hpp"
+#include <cassert>
+#include <cstdio>
+#include <initializer_list>
+#include <random>
+using namespace neptun_indicator;
+namespace f=native_fp32;
+namespace bt=bench_transaction;
+namespace w=neptun_ipc;
+int main(){
+    // Keep the original FP64 validator and exact reference independent.
+    // Compare the production setup predicate over both ordinary settings
+    // and arbitrary binary64 fields, including overflow midpoint neighbors.
+    namespace sv=settings_validation;
+    std::mt19937_64 rng(0x734);
+    auto number=[](uint64_t u){double x;std::memcpy(&x,&u,8);return x;};
+    uint64_t spans=0,configs=0;
+    auto check_span=[&](double a,double b){
+        if(!std::isfinite(a)||!std::isfinite(b)||!(a<b))return;
+        volatile double x=a,y=b;
+        assert(sv::finite_tone_span(a,b)==std::isfinite(y-x));++spans;
+    };
+    for(unsigned i=0;i<2000000;++i){
+        check_span(number(rng()),number(rng()));
+        uint64_t a=0x7fe0000000000000ULL|(rng()&0xfffffffffffffULL);
+        uint64_t b=0x7c90000000000000ULL+(rng()%(0x7ff0000000000000ULL-0x7c90000000000000ULL));
+        check_span(-number(a),number(b));check_span(-number(b),number(a));
+    }
+    for(unsigned i=0;i<100000;++i){
+        uint64_t a=0x7fe0000000000000ULL|(rng()&0xfffffffffffffULL);
+        uint64_t gap=0x003fffffffffffffULL-2*(0x0010000000000000ULL|(a&0x000fffffffffffffULL));
+        double b=std::ldexp(double(gap),970);
+        check_span(-number(a),b);check_span(-number(a),std::nextafter(b,0.));
+        check_span(-number(a),std::nextafter(b,std::numeric_limits<double>::infinity()));
+    }
+    channel::Settings seed{};
+    seed.profile_generation=7;seed.id=9;seed.max_age_us=1000000;seed.range={99900000,100100000};
+    auto check_config=[&](const channel::Settings& s){
+        f::Config32 c{};
+        const bool ref=channel::valid(s,0,7000000000LL);
+        const bool candidate=sv::native_compact(s,0,7000000000LL);
+        assert(!candidate||ref);
+        if(ref&&c.prepare(s))assert(candidate);
+        ++configs;
+    };
+    check_config(seed);
+    for(unsigned i=0;i<200000;++i){
+        auto s=seed;s.audio=(i&1)!=0;
+        const auto offset=sv::field_offsets[i%(sizeof sv::field_offsets)];
+        const uint64_t u=rng();
+        std::memcpy(reinterpret_cast<uint8_t*>(&s)+offset,&u,8);
+        check_config(s);
+    }
+    for(unsigned i=0;i<100000;++i){
+        auto s=seed;s.audio=(i&1)!=0;
+        s.avg_scale.low=-120.0+double(i%121);
+        s.avg_scale.step=(1.0+double(i%123))/60;
+        s.act_scale=s.avg_scale;
+        check_config(s);
+    }
+    std::printf("A09_NATIVE_SETUP_INTEGER_PROOF_PASS spans=%llu configs=%llu\n",
+        (unsigned long long)spans,(unsigned long long)configs);
+    // Verify the same prepared config reset contract, including fresh
+    // epoch, retained running state, and exact rejected unconfigured path.
+    {
+        f::State before,after;
+        assert(!after.reset_measurement());
+        assert(before.configure(seed,0,7000000000LL)&&before.set_running(true));
+        assert(after.configure(seed,0,7000000000LL)&&after.set_running(true));
+        for(unsigned i=0;i<4096;++i){
+            const auto prev=after.ticket();
+            assert(before.configure(before.settings(),0,7000000000LL));
+            assert(after.reset_measurement());
+            const auto a=before.ticket(),b=after.ticket();
+            assert(a.epoch==b.epoch&&a.id==b.id&&a.profile_generation==b.profile_generation&&b.epoch==prev.epoch+1);
+        }
+        // Independent wire checks on the common projection, including
+        // zero-power sentinel and half-step neighbors on narrow scales.
+        f::Scale32 scale;assert(scale.prepare(seed.avg_scale));
+        for(int k=-14000;k<=1000;++k){
+            const float db=float(k)*0.01f;
+            int16_t q=0;uint32_t count=0;
+            const auto expected=f::db10(db);
+            for(unsigned bit=0;bit<2;++bit){
+                const auto mask=f::project_bar(db,scale,q,count,bit);
+                assert(mask==(17u<<bit)&&q==expected&&count==scale.count(db));
+            }
+        }
+        int16_t q=1;uint32_t count=1;
+        assert(f::project_bar(-std::numeric_limits<float>::infinity(),scale,q,count,0)==0&&q==0&&count==0);
+        std::puts("A09_NATIVE_SHARED_PROJECTION_RESET_PASS");
+    }
+    unsigned checks=0;
+    for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
+        channel::Settings cfg{};
+        cfg.profile_generation=7;cfg.id=9;cfg.range={99900000,100100000};cfg.max_age_us=1000000;
+        cfg.mode=mode;cfg.audio=true;cfg.tone_scale.squelch=-150;
+        target_state::NativeState exact;
+        f::State fast;
+        auto oracle_cfg=cfg;oracle_cfg.mode=channel::Mode::Manual;
+        assert(exact.configure(oracle_cfg,0,7000000000LL)&&exact.set_running(true));
+        assert(fast.configure(cfg,0,7000000000LL)&&fast.set_running(true));
+        double zero=0;bool zero_valid=false;
+        uint8_t a[512]{},b[512]{};
+        w::SharedWindow wa(a,512),wb(b,512);
+        w::IndicatorClient ca(wa),cb(wb);w::IndicatorProducer pa(wa),pb(wb);
+        assert(ca.open(7)&&cb.open(7)&&pa.open(7)&&pb.open(7));
+        uint64_t sa=0,sb=0;
+        bt::PulseMemory old_pulse;f::Pulse new_pulse;
+        visit_average::Average oa,na;
+        for(unsigned k=1;k<=4096;++k){
+            const w::IndicatorRequest request{7,9,99900000,100100000};
+            assert(ca.submit(request)&&cb.submit(request));
+            w::IndicatorRequest ra{},rb{};assert(pa.accept(ra)&&pb.accept(rb));
+            auto acquire=[&](fractional_moments::Block& v){
+                const uint32_t x=1024u+k%2048u,y=x+(k%31u)*64u;
+                v.count=2048;v.sum_envelope=(x+y)*1024u;
+                v.peak_power=y*y;v.sum_power=v.sum_envelope_squared=(uint64_t(x)*x+uint64_t(y)*y)*1024u;
+                if(k%257u==0)v.rail_count=1;
+                return k%127u==0?bt::Capture::NoData:bt::Capture::Complete;
+            };
+            const auto stamp=[&](){return bt::Stamp{true,k*20u,uint64_t(k)*20000u,1000};};
+            bt::Context x{true,k<65,20000000,&old_pulse,nullptr,20000000};
+            f::Context y{true,20000000,&new_pulse,nullptr,20000000};
+            x.average=&oa;x.average_depth=4;y.average=&na;y.average_depth=4;
+            assert((bt::serve_accepted<true,fractional_moments::Block,true>(pa,ra,exact,sa,x,acquire,stamp)));
+            assert(f::serve_accepted(pb,rb,fast,sb,y,acquire,stamp));
+            w::Status as=w::Status::Fault,bs=as;w::IndicatorResult ar{},br{};
+            assert(ca.collect(true,ar,as)&&cb.collect(true,br,bs)&&as==bs&&sa==sb);
+            if(as==w::Status::Complete){
+                assert(ar.profile==br.profile&&ar.channel==br.channel&&ar.sequence==br.sequence&&
+                       ar.end_ticks==br.end_ticks);
+                assert((ar.valid_mask&38u)==(br.valid_mask&38u));
+                assert(!(br.valid_mask&8u));
+                if(ar.valid_mask&2u)assert(std::abs(int(ar.secondary_db10)-br.secondary_db10)<=1);
+                if(ar.valid_mask&4u)assert(std::abs(int(ar.absolute_db10)-br.absolute_db10)<=1);
+                if(ar.valid_mask&32u)assert(std::abs(int(ar.secondary_count)-int(br.secondary_count))<=1);
+                if(mode==channel::Mode::Auto){
+                    assert(br.unit==3&&(br.valid_mask&1u)&&(br.valid_mask&16u));
+                    const double actual=double(ar.absolute_db10)/10;
+                    if(!zero_valid){zero=actual;zero_valid=true;}
+                    else{const double d=actual-zero;if(d<0)zero+=d/8;else if(d<=1)zero+=d/64;}
+                    const auto expected=std::max(0.,actual-zero);
+                    assert(std::abs(br.primary_db10/10.-expected)<=0.25);
+                    assert(std::abs(int(br.primary_count)-int(std::min(60.,std::floor(expected+0.5))))<=1);
+                    if(!br.primary_db10)assert(!(br.valid_mask&64u)||br.tone_hz>=100);
+                }else{
+                    assert(br.unit==1&&(ar.valid_mask&23u)==(br.valid_mask&23u));
+                    if(ar.valid_mask&1u)assert(std::abs(int(ar.primary_db10)-br.primary_db10)<=1);
+                    if(ar.valid_mask&16u)assert(std::abs(int(ar.primary_count)-int(br.primary_count))<=1);
+                    if(mode==channel::Mode::Guard)assert(!(br.valid_mask&64u));
+                    else{
+                        assert(ar.valid_mask==br.valid_mask);
+                        if(ar.valid_mask&64u)assert(std::abs(int(ar.tone_hz)-br.tone_hz)<=2);
+                    }
+                }
+            }
+            ++checks;
+        }
+        assert(ca.close(true)&&cb.close(true)&&pa.close(true)&&pb.close(true));
+    }
+    // Sound modes use identical accepted measurements, and the original
+    // SND pitch remains the independent reference. Invalid/zero activity
+    // never creates an ACT tone. MIX falls back exactly to SND.
+    {
+        auto cfg=seed;cfg.audio=true;cfg.mode=channel::Mode::Manual;
+        cfg.tone_scale.low=-100;cfg.tone_scale.high=-20;
+        cfg.tone_scale.min_hz=100;cfg.tone_scale.max_hz=4000;
+        cfg.tone_scale.squelch=-90;
+        f::Config32 c{};assert(c.prepare(cfg));
+        auto ref=c;ref.squelch=-1000;
+        unsigned cases=0;
+        for(int db=-150;db<=0;++db){
+            uint16_t previous=0;
+            for(unsigned a=0;a<=61;++a){
+                for(bool valid:{false,true}){
+                    const float level=float(db);
+                    assert(c.sound_tone(level,a,valid,0)==c.tone(level));
+                    const auto act=c.sound_tone(level,a,valid,1);
+                    const auto mix=c.sound_tone(level,a,valid,2);
+                    if(level<c.squelch)assert(!act&&!mix);
+                    else if(!valid||!a||a>60){
+                        assert(!act&&mix==c.tone(level));
+                    }else{
+                        const float mapped=c.tone_low+(c.tone_high-c.tone_low)*(float(a)*(1.0f/60.0f));
+                        const float combined=0.5f*std::clamp(level,c.tone_low,c.tone_high)+0.5f*mapped;
+                        assert(act==ref.tone(mapped)&&mix==ref.tone(combined));
+                        assert(act>=100&&act<=4000&&mix>=100&&mix<=4000);
+                        assert(act>=previous);previous=act;
+                    }
+                    assert(!c.sound_tone(level,a,valid,3));
+                    ++cases;
+                }
+            }
+        }
+        for(uint8_t m=0;m<3;++m){
+            assert(!c.sound_tone(std::numeric_limits<float>::infinity(),30,true,m));
+            assert(!c.sound_tone(std::numeric_limits<float>::quiet_NaN(),30,true,m));
+        }
+        // The production State projects all modes through the same result
+        // and does not alter any non-audio measurement or status field.
+        f::State states[4];
+        for(auto& state:states)assert(state.configure(cfg,0,7000000000LL)&&state.set_running(true));
+        unsigned differing=0;
+        for(unsigned k=1;k<=2048;++k){
+            fractional_moments::Block b{};
+            const uint32_t x=4096u+k%4096u,y=x+(k%64u)*128u;
+            b.count=2048;b.sum_envelope=(x+y)*1024u;b.peak_power=y*y;
+            b.sum_power=b.sum_envelope_squared=(uint64_t(x)*x+uint64_t(y)*y)*1024u;
+            w::IndicatorResult result[4]{};
+            for(uint8_t m=0;m<4;++m){
+                f::Context context{true,5000000};
+                context.sound_mode=m;
+                assert(states[m].measure(states[m].ticket(),k,{true,k,uint64_t(k)*1000,1000},b,5000000,context,result[m]));
+            }
+            for(unsigned m=1;m<4;++m){
+                const auto& a=result[0];const auto& v=result[m];
+                assert(a.profile==v.profile&&a.channel==v.channel&&a.sequence==v.sequence&&
+                    a.end_ticks==v.end_ticks&&a.ticks_per_second==v.ticks_per_second&&
+                    a.quality==v.quality&&a.unit==v.unit&&
+                    (a.valid_mask&~64u)==(v.valid_mask&~64u)&&
+                    a.primary_db10==v.primary_db10&&a.secondary_db10==v.secondary_db10&&
+                    a.absolute_db10==v.absolute_db10&&a.primary_count==v.primary_count&&
+                    a.secondary_count==v.secondary_count);
+                if(m==3)assert(!v.tone_hz&&!(v.valid_mask&64u));
+                else if(a.tone_hz!=v.tone_hz)++differing;
+            }
+        }
+        assert(differing>0);
+        std::printf("A09_SOUND_MODES_HOST_PASS cases=%u measurements=2048 differing=%u\n",cases,differing);
+        std::puts("A09_MUT_PROJECTION_HOST_PASS cases=2048");
+    }
+    // One physical timestamp, independent logical channel identities and
+    // rolling AVG history. Use the actual producer/client and native State.
+    {
+        uint8_t bytes[512]{};w::SharedWindow win(bytes,512);
+        w::IndicatorClient client(win);w::IndicatorProducer producer(win);
+        assert(client.open(7)&&producer.open(7));
+        f::State state[6];visit_average::Average avg[6];
+        for(unsigned j=0;j<6;++j){
+            auto cfg=seed;cfg.id=9+j;cfg.audio=true;
+            assert(state[j].configure(cfg,0,7000000000LL)&&state[j].set_running(true));
+        }
+        uint64_t seq=0;
+        for(unsigned pass=1;pass<=256;++pass){
+            fractional_moments::Block block{};
+            const uint32_t x=4096u+pass*4,y=x+128;
+            block.count=2048;block.sum_envelope=(x+y)*1024u;block.peak_power=y*y;
+            block.sum_power=block.sum_envelope_squared=(uint64_t(x)*x+uint64_t(y)*y)*1024u;
+            const auto original=bt::Stamp{true,uint64_t(pass)*5,uint64_t(pass)*5000,1000};
+            for(unsigned j=0;j<6;++j){
+                const w::IndicatorRequest request{7,9+j,99900000,100100000};
+                assert(client.submit(request));w::IndicatorRequest accepted{};assert(producer.accept(accepted));
+                f::Context context{true,5000000};context.average=&avg[j];context.average_depth=4;context.sound_mode=3;
+                assert(f::serve_accepted(producer,accepted,state[j],seq,context,
+                    [&](fractional_moments::Block& out){out=block;return bt::Capture::Complete;},
+                    [&](){return original;}));
+                w::IndicatorResult actual{};w::Status status=w::Status::Fault;
+                assert(client.collect(true,actual,status)&&status==w::Status::Complete);
+                assert(actual.profile==7&&actual.channel==9+j&&actual.sequence==seq&&
+                    actual.end_ticks==original.end_ticks&&!actual.tone_hz&&!(actual.valid_mask&64u));
+            }
+        }
+        assert(seq==1536&&client.close(true)&&producer.close(true));
+        std::puts("A09_SHARED_STAMP_WIRE_HOST_PASS observations=1536");
+    }
+    std::printf("A09_NATIVE_FP32_WIRE_DIFFERENTIAL_PASS cases=%u\n",checks);
+}
