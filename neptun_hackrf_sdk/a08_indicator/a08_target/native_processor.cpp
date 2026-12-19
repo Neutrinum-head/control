@@ -567,10 +567,15 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
         if(!bt::serve_accepted<true,neptun_indicator::fractional_moments::Block,true>(producer_,request,selected->state,sequence_,context,acquire,stamp)){
 #else
-        if(!nf::serve_accepted(producer_,request,selected->state,sequence_,context,acquire,[&](){return measured;})){
+        uint16_t tone_hz=0;
+        if(!nf::serve_accepted(producer_,request,selected->state,sequence_,context,acquire,
+                               [&](){return measured;},&tone_hz)){
 #endif
             fault_=true;return;
         }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        last_diag_.dsp_ms=diag::tone_diag(last_diag_.dsp_ms,context.sound_mode,tone_hz);
+#endif
         selected->cursor=bp::advance(slice,logical.stop);
         ++transaction_;
     }

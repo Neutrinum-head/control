@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_fp32.hpp"
+#include "rf_diag.hpp"
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
@@ -176,28 +177,39 @@ int main(){
             for(unsigned a=0;a<=61;++a){
                 for(bool valid:{false,true}){
                     const float level=float(db);
-                    assert(c.sound_tone(level,a,valid,0)==c.tone(level));
-                    const auto act=c.sound_tone(level,a,valid,1);
-                    const auto mix=c.sound_tone(level,a,valid,2);
+                    const float act_db=valid?c.act.low+float(a)/(c.act.inverse*4.0f):
+                        std::numeric_limits<float>::quiet_NaN();
+                    assert(c.sound_tone(level,act_db,0)==c.tone(level));
+                    const auto act=c.sound_tone(level,act_db,1);
+                    const auto mix=c.sound_tone(level,act_db,2);
                     if(level<c.squelch)assert(!act&&!mix);
-                    else if(!valid||!a||a>60){
+                    else if(!valid||!a){
                         assert(!act&&mix==c.tone(level));
                     }else{
-                        const float mapped=c.tone_low+(c.tone_high-c.tone_low)*(float(a)*(1.0f/60.0f));
+                        const float mapped=c.tone_low+(c.tone_high-c.tone_low)*std::min(1.0f,((act_db-c.act.low)*c.act.inverse)/float(c.act.segments));
                         const float combined=0.5f*std::clamp(level,c.tone_low,c.tone_high)+0.5f*mapped;
                         assert(act==ref.tone(mapped)&&mix==ref.tone(combined));
                         assert(act>=100&&act<=4000&&mix>=100&&mix<=4000);
                         assert(act>=previous);previous=act;
                     }
-                    assert(!c.sound_tone(level,a,valid,3));
+                    assert(!c.sound_tone(level,act_db,3));
                     ++cases;
                 }
             }
         }
         for(uint8_t m=0;m<3;++m){
-            assert(!c.sound_tone(std::numeric_limits<float>::infinity(),30,true,m));
-            assert(!c.sound_tone(std::numeric_limits<float>::quiet_NaN(),30,true,m));
+            assert(!c.sound_tone(std::numeric_limits<float>::infinity(),30.0f,m));
+            assert(!c.sound_tone(std::numeric_limits<float>::quiet_NaN(),30.0f,m));
         }
+        const auto quiet=c.act.low+0.25f/c.act.inverse;
+        assert(!c.act.count(quiet)&&c.sound_tone(-45,quiet,1)!=0);
+        assert(c.sound_tone(-45,c.act.low,2)==c.tone(-45));
+        using namespace neptun_indicator::rf_diag;
+        for(unsigned m=0;m<4;++m)for(unsigned hz=0;hz<=4000;++hz){
+            const auto packed=tone_diag(137,m,hz);
+            assert(dsp_timing(packed)==137&&tone_mode(packed)==m&&tone_hz(packed)==hz);
+        }
+        assert(dsp_timing(tone_diag(65536,3,5000))==65535&&tone_hz(tone_diag(0,3,5000))==4095);
         // The production State projects all modes through the same result
         // and does not alter any non-audio measurement or status field.
         f::State states[4];

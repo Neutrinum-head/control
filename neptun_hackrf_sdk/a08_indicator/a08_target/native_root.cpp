@@ -672,6 +672,9 @@ private:
         state.timing[2]=timing_.last_finish_tick-started;
         state.timing[5]=recovered?1:0;
         state.timing[6]=timing_.audio_ticks;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(fresh&&controller_.acknowledged_tone())state.timing[6]|=rd::audio_acknowledged_bit;
+#endif
         state.timing_valid=true;
         return true;
     }

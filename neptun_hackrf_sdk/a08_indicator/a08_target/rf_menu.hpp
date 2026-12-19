@@ -281,7 +281,7 @@ private:
             if(!diag_valid){b.set_text("---");return;}
             if(i==4){number(b,state.diag.rate);return;}
             char pair[22];
-            neptun_indicator::local_format::unsigned_pair(pair,state.diag.capture_ms,state.diag.dsp_ms);
+            neptun_indicator::local_format::unsigned_pair(pair,state.diag.capture_ms,rd::dsp_timing(state.diag.dsp_ms));
             b.set_text(pair);return;
         }
         if(!state.timing_valid){b.set_text("---");return;}
@@ -295,7 +295,7 @@ private:
         }
         if(i==1){
             char pair[10];
-            neptun_indicator::local_format::timing_pair(t[2],t[6],pair);
+            neptun_indicator::local_format::timing_pair(t[2],t[6]&~rd::audio_acknowledged_bit,pair);
             b.set_text(pair);return;
         }
         char pair[22];
@@ -456,6 +456,18 @@ private:
         const char* title_text;char line[40];
         if(input_error_)title_text="INVALID INPUT";
         else if(settings_&&!channel_nav)title_text=page_index_==5?"GLOBAL RF CAL":"SET / DEFAULTS";
+        else if((attr&mr::Timing)&&index_<draft->count&&runtime_[index_].timing_valid&&
+                rd::valid(runtime_[index_].diag)&&!runtime_[index_].guard){
+            const auto& state=runtime_[index_];
+            const unsigned mode=rd::tone_mode(state.diag.dsp_ms);
+            const unsigned hz=rd::tone_hz(state.diag.dsp_ms);
+            line[0]='C';line[1]='H';line[2]=char('1'+index_);line[3]=' ';
+            line[4]=mode==0?'S':mode==1?'A':mode==2?'X':'M';
+            line[5]=' ';
+            auto* end=pe::append_u32(line+6,hz);
+            *end++=' ';*end++=(state.timing[6]&rd::audio_acknowledged_bit)?'+':'-';
+            *end=0;title_text=line;
+        }
         else if(draft->count!=ns::channel_slots)title_text="LEGACY >6 / F16";
         else {
             if(settings_){

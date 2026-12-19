@@ -37,6 +37,18 @@ struct Stats {
     // Zero is the legacy D record, never a proof of capture coverage.
     uint32_t coverage{};
 };
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Same private diagnostic record and wide timing storage. Valid finite
+// DSP timing is saturated to the low 16 bits; 4095 denotes an out-of-range
+// pitch. Mode: 0 SND, 1 ACT, 2 MIX, 3 MUT.
+inline constexpr uint32_t tone_diag(uint32_t ms,unsigned mode,unsigned hz){
+    return (ms>65535u?65535u:ms)|((hz>4095u?4095u:hz)<<16)|((mode&3u)<<28);
+}
+inline constexpr unsigned tone_mode(uint32_t packed){return (packed>>28)&3u;}
+inline constexpr unsigned tone_hz(uint32_t packed){return (packed>>16)&4095u;}
+inline constexpr unsigned dsp_timing(uint32_t packed){return packed&65535u;}
+constexpr uint32_t audio_acknowledged_bit=1u<<31;
+#endif
 inline uint32_t coverage(unsigned expected,unsigned acquired){
     return expected|(acquired<<8);
 }
