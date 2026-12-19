@@ -1,7 +1,7 @@
 name: NEPTUN INDICATOR ACT MIX DIAG qualification
 on:
   pull_request:
-    branches: [work/neptun-indicator-a08-integration]
+    branches: [experiment/neptun-hackrf-sdk-infra01]
     types: [opened, synchronize, reopened]
     paths: ['neptun_hackrf_sdk/a08_indicator/a08_target/**', '.github/workflows/neptun_indicator_actmix_diag.yml']
 permissions:
