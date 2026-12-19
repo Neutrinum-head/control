@@ -556,6 +556,8 @@ private:
 #else
         nf::Context context{true,rate,&selected->pulse,&slice,decimate?rate/2:rate};
         context.sound_mode=muted?3:sound_mode;
+        context.track_rise=fast;
+        context.rise_offset_hz=offset_hz;
         // A fresh local pulse memory yields this visit's peak excess, not
         // the previous visit's held ACT. VisualFlash owns the UI history.
         nf::Pulse immediate{};

@@ -261,21 +261,99 @@ int main(){
             block.count=2048;block.sum_envelope=(x+y)*1024u;block.peak_power=y*y;
             block.sum_power=block.sum_envelope_squared=(uint64_t(x)*x+uint64_t(y)*y)*1024u;
             const auto original=bt::Stamp{true,uint64_t(pass)*5,uint64_t(pass)*5000,1000};
+            uint32_t neutral_act=0;
             for(unsigned j=0;j<6;++j){
                 const w::IndicatorRequest request{7,9+j,99900000,100100000};
                 assert(client.submit(request));w::IndicatorRequest accepted{};assert(producer.accept(accepted));
                 f::Context context{true,5000000};context.average=&avg[j];context.average_depth=4;context.sound_mode=3;
+                context.track_rise=true;
                 assert(f::serve_accepted(producer,accepted,state[j],seq,context,
-                    [&](fractional_moments::Block& out){out=block;return bt::Capture::Complete;},
+                    [&](fractional_moments::Block& out){
+                        out=block;
+                        if(pass==90&&j==2){
+                            out.sum_envelope*=4;out.sum_power*=16;
+                            out.sum_envelope_squared*=16;out.peak_power*=16;
+                        }
+                        return bt::Capture::Complete;
+                    },
                     [&](){return original;}));
                 w::IndicatorResult actual{};w::Status status=w::Status::Fault;
                 assert(client.collect(true,actual,status)&&status==w::Status::Complete);
                 assert(actual.profile==7&&actual.channel==9+j&&actual.sequence==seq&&
                     actual.end_ticks==original.end_ticks&&!actual.tone_hz&&!(actual.valid_mask&64u));
+                if(j==0)neutral_act=actual.secondary_count;
+                if(pass==90){
+                    if(j==2)assert(actual.secondary_count>neutral_act);
+                    else assert(actual.secondary_count==neutral_act);
+                }
             }
         }
         assert(seq==1536&&client.close(true)&&producer.close(true));
         std::puts("A09_SHARED_STAMP_WIRE_HOST_PASS observations=1536");
+    }
+    // Fully contained BURST has no within-block edge. Exercise the
+    // production State and compare every AVG/audio field with the old path.
+    {
+        unsigned cases=0;
+        for(uint8_t mode=0;mode<4;++mode){
+            auto cfg=seed;cfg.audio=true;cfg.max_age_us=100000;
+            cfg.avg_scale.low=-80;cfg.act_scale.low=-80;
+            cfg.tone_scale.squelch=-100;
+            f::State old,fast;
+            for(auto st:{&old,&fast})
+                assert(st->configure(cfg,0,7000000000LL)&&st->set_running(true));
+            visit_average::Average a,b;
+            uint64_t seq=0;
+            auto trial=[&](uint32_t x,uint32_t y,uint64_t us,bool rises,
+                           int32_t offset=0,uint32_t rate=5000000,bool enabled=true){
+                constexpr uint32_t half=1024;
+                fractional_moments::Block m{};
+                m.count=2*half;m.sum_envelope=(x+y)*half;
+                m.sum_power=m.sum_envelope_squared=(uint64_t(x)*x+uint64_t(y)*y)*half;
+                m.peak_power=std::max(x,y)*std::max(x,y);
+                f::Context ctx{true,5000000};
+                ctx.sound_mode=mode;ctx.average_depth=8;ctx.average=&a;
+                const bt::Stamp stamp{true,us/1000,us,1000};
+                w::IndicatorResult base{},next{};
+                ++seq;
+                assert(old.measure(old.ticket(),seq,stamp,m,rate,ctx,base));
+                ctx.average=&b;ctx.track_rise=enabled;ctx.rise_offset_hz=offset;
+                assert(fast.measure(fast.ticket(),seq,stamp,m,rate,ctx,next));
+                assert(next.primary_count==base.primary_count&&next.primary_db10==base.primary_db10&&
+                       next.absolute_db10==base.absolute_db10&&next.tone_hz==base.tone_hz&&
+                       (next.valid_mask&~34u)==(base.valid_mask&~34u));
+                if(rises) assert(next.secondary_count>base.secondary_count&&next.primary_count>0);
+                else assert(next.secondary_count==base.secondary_count&&next.secondary_db10==base.secondary_db10&&
+                            next.valid_mask==base.valid_mask);
+                ++cases;
+            };
+            trial(512,512,5000,false);              // first reference
+            trial(550,550,10000,false);             // small noise step
+            trial(5120,5120,15000,true);            // full burst, no mixed samples
+            trial(5120,5120,20000,false);           // no retrigger on CW
+            trial(512,512,25000,false);             // falling edge excluded
+            trial(512,5120,30000,false);            // original within-block ACT remains
+            trial(512,512,35000,false);
+            trial(5120,5120,40000,false,12000);      // RF geometry changed
+            trial(512,512,45000,false,12000);
+            trial(5120,5120,50000,false,12000,2500000); // DSP rate changed
+            trial(512,512,55000,false,12000,2500000);
+            trial(5120,5120,175000,false,12000,2500000); // stale reference
+            trial(512,512,180000,false,0,5000000,false); // tiled path resets
+            trial(5120,5120,185000,false);          // first full-band block
+            trial(512,512,190000,false);
+            fast.clear_rise();                      // recovery from rejected capture
+            trial(5120,5120,195000,false);
+            trial(512,512,200000,false);
+            assert(old.reset_measurement()&&fast.reset_measurement());
+            a.reset();b.reset();
+            trial(5120,5120,205000,false);           // gain reset
+            trial(512,512,210000,false);
+            for(auto st:{&old,&fast})assert(st->set_running(false)&&st->set_running(true));
+            a.reset();b.reset();
+            trial(5120,5120,215000,false);           // new session
+        }
+        std::printf("ACT_RISE_NATIVE_PASS cases=%u\n",cases);
     }
     std::printf("A09_NATIVE_FP32_WIRE_DIFFERENTIAL_PASS cases=%u\n",checks);
 }

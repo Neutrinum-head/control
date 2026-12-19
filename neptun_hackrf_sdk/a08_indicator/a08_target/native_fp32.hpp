@@ -92,6 +92,8 @@ struct Context {
     visit_average::Average* average{};
     unsigned average_depth{};
     uint8_t sound_mode{};
+    bool track_rise{};
+    int32_t rise_offset_hz{};
 };
 // Keep the original wire finite range and independent validity masks.
 // Zero energy remains absent, not a fabricated finite dB reading.
@@ -126,14 +128,15 @@ public:
     // Gain reset cannot mutate the owned configuration; reuse the
     // previously validated and prepared coefficients, advance the epoch
     // and clear exactly the same observation/policy state as configure().
+    void clear_rise(){prior_envelope_=-1.0f;}
     bool reset_measurement(){
         if(!configured_||epoch_==UINT64_MAX)return false;
         ++epoch_;
-        sequence_=end_us_=0;zero_valid_=false;zero_=0;return true;
+        sequence_=end_us_=0;zero_valid_=false;zero_=0;clear_rise();return true;
     }
     bool set_running(bool on){
         if(on&&(!configured_||(!running_&&epoch_==UINT64_MAX)))return false;
-        if(running_!=on){running_=on;if(epoch_!=UINT64_MAX)++epoch_;sequence_=end_us_=0;zero_valid_=false;}
+        if(running_!=on){running_=on;if(epoch_!=UINT64_MAX)++epoch_;sequence_=end_us_=0;zero_valid_=false;clear_rise();}
         return true;
     }
     ch::Ticket ticket()const{
@@ -148,6 +151,7 @@ public:
         if(!current.epoch||t.epoch!=current.epoch||t.id!=current.id||
            t.profile_generation!=current.profile_generation||!sequence||sequence<=sequence_||
            (sequence_&&stamp.end_us<end_us_))return false;
+        const uint64_t previous_end=end_us_;
         sequence_=sequence;end_us_=stamp.end_us;
         uint64_t variance=0;
         if(!rate||!fm::variance_numerator(b,variance)||b.rail_count)return false;
@@ -162,7 +166,20 @@ public:
         const float power=fn::mean_power(sum,count),activity=fn::variance_power(variance,b.count);
         const float excess=context.pulse?context.pulse->update(fn::pulse_excess(b.peak_power,b.count,b.sum_envelope),
                                                                stamp.end_us,settings_.max_age_us,config_):0;
-        const float act=fn::dbfs(std::max(activity,excess*excess));
+        const float act_power=std::max(activity,excess*excess);
+        float rise_power=0;
+        if(context.track_rise){
+            // The filtered, unaveraged mean envelope is already accumulated.
+            // Compare one channel and one RF geometry; no extra sample pass.
+            const float envelope=float(b.sum_envelope)*(0x1p-8f/float(b.count));
+            if(prior_envelope_>=0 && rate==prior_rate_ && context.rise_offset_hz==prior_offset_ &&
+               stamp.end_us-previous_end<=settings_.max_age_us && envelope>1.41421356f*prior_envelope_){
+                const float rise=envelope-prior_envelope_;
+                rise_power=rise*rise;
+            }
+            prior_envelope_=envelope;prior_rate_=rate;prior_offset_=context.rise_offset_hz;
+        }else clear_rise();
+        const float act=fn::dbfs(std::max(act_power,rise_power));
         const float absolute=fn::dbfs(power);
         // Indicator auto-zero, not a calibrated or noise-only estimate.
         // One float state, no FFT, ENBW, learning session or EXP.
@@ -199,7 +216,10 @@ public:
         // Native GUARD does not compute or emit a variable-frequency tone.
         if(context.sound_mode<3&&settings_.audio&&settings_.mode!=ch::Mode::Guard&&(result.valid_mask&1u)&&
            (!automatic||primary>0)){
-            result.tone_hz=config_.sound_tone(automatic?primary+config_.tone_low:primary,act,context.sound_mode);
+            // The visual rise must not change audio. In MUT the only log
+            // is the original ACT projection above.
+            const float sound_act=context.sound_mode && rise_power>act_power?fn::dbfs(act_power):act;
+            result.tone_hz=config_.sound_tone(automatic?primary+config_.tone_low:primary,sound_act,context.sound_mode);
             if(result.tone_hz)result.valid_mask|=64u;
         }
         return w::result_valid(result);
@@ -218,6 +238,9 @@ private:
     Config32 config_{};
     uint64_t epoch_{},sequence_{},end_us_{};
     float zero_{};
+    float prior_envelope_{-1.0f};
+    uint32_t prior_rate_{};
+    int32_t prior_offset_{};
     bool configured_{},running_{},zero_valid_{};
 };
 // Same accepted CORE identity, physical capture status, timestamp,
@@ -243,6 +266,7 @@ bool serve_accepted(w::IndicatorProducer& producer,const w::IndicatorRequest& re
     const auto status=acquire(block);
     if(status==bt::Capture::Fault)return producer.complete(w::Status::Fault,nullptr,false);
     if(status==bt::Capture::NoData||status==bt::Capture::DmaError){
+        state.clear_rise();
         if(context.pulse)context.pulse->reset();
         if(context.average)context.average->reset();
         return producer.complete(status==bt::Capture::NoData?w::Status::NoData:w::Status::DmaError,nullptr,true);
@@ -256,6 +280,7 @@ bool serve_accepted(w::IndicatorProducer& producer,const w::IndicatorRequest& re
         return producer.complete(w::Status::Fault,nullptr,false);
     w::IndicatorResult result{};
     if(!state.measure(ticket,sequence,stamp,block,rate,context,result)){
+        state.clear_rise();
         if(context.pulse)context.pulse->reset();
         if(context.average)context.average->reset();
         return producer.complete(w::Status::NoData,nullptr,true);
