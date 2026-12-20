@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "INDICATOR stopped profile START/STOP stock frequency input",
+  "baseline": "3c5cf19676e3eb4cb5095fc4e6695f7781303269",
+  "sdk_toolchain": "PRALINE Mayhem n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a ARM GCC 9.2.1",
+  "api_evidence": "Use stock FrequencyKeypadView constructor and on_changed as in native_profile.cpp; stock text_prompt stays for names. No new keypad implementation or radio-model binding.",
+  "memory_lifecycle": "Stock navigation owns the keypad above ConfigMenu, callback edits only its own stopped draft with preview retired. Back leaves original frequency unchanged. Existing APPLY and storage format stay intact.",
+  "placement_review": "Verify new stock import resolves; full P0-P3 gates and >=2048 bytes shared reserve. Compare M0 and total PPMA with original ACT RISE; M4 expected unchanged.",
+  "test_plan": "Host normal and UBSan routing, frequency bounds, cancellation and name/profile regressions; exact pinned ARM and ABI; hardware separately tests keypad Done/Back and menu Apply/Cancel.",
+  "rollback": "Unmodified ACT RISE parent and existing PPMA remain available, do not merge the qualification-only draft into the SDK branch.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    }
+  ],
+  "reviews": {}
+}

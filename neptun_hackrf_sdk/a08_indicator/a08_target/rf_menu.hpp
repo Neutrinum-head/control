@@ -344,18 +344,8 @@ private:
         if(pending_==255)return;
         if(!pause_preview(true))chDbgPanic("NEPTUN PREVIEW OWNER");
         const unsigned field=pending_;pending_=255;
-        bool ok=false;
-        if(field==0)ok=editor_.rename(input_)==pe::Result::Ok;
-        else if(has_channel()){
-            if(field==1)ok=item().name.assign(input_);
-            else {
-                int64_t hz=0;ok=pe::parse_hz(input_,hz)&&hz>=0&&hz<=7000000000LL;
-                if(ok){
-                    auto& range=item().settings.range;
-                    if(field==2)range.start=hz;else range.stop=hz;
-                }
-            }
-        }
+        const bool ok=field==0?editor_.rename(input_)==pe::Result::Ok:
+                               has_channel()&&item().name.assign(input_);
         input_.clear();
         if(!ok)input_error_=true;else changed_=true;
     }
@@ -364,17 +354,21 @@ private:
     }
     void prompt(unsigned field){
         if(field&&!has_channel())return;
-        if (field == 0) {
-            assign_text(input_, editor_.draft()->name.text());
-        } else if (field == 1) {
-            assign_text(input_, item().name.text());
-        } else {
-            const auto hz = pe::format_rf_hz(field == 2 ? item().settings.range.start
-                                                     : item().settings.range.stop);
-            assign_text(input_, hz.data);
+        if(field>=2){
+            const auto& range=item().settings.range;
+            auto* keypad=nav_.push<FrequencyKeypadView>(field==2?range.start:range.stop);
+            keypad->on_changed=[this,field](rf::Frequency hz){
+                if(!has_channel()||hz<0||hz>7000000000LL){input_error_=true;return;}
+                if(!pause_preview(true))chDbgPanic("NEPTUN PREVIEW OWNER");
+                auto& range=item().settings.range;
+                auto& bound=field==2?range.start:range.stop;
+                if(bound!=hz){bound=hz;changed_=true;}
+            };
+            return;
         }
+        assign_text(input_,field==0?editor_.draft()->name.text():item().name.text());
         pending_=uint8_t(field);
-        text_prompt(nav_,input_,field<2?31u:19u,field<2?ENTER_KEYBOARD_MODE_ALPHA:ENTER_KEYBOARD_MODE_DIGITS);
+        text_prompt(nav_,input_,31u,ENTER_KEYBOARD_MODE_ALPHA);
     }
     void manage_row(unsigned i){
         auto& b=value_widget(i);char name[]="CH 1";name[3]=char('1'+i);label_widget(i).set_text(name);
