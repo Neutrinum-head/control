@@ -5,6 +5,9 @@
 #include "ch.h"
 #include "ui_receiver.hpp"
 #include "ui_textentry.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "iq_gap.hpp"
+#endif
 // One reusable native menu, editing only the existing stopped-profile draft.
 // Raw diagnostics show the last completed block, never a live value after STOP.
 namespace ui::external_app::neptun_indicator {
@@ -27,6 +30,7 @@ struct ChannelRuntime {
 #if !defined(NEPTUN_RF_CAL_ROLE)
     uint8_t guard{};
     uint32_t physical_blocks{},shared_visits{},rejected_visits{},reuse_source{};
+    ::neptun_indicator::iq_gap::Run iq_gap{};
 #endif
     __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
 };
@@ -303,6 +307,39 @@ private:
         neptun_indicator::local_format::unsigned_pair(pair,t[k],t[k+1]);
         b.set_text(pair);
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    static char* gap_ms(char* out,uint32_t us){
+        const auto ms=us/1000u;
+        if(ms>9999u){*out++='>';return pe::append_u32(out,9999);}
+        return pe::append_u32(out,ms);
+    }
+    __attribute__((noipa)) void show_run_diag(unsigned row,size_t count,LocalButton& b){
+        char line[24];auto* end=line;
+        if(row<3){
+            const size_t first=3u*(row-1u);
+            for(size_t j=first;j<first+3;++j){
+                if(j!=first)*end++='/';
+                if(j<count&&runtime_[j].iq_gap.intervals)end=gap_ms(end,runtime_[j].iq_gap.max_gap_us);
+                else *end++='-';
+            }
+        }else{
+            uint32_t total=0,over=0,age=0,rejected=0;unsigned worst=0;bool have=false;
+            for(size_t j=0;j<count;++j){
+                const auto& state=runtime_[j];const auto& g=state.iq_gap;
+                if(!state.timing_valid)continue;
+                rejected=::neptun_indicator::iq_gap::Run::sum(rejected,state.rejected_visits);
+                total=::neptun_indicator::iq_gap::Run::sum(total,g.intervals);
+                over=::neptun_indicator::iq_gap::Run::sum(over,g.above_30ms);
+                if(g.id&&(!have||g.max_age_us>age)){age=g.max_age_us;worst=j;have=true;}
+            }
+            if(row==3&&total){neptun_indicator::local_format::unsigned_pair(line,over,total);b.set_text(line);return;}
+            else if(row==4&&have){end=gap_ms(end,age);*end++=' ';*end++='C';*end++=char('1'+worst);}
+            else if(row==5&&(have||rejected))end=pe::append_u32(end,rejected);
+            else *end++='-';
+        }
+        *end=0;b.set_text(line);
+    }
+#endif
     bool has_channel()const{return index_<editor_.draft()->count;}
     bool cal_page()const{return settings_&&page_index_==5;}
     bool preview_allowed()const{return config_.preview&&!settings_&&page_index_!=7&&has_channel();}
@@ -501,6 +538,15 @@ private:
             const auto code=mr::route(settings_,page_index_,i);
             const unsigned n=mr::field(code);
             const bool available=general||(overview?i<draft->count:has);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            if((attr&mr::Cal)&&i){
+                // Labels use a packed fixed-width table, not pointer relocations.
+                static constexpr char labels[][13]={"GAP 1-3 ms","GAP 4-6 ms",">30 ms / ALL","MAX AGE ms","REJECTED"};
+                if(full){b.set_focusable(false);label_widget(i).set_text(labels[i-1]);}
+                const auto count=draft->count<ns::channel_slots?draft->count:ns::channel_slots;
+                show_run_diag(i,count,b);continue;
+            }
+#endif
             if(full){
                 b.set_focusable(mr::editable(code)&&available);
                 if(!overview)label_widget(i).set_text(n==mr::blank?"":label(n));

@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "INDICATOR stopped CAL IQ gap diagnostics",
+  "baseline": "c38baaf8029144d5f87d8aa0e00461f0959ebdcf",
+  "sdk_toolchain": "PRALINE Mayhem n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, ARM GCC 9.2.1",
+  "api_evidence": "Reuse CAL widgets and M0 qualified retirement timestamps; no new radio, IPC, DSP or audio API.",
+  "memory_lifecycle": "Bounded per-channel counters, no allocation or file writes, no update on preview, no background work, preserve STOP summary and clear on START/profile.",
+  "placement_review": "Existing PRELINK, P0-P3, ABI and stock equivalence remain mandatory. Measure final linked M0, M4 and PPMA; shared reserve must be at least 2048 bytes.",
+  "test_plan": "Host and UBSan tests for new source, threshold, duplicate, saturation and reset; exact ARM qualification; bench only after separate approval.",
+  "rollback": "Qualification draft only. Preserve the hardware-tested keypad PPMA at c38baaf and do not merge the qualification draft.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/iq_gap.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_iq_gap.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

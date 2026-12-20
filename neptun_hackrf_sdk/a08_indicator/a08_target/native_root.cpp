@@ -654,6 +654,11 @@ private:
         if(fresh){
             if(requested_source_){if(state.shared_visits!=UINT32_MAX)++state.shared_visits;}
             else if(state.physical_blocks<=UINT32_MAX-blocks)state.physical_blocks+=blocks;
+            if(!preview_){
+                const auto stamp=requested_source_?timing_.capture_begin:
+                    rc::capture_oldest(timing_.capture_begin,timing_.issue_delay);
+                state.iq_gap.accept(requested_source_?requested_source_:id.transaction,stamp,now);
+            }
         }else if(state.rejected_visits!=UINT32_MAX)++state.rejected_visits;
         state.reuse_source=fresh?requested_source_:0;
 #endif
@@ -744,6 +749,9 @@ private:
             auto& state=rx_state(j);
             if(mode==Reset::Stop){clear_reading(j,true);continue;}
             clear_channel(j);state.timing_valid=false;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            state.iq_gap={};
+#endif
             if(mode==Reset::Start){state.cursor=0;state.range.reset_run();
 #if !defined(NEPTUN_RF_CAL_ROLE)
                 state.physical_blocks=state.shared_visits=state.rejected_visits=state.reuse_source=0;
