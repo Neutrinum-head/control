@@ -41,7 +41,9 @@ jobs:
           git diff --exit-code 829d5acd731e2dcf3679517c8591005a16c5cb82 -- . ':!neptun_hackrf_sdk/a08_indicator/a08_target/**' ':!.github/workflows/neptun_a08_target.yml' ':!.github/workflows/neptun_indicator_actmix_diag.yml' ':!.github/workflows/neptun_indicator_act_rise.yml' ':!.github/workflows/neptun_indicator_stock_keypad.yml'
           git diff --exit-code a9bb8e9bddb9092d9503ff5758e31007216a8751 -- . ':!neptun_hackrf_sdk/a08_indicator/a08_target/**' ':!.github/workflows/neptun_indicator_actmix_diag.yml' ':!.github/workflows/neptun_indicator_act_rise.yml' ':!.github/workflows/neptun_indicator_stock_keypad.yml'
           baseline=3c5cf19676e3eb4cb5095fc4e6695f7781303269
-          test "$(git rev-parse HEAD^)" = "$baseline"
+          test "$(git rev-parse HEAD^)" = "210d2d34f208a19e1863d7a837bcb3575ab6afb8"
+          test "$(git rev-parse HEAD^^)" = "$baseline"
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_stock_keypad.yml neptun_hackrf_sdk/a08_indicator/a08_target/STOCK_KEYPAD_PRE_CODE_PLAN.json)"
           test "$(git diff --name-only "$baseline" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_stock_keypad.yml neptun_hackrf_sdk/a08_indicator/a08_target/STOCK_KEYPAD_PRE_CODE_PLAN.json neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp)"
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_target/ACT_RISE_PRE_CODE_PLAN.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_target/ACT_RISE_PRE_CODE_PLAN.json

@@ -14,5 +14,8 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "0bbb7374e32b81d7bc995f1c551e944bd81998b59e17dbc91a40f94187e92973": "Pinned Mayhem ui_navigation.hpp:112-113 transfers exactly one fresh FrequencyKeypadView as unique_ptr<View> to push_view. ui_navigation.cpp:751-768 stacks it above the still-owned ConfigMenu. Reuses stock view; no receiver-model ownership or global retune; require stock constructor resolution in exact ARM link.",
+    "be36254a8465a00a38b25dcc83289f38cce8735dc6ea56972a4302e22a7dd046": "Pinned ui_receiver.cpp:322-337 invokes on_changed synchronously before popping the keypad. ConfigMenu remains underneath it, captures field by value and does not escape with the callback. Back does not invoke on_changed; bounds checked, preview retired before draft write, existing APPLY transaction remains the sole commit route."
+  }
 }
