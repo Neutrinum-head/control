@@ -131,7 +131,11 @@ static constexpr char rf_labels[]=
     "COL/AUD ms\0"
     "GAP/SET ms\0"
     "CAP/DSP ms\0"
+#if defined(NEPTUN_RF_CAL_ROLE)
     "LAST Fs Hz\0"
+#else
+    "MAX IQ GAP\0"
+#endif
     "REC RX/SH\0"
     "DIAG TIME >\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
@@ -282,8 +286,17 @@ private:
     __attribute__((noipa)) void show_timing(unsigned i,LocalButton& b,bool diag_valid){
         const auto& state=runtime_[index_];
         if(i==3||i==4){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            if(i==4){
+                const auto tagged=state.iq_gap.max_tagged;
+                if(tagged)number(b,unsigned(tagged)-1u);else b.set_text("---");
+                return;
+            }
+#endif
             if(!diag_valid){b.set_text("---");return;}
+#if defined(NEPTUN_RF_CAL_ROLE)
             if(i==4){number(b,state.diag.rate);return;}
+#endif
             char pair[22];
             neptun_indicator::local_format::unsigned_pair(pair,state.diag.capture_ms,rd::dsp_timing(state.diag.dsp_ms));
             b.set_text(pair);return;
@@ -307,21 +320,6 @@ private:
         neptun_indicator::local_format::unsigned_pair(pair,t[k],t[k+1]);
         b.set_text(pair);
     }
-#if !defined(NEPTUN_RF_CAL_ROLE)
-    __attribute__((noipa)) void show_iq_gaps(unsigned first,size_t count,LocalButton& b){
-        char line[24];auto* end=line;
-        for(unsigned j=first;j<first+3;++j){
-            if(j!=first)*end++='/';
-            const unsigned tagged=j<count?runtime_[j].iq_gap.max_tagged:0;
-            if(!tagged)*end++='-';
-            else{
-                end=pe::append_u32(end,tagged-1u);
-                if(tagged==65535u)*end++='+';
-            }
-        }
-        *end=0;b.set_text(line);
-    }
-#endif
     bool has_channel()const{return index_<editor_.draft()->count;}
     bool cal_page()const{return settings_&&page_index_==5;}
     bool preview_allowed()const{return config_.preview&&!settings_&&page_index_!=7&&has_channel();}
@@ -520,15 +518,6 @@ private:
             const auto code=mr::route(settings_,page_index_,i);
             const unsigned n=mr::field(code);
             const bool available=general||(overview?i<draft->count:has);
-#if !defined(NEPTUN_RF_CAL_ROLE)
-            if((attr&mr::Cal)&&(i==1||i==2)){
-                if(full){
-                    b.set_focusable(false);
-                    label_widget(i).set_text(i==1?"GAP 1-3 ms":"GAP 4-6 ms");
-                }
-                show_iq_gaps(i==1?0:3,draft->count,b);continue;
-            }
-#endif
             if(full){
                 b.set_focusable(mr::editable(code)&&available);
                 if(!overview)label_widget(i).set_text(n==mr::blank?"":label(n));
