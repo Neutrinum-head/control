@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "INDICATOR temporary MAX IQ GAP in existing DIAG TIME row",
+  "baseline": "c38baaf8029144d5f87d8aa0e00461f0959ebdcf",
+  "sdk_toolchain": "PRALINE Mayhem n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, ARM GCC 9.2.1",
+  "api_evidence": "Replace LAST Fs Hz on INDICATOR only, using the existing numeric field and formatter. No CAL layout, M4/DSP, RX, audio or calibration flow change. Restore LAST Fs Hz and remove gap state after testing.",
+  "memory_lifecycle": "Six 8-byte bounded records track only the maximum between distinct accepted IQ sources. STOP preserves, START/profile resets, live toggle breaks the predecessor, preview is excluded.",
+  "placement_review": "Existing PRELINK, P0-P3, ABI and stock equivalence remain mandatory. Measure final linked M0, M4 and PPMA; shared reserve must be at least 2048 bytes.",
+  "test_plan": "Host and UBSan verify 30 versus 31ms, tick wrap, saturation, reset and live toggle; unchanged PRELINK and ARM P0–P3; one stopped-screen bench check after separate approval. Bench: fixed CH1-6 MUT, STOP, read per-channel MAX IQ GAP in milliseconds; 65534 means at least that much; no pair shown until two sources. CAL screen and RF-CAL unchanged.",
+  "rollback": "Qualification draft only. Preserve the hardware-tested keypad PPMA at c38baaf and do not merge the qualification draft.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/iq_gap.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_iq_gap.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
