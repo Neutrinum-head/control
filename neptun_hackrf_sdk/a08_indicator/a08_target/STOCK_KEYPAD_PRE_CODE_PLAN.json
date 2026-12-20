@@ -3,10 +3,10 @@
   "component": "INDICATOR stopped profile START/STOP stock frequency input",
   "baseline": "3c5cf19676e3eb4cb5095fc4e6695f7781303269",
   "sdk_toolchain": "PRALINE Mayhem n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a ARM GCC 9.2.1",
-  "api_evidence": "Use stock FrequencyKeypadView constructor and on_changed as in native_profile.cpp; stock text_prompt stays for names. No new keypad implementation or radio-model binding.",
-  "memory_lifecycle": "Stock navigation owns the keypad above ConfigMenu, callback edits only its own stopped draft with preview retired. Back leaves original frequency unchanged. Existing APPLY and storage format stay intact.",
+  "api_evidence": "Construct stock FrequencyKeypadView and set its on_changed callback before handing it to the existing non-inlined show_owned wrapper in native_root.cpp. Only that wrapper transfers ownership into push_view. Stock text_prompt remains for names.",
+  "memory_lifecycle": "Only show_owned instantiates the navigation ownership handoff. The keypad sits above the live ConfigMenu. Back or confirmation of the same displayed MHz value leaves exact stored Hz and preview unchanged. A changed valid value retires preview before updating the draft; APPLY remains the only storage path.",
   "placement_review": "Verify new stock import resolves; full P0-P3 gates and >=2048 bytes shared reserve. Compare M0 and total PPMA with original ACT RISE; M4 expected unchanged.",
-  "test_plan": "Host normal and UBSan routing, frequency bounds, cancellation and name/profile regressions; exact pinned ARM and ABI; hardware separately tests keypad Done/Back and menu Apply/Cancel.",
+  "test_plan": "Host normal and UBSan routing, bounds, cancellation and name/profile regressions; exact pinned ARM PRELINK, SDK imports, ABI and P0-P3; hardware separately checks decimal MHz, kHz, unchanged 100100037 Hz, Done/Back and menu Apply/Cancel.",
   "rollback": "Unmodified ACT RISE parent and existing PPMA remain available, do not merge the qualification-only draft into the SDK branch.",
   "files": [
     {
@@ -15,7 +15,6 @@
     }
   ],
   "reviews": {
-    "0bbb7374e32b81d7bc995f1c551e944bd81998b59e17dbc91a40f94187e92973": "Pinned Mayhem ui_navigation.hpp:112-113 transfers exactly one fresh FrequencyKeypadView as unique_ptr<View> to push_view. ui_navigation.cpp:751-768 stacks it above the still-owned ConfigMenu. Reuses stock view; no receiver-model ownership or global retune; require stock constructor resolution in exact ARM link.",
-    "be36254a8465a00a38b25dcc83289f38cce8735dc6ea56972a4302e22a7dd046": "Pinned ui_receiver.cpp:322-337 invokes on_changed synchronously before popping the keypad. ConfigMenu remains underneath it, captures field by value and does not escape with the callback. Back does not invoke on_changed; bounds checked, preview retired before draft write, existing APPLY transaction remains the sole commit route."
+    "be36254a8465a00a38b25dcc83289f38cce8735dc6ea56972a4302e22a7dd046": "Pinned ui_receiver.cpp:322-337 invokes on_changed synchronously before popping the keypad. ConfigMenu remains underneath it, captures field by value and does not escape with the callback. Back does not invoke on_changed; bounds checked, preview retired before draft write, existing APPLY transaction remains the sole commit route. Callback is bound before navigation receives ownership through the existing show_owned. Display-equivalent or unchanged input returns before touching preview or draft."
   }
 }

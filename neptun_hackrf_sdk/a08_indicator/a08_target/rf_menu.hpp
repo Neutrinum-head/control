@@ -356,14 +356,19 @@ private:
         if(field&&!has_channel())return;
         if(field>=2){
             const auto& range=item().settings.range;
-            auto* keypad=nav_.push<FrequencyKeypadView>(field==2?range.start:range.stop);
+            auto* keypad=new FrequencyKeypadView(nav_,field==2?range.start:range.stop);
             keypad->on_changed=[this,field](rf::Frequency hz){
                 if(!has_channel()||hz<0||hz>7000000000LL){input_error_=true;return;}
-                if(!pause_preview(true))chDbgPanic("NEPTUN PREVIEW OWNER");
                 auto& range=item().settings.range;
                 auto& bound=field==2?range.start:range.stop;
-                if(bound!=hz){bound=hz;changed_=true;}
+                // Stock MHz prefill shows four decimals (100 Hz steps).
+                // Done on the displayed value must not round a saved Hz value.
+                if(hz==bound||hz==bound-bound%100)return;
+                if(!pause_preview(true))chDbgPanic("NEPTUN PREVIEW OWNER");
+                bound=hz;
+                changed_=true;
             };
+            show_owned(nav_,keypad);
             return;
         }
         assign_text(input_,field==0?editor_.draft()->name.text():item().name.text());
