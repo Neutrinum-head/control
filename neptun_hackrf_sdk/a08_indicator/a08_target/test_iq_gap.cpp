@@ -2,18 +2,15 @@
 #include <cassert>
 using neptun_indicator::iq_gap::Run;
 int main(){
-    Run r;
-    r.accept(0,10,20); r.accept(1,20,10); assert(!r.id);
-    r.accept(1,0,1000); assert(r.id==1 && r.intervals==0 && r.max_age_us==1000);
-    r.accept(1,0,7000); assert(r.intervals==0 && r.max_age_us==7000);
-    r.accept(2,30000,34000); assert(r.intervals==1 && r.max_gap_us==30000 && r.above_30ms==0);
-    r.accept(3,61000,70000); assert(r.intervals==2 && r.max_gap_us==31000 && r.above_30ms==1 && r.max_age_us==9000);
-    r.accept(4,61000,62000); assert(r.intervals==3 && r.id==4);
-    r.accept(5,60000,62000); assert(r.intervals==3 && r.id==4 && r.source_us==61000);
-    r.accept(6,UINT64_C(4294968000)+61000,UINT64_C(4294969000)+61000);
-    assert(r.max_gap_us==UINT32_MAX && r.above_30ms==2);
-    r.intervals=UINT32_MAX;
-    r.accept(7,r.source_us+50000,r.source_us+51000); assert(r.intervals==UINT32_MAX && r.above_30ms==2);
-    assert(Run::sum(UINT32_MAX,2)==UINT32_MAX && Run::sum(5,7)==12);
-    r={}; assert(!r.id && !r.intervals && !r.max_gap_us);
+    Run r{};
+    r.accept(UINT32_MAX-13u); assert(r.max_tagged==0 && r.seen);
+    r.accept(16); assert(r.max_tagged==31); // wrap, exactly 30 ms
+    r.accept(47); assert(r.max_tagged==32); // 31 ms, not rounded to 30
+    r.seen=false;
+    r.accept(1000000); assert(r.max_tagged==32); // intentionally disabled period
+    r.accept(1000001); assert(r.max_tagged==32);
+    r.accept(1090000); assert(r.max_tagged==65535);
+    r={};assert(!r.max_tagged && !r.seen);
+    r.accept(3);r.accept(3);assert(r.max_tagged==1); // distinct sources, same tick
+    static_assert(sizeof(Run)==8);
 }

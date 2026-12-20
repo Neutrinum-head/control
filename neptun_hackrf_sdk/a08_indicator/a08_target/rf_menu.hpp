@@ -308,34 +308,16 @@ private:
         b.set_text(pair);
     }
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    static char* gap_ms(char* out,uint32_t us){
-        const auto ms=us/1000u;
-        if(ms>9999u){*out++='>';return pe::append_u32(out,9999);}
-        return pe::append_u32(out,ms);
-    }
-    __attribute__((noipa)) void show_run_diag(unsigned row,size_t count,LocalButton& b){
+    __attribute__((noipa)) void show_iq_gaps(unsigned first,size_t count,LocalButton& b){
         char line[24];auto* end=line;
-        if(row<3){
-            const size_t first=3u*(row-1u);
-            for(size_t j=first;j<first+3;++j){
-                if(j!=first)*end++='/';
-                if(j<count&&runtime_[j].iq_gap.intervals)end=gap_ms(end,runtime_[j].iq_gap.max_gap_us);
-                else *end++='-';
+        for(unsigned j=first;j<first+3;++j){
+            if(j!=first)*end++='/';
+            const unsigned tagged=j<count?runtime_[j].iq_gap.max_tagged:0;
+            if(!tagged)*end++='-';
+            else{
+                end=pe::append_u32(end,tagged-1u);
+                if(tagged==65535u)*end++='+';
             }
-        }else{
-            uint32_t total=0,over=0,age=0,rejected=0;unsigned worst=0;bool have=false;
-            for(size_t j=0;j<count;++j){
-                const auto& state=runtime_[j];const auto& g=state.iq_gap;
-                if(!state.timing_valid)continue;
-                rejected=::neptun_indicator::iq_gap::Run::sum(rejected,state.rejected_visits);
-                total=::neptun_indicator::iq_gap::Run::sum(total,g.intervals);
-                over=::neptun_indicator::iq_gap::Run::sum(over,g.above_30ms);
-                if(g.id&&(!have||g.max_age_us>age)){age=g.max_age_us;worst=j;have=true;}
-            }
-            if(row==3&&total){neptun_indicator::local_format::unsigned_pair(line,over,total);b.set_text(line);return;}
-            else if(row==4&&have){end=gap_ms(end,age);*end++=' ';*end++='C';*end++=char('1'+worst);}
-            else if(row==5&&(have||rejected))end=pe::append_u32(end,rejected);
-            else *end++='-';
         }
         *end=0;b.set_text(line);
     }
@@ -539,12 +521,12 @@ private:
             const unsigned n=mr::field(code);
             const bool available=general||(overview?i<draft->count:has);
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            if((attr&mr::Cal)&&i){
-                // Labels use a packed fixed-width table, not pointer relocations.
-                static constexpr char labels[][13]={"GAP 1-3 ms","GAP 4-6 ms",">30 ms / ALL","MAX AGE ms","REJECTED"};
-                if(full){b.set_focusable(false);label_widget(i).set_text(labels[i-1]);}
-                const auto count=draft->count<ns::channel_slots?draft->count:ns::channel_slots;
-                show_run_diag(i,count,b);continue;
+            if((attr&mr::Cal)&&(i==1||i==2)){
+                if(full){
+                    b.set_focusable(false);
+                    label_widget(i).set_text(i==1?"GAP 1-3 ms":"GAP 4-6 ms");
+                }
+                show_iq_gaps(i==1?0:3,draft->count,b);continue;
             }
 #endif
             if(full){

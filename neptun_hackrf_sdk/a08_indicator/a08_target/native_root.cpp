@@ -135,6 +135,9 @@ private:
         uint64_t local_us{};
     } session_;
     ChannelRuntime runtime_[capacity];
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    uint32_t iq_source_tick_{};
+#endif
     // The normal six-channel profile never uses the eighth runtime slot.
     // A preview borrows exactly one validated draft entry and reuses that
     // spare slot. No second receiver, controller, IQ buffer or SD owner.
@@ -560,6 +563,8 @@ private:
             // An expired translated request MUST NOT become a physical
             // capture at the shared center. Re-prime its native RF first.
             if(cap.shared_center){session_.tuned=false;queue_next();return;}
+            // Same conservative source time as reuse_, in existing 1 ms ticks.
+            iq_source_tick_=tick+(delay>1u?delay-1u:0u);
             // Waiting after DMA cannot stabilize an earlier IQ block.
             if(share)reuse_.begin(key,j,rc::capture_oldest(timing_.capture_begin,delay),
                                   uint32_t(tick-cap.settle_tick)+delay);
@@ -654,13 +659,10 @@ private:
         if(fresh){
             if(requested_source_){if(state.shared_visits!=UINT32_MAX)++state.shared_visits;}
             else if(state.physical_blocks<=UINT32_MAX-blocks)state.physical_blocks+=blocks;
-            if(!preview_){
-                const auto stamp=requested_source_?timing_.capture_begin:
-                    rc::capture_oldest(timing_.capture_begin,timing_.issue_delay);
-                state.iq_gap.accept(requested_source_?requested_source_:id.transaction,stamp,now);
-            }
         }else if(state.rejected_visits!=UINT32_MAX)++state.rejected_visits;
         state.reuse_source=fresh?requested_source_:0;
+        // The reuse seen-mask admits a physical source at most once per channel.
+        if(fresh&&!preview_)state.iq_gap.accept(iq_source_tick_);
 #endif
         state.cursor=bp::advance(slice,s.range.stop);
         session_.next=j+1;if(session_.next==rx_count())session_.next=0;
@@ -1004,6 +1006,7 @@ private:
         if(c==Command::Enable){
             auto& e=banks_.active()[j];
             e.enabled=!e.enabled;clear_reading(j,true);
+            runtime_[j].iq_gap.seen=false;
             // Disabled intervals must not carry a rolling MANUAL average.
             if(session_.owned){
                 reset_pending_|=uint8_t(1u<<j);

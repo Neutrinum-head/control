@@ -44,7 +44,8 @@ jobs:
           act_rise=3c5cf19676e3eb4cb5095fc4e6695f7781303269
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           target=neptun_hackrf_sdk/a08_indicator/a08_target
-          test "$(git rev-parse HEAD^)" = "$baseline"
+          test "$(git rev-parse HEAD^)" = "bf8223485533265da6519a3c89d0b427cf51db5a"
+          test "$(git rev-parse HEAD^^)" = "$baseline"
           test "$(git diff --name-only "$baseline" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_cal_iq_gap.yml neptun_hackrf_sdk/a08_indicator/a08_target/IQ_GAP_PRE_CODE_PLAN.json neptun_hackrf_sdk/a08_indicator/a08_target/iq_gap.hpp neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp neptun_hackrf_sdk/a08_indicator/a08_target/test_iq_gap.cpp)"
           # Reproduce archived scans on the exact previously qualified inputs.
           previous_tree=$(mktemp -d)

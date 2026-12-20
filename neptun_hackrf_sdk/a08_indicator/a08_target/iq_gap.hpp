@@ -4,30 +4,20 @@
 
 namespace neptun_indicator::iq_gap {
 struct Run {
-    uint64_t source_us{};
-    uint32_t id{}, max_gap_us{}, max_age_us{}, intervals{}, above_30ms{};
+    uint32_t previous{};
+    uint16_t max_tagged{};
+    bool seen{};
 
-    static constexpr uint32_t capped(uint64_t n) {
-        return n > UINT32_MAX ? UINT32_MAX : uint32_t(n);
-    }
-    static constexpr uint32_t sum(uint32_t a, uint32_t b) {
-        return a > UINT32_MAX-b ? UINT32_MAX : a+b;
-    }
-    void accept(uint32_t source_id,uint64_t stamp,uint64_t collected) {
-        if(!source_id||stamp>collected)return;
-        const auto age=capped(collected-stamp);
-        if(age>max_age_us)max_age_us=age;
-        if(source_id==id||(id&&stamp<source_us))return;
-        if(id){
-            const auto gap=capped(stamp-source_us);
-            if(gap>max_gap_us)max_gap_us=gap;
-            if(intervals!=UINT32_MAX){
-                ++intervals;
-                if(gap>30000u)++above_30ms;
-            }
+    // Same 1 ms M0 clock for distinct accepted physical sources; arithmetic
+    // is wrap-safe for intervals shorter than a full counter cycle.
+    void accept(uint32_t tick){
+        if(seen){
+            const uint32_t gap=tick-previous;
+            const auto tagged=gap>=65534u?65535u:gap+1u;
+            if(tagged>max_tagged)max_tagged=uint16_t(tagged);
         }
-        id=source_id;
-        source_us=stamp;
+        previous=tick;
+        seen=true;
     }
 };
 }
