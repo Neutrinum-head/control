@@ -909,26 +909,31 @@ private:
         port->control->set_text("ZERO RUN...");
         return true;
     }
+    __attribute__((noipa)) bool write_zero(){
+        auto pending=active_;
+        pending.entries=banks_.draft();
+        ++pending.revision;
+        pe::copy_entries(pending.entries,active_.entries,active_.count);
+        for(size_t j=0;j<ns::channel_slots;++j){
+            auto& e=pending.entries[j].settings;
+            if(!cal::zero_two(e.avg_scale,zeros_[j].avg)||!cal::zero_two(e.act_scale,zeros_[j].act))return false;
+        }
+        // The inactive bank is also the readback scratch, after encode.
+        // A failed write or decode cannot modify the live profile.
+        if(!storage_.save(pending,pending.entries))return false;
+        for(size_t j=0;j<ns::channel_slots;++j){
+            auto& e=active_.entries[j].settings;
+            const auto& v=pending.entries[j].settings;
+            e.avg_scale.low=v.avg_scale.low;e.avg_scale.step=v.avg_scale.step;
+            e.act_scale.low=v.act_scale.low;e.act_scale.step=v.act_scale.step;
+        }
+        active_.revision=pending.revision;
+        return true;
+    }
     __attribute__((noipa)) bool save_zero(){
-        neptun_indicator::Scale next[ns::channel_slots][2];
-        for(size_t j=0;j<ns::channel_slots;++j){
-            const auto& e=banks_.active()[j].settings;
-            next[j][0]=e.avg_scale;next[j][1]=e.act_scale;
-            if(!cal::zero_two(next[j][0],zeros_[j].avg)||!cal::zero_two(next[j][1],zeros_[j].act))return false;
-        }
-        for(size_t j=0;j<ns::channel_slots;++j){
-            auto& e=banks_.active()[j].settings;
-            std::swap(e.avg_scale,next[j][0]);std::swap(e.act_scale,next[j][1]);
-        }
-        ++active_.revision;
-        editor_.cancel(); // SD readback uses the old draft buffer.
-        const bool saved=storage_.save(active_,banks_.draft());
-        if(!saved){
-            --active_.revision;
-            for(size_t j=0;j<ns::channel_slots;++j){
-                auto& e=banks_.active()[j].settings;e.avg_scale=next[j][0];e.act_scale=next[j][1];
-            }
-        }
+        if(session_.owned)return false;
+        editor_.cancel();
+        const bool saved=write_zero();
         (void)begin_editor();
         return saved;
     }

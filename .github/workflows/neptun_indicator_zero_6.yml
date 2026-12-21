@@ -45,23 +45,25 @@ jobs:
           act_rise=3c5cf19676e3eb4cb5095fc4e6695f7781303269
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           target=neptun_hackrf_sdk/a08_indicator/a08_target
-          prior=283824f6c3eadbb621851c8b632b4444a2de9e88
+          prior=ce9264800f1339fa7b15568cead492db31202c95
+          initial=283824f6c3eadbb621851c8b632b4444a2de9e88
           test "$(git rev-parse HEAD^)" = "$prior"
-          test "$(git rev-parse "$prior^")" = "$baseline"
-          test "$(git diff --name-only "$prior" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml neptun_hackrf_sdk/a08_indicator/a08_target/ZERO_6_PRE_CODE_PLAN.json neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp)"
+          test "$(git rev-parse "$prior^")" = "$initial"
+          test "$(git rev-parse "$initial^")" = "$baseline"
+          test "$(git diff --name-only "$prior" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml neptun_hackrf_sdk/a08_indicator/a08_target/ZERO_6_PRE_CODE_PLAN.json neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp neptun_hackrf_sdk/a08_indicator/a08_target/test_native_storage.cpp)"
           test "$(git diff --name-only "$baseline" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml neptun_hackrf_sdk/a08_indicator/a08_target/ZERO_6_PRE_CODE_PLAN.json neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp neptun_hackrf_sdk/a08_indicator/a08_target/native_profile.cpp neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp neptun_hackrf_sdk/a08_indicator/a08_target/test_native_storage.cpp)"
           sha256sum -c <<'SOURCE_PINS'
-          7fe8140be4eb8655e420aec3e772953845ad34e174da362aaf83227f6936803b  neptun_hackrf_sdk/a08_indicator/a08_target/ZERO_6_PRE_CODE_PLAN.json
+          73e0afd8e9fde3a7a8ce6c106faeab137238f06a905a55b8925d59787a30b5a2  neptun_hackrf_sdk/a08_indicator/a08_target/ZERO_6_PRE_CODE_PLAN.json
           41f28a65abefd32c699ac8bbc815d89c13d002fb1bf44e4159205084050956d5  neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp
           fab2acf288b8e956cc31a1fb8fbadcb666aeb1faade07995f9002a85addb343a  neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp
           29881e0553496e53a095a03037d04abf24849e6dc49af7c473e1cbb6c94e6ac6  neptun_hackrf_sdk/a08_indicator/a08_target/native_profile.cpp
-          6996e3bdc1e236bde503a3c14e2c9e64b55cb2c1df31c26602035cf53e8f26a2  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
-          50dab6beb106ee55aad7781f71cdf379ee508ea9a5155863a037892fceaf8a1c  neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp
+          ad0bbd42d2ed9c5c9508f23db6ac062efce37cad77052fc7857913168edf8fee  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          bf9afa80331f51d07ffeb0f5bff2ce10d89670bce4c43850e29d5a4ac2547549  neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp
           2047b7e5b00ee3ef28f9f82dbee3474e4919df845bb105c16aeeeb48fc12c6e0  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           625f183393f8f09f9a322b33dfbe6d17067418463d199a5369a3d62e48e3bb29  neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp
           69d747af5ac7e339f03616baa95606fb4b551918eb4e9fd3d11d38343ba21c99  neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp
           b9bc4443fc15758bfa24605e002604019c9da25ec09dce60574c0040503e6d16  neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp
-          0b7cd7375a50dee0096b9ab0d693220a9623422b9d018812e78935576b5a8180  neptun_hackrf_sdk/a08_indicator/a08_target/test_native_storage.cpp
+          5ba515a2f955ff123732348dd446ed77f8d27fcd9e6b11aa61f108e644268a51  neptun_hackrf_sdk/a08_indicator/a08_target/test_native_storage.cpp
           8da55b5e058e277246cd3f1ad79131e964e265210986723118d439f240313ff9  neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           SOURCE_PINS
           # Reproduce archived scans on the exact previously qualified inputs.

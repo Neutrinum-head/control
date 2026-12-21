@@ -504,6 +504,8 @@ public:
         }
         bank_=old_bank;slot_=old_slot;writable_=old_writable;return false;
     }
+    // A staged profile may alias scratch_entries: all encoding and writing
+    // finishes before scratch is used, and only readback is published.
     bool save(const pe::Profile& active,pe::Entry* scratch_entries){
         if(fault_||!writable_)return false;
         const unsigned next=slot_^1u;

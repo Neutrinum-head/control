@@ -105,6 +105,25 @@ int main(int argc,char** argv){
     e[0].settings.range={100000000,110000000};e[0].settings.max_age_us=1000000;e[0].enabled=true;
     assert(pe::valid(p,0,7000000000LL));
     reset();ns::Store initial;assert(initial.save(p,scratch));const auto old=files[0];assert(old.size()==364);
+    // ZERO stages and verifies in the same inactive bank; active stays intact.
+    {
+        auto live=profile(loaded,1);
+        ns::Store s;assert(s.load(live,scratch));
+        auto staged=live;staged.entries=scratch;++staged.revision;
+        scratch[0]=live.entries[0];
+        scratch[0].settings.avg_scale.low=-66.5;
+        scratch[0].settings.act_scale.low=-56.25;
+        budget=170;
+        assert(!s.save(staged,scratch)&&live.revision==1);
+        assert(files[0]==old&&live.entries[0].settings.avg_scale.low!=-66.5);
+        budget=std::numeric_limits<size_t>::max();
+        assert(s.save(staged,scratch)&&scratch[0].settings.avg_scale.low==-66.5);
+        assert(scratch[0].settings.act_scale.low==-56.25&&live.revision==1);
+        ns::Store reboot;
+        assert(reboot.load(live,scratch)&&live.revision==2);
+        assert(live.entries[0].settings.avg_scale.low==-66.5&&live.entries[0].settings.act_scale.low==-56.25);
+        std::puts("ZERO_STAGED_PROFILE_READBACK_PASS");
+    }
     unsigned cases=0;
     for(size_t cut=0;cut<old.size();++cut){
         reset();exists[0]=true;files[0]=old;
