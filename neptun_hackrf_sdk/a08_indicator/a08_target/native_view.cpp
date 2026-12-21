@@ -106,14 +106,22 @@ __attribute__((noipa)) void NativeView::bind(LocalButton& button,geom::Region r,
 #endif
 void NativeView::selected(void* owner,LocalButton& b){static_cast<NativeView*>(owner)->dispatch(b);}
 #if !defined(NEPTUN_RF_CAL_ROLE)
+// The caller bounds native row IDs to 0..17; (id*11)>>5 == id/3 there.
+constexpr bool row_slot_exact(){
+    for(unsigned id=0;id<18;++id)if(((id*11u)>>5)!=id/3u)return false;
+    return true;
+}
+static_assert(row_slot_exact(),"every displayed button route is preserved");
 void NativeView::bank_rotated(void* owner,LocalButton& b,int32_t delta){
     auto& self=*static_cast<NativeView*>(owner);
     if(!delta||!self.actions_.request)return;
     if(b.id==22)self.actions_.request(self.actions_.context,delta>0?Command::BankNext:Command::BankPrev,0);
-    else if(b.id>=0&&b.id<18&&self.rows_[unsigned(b.id)/3].initialized){
-        const bool guard=unsigned(b.id)%3==1;
+    else if(b.id>=0&&b.id<18){
+        const unsigned id=unsigned(b.id),slot=(id*11u)>>5;
+        if(!self.rows_[slot].initialized)return;
+        const bool guard=id-slot*3u==1;
         self.actions_.request(self.actions_.context,guard?(delta>0?Command::GuardUp:Command::GuardDown):
-            (delta>0?Command::AutoGain:Command::FixedGain),unsigned(b.id)/3);
+            (delta>0?Command::AutoGain:Command::FixedGain),slot);
     }
 }
 #endif
@@ -124,9 +132,9 @@ void NativeView::dispatch(LocalButton& b){
     if(!actions_.request||b.id<0||b.id>22)return;
     const unsigned id=unsigned(b.id);
     if(id<18){
-        const unsigned slot=id/3;
+        const unsigned slot=(id*11u)>>5;
         if(!rows_[slot].initialized)return;
-        const unsigned key=id%3;
+        const unsigned key=id-slot*3u;
         actions_.request(actions_.context,key==0?Command::Select:key==1?Command::Audio:Command::Enable,slot);
         return;
     }

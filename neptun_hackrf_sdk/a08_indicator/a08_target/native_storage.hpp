@@ -499,7 +499,7 @@ public:
         if(load(active,scratch_entries))return true;
         if(missing_==3&&!fault_){
             char name[]="PROFILE 10";if(bank<9){name[8]=char('1'+bank);name[9]=0;}
-            active.name.assign(name);active.generation=bank+1;active.revision=1;active.count=0;
+            active.name.assign({name,bank<9?9u:10u});active.generation=bank+1;active.revision=1;active.count=0;
             return true;
         }
         bank_=old_bank;slot_=old_slot;writable_=old_writable;return false;
@@ -568,6 +568,7 @@ private:
     }
     // FatFs consumes the name synchronously in f_open. Reuse the existing
     // filename buffer and one copy routine; only the A/B character differs.
+#if defined(NEPTUN_RF_CAL_ROLE)
     __attribute__((noipa)) void copy_path(const char16_t* suffix,bool legacy){
         static_assert(sizeof(u"/NEPTUN/INDICATOR/")==19*sizeof(char16_t)&&
                       sizeof(u"/NEPTUN_INDICATOR_")==19*sizeof(char16_t),"path prefix extent");
@@ -576,6 +577,16 @@ private:
         unsigned i=18;
         do {filename_[i++]=TCHAR(*suffix);} while(*suffix++!=0);
     }
+#else
+    __attribute__((noipa)) void copy_path(const char* suffix,bool legacy){
+        static_assert(sizeof("/NEPTUN/INDICATOR/")==19&&
+                      sizeof("/NEPTUN_INDICATOR_")==19,"path prefix extent");
+        const char* prefix=legacy?"/NEPTUN_INDICATOR_":"/NEPTUN/INDICATOR/";
+        for(unsigned i=0;i<18;++i)filename_[i]=TCHAR(uint8_t(prefix[i]));
+        unsigned i=18;
+        do {filename_[i++]=TCHAR(uint8_t(*suffix));} while(*suffix++!=0);
+    }
+#endif
     const TCHAR* general_path(unsigned slot,bool legacy=false){
         return record_path(slot,legacy,true);
     }
@@ -604,6 +615,7 @@ private:
     }
     // One stopped-owner pathname builder for both record families.
     // Same exact on-disk paths and A/B placement, including legacy bank A.
+#if defined(NEPTUN_RF_CAL_ROLE)
     __attribute__((noipa)) const TCHAR* record_path(unsigned slot,bool legacy,bool general){
         unsigned position;
         if(general){
@@ -625,6 +637,29 @@ private:
         filename_[position]=TCHAR('A'+slot);
         return filename_;
     }
+#else
+    __attribute__((noipa)) const TCHAR* record_path(unsigned slot,bool legacy,bool general){
+        unsigned position;
+        if(general){
+            copy_path(legacy?"CFG_A.BIN":"GENERAL_A.BIN",legacy);
+            position=legacy?22:26;
+        }else if(!legacy){
+            copy_path("PROFILES/P01_A.NIP",false);
+            filename_[28]=TCHAR(bank_==9?'1':'0');
+            filename_[29]=TCHAR(bank_==9?'0':'1'+bank_);
+            position=31;
+        }else if(!bank_){
+            copy_path("A.NIP",true);
+            position=18;
+        }else{
+            copy_path("2A.NIP",true);
+            filename_[18]=TCHAR(bank_==9?'A':'1'+bank_);
+            position=19;
+        }
+        filename_[position]=TCHAR('A'+slot);
+        return filename_;
+    }
+#endif
     static bool read(void* ctx,uint8_t* data,size_t n){
         UINT done=0;return f_read(static_cast<FIL*>(ctx),data,UINT(n),&done)==FR_OK&&done==n;
     }

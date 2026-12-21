@@ -38,12 +38,15 @@ bool submit_controlled(controller_audio::Controller& controller,const neptun_ipc
 #if defined(__ARM_ARCH_6M__)
 #include "baseband_api.hpp"
 namespace neptun_indicator::native_ipc {
-static bool native_transport_idle(){
-    neptun_ipc::shared_barrier();
-    return shared_memory.baseband_ready &&
+static __attribute__((noipa)) bool transport_matches(bool ready){
+    return shared_memory.baseband_ready==ready &&
         shared_memory.baseband_message==nullptr &&
         !shared_memory.m4_panic_msg[0] &&
         shared_memory.request_m4_performance_counter==0;
+}
+static bool native_transport_idle(){
+    neptun_ipc::shared_barrier();
+    return transport_matches(true);
 }
 // Only the serialized owner of the INDICATOR image can invoke this.
 // True acknowledges SDK transport completion, not a valid measurement.

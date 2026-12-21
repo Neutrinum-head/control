@@ -116,6 +116,15 @@ constexpr uint8_t dirty_rows(Field d,unsigned row){return dirty_rows(d.code,row)
 __attribute__((noipa))
 #endif
 inline int bounded(int v,int delta,int lo,int hi){
+#if defined(__ARM_ARCH_6M__) && !defined(NEPTUN_RF_CAL_ROLE)
+    // All native callers have bounded small UI endpoints.
+    if(delta>hi-lo)delta=hi-lo;
+    if(delta<lo-hi)delta=lo-hi;
+    const int upper=hi-delta,lower=lo-delta;
+    if(v<lower)return lo;
+    if(v>upper)return hi;
+    return v+delta;
+#else
     if(delta>hi-lo)delta=hi-lo;
     if(delta<lo-hi)delta=lo-hi;
     // v is either a validated scalar or an explicitly checked conversion.
@@ -123,6 +132,7 @@ inline int bounded(int v,int delta,int lo,int hi){
     if(delta>0&&v>INT32_MAX-delta)return hi;
     if(delta<0&&v<INT32_MIN-delta)return lo;
     const int n=v+delta;return n<lo?lo:n>hi?hi:n;
+#endif
 }
 // Two diagnostic pages, with retired page IDs returning to SET.
 #if defined(__ARM_ARCH_6M__)

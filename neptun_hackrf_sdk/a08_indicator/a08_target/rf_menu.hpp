@@ -26,7 +26,7 @@ struct ChannelRuntime {
     bool timing_valid{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
     uint8_t guard{};
-    uint32_t physical_blocks{},shared_visits{},rejected_visits{},reuse_source{};
+    uint32_t physical_blocks{},shared_visits{};
 #endif
     __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
 };
@@ -378,7 +378,7 @@ private:
     void manage_row(unsigned i){
         auto& b=value_widget(i);char name[]="CH 1";name[3]=char('1'+i);label_widget(i).set_text(name);
         const auto* d=editor_.draft();
-        b.set_text(i<d->count?d->entries[i].name.text():std::string_view("---"));
+        b.set_text(i<d->count?d->entries[i].name.text():std::string_view{"---",3});
     }
     // The existing single route byte is the descriptor. No dynamic kind
     // classifier or repeated row/availability flags in the field ABI.
@@ -461,7 +461,7 @@ private:
             const unsigned mode=rd::tone_mode(state.diag.dsp_ms);
             const unsigned hz=rd::tone_hz(state.diag.dsp_ms);
             line[0]='C';line[1]='H';line[2]=char('1'+index_);line[3]=' ';
-            line[4]=mode==0?'S':mode==1?'A':mode==2?'X':'M';
+            line[4]=char(uint32_t(0x4d584153u)>>(8u*mode));
             line[5]=' ';
             auto* end=pe::append_u32(line+6,hz);
             *end++=' ';*end++=(state.timing[6]&rd::audio_acknowledged_bit)?'+':'-';

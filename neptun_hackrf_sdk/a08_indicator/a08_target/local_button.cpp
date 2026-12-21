@@ -29,13 +29,29 @@ __attribute__((noipa)) void LocalButton::bind_action(void* owner,Select select,R
     owner_=owner;select_=select;rotate_=rotate;
 }
 __attribute__((noipa)) void LocalButton::set_text(const char* s){
+#if defined(NEPTUN_RF_CAL_ROLE)
     set_text(std::string_view{s,std::strlen(s)});
+#else
+    size_t n=0;
+    while(n<sizeof(label_)-1&&s[n])++n;
+    set_text(std::string_view{s,n});
+#endif
 }
 __attribute__((noipa)) void LocalButton::set_text(std::string_view s){
     const size_t n=s.size()<sizeof(label_)-1?s.size():sizeof(label_)-1;
+#if defined(NEPTUN_RF_CAL_ROLE)
     if(length_==n&&(!n||std::memcmp(label_,s.data(),n)==0))return;
     if(n)std::memcpy(label_,s.data(),n);
     label_[n]=0;length_=uint8_t(n);set_dirty();
+#else
+    size_t i=0;
+    if(length_==n){
+        while(i<n&&label_[i]==s[i])++i;
+        if(i==n)return;
+    }
+    for(;i<n;++i)label_[i]=s[i];
+    label_[n]=0;length_=uint8_t(n);set_dirty();
+#endif
 }
 void LocalButton::paint(Painter& p){
     const auto r=screen_rect();
