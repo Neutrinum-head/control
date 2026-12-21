@@ -3,7 +3,7 @@
 Independent ELF reconstruction adapted from pinned P06E4C1 reexport.
 The stock 32 KiB validators and release paths remain unmodified.
 """
-import argparse, hashlib, json, pathlib, re, shutil, struct, subprocess, sys, tempfile
+import argparse, hashlib, json, os, pathlib, re, shutil, struct, subprocess, sys, tempfile
 
 SDK=pathlib.Path(__file__).resolve().parents[2]
 # The portable geometry selftest may use the original modules. Native
@@ -13,7 +13,9 @@ sys.path.insert(0,str(VALIDATORS/"p06e4c1"))
 import validate_combined as c
 m0,m4,arm=c.m0,c.m4,c.arm
 require=c.require
-RESERVE=2048
+RESERVE_TEXT=os.environ.get("NEPTUN_ZERO6_BENCH_RESERVE","2048")
+require(RESERVE_TEXT in ("2048","1164"),"invalid bench reserve policy")
+RESERVE=int(RESERVE_TEXT)
 BASE=0x10080000
 APP="neptun_indicator"
 TAG=b"NIN1"
@@ -181,15 +183,16 @@ def selftest():
         require(exact+4+size+4+RESERVE>65536,"one-word overflow")
         require(extended_link_applicable(size)==(exact>32768),"extended route applicability")
         geometry+=1
-    require(region_limit(28560)==34924 and region_limit(28564)==34920,"F18 boundary")
+    delta=2048-RESERVE
+    require(region_limit(28560)==34924+delta and region_limit(28564)==34920+delta,"F18 boundary")
     require(extended_link_applicable(28560) and extended_link_applicable(28564),
             "F18 is historical telemetry, not an admission gate")
-    require(region_limit(28588)==34896 and extended_link_applicable(28588),
+    require(region_limit(28588)==34896+delta and extended_link_applicable(28588),
             "historical #613 physical link admission")
-    require(region_limit(30712)==32772 and extended_link_applicable(30712),
+    require(region_limit(30712+delta)==32772 and extended_link_applicable(30712+delta),
             "one word above stock")
-    require(region_limit(30716)==32768 and not extended_link_applicable(30716) and
-            region_limit(30720)==32764 and not extended_link_applicable(30720),
+    require(region_limit(30716+delta)==32768 and not extended_link_applicable(30716+delta) and
+            region_limit(30720+delta)==32764 and not extended_link_applicable(30720+delta),
             "stock or smaller budget must not enter extended route")
     # An exactly filled physical budget may pass; a one-word larger image must fail.
     edge_limit=region_limit(len(image))

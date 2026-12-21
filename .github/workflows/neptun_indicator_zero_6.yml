@@ -48,12 +48,15 @@ jobs:
           prior=c4dd8b12310310cde781cfa292d125b7f010113e
           previous=ce9264800f1339fa7b15568cead492db31202c95
           initial=283824f6c3eadbb621851c8b632b4444a2de9e88
-          test "$(git rev-parse HEAD^)" = "$prior"
+          zero_source=07730b4d69ea108ca04cb7dbf473b07ae500179a
+          test "$(git rev-parse HEAD^)" = "$zero_source"
+          test "$(git rev-parse "$zero_source^")" = "$prior"
+          test "$(git diff --name-only "$zero_source" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml "$target/pro_p2_package.py" "$target/root_preflight.py")"
           test "$(git rev-parse "$prior^")" = "$previous"
           test "$(git rev-parse "$previous^")" = "$initial"
           test "$(git rev-parse "$initial^")" = "$baseline"
-          test "$(git diff --name-only "$prior" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml neptun_hackrf_sdk/a08_indicator/a08_target/ZERO_6_PRE_CODE_PLAN.json neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp)"
-          test "$(git diff --name-only "$baseline" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml neptun_hackrf_sdk/a08_indicator/a08_target/ZERO_6_PRE_CODE_PLAN.json neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp neptun_hackrf_sdk/a08_indicator/a08_target/native_profile.cpp neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp neptun_hackrf_sdk/a08_indicator/a08_target/test_native_storage.cpp)"
+          test "$(git diff --name-only "$prior" "$zero_source")" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml neptun_hackrf_sdk/a08_indicator/a08_target/ZERO_6_PRE_CODE_PLAN.json neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp)"
+          test "$(git diff --name-only "$baseline" "$zero_source")" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml neptun_hackrf_sdk/a08_indicator/a08_target/ZERO_6_PRE_CODE_PLAN.json neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp neptun_hackrf_sdk/a08_indicator/a08_target/native_profile.cpp neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp neptun_hackrf_sdk/a08_indicator/a08_target/test_native_storage.cpp)"
           sha256sum -c <<'SOURCE_PINS'
           a33fc5c39cf9234474ed47e4478fb00ac8c4df7ce70923867723c7b204a86988  neptun_hackrf_sdk/a08_indicator/a08_target/ZERO_6_PRE_CODE_PLAN.json
           41f28a65abefd32c699ac8bbc815d89c13d002fb1bf44e4159205084050956d5  neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp
@@ -87,6 +90,7 @@ jobs:
           python3 "$tool" scan "$target/ZERO_6_PRE_CODE_PLAN.json"
           python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/choose_m4_size.py neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py neptun_hackrf_sdk/a08_indicator/a08_target/pro_p3_qualify.py neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest
+          NEPTUN_ZERO6_BENCH_RESERVE=1164 python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/common_abi.py --selftest
           mkdir -p /tmp/a08-core-pin
           for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp mayhem_ipc_adapter.hpp test_transaction.cpp; do
@@ -291,6 +295,8 @@ jobs:
         role: [indicator, rf_cal]
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
+      # Draft PR #27 only: authorized use of 884 B for ZERO 6.
+      NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '1164' || '2048' }}"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -402,7 +408,9 @@ jobs:
           # Keep existing 32 KiB acceptance gate unchanged; this is diagnostic.
           # F18 linked size is historical, not a measurement of this build.
           physical=65536
-          reserve=2048
+          import os
+          reserve=int(os.environ["NEPTUN_ZERO6_BENCH_RESERVE"])
+          assert reserve==(1164 if os.environ["NEPTUN_BUILD_ROLE"]=="indicator" else 2048)
           historical_m0=34924
           max_m0=physical-len(image)-4-reserve
           report={
@@ -416,6 +424,7 @@ jobs:
               "m4_nominal_heap":m4["m4_nominal_heap"],
               "m4_static_ram":m4["m4_static_ram"],
               "checksum_accounted_bytes":4,
+              "preferred_shared_reserve_bytes":2048,
               "target_shared_reserve_bytes":reserve,
               "max_m0_with_reserve_bytes":max_m0,
               "projected_shared_reserve_f18_bytes":physical-len(image)-historical_m0-4,
@@ -430,7 +439,7 @@ jobs:
       - name: Select actual bounded M0 link footprint
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
+          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_ZERO6_BENCH_RESERVE -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
           python3 - <<'PY'
           import json
@@ -554,7 +563,7 @@ jobs:
               assert base==vma and 84<=len(raw)<=limit and len(raw)%4==0
               if "selected_linked_m0_bytes" in budget:
                   assert len(raw)==budget["selected_linked_m0_bytes"],"selected link footprint not reproducible"
-              assert len(raw)+len(image)+4+2048<=65536,"physical reserve"
+              assert len(raw)+len(image)+4+budget["target_shared_reserve_bytes"]<=65536,"physical reserve"
               assert raw[76:80]==b"NIN1" and raw[80:84]==bytes(4)
               report.update(status="PRO_P1_LINK_PASS",m0_bytes=len(raw),
                             shared_reserve_bytes=65536-len(raw)-len(image)-4,
@@ -671,7 +680,10 @@ jobs:
           blob=(ev/"pro_p2_candidate.ppma.unqualified").read_bytes()
           digest=hashlib.sha256(blob).hexdigest()
           assert digest==p["combined"]["sha256"] and len(blob)==p["combined"]["ppma_bytes"]
-          assert len(blob)+2048<=65536
+          reserve=int(__import__("os").environ["NEPTUN_ZERO6_BENCH_RESERVE"])
+          assert len(blob)+reserve<=65536
+          if 65536-len(blob)<2048:
+              print(f"::warning::ZERO 6 bench reserve {65536-len(blob)} B (preferred 2048 B)")
           out=pathlib.Path("pro_static_candidate")
           out.mkdir()
           name="neptun_indicator_a09_internal.ppma"
