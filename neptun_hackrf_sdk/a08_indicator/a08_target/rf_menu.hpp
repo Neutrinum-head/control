@@ -61,7 +61,6 @@ struct ConfigActions {
     bool (*save)(void*,const ns::General&){};
     unsigned (*current)(void*){};
     bool (*preview)(void*,size_t,PreviewPort*){};
-    bool (*zero)(void*,PreviewPort*){};
 };
 void show_owned(NavigationView&,View*);
 // Explicit app-owned bytes, not a compiler-generated pointer table.
@@ -525,9 +524,9 @@ private:
                 if(id!=0&&id!=10)return;
                 if(!pause_preview(false)||id==0)return;
             }else if(id==0){
-                if(!config_.zero||!actions_.stopped||!actions_.stopped(actions_.context))return;
+                if(!config_.preview||!actions_.stopped||!actions_.stopped(actions_.context))return;
                 preview_.control=&value_widget(0);
-                if(!config_.zero(actions_.context,&preview_))preview_.control->set_text("ZERO BLOCKED");
+                if(!config_.preview(actions_.context,ns::channel_slots,&preview_))preview_.control->set_text("ZERO BLOCKED");
                 return;
             }
         }

@@ -150,6 +150,27 @@ struct ZeroChannel {
     bool ready()const{return sweeps==required;}
 };
 static_assert(sizeof(ZeroChannel)==6,"ZERO state must fit existing allocation");
+template<unsigned N> struct ZeroRun {
+    static_assert(N>0&&N<=8,"one bit per channel");
+    enum State : uint8_t { Idle, Collect, Retry, Ready };
+    ZeroChannel channels[N]{};
+    State state{};
+    uint8_t remaining{};
+    bool active()const{return state!=Idle;}
+    void start(){
+        for(auto& z:channels)z.reset();
+        remaining=(1u<<N)-1;state=Collect;
+    }
+    State stop(){const auto result=state;state=Idle;return result;}
+    bool capture(size_t j,const pv::Row& row,bool wrap,bool timeout){
+        if(state!=Collect)return false;
+        if(timeout||!channels[j].observe(row,wrap)){state=Retry;return false;}
+        if(channels[j].ready())remaining&=uint8_t(~(1u<<j));
+        if(!remaining)state=Ready;
+        return state==Collect;
+    }
+};
+
 #endif
 // Explicitly accepted only after user-confirmed terminated run. Max of
 // consecutive observed blocks, not a claimed universal receiver noise floor.

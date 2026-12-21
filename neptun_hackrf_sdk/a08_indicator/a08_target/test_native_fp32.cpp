@@ -135,6 +135,22 @@ int main(){
             row.primary=-800;row.secondary=-700;
             assert(z.observe(row,true)&&z.avg==-790&&z.act==-700&&z.sweeps==1);
         }
+        cal::ZeroRun<6> run;
+        using Run=decltype(run);
+        presentation::Row row{};
+        row.flags=presentation::Fresh;row.primary=-610;row.secondary=-590;
+        run.start();
+        assert(run.capture(0,row,false,false)&&run.stop()==Run::Collect&&!run.active());
+        run.start();
+        assert(!run.capture(0,row,false,true)&&run.stop()==Run::Retry);
+        run.start();
+        assert(!run.capture(0,presentation::Row{},false,false)&&run.stop()==Run::Retry);
+        run.start();
+        for(unsigned i=0;i<4;++i)for(unsigned j=0;j<6;++j){
+            assert(run.capture(j,row,false,false));
+            assert(run.capture(j,row,true,false)==(i!=3||j!=5));
+        }
+        assert(run.stop()==Run::Ready&&run.stop()==Run::Idle);
         std::puts("SIX_CHANNEL_TERMINATED_ZERO_PASS");
     }
     unsigned checks=0;
