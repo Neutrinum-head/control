@@ -448,77 +448,71 @@ private:
 #endif
         return gs::applied(e.lna,e.vga,rx_state(j).range.step);
     }
-#if !defined(NEPTUN_RF_CAL_ROLE)
-    __attribute__((noipa)) bool can_share_visit(size_t j,uint64_t now)const{
-        const auto& e=rx_entry(j);const auto& s=e.settings;
-        if(s.audio)return false;
-        const bp::Slice slice{uint64_t(s.range.start),uint64_t(s.range.stop)};
-        if(slice.start>=slice.stop||slice.stop-slice.start>bp::max_width(e.rf)||
-           rx_state(j).cursor)return false;
-        const auto plan=bp::plan_visit(slice,e.rf,true);
+    __attribute__((noipa)) void prime_next(){
+        size_t fallback=enabled_from(session_.next);
         auto& rx=portapack::receiver_model;
-        const auto g=applied_gain(j);
-        const auto center=reuse_.key.lo;
-        const rc::ReuseKey key{center,0,plan.rate,rx.baseband_bandwidth(),
-            uint32_t(e.rf.dc)|(uint32_t(g.lna)<<8)|(uint32_t(g.vga)<<16)|(uint32_t(e.amp)<<24)};
-        if(!reuse_.eligible(key,j,now,s.max_age_us,MS2ST(e.settle_ms))||
-           !rfctl::matches(rx,center,plan.rate,{g.lna,g.vga,e.amp}))return false;
-        int32_t offset=0;
-        return center==plan.center||(e.rf.dc!=2&&rc::covers(center,plan.center,plan.rate,plan.width,offset));
-    }
-    __attribute__((noipa)) size_t select_group_visit(size_t fallback,bool& shared){
-        if(preview_||zero_.active())return fallback;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        uint8_t candidates=0;
+        uint64_t source_now=0;
         const unsigned count=rx_count();
-        uint8_t enabled=0;
-        for(unsigned j=0;j<count;++j)if(rx_enabled(j))enabled|=uint8_t(1u<<j);
-        if(!(enabled&(enabled-1u)))return fallback;
-        auto pending=visit_round_.pending(enabled);
-        if(!pending){visit_round_.clear();reuse_.clear();pending=enabled;}
-        if(reuse_.source&&!reset_pending_&&
-           portapack::receiver_model.modulation()==ReceiverModel::Mode::SpectrumAnalysis){
-            uint64_t now;
-            if(clock_now(now)){
-                const auto j=rc::scan_round(session_.next,count,pending,
-                    [&](unsigned candidate){return can_share_visit(candidate,now);});
-                if(j<count){shared=true;return j;}
+        if(!preview_&&!zero_.active()&&count>1){
+            uint8_t enabled=0;
+            for(unsigned j=0;j<count;++j)
+                if(rx_enabled(j))enabled|=uint8_t(1u<<j);
+            if(enabled&(enabled-1u)){
+                auto pending=visit_round_.pending(enabled);
+                if(!pending){visit_round_.clear();reuse_.clear();pending=enabled;}
+                fallback=rc::scan_round(session_.next,count,pending,[](unsigned){return true;});
+                if(reuse_.source&&!reset_pending_&&rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis&&
+                   clock_now(source_now))candidates=uint8_t(pending&~reuse_.seen);
             }
         }
-        return rc::scan_round(session_.next,count,pending,[](unsigned){return true;});
-    }
-#endif
-    __attribute__((noipa)) void prime_next(){
-        size_t j=enabled_from(session_.next);
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        bool translated=false;
-        j=select_group_visit(j,translated);
+        for(;;){
+        const bool translated=candidates!=0;
+        const size_t j=translated?
+            rc::scan_round(session_.next,count,candidates,[](unsigned){return true;}):fallback;
+#else
+        const size_t j=fallback;
 #endif
         const auto& e=rx_entry(j);
         if(!rx_enabled(j))return;
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(!reset_gain(j)){fail_live();return;}
-        const auto& s=e.settings;
-        const auto slice=bp::slice(s.range.start,s.range.stop,rx_state(j).cursor,e.rf);
-        const bool fast_visit=bp::fast_visit(true,s.range.start,s.range.stop,slice.start,slice.stop);
-        auto& rx=portapack::receiver_model;
+#endif
+        const auto& st=e.settings;
+        const auto slice=bp::slice(st.range.start,st.range.stop,rx_state(j).cursor,e.rf);
+        const bool fast_visit=bp::fast_visit(true,st.range.start,st.range.stop,slice.start,slice.stop);
         const auto g=applied_gain(j);
 #if defined(NEPTUN_RF_CAL_ROLE)
         const auto rf=bp::effective_visit(slice.stop-slice.start,e.rf,fast_visit);
         const auto center=bp::tune(slice.start,slice.stop,rf);
         const auto rate=bp::sample_rate(rf);
 #else
+        // A cache hit and a fresh capture share the same prepared geometry.
         const auto plan=bp::plan_visit(slice,e.rf,fast_visit);
         const auto rf=plan.rf;
         const auto rate=plan.rate;
-        // Cached candidates must use the verified source LO. kick()
-        // revalidates and falls back to native acquisition on expiry.
         const auto center=translated?reuse_.key.lo:plan.center;
+        const auto actual=rfctl::matches(rx,center,rate,{g.lna,g.vga,e.amp});
+        if(translated){
+            int32_t offset=0;
+            // The dispatch path still revalidates the entire cache key and
+            // age. Here only accept the currently applied RF and guardband.
+            if(!fast_visit||st.audio||!actual||
+               reuse_.key.rate!=rate||(reuse_.key.analog&255u)!=e.rf.dc||
+               reuse_.settled_ticks<MS2ST(e.settle_ms)||!reuse_.fresh(j,source_now,st.max_age_us)||
+               (center!=plan.center&&(e.rf.dc==2||!rc::covers(center,plan.center,rate,plan.width,offset)))){
+                candidates&=uint8_t(~(1u<<j));continue;
+            }
+        }
         session_.capture.shared_center=translated;
-        const bool changed=!session_.capture.rate||(!translated&&!rfctl::matches(rx,center,rate,{g.lna,g.vga,e.amp}));
+        const bool changed=!session_.capture.rate||!actual;
+        if(!reset_gain(j)){fail_live();return;}
 #endif
         if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
         rfctl::apply_gain(rx,{g.lna,g.vga,e.amp},false);
         if(uint64_t(rx.target_frequency())!=center){
-            // SPECTRUM F4-F3 uses this scoped stock switch with finite DMA.
-            // Do not alter INDICATOR's configured settle or filter width.
+            // Preserve scoped stock fast-retune and configured SETTLE.
             const bool fast=rate==20000000u;
             if(fast)radio::set_fast_retune(true);
             rx.set_target_frequency(center);
@@ -528,14 +522,11 @@ private:
         session_.capture.slice=slice;session_.capture.center=center;session_.capture.rate=rate;
         session_.capture.index=j;session_.tuned=true;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        // Immutable visit geometry belongs to the tuned request. It is
-        // reused for the retired coverage check and scheduler decision.
         session_.capture.blocks=uint8_t(bp::visit_blocks(rf,fast_visit));
         session_.capture.whole_band=fast_visit;
-        // Keep the already elapsed settle period only when the serialized
-        // RF model was unchanged. The first prime and every real RF change
-        // use the original configured delay; no reduction of SETTLE.
         if(changed){session_.capture.settle_tick=chTimeNow();reuse_.clear();}
+        return;
+        }
 #else
         session_.capture.settle_tick=chTimeNow();
 #endif
