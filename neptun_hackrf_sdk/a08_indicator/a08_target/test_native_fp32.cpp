@@ -96,7 +96,7 @@ int main(){
     {
         namespace cal=scale_calibration;
         cal::ZeroChannel zero[6];
-        for(auto& z:zero)z={-32767,-32767,0};
+        for(auto& z:zero)z.reset();
         for(unsigned visit=0;visit<4;++visit){
             for(unsigned j=0;j<6;++j){
                 presentation::Row row{};
@@ -112,6 +112,7 @@ int main(){
         }
         for(unsigned j=0;j<6;++j){
             channel::Settings cfg{};
+            assert(zero[j].avg==-670+int(j)*10&&zero[j].act==-560+int(j)*5);
             const int16_t floor[]={zero[j].avg,zero[j].act};
             Scale* scales[]={&cfg.avg_scale,&cfg.act_scale};
             for(unsigned i=0;i<2;++i){
@@ -124,6 +125,15 @@ int main(){
                 assert(!cal::zero_two(s,presentation::unavailable)&&s.low==saved);
                 assert(!cal::zero_two(s,300)&&s.low==saved);
             }
+        }
+        for(auto& z:zero){
+            z.reset();
+            presentation::Row row{};
+            assert(!z.observe(row,false)&&!z.seen&&!z.ready());
+            row.flags=presentation::Fresh;row.primary=-790;row.secondary=-720;
+            assert(z.observe(row,false)&&z.avg==-790&&z.act==-720&&z.sweeps==0);
+            row.primary=-800;row.secondary=-700;
+            assert(z.observe(row,true)&&z.avg==-790&&z.act==-700&&z.sweeps==1);
         }
         std::puts("SIX_CHANNEL_TERMINATED_ZERO_PASS");
     }

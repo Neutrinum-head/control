@@ -898,7 +898,7 @@ private:
         auto& self=*static_cast<ControllerView*>(p);
         if(self.session_.owned||self.preview_||self.dirty_||self.active_.revision==UINT64_MAX||
            self.active_.count!=ns::channel_slots)return false;
-        for(auto& z:self.zeros_)z={-32767,-32767,0};
+        for(auto& z:self.zeros_)z.reset();
         self.zero_start_=chTimeNow();self.zero_running_=true;
         self.preview_=port;port->active=port->requested=true;
         self.start_live();

@@ -135,16 +135,21 @@ inline bool zero_two(Scale& s,int16_t code){
 struct ZeroChannel {
     int16_t avg{},act{};
     uint8_t sweeps{};
+    bool seen{};
     static constexpr uint8_t required=4;
+    void reset(){sweeps=0;seen=false;}
     bool observe(const pv::Row& row,bool wrap){
         if(sweeps==required)return true;
         if(!(row.flags&pv::Fresh)||!pv::finite(row.primary)||!pv::finite(row.secondary))return false;
-        avg=std::max(avg,row.primary);act=std::max(act,row.secondary);
+        if(!seen||row.primary>avg)avg=row.primary;
+        if(!seen||row.secondary>act)act=row.secondary;
+        seen=true;
         if(wrap)++sweeps;
         return true;
     }
     bool ready()const{return sweeps==required;}
 };
+static_assert(sizeof(ZeroChannel)==6,"ZERO state must fit existing allocation");
 #endif
 // Explicitly accepted only after user-confirmed terminated run. Max of
 // consecutive observed blocks, not a claimed universal receiver noise floor.
