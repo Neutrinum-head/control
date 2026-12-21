@@ -52,9 +52,12 @@ jobs:
           mux_base=b1a6bf961d824c9e8252c2d3f02818df3195a658
           mux_first=80e06bc665186693338c4f07b534cdad25a1860e
           mux_compact=12cd9a0735e7db8adc1b7b5c8f7bc98734b1adaf
-          test "$(git rev-parse HEAD^)" = "$mux_compact"
+          mux_gate=d93ce5f66ea797692d947431904fa26e6aaf8353
+          test "$(git rev-parse HEAD^)" = "$mux_gate"
+          test "$(git rev-parse "$mux_gate^")" = "$mux_compact"
+          test "$(git diff --name-only "$mux_gate" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml "$target/pro_p2_package.py" "$target/root_preflight.py")"
           test "$(git rev-parse "$mux_compact^")" = "$mux_first"
-          test "$(git diff --name-only "$mux_compact" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml "$target/native_root.cpp")"
+          test "$(git diff --name-only "$mux_compact" "$mux_gate")" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml "$target/native_root.cpp")"
           test "$(git rev-parse "$mux_first^")" = "$mux_base"
           test "$(git diff --name-only "$mux_first" "$mux_compact")" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml "$target/native_root.cpp")"
           test "$(git rev-parse "$mux_base^")" = "$zero_source"
@@ -102,6 +105,7 @@ jobs:
           python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/choose_m4_size.py neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py neptun_hackrf_sdk/a08_indicator/a08_target/pro_p3_qualify.py neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest
           NEPTUN_ZERO6_BENCH_RESERVE=1164 python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest
+          NEPTUN_ZERO6_BENCH_RESERVE=740 python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/common_abi.py --selftest
           mkdir -p /tmp/a08-core-pin
           for f in ipc_wire.hpp ipc_payload.hpp ipc_session.hpp ipc_shared.hpp ipc_transaction.hpp mayhem_ipc_adapter.hpp test_transaction.cpp; do
@@ -306,8 +310,8 @@ jobs:
         role: [indicator, rf_cal]
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
-      # Preserve the bench ZERO 6 floor: INDICATOR 1164 B, RF CAL 2048 B.
-      NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '1164' || '2048' }}"
+      # Draft PR #28 bench only: approved use of another 424 B for MUX; RF CAL unchanged.
+      NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '740' || '2048' }}"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -421,7 +425,7 @@ jobs:
           physical=65536
           import os
           reserve=int(os.environ["NEPTUN_ZERO6_BENCH_RESERVE"])
-          assert reserve==(1164 if os.environ["NEPTUN_BUILD_ROLE"]=="indicator" else 2048)
+          assert reserve==(740 if os.environ["NEPTUN_BUILD_ROLE"]=="indicator" else 2048)
           historical_m0=34924
           max_m0=physical-len(image)-4-reserve
           report={
@@ -694,7 +698,7 @@ jobs:
           reserve=int(__import__("os").environ["NEPTUN_ZERO6_BENCH_RESERVE"])
           assert len(blob)+reserve<=65536
           if 65536-len(blob)<2048:
-              print(f"::warning::ZERO 6 bench reserve {65536-len(blob)} B (preferred 2048 B)")
+              print(f"::warning::MUX bench reserve {65536-len(blob)} B (preferred 2048 B)")
           out=pathlib.Path("pro_static_candidate")
           out.mkdir()
           name="neptun_indicator_a09_internal.ppma"
