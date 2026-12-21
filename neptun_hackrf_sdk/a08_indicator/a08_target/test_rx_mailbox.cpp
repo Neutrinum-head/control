@@ -146,6 +146,37 @@ int main(){
         assert(!std::memcmp(b,prefix,sizeof prefix));
     }
     std::printf("A09_MUT_REUSE_MAILBOX_HOST_PASS transactions=32 corrupt=%u\n",shared_checks);
+    for(uint16_t delay0:{uint16_t(0),uint16_t(20),uint16_t(200)}){
+        assert(client.submit(req));const auto id=client.identity();
+        assert(!rx_mailbox::publish(b,id,delay0,0,0,false,true));
+        assert(!rx_mailbox::publish(b,id,delay0,1,0,true,true));
+        assert(!rx_mailbox::publish(b,id,delay0,0,id.transaction-1,true,true));
+        assert(rx_mailbox::publish(b,id,delay0,0,0,true,true));
+        uint8_t mode=99;uint16_t delay=99;uint32_t source=99;bool muted=false,solo=false;
+        assert(!rx_mailbox::read(b,id,rx_mailbox::request,delay,mode,source,muted));
+        auto accept=[&](){return rx_mailbox::read(b,id,rx_mailbox::request,delay,mode,source,muted,&solo);};
+        assert(accept()&&solo&&muted&&!mode&&!source&&delay==delay0);
+        for(unsigned bit=0;bit<256;++bit){
+            b[rx_mailbox::offset+bit/8]^=uint8_t(1u<<(bit%8));
+            assert(!accept());
+            b[rx_mailbox::offset+bit/8]^=uint8_t(1u<<(bit%8));
+        }
+        IndicatorRequest got{};assert(producer.accept(got));
+        IndicatorResult r{};r.profile=1;r.channel=2;r.sequence=id.transaction;r.ticks_per_second=1000;
+        r.valid_mask=1;r.quality=1;r.unit=1;
+        assert(producer.complete(Status::Complete,&r,true));
+        rf_diag::Stats raw{},check{};raw.rate=5000000;raw.sum_power=2048;raw.peak_power=1;
+        raw.coverage=rf_diag::coverage(2,2);
+        assert(rf_diag::publish(b,sizeof b,id,raw));
+        uint16_t rails=0;
+        assert(!audio_ack::collect_retired(b,sizeof b,id,5000000,check,rails,1));
+        assert(audio_ack::collect_retired(b,sizeof b,id,5000000,check,rails,2));
+        Status status=Status::Fault;IndicatorResult actual{};
+        assert(client.collect(true,actual,status)&&status==Status::Complete);
+        assert(!std::memcmp(b,prefix,sizeof prefix));
+    }
+    std::puts("SOLO_RX_MAILBOX_PASS: 3 accepted pairs, 768 rejected corruptions");
+
 #endif
     assert(client.close(true)&&producer.close(true)&&wire.clear_after_release(true));
     assert(!std::memcmp(b,prefix,sizeof prefix));

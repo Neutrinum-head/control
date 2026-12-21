@@ -544,7 +544,12 @@ private:
         const size_t j=session_.capture.index;
         const uint8_t sound_mode=!preview_&&s.audio&&!rx_state(j).guard?sound_modes_[j]:0;
         const bool muted=preview_||!s.audio;
-        const auto& cap=session_.capture;
+        auto& cap=session_.capture;
+        const bool solo=rc::solo_pair(!preview_&&enabled_from((j+1)==rx_count()?0:j+1)==j,
+            cap.whole_band&&!cap.shared_center,muted,!rx_state(j).range.automatic,!e.rf.average);
+        // Recompute on each dispatch, including when the tuned context is reused.
+        // Enabling another channel during LIVE must not keep the prior batch size.
+        cap.blocks=uint8_t(solo?2:bp::visit_blocks(e.rf,cap.whole_band));
         auto& rx=portapack::receiver_model;
         const rc::ReuseKey key{cap.center,0,cap.rate,rx.baseband_bandwidth(),
             uint32_t(e.rf.dc)|(uint32_t(rx.lna())<<8)|(uint32_t(rx.vga())<<16)|(uint32_t(rx.rf_amp())<<24)};
@@ -568,7 +573,7 @@ private:
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
                                     session_.owned,uint16_t(delay)
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                                    ,sound_mode,requested_source_,muted
+                                    ,sound_mode,requested_source_,muted,solo
 #endif
                                     )){fail_live();return;}
         timing_.issue_end_tick=chTimeNow();

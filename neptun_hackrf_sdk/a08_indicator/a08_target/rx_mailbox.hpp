@@ -53,20 +53,24 @@ NEPTUN_RX_SHARED inline bool publish(volatile uint8_t* b,w::Identity id,uint16_t
 // Dialect 3: silent physical request or explicitly authorized reuse of
 // an earlier physical transaction in the same session. Old dialects and
 // their strict reserved-field checks remain unchanged.
-NEPTUN_RX_SHARED inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay,uint8_t& audio_mode,uint32_t& source,bool& muted){
+// Dialect 4 is a silent physical two-block visit; never cached IQ.
+NEPTUN_RX_SHARED inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay,uint8_t& audio_mode,uint32_t& source,bool& muted,bool* solo=nullptr){
     if(!b||!id.epoch||!id.transaction||marker!=request)return false;
     uint8_t r[bytes];
     if(!private_codec::snapshot(b+offset,r,bytes,marker))return false;
     const auto d=private_codec::get32(r+16);
     const auto mode=private_codec::get32(r+20);
     const auto origin=private_codec::get32(r+24);
-    const bool silent=r[3]==3;
+    const bool pair=r[3]==4;
+    const bool silent=r[3]==3||pair;
     if(r[0]!=request||r[1]!='N'||r[2]!='R'||
-       (silent?(mode!=3||(origin&&(origin>=id.transaction||d))):
+       (silent?(mode!=3||(pair&&(!solo||origin))||(origin&&(origin>=id.transaction||d))):
            (origin||(mode?mode>2||r[3]!=2:r[3]!=1)))||
        private_codec::get32(r+4)!=id.transaction||private_codec::get64(r+8)!=id.epoch||
        d>200||private_codec::get32(r+28)!=private_codec::checksum(r+1,27))return false;
-    delay=uint16_t(d);audio_mode=silent?0:uint8_t(mode);source=origin;muted=silent;return true;
+    delay=uint16_t(d);audio_mode=silent?0:uint8_t(mode);source=origin;muted=silent;
+    if(solo)*solo=pair;
+    return true;
 }
 inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay,uint8_t& audio_mode){
     uint32_t source=0;bool muted=false;
@@ -76,9 +80,10 @@ inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& del
     uint8_t audio_mode=0;return read(b,id,marker,delay,audio_mode)&&!audio_mode;
 }
 NEPTUN_RX_SHARED inline bool publish(volatile uint8_t* b,w::Identity id,uint16_t delay,uint8_t audio_mode=0,
-                                     uint32_t source=0,bool muted=false){
+                                     uint32_t source=0,bool muted=false,bool solo=false){
     if(!b||!id.epoch||!id.transaction||delay>200||audio_mode>2||
-       (muted&&audio_mode)||(source&&(!muted||source>=id.transaction||delay)))return false;
+       (muted&&audio_mode)||(solo&&(!muted||source))||
+       (source&&(!muted||source>=id.transaction||delay)))return false;
     w::SharedWindow wire(b,512);
     uint8_t req[w::request_bytes];
     if(!wire.snapshot(w::Kind::Request,id,req,sizeof req))return false;
@@ -90,7 +95,7 @@ NEPTUN_RX_SHARED inline bool publish(volatile uint8_t* b,w::Identity id,uint16_t
         if(!wire.snapshot(w::Kind::Completion,{id.epoch,id.transaction-1},r,sizeof r)||
            r[24]==uint8_t(w::Status::Fault))return false;
     }
-    r[0]=request;r[1]='N';r[2]='R';r[3]=muted?3:audio_mode?2:1;
+    r[0]=request;r[1]='N';r[2]='R';r[3]=solo?4:muted?3:audio_mode?2:1;
     private_codec::put32(r+4,id.transaction);private_codec::put64(r+8,id.epoch);
     private_codec::put32(r+16,delay);private_codec::put32(r+20,muted?3:audio_mode);private_codec::put32(r+24,source);
     private_codec::put32(r+28,private_codec::checksum(r+1,27));

@@ -66,7 +66,7 @@ bool setup_controlled(controller_audio::Controller& controller,
 bool dispatch_controlled(controller_audio::Controller& controller,
     const neptun_ipc::IndicatorRequest& request,bool image_owned,uint16_t delay
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    ,uint8_t audio_mode=0,uint32_t source=0,bool muted=false
+    ,uint8_t audio_mode=0,uint32_t source=0,bool muted=false,bool solo=false
 #endif
     ){
     if(!image_owned || controller.state()!=session_gate::State::Ready ||
@@ -74,7 +74,7 @@ bool dispatch_controlled(controller_audio::Controller& controller,
     if(!controller.submit(request)||
        !rx_mailbox::publish(shared_memory.bb_data.data,controller.transaction_identity(),delay
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        ,audio_mode,source,muted
+        ,audio_mode,source,muted,solo
 #endif
         ))return false;
     neptun_ipc::shared_barrier();

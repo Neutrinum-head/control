@@ -355,5 +355,34 @@ int main(){
         }
         std::printf("ACT_RISE_NATIVE_PASS cases=%u\n",cases);
     }
+
+    {
+        auto cfg=seed;cfg.audio=false;cfg.max_age_us=100000;
+        cfg.avg_scale.low=-80;cfg.act_scale.low=-80;
+        f::State st; assert(st.configure(cfg,0,7000000000LL)&&st.set_running(true));
+        auto block=[](uint32_t x){
+            fractional_moments::Block m{};
+            m.count=1898;m.sum_envelope=x*m.count;m.peak_power=x*x;
+            m.sum_power=m.sum_envelope_squared=uint64_t(m.peak_power)*m.count;
+            return m;
+        };
+        f::Context ctx{true,5000000};ctx.track_rise=true;ctx.sound_mode=3;
+        unsigned n=0;
+        auto pair=[&](uint32_t x,uint32_t y){
+            auto a=block(x),b=block(y);
+            assert(fractional_moments::merge(a,b,a)&&a.count==3796);
+            ++n;w::IndicatorResult r{};assert(st.measure(st.ticket(),n,{true,n,n*1000u,1000},a,5000000,ctx,r));
+            assert(!r.tone_hz);return r;
+        };
+        const auto floor=pair(512,512),first=pair(5120,512);
+        pair(512,512);
+        const auto second=pair(512,5120);
+        assert(first.primary_count>floor.primary_count&&first.secondary_count>floor.secondary_count);
+        assert(first.primary_db10==second.primary_db10&&first.secondary_db10==second.secondary_db10);
+        pair(5120,5120);
+        const auto carrier=pair(5120,5120);
+        assert(carrier.secondary_count==floor.secondary_count&&carrier.primary_count>floor.primary_count);
+        std::puts("SOLO_RX_AVG_ACT_PASS: burst in both slots, steady carrier, MUT");
+    }
     std::printf("A09_NATIVE_FP32_WIRE_DIFFERENTIAL_PASS cases=%u\n",checks);
 }

@@ -5,6 +5,8 @@
 #include <initializer_list>
 using namespace neptun_indicator::rx_cycle;
 int main(){
+    for(unsigned mask=0;mask<32;++mask)
+        assert(solo_pair(mask&1,mask&2,mask&4,mask&8,mask&16)==(mask==31));
     Cycle c;Deferred m4;
     assert(c.stop()&&m4.idle());
     assert(!c.issue({},0,10)&&!c.issue({1,1},0,0)&&!c.issue({1,1},0,0x80000000u));

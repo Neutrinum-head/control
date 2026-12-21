@@ -28,6 +28,11 @@ template<class Signal> inline void terminal_irq(volatile bool& complete,volatile
    if(failed)error=true;else complete=true;
    if(first)signal();
 }
+// Policy only: retain the existing path outside the fixed-gain, muted
+// whole-band AVG1 case. Muted plus one channel does not imply contiguous IQ.
+constexpr bool solo_pair(bool only,bool whole,bool muted,bool fixed,bool avg1){
+    return only&&whole&&muted&&fixed&&avg1;
+}
 // Two immutable slots. A DMA destination is never a DSP source.
 // A failed retirement does not release the physical owner.
 class Pair {

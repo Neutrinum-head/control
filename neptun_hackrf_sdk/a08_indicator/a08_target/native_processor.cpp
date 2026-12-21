@@ -111,12 +111,12 @@ public:
             if(mode==SpectrumStreamingConfigMessage::Mode::Running){
                 uint16_t delay;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                uint8_t audio_mode=0;uint32_t source=0;bool muted=false;
+                uint8_t audio_mode=0;uint32_t source=0;bool muted=false,solo=false;
 #endif
                 if(!configured_||transaction_==UINT32_MAX||
                    !mb::read(shared_memory.bb_data.data,{epoch_,transaction_+1},mb::request,delay
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                       ,audio_mode,source,muted
+                       ,audio_mode,source,muted,&solo
 #endif
                        )||
                    !deferred_.queue()){fault_=true;return;}
@@ -167,11 +167,11 @@ private:
         const ipc::Identity id{epoch_,transaction_+1};
         uint16_t delay=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        uint8_t audio_mode=0;uint32_t source=0;bool muted=false;
+        uint8_t audio_mode=0;uint32_t source=0;bool muted=false,solo=false;
 #endif
         if(!mb::read(shared_memory.bb_data.data,id,mb::request,delay
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,audio_mode,source,muted
+            ,audio_mode,source,muted,&solo
 #endif
             )){fault_=true;return;}
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -181,7 +181,7 @@ private:
         uint32_t rails=0;
         capture(rails
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,audio_mode,source,muted
+            ,audio_mode,source,muted,solo
 #endif
             );
         if(fault_||transaction_!=id.transaction||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
@@ -458,7 +458,7 @@ private:
 #endif
     void capture(uint32_t& rails
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                 ,uint8_t sound_mode,uint32_t source,bool muted
+                 ,uint8_t sound_mode,uint32_t source,bool muted,bool solo
 #endif
                  ){
         if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
@@ -501,7 +501,14 @@ private:
 #else
         auto& band=selected->band;
 #endif
+        #if !defined(NEPTUN_RF_CAL_ROLE)
+        if(solo&&(!fast||!muted||source||rf.average)){
+            fault_=true;return;
+        }
+        const unsigned blocks=solo?2:bp::visit_blocks(rf,fast);
+#else
         const unsigned blocks=bp::visit_blocks(rf,fast);
+#endif
 #if defined(NEPTUN_RF_CAL_ROLE)
         auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
             return acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b,blocks);
