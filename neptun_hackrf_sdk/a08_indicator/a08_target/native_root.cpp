@@ -111,6 +111,9 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
     neptun_indicator::native_storage::General general_{};
     bool dirty_{},general_dirty_{};
+    bool zero_running_{};
+    systime_t zero_start_{};
+    cal::ZeroChannel zeros_[ns::channel_slots]{};
 #endif
     // Internal state only; preserve initialization order and exact types.
     // The serialized RX owner holds one immutable tuned context until
@@ -169,7 +172,7 @@ private:
     bool source_ready()const{return preview_&&calibration_&&rx_entries_;}
 #else
     static_assert(capacity>neptun_indicator::native_storage::channel_slots,"preview runtime slot");
-    size_t rx_count()const{return preview_?1:active_.count;}
+    size_t rx_count()const{return preview_&&!zero_running_?1:active_.count;}
     bool source_ready()const{return active_.count==neptun_indicator::native_storage::channel_slots;}
 #endif
     const pe::Entry& rx_entry(size_t j)const{return rx_entries_[j];}
@@ -402,7 +405,8 @@ private:
             port->control->set_text("START CAL");
             if(!cal_transition_){calibration_.reset();port->status->set_text("CAL CANCELLED");}
 #else
-            port->control->set_text("PREVIEW");
+            port->control->set_text(zero_running_?"ZERO CANCELLED":"PREVIEW");
+            zero_running_=false;
 #endif
             return;
         }
@@ -432,6 +436,9 @@ private:
     }
     __attribute__((noipa)) gs::Applied applied_gain(size_t j)const{
         const auto& e=rx_entry(j);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(zero_running_)return gs::applied(e.lna,e.vga,0);
+#endif
         return gs::applied(e.lna,e.vga,rx_state(j).range.step);
     }
     __attribute__((noipa)) void prime_next(){
@@ -649,7 +656,11 @@ private:
 #else
         const bool whole_band=capture.whole_band;
 #endif
-        const bool changed=state.range.observe(e.lna,e.vga,state.diag.rate==rate,fresh,state.rails,state.diag.peak_power);
+        const bool changed=
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            !zero_running_&&
+#endif
+            state.range.observe(e.lna,e.vga,state.diag.rate==rate,fresh,state.rails,state.diag.peak_power);
         if(changed){clear_channel(j);reset_pending_|=uint8_t(1u<<j);}
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(!fresh||changed)reuse_.clear();
@@ -696,6 +707,8 @@ private:
         if(!finish_capture(session_.running,recovered)){fail_live();return;}
 #if defined(NEPTUN_RF_CAL_ROLE)
         if(session_.running&&calibration_&&cal_step(id))return;
+#else
+        if(session_.running&&zero_running_&&zero_step())return;
 #endif
         // One retired transaction may issue exactly one next request.
         // The M4 completion remains deferred; no loop or new RX owner.
@@ -719,6 +732,9 @@ private:
                 clear_reading(j);
         }
         if(preview_){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            if(zero_running_)return;
+#endif
             const auto& state=rx_state(0);
             preview_->meter->present(state.record,state.rails,state.peaks.display(chTimeNow()));
         }
@@ -745,7 +761,7 @@ private:
     // session, and reset gain policy only when the active profile changes.
     enum class Reset:uint8_t {Stop,Start,Profile};
     __attribute__((noipa)) void reset_channels(Reset mode){
-        for(size_t j=0;j<(preview_?1:capacity);++j){
+        for(size_t j=0;j<(preview_?rx_count():capacity);++j){
             auto& state=rx_state(j);
             if(mode==Reset::Stop){clear_reading(j,true);continue;}
             clear_channel(j);state.timing_valid=false;
@@ -878,6 +894,56 @@ private:
     }
 #endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
+    static bool zero_request(void* p,PreviewPort* port){
+        auto& self=*static_cast<ControllerView*>(p);
+        if(self.session_.owned||self.preview_||self.dirty_||self.active_.revision==UINT64_MAX||
+           self.active_.count!=ns::channel_slots)return false;
+        for(auto& z:self.zeros_)z={-32767,-32767,0};
+        self.zero_start_=chTimeNow();self.zero_running_=true;
+        self.preview_=port;port->active=port->requested=true;
+        self.start_live();
+        if(!self.session_.running){
+            self.restore_rx_source();self.zero_running_=false;
+            port->active=port->requested=false;return false;
+        }
+        port->control->set_text("ZERO RUN...");
+        return true;
+    }
+    __attribute__((noipa)) bool save_zero(){
+        neptun_indicator::Scale next[ns::channel_slots][2];
+        for(size_t j=0;j<ns::channel_slots;++j){
+            const auto& e=banks_.active()[j].settings;
+            next[j][0]=e.avg_scale;next[j][1]=e.act_scale;
+            if(!cal::zero_two(next[j][0],zeros_[j].avg)||!cal::zero_two(next[j][1],zeros_[j].act))return false;
+        }
+        for(size_t j=0;j<ns::channel_slots;++j){
+            auto& e=banks_.active()[j].settings;
+            std::swap(e.avg_scale,next[j][0]);std::swap(e.act_scale,next[j][1]);
+        }
+        ++active_.revision;
+        editor_.cancel(); // SD readback uses the old draft buffer.
+        const bool saved=storage_.save(active_,banks_.draft());
+        if(!saved){
+            --active_.revision;
+            for(size_t j=0;j<ns::channel_slots;++j){
+                auto& e=banks_.active()[j].settings;e.avg_scale=next[j][0];e.act_scale=next[j][1];
+            }
+        }
+        (void)begin_editor();
+        return saved;
+    }
+    __attribute__((noipa)) bool zero_step(){
+        const size_t j=session_.capture.index;
+        auto* port=preview_;
+        if(uint32_t(chTimeNow()-zero_start_)>=MS2ST(20000)||
+           !zeros_[j].observe(rx_state(j).record.row,!rx_state(j).cursor)){
+            stop_live();port->control->set_text("ZERO RETRY");return true;
+        }
+        for(const auto& z:zeros_)if(!z.ready())return false;
+        stop_live();
+        port->control->set_text(save_zero()?"ZERO SAVED":"ZERO FAIL");
+        return true;
+    }
     static bool preview_request(void* p,size_t index,PreviewPort* port){
         auto& self=*static_cast<ControllerView*>(p);
         if(!port){
@@ -954,10 +1020,11 @@ private:
         if(!begin_editor())return;
         const ProfileActions actions{this,stopped,finished};
         __attribute__((section(".rodata.ui.external_app.neptun_indicator.config_actions"),used))
-        static const ConfigActions config{editor_bank,save_general,current_bank,preview_request};
+        static const ConfigActions config{editor_bank,save_general,current_bank,preview_request,zero_request};
         show_owned(nav_,new ConfigMenu(nav_,editor_,active_,actions,index,runtime_,settings,overview,general_,config));
     }
     void dispatch_request(Command c,unsigned slot){
+        if(zero_running_)return;
         const size_t j=session_.page+slot;
         if(c==Command::Run){if(session_.running)request_stop();else if(!session_.owned)start_live();return;}
         if(session_.owned&&!session_.running)return;

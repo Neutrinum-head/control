@@ -61,6 +61,7 @@ struct ConfigActions {
     bool (*save)(void*,const ns::General&){};
     unsigned (*current)(void*){};
     bool (*preview)(void*,size_t,PreviewPort*){};
+    bool (*zero)(void*,PreviewPort*){};
 };
 void show_owned(NavigationView&,View*);
 // Explicit app-owned bytes, not a compiler-generated pointer table.
@@ -199,7 +200,7 @@ private:
     }
     static void select(void* p,LocalButton& b){static_cast<ConfigMenu*>(p)->action(b.id,1);}
     static void rotate(void* p,LocalButton& b,int32_t delta){
-        auto& self=*static_cast<ConfigMenu*>(p);if(!delta)return;
+        auto& self=*static_cast<ConfigMenu*>(p);if(!delta||self.cal_page())return;
         if(b.id==11&&!self.settings_){self.change_profile(delta);return;}
         if(self.settings_||self.page_index_==0||self.page_index_==2||(self.page_index_==6&&b.id>=4))self.action(b.id,delta);
     }
@@ -426,8 +427,8 @@ private:
                 return true;
             }
             if(n==40){
-                if(!b){s.mode=static_cast<pe::c::Mode>(mr::wrap(int(s.mode),delta,3));return true;}
-                text=s.mode==pe::c::Mode::Manual?"MANUAL":s.mode==pe::c::Mode::Auto?"AUTO 1 TILE":"GUARD";
+                if(!b){s.mode=mr::wrap(s.mode==pe::c::Mode::Guard,delta,2)?pe::c::Mode::Guard:pe::c::Mode::Manual;return true;}
+                text=s.mode==pe::c::Mode::Guard?"GUARD":"MANUAL";
             }else{
                 auto& on=n==17?s.audio:e.enabled;
                 if(!b){on=!on;return true;}
@@ -454,7 +455,7 @@ private:
         const bool channel_nav=attr&mr::ChannelNav;
         const char* title_text;char line[40];
         if(input_error_)title_text="INVALID INPUT";
-        else if(settings_&&!channel_nav)title_text=page_index_==5?"GLOBAL RF CAL":"SET / DEFAULTS";
+        else if(settings_&&!channel_nav)title_text=page_index_==5?"ZERO / 50 OHM":"SET / DEFAULTS";
         else if((attr&mr::Timing)&&index_<draft->count&&runtime_[index_].timing_valid&&
                 rd::valid(runtime_[index_].diag)&&!runtime_[index_].guard){
             const auto& state=runtime_[index_];
@@ -509,7 +510,7 @@ private:
             if(n==mr::blank)text="";
             else if(overview){manage_row(i);continue;}
             else if(n==36){number(b,unsigned(index_+1));continue;}
-            else if(attr&mr::Cal)text="RUN n-RF-CAL";
+            else if(attr&mr::Cal)text="ZERO";
             else if(!available)text="---";
             else if(attr&mr::Timing){show_timing(i,b,diag_valid);continue;}
             else{if(!field_io(n,&b,0))show_info(n,b,diag_valid);continue;}
@@ -519,6 +520,17 @@ private:
     }
     __attribute__((noipa,optimize("no-jump-tables","no-tree-switch-conversion")))
     void action(int id,int delta){
+        if(cal_page()){
+            if(preview_.active){
+                if(id!=0&&id!=10)return;
+                if(!pause_preview(false)||id==0)return;
+            }else if(id==0){
+                if(!config_.zero||!actions_.stopped||!actions_.stopped(actions_.context))return;
+                preview_.control=&value_widget(0);
+                if(!config_.zero(actions_.context,&preview_))preview_.control->set_text("ZERO BLOCKED");
+                return;
+            }
+        }
         if(id==12){
             if(!preview_allowed())return;
             if(preview_.requested||preview_.active){if(!pause_preview(false))return;}

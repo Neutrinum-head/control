@@ -287,7 +287,7 @@ int main(){
                 else if(page==6){n=36+i;edit=i!=0;}
                 else if(!settings&&page==0){n=i==4?10:i==5?11:i;edit=i!=5;}
                 else if(page==2)edit=true;
-                else if(page==5)n=i?127:30;
+                else if(page==5){n=i?127:30;edit=!i;}
                 const auto code=mr::route(settings,page,i);
                 if(mr::field(code)!=n||mr::editable(code)!=edit){
                     std::fprintf(stderr,"MENU_ROUTE_MISMATCH settings=%u page=%u row=%u expected=%u/%u actual=%u/%u\n",

@@ -176,6 +176,13 @@ int main(int argc,char** argv){
     pe::Entry six[8]{};auto fixed=profile(six,5);fixed.capacity=8;fixed.count=1;
     six[0]=e[0];six[0].settings.id=2;six[0].lna=24;
     assert(ns::fill_slots(fixed,defaults)&&fixed.count==6&&six[0].lna==24&&six[1].lna==32);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    six[0].settings.mode=neptun_indicator::channel::Mode::Auto;
+    six[1].settings.mode=neptun_indicator::channel::Mode::Guard;
+    assert(ns::fill_slots(fixed,defaults));
+    assert(six[0].settings.mode==neptun_indicator::channel::Mode::Manual);
+    assert(six[1].settings.mode==neptun_indicator::channel::Mode::Guard);
+#endif
     assert(six[1].settings.id!=six[0].settings.id&&!six[1].enabled&&pe::valid(fixed,0,7000000000LL));
     fixed.count=7;assert(!ns::fill_slots(fixed,defaults)&&fixed.count==7);
     reset();exists[22]=true;files[22]=old;exists[42]=true;files[42]=config_old;

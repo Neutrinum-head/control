@@ -132,11 +132,11 @@ public:
     bool reset_measurement(){
         if(!configured_||epoch_==UINT64_MAX)return false;
         ++epoch_;
-        sequence_=end_us_=0;zero_valid_=false;zero_=0;clear_rise();return true;
+        sequence_=end_us_=0;clear_rise();return true;
     }
     bool set_running(bool on){
         if(on&&(!configured_||(!running_&&epoch_==UINT64_MAX)))return false;
-        if(running_!=on){running_=on;if(epoch_!=UINT64_MAX)++epoch_;sequence_=end_us_=0;zero_valid_=false;clear_rise();}
+        if(running_!=on){running_=on;if(epoch_!=UINT64_MAX)++epoch_;sequence_=end_us_=0;clear_rise();}
         return true;
     }
     ch::Ticket ticket()const{
@@ -181,45 +181,19 @@ public:
         }else clear_rise();
         const float act=fn::dbfs(std::max(act_power,rise_power));
         const float absolute=fn::dbfs(power);
-        // Indicator auto-zero, not a calibrated or noise-only estimate.
-        // One float state, no FFT, ENBW, learning session or EXP.
-        // Different RF tiles cannot share a zero; use manual scale there.
-        const bool automatic=settings_.mode==ch::Mode::Auto&&
-            (!context.expected_slice||(context.expected_slice->start==uint64_t(settings_.range.start)&&
-                                      context.expected_slice->stop==uint64_t(settings_.range.stop)));
-        float primary=absolute;
-        Scale32 scale=config_.avg;
-        if(automatic){
-            scale.low=0.0f;
-            if(power>0){
-                if(!zero_valid_){zero_=absolute;zero_valid_=true;}
-                else{
-                    const float d=absolute-zero_;
-                    if(d<0)zero_+=d*0.125f;
-                    else if(d<=1.0f)zero_+=d*0.015625f;
-                }
-                primary=std::max(0.0f,absolute-zero_);
-            }
-        }
         result={};result.profile=t.profile_generation;result.channel=t.id;result.sequence=sequence;
         result.end_ticks=stamp.end_ticks;result.ticks_per_second=stamp.ticks_per_second;
-        result.quality=1;result.unit=automatic?3:1;
-        result.valid_mask=project_bar(primary,scale,result.primary_db10,result.primary_count,0)|
+        result.quality=1;result.unit=1;
+        result.valid_mask=project_bar(absolute,config_.avg,result.primary_db10,result.primary_count,0)|
             project_bar(act,config_.act,result.secondary_db10,result.secondary_count,1);
-        // In non-AUTO modes primary and absolute are identical. Copy the
-        // validity bit, not the zero-filled sentinel field.
-        if(automatic){
-            result.absolute_db10=db10(absolute);
-            if(pv::finite(result.absolute_db10))result.valid_mask|=4u;else result.absolute_db10=0;
-        }else if(result.valid_mask&1u){result.absolute_db10=result.primary_db10;result.valid_mask|=4u;}
+        if(result.valid_mask&1u){result.absolute_db10=result.primary_db10;result.valid_mask|=4u;}
         // GUARD is an operator-set LED threshold in M0, not a second DSP mode.
         // Native GUARD does not compute or emit a variable-frequency tone.
-        if(context.sound_mode<3&&settings_.audio&&settings_.mode!=ch::Mode::Guard&&(result.valid_mask&1u)&&
-           (!automatic||primary>0)){
+        if(context.sound_mode<3&&settings_.audio&&settings_.mode!=ch::Mode::Guard&&(result.valid_mask&1u)){
             // The visual rise must not change audio. In MUT the only log
             // is the original ACT projection above.
             const float sound_act=context.sound_mode && rise_power>act_power?fn::dbfs(act_power):act;
-            result.tone_hz=config_.sound_tone(automatic?primary+config_.tone_low:primary,sound_act,context.sound_mode);
+            result.tone_hz=config_.sound_tone(absolute,sound_act,context.sound_mode);
             if(result.tone_hz)result.valid_mask|=64u;
         }
         return w::result_valid(result);
@@ -237,11 +211,10 @@ private:
     ch::Settings settings_{};
     Config32 config_{};
     uint64_t epoch_{},sequence_{},end_us_{};
-    float zero_{};
     float prior_envelope_{-1.0f};
     uint32_t prior_rate_{};
     int32_t prior_offset_{};
-    bool configured_{},running_{},zero_valid_{};
+    bool configured_{},running_{};
 };
 // Same accepted CORE identity, physical capture status, timestamp,
 // rolling-window validation and fault/no-data distinction as the finite

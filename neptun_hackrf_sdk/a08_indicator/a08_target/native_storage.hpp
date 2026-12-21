@@ -104,6 +104,11 @@ __attribute__((noipa))
 #endif
 inline bool fill_slots(pe::Profile& p,const General& g){
     if(p.count>channel_slots||p.capacity<channel_slots||!valid_general(g))return false;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // Retain the on-disk enum for rollback; old AUTO profiles load as MANUAL.
+    for(size_t i=0;i<p.count;++i)
+        if(p.entries[i].settings.mode==pe::c::Mode::Auto)p.entries[i].settings.mode=pe::c::Mode::Manual;
+#endif
     while(p.count<channel_slots){
         const size_t j=p.count;uint32_t id=1;
         for(;;++id){

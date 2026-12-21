@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_fp32.hpp"
 #include "rf_diag.hpp"
+#include "scale_calibration.hpp"
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
@@ -92,6 +93,40 @@ int main(){
         assert(f::project_bar(-std::numeric_limits<float>::infinity(),scale,q,count,0)==0&&q==0&&count==0);
         std::puts("A09_NATIVE_SHARED_PROJECTION_RESET_PASS");
     }
+    {
+        namespace cal=scale_calibration;
+        cal::ZeroChannel zero[6];
+        for(auto& z:zero)z={-32767,-32767,0};
+        for(unsigned visit=0;visit<4;++visit){
+            for(unsigned j=0;j<6;++j){
+                presentation::Row row{};
+                assert(!zero[j].observe(row,true)&&zero[j].sweeps==visit);
+                row.flags=presentation::Fresh;
+                row.primary=int16_t(-670+int(j)*10);
+                row.secondary=int16_t(-560+int(j)*5);
+                assert(zero[j].observe(row,false)&&zero[j].sweeps==visit);
+                row.primary-=10;row.secondary-=5;
+                assert(zero[j].observe(row,true));
+                assert(zero[j].ready()==(visit==3));
+            }
+        }
+        for(unsigned j=0;j<6;++j){
+            channel::Settings cfg{};
+            const int16_t floor[]={zero[j].avg,zero[j].act};
+            Scale* scales[]={&cfg.avg_scale,&cfg.act_scale};
+            for(unsigned i=0;i<2;++i){
+                auto& s=*scales[i];const auto hi=cal::high(s);
+                assert(cal::zero_two(s,floor[i]));
+                f::Scale32 exact{};
+                assert(exact.prepare(s)&&exact.count(float(floor[i])*0.1f)==2);
+                assert(std::abs(cal::high(s)-hi)<1e-9);
+                const double saved=s.low;
+                assert(!cal::zero_two(s,presentation::unavailable)&&s.low==saved);
+                assert(!cal::zero_two(s,300)&&s.low==saved);
+            }
+        }
+        std::puts("SIX_CHANNEL_TERMINATED_ZERO_PASS");
+    }
     unsigned checks=0;
     for(auto mode:{channel::Mode::Manual,channel::Mode::Auto,channel::Mode::Guard}){
         channel::Settings cfg{};
@@ -102,7 +137,6 @@ int main(){
         auto oracle_cfg=cfg;oracle_cfg.mode=channel::Mode::Manual;
         assert(exact.configure(oracle_cfg,0,7000000000LL)&&exact.set_running(true));
         assert(fast.configure(cfg,0,7000000000LL)&&fast.set_running(true));
-        double zero=0;bool zero_valid=false;
         uint8_t a[512]{},b[512]{};
         w::SharedWindow wa(a,512),wb(b,512);
         w::IndicatorClient ca(wa),cb(wb);w::IndicatorProducer pa(wa),pb(wb);
@@ -137,24 +171,13 @@ int main(){
                 if(ar.valid_mask&2u)assert(std::abs(int(ar.secondary_db10)-br.secondary_db10)<=1);
                 if(ar.valid_mask&4u)assert(std::abs(int(ar.absolute_db10)-br.absolute_db10)<=1);
                 if(ar.valid_mask&32u)assert(std::abs(int(ar.secondary_count)-int(br.secondary_count))<=1);
-                if(mode==channel::Mode::Auto){
-                    assert(br.unit==3&&(br.valid_mask&1u)&&(br.valid_mask&16u));
-                    const double actual=double(ar.absolute_db10)/10;
-                    if(!zero_valid){zero=actual;zero_valid=true;}
-                    else{const double d=actual-zero;if(d<0)zero+=d/8;else if(d<=1)zero+=d/64;}
-                    const auto expected=std::max(0.,actual-zero);
-                    assert(std::abs(br.primary_db10/10.-expected)<=0.25);
-                    assert(std::abs(int(br.primary_count)-int(std::min(60.,std::floor(expected+0.5))))<=1);
-                    if(!br.primary_db10)assert(!(br.valid_mask&64u)||br.tone_hz>=100);
-                }else{
-                    assert(br.unit==1&&(ar.valid_mask&23u)==(br.valid_mask&23u));
-                    if(ar.valid_mask&1u)assert(std::abs(int(ar.primary_db10)-br.primary_db10)<=1);
-                    if(ar.valid_mask&16u)assert(std::abs(int(ar.primary_count)-int(br.primary_count))<=1);
-                    if(mode==channel::Mode::Guard)assert(!(br.valid_mask&64u));
-                    else{
-                        assert(ar.valid_mask==br.valid_mask);
-                        if(ar.valid_mask&64u)assert(std::abs(int(ar.tone_hz)-br.tone_hz)<=2);
-                    }
+                assert(br.unit==1&&(ar.valid_mask&23u)==(br.valid_mask&23u));
+                if(ar.valid_mask&1u)assert(std::abs(int(ar.primary_db10)-br.primary_db10)<=1);
+                if(ar.valid_mask&16u)assert(std::abs(int(ar.primary_count)-int(br.primary_count))<=1);
+                if(mode==channel::Mode::Guard)assert(!(br.valid_mask&64u));
+                else{
+                    assert(ar.valid_mask==br.valid_mask);
+                    if(ar.valid_mask&64u)assert(std::abs(int(ar.tone_hz)-br.tone_hz)<=2);
                 }
             }
             ++checks;

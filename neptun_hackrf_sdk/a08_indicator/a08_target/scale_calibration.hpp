@@ -121,6 +121,31 @@ inline bool display_db10(double value,bool rounded,int16_t& out){
 #endif
     out=int16_t(v);return true;
 }
+// A stable floor at the centre of the two-cell interval, keeping HI fixed.
+// (floor - low) / ((hi - low) / 60) == 2. Caller writes both scales together.
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool zero_two(Scale& s,int16_t code){
+    if(!pv::finite(code))return false;
+    const double floor=0.1*code,hi=high(s);
+    return bounds(s,floor+(floor-hi)*(1.0/29.0),hi);
+}
+struct ZeroChannel {
+    int16_t avg{},act{};
+    uint8_t sweeps{};
+    static constexpr uint8_t required=4;
+    bool observe(const pv::Row& row,bool wrap){
+        if(sweeps==required)return true;
+        if(!(row.flags&pv::Fresh)||!pv::finite(row.primary)||!pv::finite(row.secondary))return false;
+        avg=std::max(avg,row.primary);act=std::max(act,row.secondary);
+        if(wrap)++sweeps;
+        return true;
+    }
+    bool ready()const{return sweeps==required;}
+};
+#endif
 // Explicitly accepted only after user-confirmed terminated run. Max of
 // consecutive observed blocks, not a claimed universal receiver noise floor.
 struct Noise {

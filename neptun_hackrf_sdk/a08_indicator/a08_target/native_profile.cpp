@@ -104,7 +104,7 @@ void NativeProfile::load(){
     const auto number=pe::format_hz(loaded_?int64_t(index_+1):0);
     const auto count=pe::format_hz(draft?int64_t(draft->count):0);
     std::string text=number.data;text+="/";text+=count.data;widgets_[W_position].set(text);
-    widgets_[W_mode_button].set_text(mode_==pe::c::Mode::Manual?"MANUAL":mode_==pe::c::Mode::Auto?"AUTO":"GUARD");
+    widgets_[W_mode_button].set_text(mode_==pe::c::Mode::Guard?"GUARD":"MANUAL");
     widgets_[W_enable].set_text(enabled_?"ON":"OFF");widgets_[W_sound_button].set_text(sound_?"SND":"MUT");
     fields_refresh();
     status(loaded_?"Edit then APPLY":"No channel selected");
@@ -199,8 +199,8 @@ void NativeProfile::dispatch(LocalButton& b){
         load();return;
     }
     if(b.id==2){
-        mode_=mode_==pe::c::Mode::Manual?pe::c::Mode::Auto:mode_==pe::c::Mode::Auto?pe::c::Mode::Guard:pe::c::Mode::Manual;
-        widgets_[W_mode_button].set_text(mode_==pe::c::Mode::Manual?"MANUAL":mode_==pe::c::Mode::Auto?"AUTO":"GUARD");
+        mode_=mode_==pe::c::Mode::Guard?pe::c::Mode::Manual:pe::c::Mode::Guard;
+        widgets_[W_mode_button].set_text(mode_==pe::c::Mode::Guard?"GUARD":"MANUAL");
     }else if(b.id==3){enabled_=!enabled_;widgets_[W_enable].set_text(enabled_?"ON":"OFF");}
     else if(b.id==4){sound_=!sound_;widgets_[W_sound_button].set_text(sound_?"SND":"MUT");}
 }

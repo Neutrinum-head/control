@@ -16,7 +16,7 @@ static constexpr uint8_t rows[11][6]={
     {edit(12),edit(13),edit(14),edit(15),edit(16),edit(17)}, // PROFILE SCALE
     {18,19,20,21,22,23},                             // LAST DIAG
     {blank,blank,blank,blank,blank,blank},             // retired duplicate TIMING
-    {30,blank,blank,blank,blank,blank},             // GLOBAL CAL status
+    {edit(30),blank,blank,blank,blank,blank},       // CAL: terminated ZERO
     {36,edit(37),edit(38),edit(39),edit(40),edit(41)}, // CHANNEL
     {edit(47),edit(48),edit(49),edit(50),edit(51),edit(52)}, // PROFILE
     {blank,blank,blank,blank,blank,blank},             // retired static DSP placeholders
