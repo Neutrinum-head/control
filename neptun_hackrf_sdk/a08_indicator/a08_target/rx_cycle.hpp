@@ -100,6 +100,22 @@ struct ReuseWindow {
     }
     void mark(unsigned index){if(index<8)seen|=uint8_t(1u<<index);}
 };
+// Membership is per full visit round, not per cached block. An early
+// cache hit cannot suppress the next round or consume an unrelated channel.
+struct VisitRound {
+    uint8_t visited{};
+    void clear(){visited=0;}
+    void mark(unsigned index){visited|=uint8_t(1u<<index);}
+    uint8_t pending(uint8_t enabled) const{return uint8_t(enabled&~visited);}
+};
+template<class Eligible>
+inline unsigned scan_round(unsigned start,unsigned count,uint8_t pending,Eligible eligible){
+    for(unsigned left=count;left;--left){
+        if((pending&(1u<<start))&&eligible(start))return start;
+        if(++start==count)start=0;
+    }
+    return count;
+}
 struct ReuseGroup : ReuseWindow {
     ReuseKey key{};
     uint32_t settled_ticks{};

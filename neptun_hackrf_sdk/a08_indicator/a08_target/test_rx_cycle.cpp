@@ -4,7 +4,64 @@
 #include <cstdio>
 #include <initializer_list>
 using namespace neptun_indicator::rx_cycle;
+static void group_order(){
+    constexpr unsigned N=6;
+    for(unsigned mask=1;mask<64;++mask){
+        for(unsigned origin=0;origin<N;++origin){
+            // Exhaustively compare selection against a circular reference,
+            // including disabled slots and previously retired visits.
+            for(unsigned seen=0;seen<64;++seen){
+                VisitRound round{uint8_t(seen)};
+                const auto pending=round.pending(uint8_t(mask));
+                unsigned expected=N;
+                for(unsigned i=0;i<N;++i){
+                    const auto j=(origin+i)%N;
+                    if((mask&~seen)&(1u<<j)){expected=j;break;}
+                }
+                assert(scan_round(origin,N,pending,[](unsigned){return true;})==expected);
+            }
+        }
+    }
+    auto verify=[](bool expire){
+        constexpr unsigned count=6;
+        constexpr unsigned all=63;
+        // Interleaved A/B/C windows, same applied RF within each pair.
+        const unsigned groups[]{0,1,2,0,1,2};
+        VisitRound round;
+        ReuseGroup cache;
+        unsigned anchor=0, physical=0, shared=0, source=count;
+        uint64_t now=100000;
+        for(unsigned repeat=0;repeat<5;++repeat){
+            for(unsigned i=0;i<count;++i){
+                const auto pending=round.pending(all);
+                const uint64_t tick=expire?now+20001:now;
+                unsigned j=scan_round(anchor,count,pending,[&](unsigned x){
+                    return source<count&&groups[x]==groups[source]&&cache.fresh(x,tick,25000);
+                });
+                if(j<count){cache.mark(j);++shared;}
+                else{
+                    j=scan_round(anchor,count,pending,[](unsigned){return true;});
+                    assert(j<count);source=j;anchor=(j+1)%count;++physical;
+                    cache.begin({},j,now);cache.source=physical;
+                }
+                assert(pending&(1u<<j));
+                round.mark(j);
+            }
+            assert(!round.pending(all));
+            round.clear();cache.clear();source=count;
+        }
+        assert(physical==(expire?30u:15u)&&shared==(expire?0u:15u));
+    };
+    verify(false);
+    verify(true);
+    VisitRound pending{};
+    assert(scan_round(1,6,pending.pending(63),[](unsigned j){return j==3;})==3);
+    // An unretired candidate cannot consume its visit. Physical fallback
+    // starts from the same cursor after the source is rejected.
+    assert(scan_round(1,6,pending.pending(63),[](unsigned){return true;})==1);
+}
 int main(){
+    group_order();
     for(unsigned mask=0;mask<32;++mask)
         assert(solo_pair(mask&1,mask&2,mask&4,mask&8,mask&16)==(mask==31));
     Cycle c;Deferred m4;

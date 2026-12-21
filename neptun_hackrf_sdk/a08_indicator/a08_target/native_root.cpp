@@ -191,6 +191,7 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
     uint8_t sound_modes_[capacity]{}; // session preference; NIP1 bool unchanged
     rc::ReuseGroup reuse_{};
+    rc::VisitRound visit_round_{};
     uint32_t requested_source_{};
     // GUARD reuses its existing persisted comparison field as LED position.
     // The legacy comparison mathematics is no longer used by INDICATOR.
@@ -353,7 +354,7 @@ private:
         session_.running=true;session_.tuned=false;session_.next=0;reset_pending_=0;timing_.have_finish=false;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         session_.capture.rate=0; // first prime must establish a new settle origin
-        reuse_.clear();requested_source_=0;
+        reuse_.clear();visit_round_.clear();requested_source_=0;
 #endif
         reset_channels(Reset::Start);
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -447,8 +448,50 @@ private:
 #endif
         return gs::applied(e.lna,e.vga,rx_state(j).range.step);
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((noipa)) bool can_share_visit(size_t j,uint64_t now)const{
+        const auto& e=rx_entry(j);const auto& s=e.settings;
+        if(s.audio)return false;
+        const bp::Slice slice{uint64_t(s.range.start),uint64_t(s.range.stop)};
+        if(slice.start>=slice.stop||slice.stop-slice.start>bp::max_width(e.rf)||
+           rx_state(j).cursor)return false;
+        const auto plan=bp::plan_visit(slice,e.rf,true);
+        auto& rx=portapack::receiver_model;
+        const auto g=applied_gain(j);
+        const auto center=reuse_.key.lo;
+        const rc::ReuseKey key{center,0,plan.rate,rx.baseband_bandwidth(),
+            uint32_t(e.rf.dc)|(uint32_t(g.lna)<<8)|(uint32_t(g.vga)<<16)|(uint32_t(e.amp)<<24)};
+        if(!reuse_.eligible(key,j,now,s.max_age_us,MS2ST(e.settle_ms))||
+           !rfctl::matches(rx,center,plan.rate,{g.lna,g.vga,e.amp}))return false;
+        int32_t offset=0;
+        return center==plan.center||(e.rf.dc!=2&&rc::covers(center,plan.center,plan.rate,plan.width,offset));
+    }
+    __attribute__((noipa)) size_t select_group_visit(size_t fallback,bool& shared){
+        if(preview_||zero_.active())return fallback;
+        const unsigned count=rx_count();
+        uint8_t enabled=0;
+        for(unsigned j=0;j<count;++j)if(rx_enabled(j))enabled|=uint8_t(1u<<j);
+        if(!(enabled&(enabled-1u)))return fallback;
+        auto pending=visit_round_.pending(enabled);
+        if(!pending){visit_round_.clear();reuse_.clear();pending=enabled;}
+        if(reuse_.source&&!reset_pending_&&
+           portapack::receiver_model.modulation()==ReceiverModel::Mode::SpectrumAnalysis){
+            uint64_t now;
+            if(clock_now(now)){
+                const auto j=rc::scan_round(session_.next,count,pending,
+                    [&](unsigned candidate){return can_share_visit(candidate,now);});
+                if(j<count){shared=true;return j;}
+            }
+        }
+        return rc::scan_round(session_.next,count,pending,[](unsigned){return true;});
+    }
+#endif
     __attribute__((noipa)) void prime_next(){
-        const size_t j=enabled_from(session_.next);
+        size_t j=enabled_from(session_.next);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        bool translated=false;
+        j=select_group_visit(j,translated);
+#endif
         const auto& e=rx_entry(j);
         if(!rx_enabled(j))return;
         if(!reset_gain(j)){fail_live();return;}
@@ -465,19 +508,9 @@ private:
         const auto plan=bp::plan_visit(slice,e.rf,fast_visit);
         const auto rf=plan.rf;
         const auto rate=plan.rate;
-        auto center=plan.center;
-        // Only nominate an already applied physical center. kick() checks
-        // the complete key, source settle, modulation and age at dispatch.
-        // A rejected translation always re-primes at the native center.
-        bool translated=false;
-        const auto prior=reuse_.key.lo;
-        int32_t offset=0;
-        if(fast_visit&&reuse_.source&&!(reuse_.seen&(1u<<j))&&rf.dc!=2&&
-           !preview_&&!s.audio&&!reset_pending_&&prior!=center&&
-           rc::covers(prior,center,rate,plan.width,offset)&&
-           rfctl::matches(rx,prior,rate,{g.lna,g.vga,e.amp})){
-            center=prior;translated=true;
-        }
+        // Cached candidates must use the verified source LO. kick()
+        // revalidates and falls back to native acquisition on expiry.
+        const auto center=translated?reuse_.key.lo:plan.center;
         session_.capture.shared_center=translated;
         const bool changed=!session_.capture.rate||(!translated&&!rfctl::matches(rx,center,rate,{g.lna,g.vga,e.amp}));
 #endif
@@ -680,7 +713,11 @@ private:
         state.reuse_source=fresh?requested_source_:0;
 #endif
         state.cursor=bp::advance(slice,s.range.stop);
-        session_.next=j+1;if(session_.next==rx_count())session_.next=0;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(!preview_&&!zero_.active()&&(!requested_source_||fresh))visit_round_.mark(j);
+        if(!requested_source_)
+#endif
+        {session_.next=j+1;if(session_.next==rx_count())session_.next=0;}
         session_.tuned=!changed&&whole_band&&enabled_from(session_.next)==j
 #if !defined(NEPTUN_RF_CAL_ROLE)
             &&!capture.shared_center
@@ -1049,7 +1086,7 @@ private:
         // All three live mutations retire exactly one prior request
         // before any profile, gain or audio state can change.
         if(!drain_capture(true)){fail_live();return;}
-        reuse_.clear();
+        reuse_.clear();visit_round_.clear();
         if(gain){
             runtime_[j].range.mode(on);clear_channel(j);
             if(session_.owned){reset_pending_|=uint8_t(1u<<j);if(session_.capture.index==j)session_.tuned=false;}

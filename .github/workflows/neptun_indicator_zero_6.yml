@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR ZERO 6 qualification
+name: NEPTUN INDICATOR MUX GROUP RX qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -9,7 +9,7 @@ permissions:
   actions: read
 jobs:
   source:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-zero-6'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-mux-group-rx'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,9 +49,12 @@ jobs:
           previous=ce9264800f1339fa7b15568cead492db31202c95
           initial=283824f6c3eadbb621851c8b632b4444a2de9e88
           zero_source=07730b4d69ea108ca04cb7dbf473b07ae500179a
-          test "$(git rev-parse HEAD^)" = "$zero_source"
+          mux_base=b1a6bf961d824c9e8252c2d3f02818df3195a658
+          test "$(git rev-parse HEAD^)" = "$mux_base"
+          test "$(git rev-parse "$mux_base^")" = "$zero_source"
+          test "$(git diff --name-only "$mux_base" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml "$target/native_root.cpp" "$target/rx_cycle.hpp" "$target/test_rx_cycle.cpp")"
           test "$(git rev-parse "$zero_source^")" = "$prior"
-          test "$(git diff --name-only "$zero_source" HEAD)" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml "$target/pro_p2_package.py" "$target/root_preflight.py")"
+          test "$(git diff --name-only "$zero_source" "$mux_base")" = "$(printf '%s\n' .github/workflows/neptun_indicator_zero_6.yml "$target/pro_p2_package.py" "$target/root_preflight.py")"
           test "$(git rev-parse "$prior^")" = "$previous"
           test "$(git rev-parse "$previous^")" = "$initial"
           test "$(git rev-parse "$initial^")" = "$baseline"
@@ -62,7 +65,9 @@ jobs:
           41f28a65abefd32c699ac8bbc815d89c13d002fb1bf44e4159205084050956d5  neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp
           fab2acf288b8e956cc31a1fb8fbadcb666aeb1faade07995f9002a85addb343a  neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp
           29881e0553496e53a095a03037d04abf24849e6dc49af7c473e1cbb6c94e6ac6  neptun_hackrf_sdk/a08_indicator/a08_target/native_profile.cpp
-          ad1391c09d5aa4dcf1efe71f026356ef76434fef86cd0586ec8cce6b185e7a4a  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          8b05e8aa397c439f5ee988410526c3475ecafe3f6a509e6fdb16a16804fe7680  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          8f4b0ad0216e9201fdbcd5b0721b80ccfa8bd2abd01e9df3dc3f2e3643633110  neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp
+          68201bae599e2cc59dab7dd8759951eaa31d466c6f27594f31da3c1ef8805256  neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp
           bf9afa80331f51d07ffeb0f5bff2ce10d89670bce4c43850e29d5a4ac2547549  neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp
           08989ffa79abfcf72a6e6a1c2cedc941c810a14fb689f0dc007bf467f278d21c  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           285b4792cec877ba459065e307fc36261d5466da8f77913c0ae5f3c8740f62ab  neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp
@@ -286,7 +291,7 @@ jobs:
           done
   native:
     needs: source
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-zero-6'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-mux-group-rx'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:
@@ -295,7 +300,7 @@ jobs:
         role: [indicator, rf_cal]
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
-      # Draft PR #27 only: authorized use of 884 B for ZERO 6.
+      # Preserve the bench ZERO 6 floor: INDICATOR 1164 B, RF CAL 2048 B.
       NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '1164' || '2048' }}"
     steps:
       - uses: actions/checkout@v4
