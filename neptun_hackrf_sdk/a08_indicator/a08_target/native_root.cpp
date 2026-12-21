@@ -448,6 +448,25 @@ private:
 #endif
         return gs::applied(e.lna,e.vga,rx_state(j).range.step);
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((noipa)) static unsigned first_pending(unsigned start,unsigned count,uint8_t mask){
+        return rc::scan_round(start,count,mask,[](unsigned){return true;});
+    }
+    __attribute__((noipa)) uint32_t reuse_analog(unsigned j)const{
+        auto& rx=portapack::receiver_model;
+        return uint32_t(rx_entry(j).rf.dc)|(uint32_t(rx.lna())<<8)|(uint32_t(rx.vga())<<16)|(uint32_t(rx.rf_amp())<<24);
+    }
+    // One admission implementation, run once when nominating a channel
+    // and again immediately pre-IPC with live readback and a fresh timestamp.
+    __attribute__((noipa)) bool cached_visit(unsigned j,uint64_t now)const{
+        const auto& e=rx_entry(j);
+        if(reuse_.settled_ticks<MS2ST(e.settle_ms)||!reuse_.fresh(j,now,e.settings.max_age_us))return false;
+        auto& rx=portapack::receiver_model;
+        const auto& k=reuse_.key;
+        return !k.hi&&k.lo==uint64_t(rx.target_frequency())&&k.rate==rx.sampling_rate()&&
+            k.bandwidth==rx.baseband_bandwidth()&&k.analog==reuse_analog(j);
+    }
+#endif
     __attribute__((noipa)) void prime_next(){
         size_t fallback=enabled_from(session_.next);
         auto& rx=portapack::receiver_model;
@@ -462,7 +481,7 @@ private:
             if(enabled&(enabled-1u)){
                 auto pending=visit_round_.pending(enabled);
                 if(!pending){visit_round_.clear();reuse_.clear();pending=enabled;}
-                fallback=rc::scan_round(session_.next,count,pending,[](unsigned){return true;});
+                fallback=first_pending(session_.next,count,pending);
                 if(reuse_.source&&!reset_pending_&&rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis&&
                    clock_now(source_now))candidates=uint8_t(pending&~reuse_.seen);
             }
@@ -470,7 +489,7 @@ private:
         for(;;){
         const bool translated=candidates!=0;
         const size_t j=translated?
-            rc::scan_round(session_.next,count,candidates,[](unsigned){return true;}):fallback;
+            first_pending(session_.next,count,candidates):fallback;
 #else
         const size_t j=fallback;
 #endif
@@ -496,11 +515,7 @@ private:
         const auto actual=rfctl::matches(rx,center,rate,{g.lna,g.vga,e.amp});
         if(translated){
             int32_t offset=0;
-            // The dispatch path still revalidates the entire cache key and
-            // age. Here only accept the currently applied RF and guardband.
-            if(!fast_visit||st.audio||!actual||
-               reuse_.key.rate!=rate||(reuse_.key.analog&255u)!=e.rf.dc||
-               reuse_.settled_ticks<MS2ST(e.settle_ms)||!reuse_.fresh(j,source_now,st.max_age_us)||
+            if(!fast_visit||st.audio||!actual||!cached_visit(j,source_now)||
                (center!=plan.center&&(e.rf.dc==2||!rc::covers(center,plan.center,rate,plan.width,offset)))){
                 candidates&=uint8_t(~(1u<<j));continue;
             }
@@ -588,12 +603,10 @@ private:
         // Enabling another channel during LIVE must not keep the prior batch size.
         cap.blocks=uint8_t(solo?2:bp::visit_blocks(e.rf,cap.whole_band));
         auto& rx=portapack::receiver_model;
-        const rc::ReuseKey key{cap.center,0,cap.rate,rx.baseband_bandwidth(),
-            uint32_t(e.rf.dc)|(uint32_t(rx.lna())<<8)|(uint32_t(rx.vga())<<16)|(uint32_t(rx.rf_amp())<<24)};
         const bool share=!preview_&&muted&&cap.whole_band&&cap.blocks==1&&!reset_pending_&&
             rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
         requested_source_=0;
-        if(share&&!delay&&reuse_.eligible(key,j,timing_.capture_begin,s.max_age_us,required)){
+        if(share&&!delay&&cached_visit(j,timing_.capture_begin)){
             requested_source_=reuse_.source;reuse_.mark(j);
             // Preserve the original conservative time bound on M0, too.
             timing_.capture_begin=reuse_.oldest;
@@ -603,7 +616,8 @@ private:
             // capture at the shared center. Re-prime its native RF first.
             if(cap.shared_center){session_.tuned=false;queue_next();return;}
             // Waiting after DMA cannot stabilize an earlier IQ block.
-            if(share)reuse_.begin(key,j,rc::capture_oldest(timing_.capture_begin,delay),
+            if(share)reuse_.begin({cap.center,0,cap.rate,rx.baseband_bandwidth(),reuse_analog(j)},
+                                  j,rc::capture_oldest(timing_.capture_begin,delay),
                                   uint32_t(tick-cap.settle_tick)+delay);
         }
 #endif
