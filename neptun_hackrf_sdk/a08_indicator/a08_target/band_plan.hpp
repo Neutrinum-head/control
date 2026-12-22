@@ -20,7 +20,13 @@ inline bool fast_visit(bool manual,uint64_t lo,uint64_t hi,uint64_t start,uint64
 #endif
 }
 inline unsigned visit_blocks(Config c,bool fast){return fast?1u:blocks(c);}
-inline uint32_t max_width(Config c){return (c.dc==2?4000000u:10000000u)>>c.rate;}
+constexpr uint32_t centered_full_rate_width=15000000u;
+inline uint32_t max_width(Config c){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if(!c.rate&&c.dc!=2)return centered_full_rate_width;
+#endif
+    return (c.dc==2?4000000u:10000000u)>>c.rate;
+}
 inline uint32_t min_width(Config c){return (sample_rate(c)+255u)/256u;}
 // Configuration is a preferred rate. Narrow measurements use a lower
 // supported rate, without rewriting the user profile.

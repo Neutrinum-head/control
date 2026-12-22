@@ -637,5 +637,36 @@ int main(){
     assert(worst_mix<0.002&&worst_magnitude<0.0001);
     std::printf("A09R_SHARED_IQ_HOST_PASS rates=%u oscillator_error=%.9g magnitude_error=%.9g\n",shared_cases,worst_mix,worst_magnitude);
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    for(uint8_t rate=0;rate<3;++rate)for(uint8_t dc=0;dc<3;++dc){
+        const bp::Config cfg{rate,dc,0};
+        const auto expected=rate==0&&dc!=2?15000000u:(dc==2?4000000u:10000000u)>>rate;
+        assert(bp::max_width(cfg)==expected);
+        assert(!bp::supported(uint64_t(expected)+1,cfg));
+    }
+    unsigned wide_cases=0;
+    for(uint32_t width:{10000001u,12500000u,15000000u}){
+        for(double f:{0.0,0.25*width,0.5*width,8500000.0}){
+            auto read=[f](unsigned j){
+                const double x=6.283185307179586*f*j/20000000;
+                return IQ8{int8_t(std::lround(32*std::cos(x))),int8_t(std::lround(32*std::sin(x)))};
+            };
+            d::Workspace wide{};fractional_moments::Block actual{};
+            uint32_t rails=0;
+            assert(d::measure(wide,read,width,actual,0,&rails,20000000));
+            assert(!rails&&actual.count==d::n-d::warmup(width,20000000));
+            const auto mean=double(actual.sum_power)/actual.count/65536.0;
+            const auto response=d::digital_response_power(wide,20000000,false,f);
+            assert(std::abs(mean-1024*response)<45);
+            assert(!d::measure(wide,read,width,actual,256,&rails,20000000));
+            assert(!d::measure(wide,read,width,actual,0,&rails,20000000,nullptr,false,nullptr,simple_demod::Mode::Off,1000));
+            assert(!d::measure(wide,read,width,actual,0,&rails,20000000,nullptr,true));
+            assert(!d::measure(wide,read,15000001,actual,0,&rails,20000000));
+            assert(!d::measure(wide,read,width,actual,0,&rails,10000000));
+            ++wide_cases;
+        }
+    }
+    std::printf("SCAN15_SHARED_HOST_PASS wide=%u\n",wide_cases);
+#endif
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
 }

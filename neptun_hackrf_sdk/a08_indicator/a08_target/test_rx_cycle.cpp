@@ -128,6 +128,16 @@ static void efficient_groups(){
     assert(group_leader(offers,6,63,2)==1);
     assert(group_leader(offers,6,63,3)==3);
     assert(group_leader(offers,6,63,5)==5);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    int32_t wide_offset=1;
+    assert(covers(100000000,100000000,20000000,15000000,wide_offset)&&wide_offset==0);
+    assert(!covers(100000000,100000001,20000000,15000000,wide_offset));
+    assert(!covers(100000000,99999999,20000000,15000000,wide_offset));
+    assert(!covers(100000000,100000000,20000000,15000001,wide_offset));
+    const GroupOffer wide_offers[3]{{100000000,15000000,20000000,0,20},
+        {100000000,15000000,20000000,0,20},{101000000,15000000,20000000,0,20}};
+    assert(group_coverage(wide_offers,3,7,0)==3&&group_coverage(wide_offers,3,7,2)==4);
+#endif
     // Different analog contexts, sample rates, offset and settle may not be grouped.
     for(unsigned k=0;k<4;++k){
         auto saved=offers[1];

@@ -113,7 +113,7 @@ inline unsigned warmup_validated(uint32_t width,uint32_t rate){
     return (6u*rate+width-1u)/width;
 }
 inline bool supported(uint64_t width){return band_plan::supported(width,{});}
-// The validated prewarp argument is in [0,pi/4]. Restricted polynomial
+// The centered full-rate visit extends the prewarp domain to 3*pi/8. Restricted polynomial
 // avoids general-purpose argument reduction and its large constant tables.
 inline float prewarp(float x){
     const float z=x*x;
@@ -246,7 +246,12 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     if(pcm)pcm->discard();
 #endif
     if(rail_count)*rail_count=0;
-    if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>rate/2||
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    const uint32_t max_width=rate==fs?band_plan::centered_full_rate_width:rate/2;
+#else
+    const uint32_t max_width=rate/2;
+#endif
+    if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>max_width||
        (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
     // Width is already validated: 6*rate+width fits uint32_t.
     if(decimate&&!can_decimate(width,rate,center_bin))return false;
@@ -254,7 +259,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     SharedMixer mixer;
     const bool translate=center_bin||shared_hz;
     if(shared_hz){
-        if(center_bin||decimate||shared_hz>int32_t(rate/4)||shared_hz< -int32_t(rate/4))return false;
+        if(width>rate/2||center_bin||decimate||shared_hz>int32_t(rate/4)||shared_hz< -int32_t(rate/4))return false;
         const uint32_t distance=uint32_t(shared_hz<0?-shared_hz:shared_hz);
         if(distance>rate/4-(uint32_t(width)+1u)/2u)return false;
         mixer.setup(shared_hz,rate);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <cstdint>
+#include "band_plan.hpp"
 namespace neptun_indicator::rx_cycle {
 // Scheduling only: the existing CORE controller still owns the session,
 // IPC identity, completion validation, and hardware resource lifecycle.
@@ -66,10 +67,16 @@ public:
 // the same conservative central half of the sampled spectrum used by the
 // finite band planner. No widening or extrapolation from out-of-band IQ.
 // Signed offset is positive for a channel above the physical RF center.
-// For a validated plan: width <= rate/2 and both centers <= 7 GHz.
+// A wider centered full-rate visit may reuse an identical center only.
 // Bias [-room,+room] into [0,2*room]. Unsigned subtraction wraps for
 // points below the lower edge, rejecting them before any narrowing.
 inline bool covers(uint64_t center,uint64_t mid,uint32_t rate,uint32_t width,int32_t& offset){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if(width>rate/2){
+        offset=0;
+        return rate==20000000u&&width<=band_plan::centered_full_rate_width&&mid==center;
+    }
+#endif
     const uint32_t room=rate/4u-(width+1u)/2u;
     const uint64_t position=mid+room-center;
     if(position>2u*room)return false;
