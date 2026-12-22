@@ -61,6 +61,40 @@ static void group_order(){
     // starts from the same cursor after the source is rejected.
     assert(scan_round(1,6,pending.pending(63),[](unsigned){return true;})==1);
 }
+static void scan_turn_order(){
+    constexpr unsigned count=6;
+    unsigned cases=0;
+    for(unsigned mask=1;mask<64;++mask){
+        for(unsigned j=0;j<count;++j){
+            if(!(mask&(1u<<j)))continue;
+            const unsigned next=scan_round((j+1)%count,count,uint8_t(mask),[](unsigned){return true;});
+            const bool only=next==j;
+            assert(only==(mask==(1u<<j)));
+            for(unsigned f=0;f<4;++f){
+                const bool solo=f&1,muted=f&2;
+                const bool early=scan_same_turn(only,solo,muted);
+                assert(early==(mask==(1u<<j)&&!solo&&muted));
+                if(!only)assert(!early&&next!=j);
+                ++cases;
+            }
+        }
+        // No active peer may monopolize a round even when every segment
+        // would otherwise qualify for the early SCAN preparation.
+        unsigned origin=scan_round(0,count,uint8_t(mask),[](unsigned){return true;});
+        VisitRound round;
+        unsigned visits=0;
+        while(round.pending(uint8_t(mask))){
+            const auto j=scan_round(origin,count,round.pending(uint8_t(mask)),[](unsigned){return true;});
+            assert(j<count);
+            const auto next=scan_round((j+1)%count,count,uint8_t(mask),[](unsigned){return true;});
+            if(group_popcount(uint8_t(mask))>1)assert(!scan_same_turn(next==j,false,true));
+            round.mark(j);origin=(j+1)%count;++visits;
+        }
+        assert(visits==group_popcount(uint8_t(mask)));
+        ++cases;
+    }
+    std::printf("SCAN_SAME_TURN_HOST_PASS cases=%u\n",cases);
+}
 static void efficient_groups(){
     GroupOffer offers[6]{
         {100000000,200000,5000000,0,20},{101100000,200000,5000000,0,20},
@@ -152,6 +186,7 @@ static void public_clock_test(){
 int main(){
     public_clock_test();
     group_order();
+    scan_turn_order();
     efficient_groups();
     stock_retune_test();
     for(unsigned mask=0;mask<32;++mask)

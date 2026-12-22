@@ -676,12 +676,14 @@ private:
         const size_t j=session_.capture.index;
         const bool muted=preview_||!s.audio;
         auto& cap=session_.capture;
-        const bool solo=rc::solo_pair(!preview_&&enabled_from((j+1)==rx_count()?0:j+1)==j,
+        const bool only=!preview_&&enabled_from((j+1)==rx_count()?0:j+1)==j;
+        const bool solo=rc::solo_pair(only,
             cap.whole_band&&!cap.shared_center,muted,!rx_state(j).range.automatic,!e.rf.average);
         // Recompute on each dispatch, including when the tuned context is reused.
         // Enabling another channel during LIVE must not keep the prior batch size.
         cap.blocks=uint8_t(solo?2:bp::visit_blocks(e.rf,cap.whole_band));
-        scan_center_=!solo&&muted?scan_next_center():0;
+        // Do not let early preparation change the MUX visit order.
+        scan_center_=rc::scan_same_turn(only,solo,muted)?scan_next_center():0;
         auto& rx=portapack::receiver_model;
         const bool share=!preview_&&muted&&cap.whole_band&&cap.blocks==1&&!reset_pending_&&
             rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
@@ -1212,6 +1214,11 @@ private:
         if(c==Command::Enable){
             auto& e=banks_.active()[j];
             e.enabled=!e.enabled;clear_reading(j,true);
+            // A drained solo SCAN may have prepared its next partial slice.
+            // A newly enabled peer must restore the normal visit scheduler.
+            if(e.enabled&&session_.tuned&&!session_.capture.whole_band&&j!=session_.capture.index){
+                session_.tuned=false;session_.next=j;
+            }
             // Disabled intervals must not carry a rolling MANUAL average.
             invalidate_rx(j);
         }

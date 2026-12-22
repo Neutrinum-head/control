@@ -33,6 +33,11 @@ template<class Signal> inline void terminal_irq(volatile bool& complete,volatile
 constexpr bool solo_pair(bool only,bool whole,bool muted,bool fixed,bool avg1){
     return only&&whole&&muted&&fixed&&avg1;
 }
+// An early same-channel scan is permitted only on an uninterrupted turn.
+// With multiple active channels, leave selection to the ordinary MUX.
+constexpr bool scan_same_turn(bool only,bool solo_pair_active,bool muted){
+    return only&&!solo_pair_active&&muted;
+}
 // Two immutable slots. A DMA destination is never a DSP source.
 // A failed retirement does not release the physical owner.
 class Pair {
