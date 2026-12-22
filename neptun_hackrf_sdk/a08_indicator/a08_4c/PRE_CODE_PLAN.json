@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "A08.4C compact generic presentation model for laboratory scalar display values; no RF acquisition, scheduler or IPC implementation",
+  "baseline": "d5cc42347499b06e60a13c71662233a55e423d40",
+  "sdk_toolchain": "Existing HOST C++17 normal/UBSan; pinned ARM GCC9.2.1 image and Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 previously verified. No new dependencies, SDK copies or downloads. Separate ARM probe later if available.",
+  "api_evidence": "A08.4B measured State 520 B, Snapshot 120 B, software double imports on M0 and M4. CORE design 280b0d0966013c140577870eea24191448211b27 unchanged; inherited exact Hz math 61737ec0f0356acc54701a18c80daa39fdc53078. Preserve full mathematical reference model. Generic compact display projection: integer tenths of dB with explicit valid/under-range/invalid/overflow state, existing LED counts copied without recomputation or rounding, flags for quality; integer tone display only, not audio output. Preserve 64-bit profile/channel/epoch, sequence, end timestamp, frequency endpoints outside projection. No wire ABI, RF or hardware, event routing, classification, clock, DMA or device APIs.",
+  "memory_lifecycle": "Caller-owned value records, no heap, files, storage, SDK or concurrency. Compact UI values do not replace authoritative source measurements or configuration; no silent saturation, no stale values rendered. Serialized model only. Bounds of representable numeric display are not RF measurement limits; explicit overflow state.",
+  "placement_review": "Stage-local header and test; historical sources and workflows immutable. Source scan and baseline diff, normal/UBSan. Target memory layout and code size later separate compile-only audit. No binary wire layout claim.",
+  "test_plan": "Test finite rounding to 0.1 dB, negative/positive half steps, zero power negative infinity distinct from invalid, NaN and positive infinity, extremes before casts, unavailable quality hides numeric values, integer LED count unchanged, no arbitrary UI channel cap, 64-bit metadata retained, six compact rows, comparison to original display values on synthetic observations, previous regression suites. No real RF or hardware.",
+  "rollback": "Separate stage, retain A08.4B-F1 and F7-F3. No merge, firmware, hardware or shared CORE change.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_4c/compact_view.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_4c/test_compact_view.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
