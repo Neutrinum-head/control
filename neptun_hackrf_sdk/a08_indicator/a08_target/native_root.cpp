@@ -561,7 +561,14 @@ private:
         const bool changed=!session_.capture.rate||!actual;
         if(!reset_gain(j)){fail_live();return;}
 #endif
+#if defined(PRALINE) && !defined(NEPTUN_RF_CAL_ROLE)
+        const bool combined=session_.owned&&session_.rx_enabled&&session_.capture.rate&&
+            session_.capture.rate==rx.sampling_rate()&&!preview_&&!zero_.active()&&!st.audio&&
+            rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
+        if(!rfctl::rate_before_target(rx,portapack::clock_manager,center,rate,combined)){fail_live();return;}
+#else
         if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
+#endif
         rfctl::apply_gain(rx,{g.lna,g.vga,e.amp},false);
         if(uint64_t(rx.target_frequency())!=center){
             // Preserve scoped stock fast-retune and configured SETTLE.

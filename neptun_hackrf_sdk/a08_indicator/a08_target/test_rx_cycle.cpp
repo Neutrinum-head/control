@@ -113,7 +113,44 @@ static void stock_retune_test(){
     }
     std::puts("A09_STOCK_RETUNE_MODEL_HOST_PASS cases=6");
 }
+struct RateMock {
+    struct Settings { uint32_t sampling_rate=5000000; } settings_;
+    uint64_t center=100000000,applied=100000000;
+    unsigned tunes=0;
+    Settings& settings(){return settings_;}
+    uint32_t sampling_rate()const{return settings_.sampling_rate;}
+    uint64_t target_frequency()const{return center;}
+    void set_sampling_rate(uint32_t r){settings_.sampling_rate=r;applied=center;++tunes;}
+    void set_target_frequency(uint64_t f){center=applied=f;++tunes;}
+};
+struct ClockMock {
+    uint32_t rate=5000000;
+    unsigned writes=0;
+    bool reject=false;
+    uint32_t get_sampling_frequency()const{return rate;}
+    void set_sampling_frequency(uint32_t r,bool tx){assert(!tx);++writes;if(!reject)rate=r;}
+};
+static void public_clock_test(){
+    namespace rf=neptun_indicator::rf_lifecycle;
+    unsigned cases=0;
+    for(bool allow:{false,true})for(bool coherent:{false,true})
+    for(auto r:{5000000u,10000000u,20000000u})for(auto f:{100000000ULL,101000000ULL}){
+        RateMock m;ClockMock c;if(!coherent)c.rate=10000000;
+        const bool combined=allow&&coherent&&r!=5000000&&f!=100000000;
+        assert(rf::rate_before_target(m,c,f,r,allow));
+        if(m.target_frequency()!=f)m.set_target_frequency(f);
+        assert(m.sampling_rate()==r&&m.target_frequency()==f&&m.applied==f);
+        assert(c.writes==unsigned(combined));
+        assert(m.tunes==unsigned(r!=5000000&&!combined)+unsigned(f!=100000000));
+        ++cases;
+    }
+    RateMock m;ClockMock c;c.reject=true;
+    assert(!rf::rate_before_target(m,c,101000000,10000000,true));
+    assert(m.tunes==0&&c.writes==1);
+    std::printf("A09_PUBLIC_CLOCK_MODEL_HOST_PASS cases=%u\n",cases+1);
+}
 int main(){
+    public_clock_test();
     group_order();
     efficient_groups();
     stock_retune_test();

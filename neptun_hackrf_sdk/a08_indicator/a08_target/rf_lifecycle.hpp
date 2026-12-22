@@ -53,6 +53,21 @@ inline void restore(Model& rx,const Snapshot<typename Model::Mode>& prior){
     apply_base(rx,prior.mode,prior.rate,prior.bandwidth);
     apply_gain(rx,prior.gain,true);
 }
+// Applies only the rate portion of an owned, physically retired RX visit.
+// The caller follows with the standard target-frequency setter when center changes.
+template<class Model,class Clock>
+inline bool rate_before_target(Model& rx,Clock& clock,uint64_t center,uint32_t rate,bool allow_combined){
+    const auto previous=rx.sampling_rate();
+    if(previous==rate)return true;
+    if(allow_combined&&uint64_t(rx.target_frequency())!=center&&
+       clock.get_sampling_frequency()==previous){
+        rx.settings().sampling_rate=rate;
+        clock.set_sampling_frequency(rate,false);
+        return clock.get_sampling_frequency()==rate&&rx.sampling_rate()==rate;
+    }
+    rx.set_sampling_rate(rate);
+    return rx.sampling_rate()==rate;
+}
 template<class Model>
 inline bool retune(Model& rx,uint64_t center,uint32_t rate,Gain g){
     if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
