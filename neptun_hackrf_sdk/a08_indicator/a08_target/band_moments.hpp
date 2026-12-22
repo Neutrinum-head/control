@@ -238,7 +238,8 @@ __attribute__((noipa))
 #endif
 bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    ,simple_demod::Visit* pcm=nullptr,simple_demod::Mode audio_mode=simple_demod::Mode::Off,int32_t shared_hz=0
+    ,simple_demod::Visit* pcm=nullptr,simple_demod::Mode audio_mode=simple_demod::Mode::Off,int32_t shared_hz=0,
+    const rf_diag::Stats* raw=nullptr
 #endif
     ){
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -274,6 +275,17 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
         ws.first.reset();ws.second.reset();
     }
     uint32_t rails=0;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // This snapshot is owned by the caller's already qualified immutable IQ source.
+    // Copy ONLY raw diagnostics. Filter state, channel moments and timing stay local.
+    if(raw){
+        rails=raw->rails;
+        if(diag){
+            diag->sum_i=raw->sum_i;diag->sum_q=raw->sum_q;
+            diag->sum_power=raw->sum_power;diag->peak_power=raw->peak_power;
+        }
+    }
+#endif
     constexpr bool fractional=std::is_same<Block,fractional_moments::Block>::value;
     static_assert(fractional||std::is_same<Block,bm::Block>::value,"known moment representation");
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -288,10 +300,15 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
         uint32_t squares=0;
         for(unsigned pos=base;pos<base+bm::chunk_count;++pos){
             const auto v=read(pos);
-            if(v.i==-128||v.i==127||v.q==-128||v.q==127)++rails;
-            if(diag){const uint32_t p=uint32_t(int(v.i)*v.i+int(v.q)*v.q);
-                diag->sum_i+=v.i;diag->sum_q+=v.q;diag->sum_power+=p;
-                if(p>diag->peak_power)diag->peak_power=p;}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            if(!raw)
+#endif
+            {
+                if(v.i==-128||v.i==127||v.q==-128||v.q==127)++rails;
+                if(diag){const uint32_t p=uint32_t(int(v.i)*v.i+int(v.q)*v.q);
+                    diag->sum_i+=v.i;diag->sum_q+=v.q;diag->sum_power+=p;
+                    if(p>diag->peak_power)diag->peak_power=p;}
+            }
             float i=v.i,q=v.q;
             unsigned sample_pos=pos;
             if(decimate){

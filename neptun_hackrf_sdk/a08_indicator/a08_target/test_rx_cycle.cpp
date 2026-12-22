@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "rx_cycle.hpp"
+#include "rf_lifecycle.hpp"
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
@@ -60,8 +61,63 @@ static void group_order(){
     // starts from the same cursor after the source is rejected.
     assert(scan_round(1,6,pending.pending(63),[](unsigned){return true;})==1);
 }
+static void efficient_groups(){
+    GroupOffer offers[6]{
+        {100000000,200000,5000000,0,20},{101100000,200000,5000000,0,20},
+        {102200000,200000,5000000,0,20},{130000000,200000,5000000,0,20},
+        {130500000,200000,5000000,0,20},{160000000,200000,5000000,0,20}};
+    assert(group_coverage(offers,6,63,0)==3);
+    assert(group_coverage(offers,6,63,1)==7);
+    assert(group_leader(offers,6,63,0)==1);
+    assert(group_leader(offers,6,63,2)==1);
+    assert(group_leader(offers,6,63,3)==3);
+    assert(group_leader(offers,6,63,5)==5);
+    // Different analog contexts, sample rates, offset and settle may not be grouped.
+    for(unsigned k=0;k<4;++k){
+        auto saved=offers[1];
+        if(k==0)offers[1].analog=1u<<8;
+        if(k==1)offers[1].rate=10000000;
+        if(k==2)offers[1].analog=2;
+        if(k==3)offers[1].settle=5;
+        assert(group_leader(offers,6,63,0)==0);
+        offers[1]=saved;
+    }
+    unsigned cases=0;
+    for(unsigned mask=1;mask<64;++mask)for(unsigned a=0;a<6;++a){
+        auto chosen=group_leader(offers,6,mask,a);
+        if(mask&(1u<<a)){
+            auto old=group_coverage(offers,6,mask,a);
+            auto now=group_coverage(offers,6,mask,chosen);
+            assert((now&old)==old&&(mask&(1u<<chosen)));
+        }else assert(chosen==a);
+        ++cases;
+    }
+    std::printf("A09_GROUP_NOMINATION_HOST_PASS cases=%u\n",cases);
+}
+struct TuneMock {
+    uint64_t center=100000000,applied=100000000;uint32_t rate=5000000;
+    unsigned tunes=0,stages=0;bool fast=false;
+    uint8_t lna()const{return 16;}uint8_t vga()const{return 16;}bool rf_amp()const{return false;}
+    void set_lna(uint8_t){}void set_vga(uint8_t){}void set_rf_amp(bool){}
+    uint64_t target_frequency()const{return center;}uint32_t sampling_rate()const{return rate;}
+    void set_sampling_rate(uint32_t r){rate=r;applied=center;++tunes;}
+    void set_target_frequency(uint64_t f){center=applied=f;++tunes;}
+};
+static void tune_once_test(){
+    namespace rf=neptun_indicator::rf_lifecycle;
+    for(auto r:{5000000u,10000000u,20000000u})for(auto f:{100000000ULL,101000000ULL}){
+        TuneMock m;
+        rf::retune_once(m,f,r,{16,16,false},[&](uint64_t c){m.center=c;++m.stages;},[&](bool fast){m.fast=fast;});
+        assert(m.center==f&&m.applied==f&&m.rate==r&&!m.fast);
+        assert(m.tunes==unsigned(r!=5000000||f!=100000000));
+        assert(m.stages==unsigned(r!=5000000&&f!=100000000));
+    }
+    std::puts("A09_COMBINED_RETUNE_MODEL_HOST_PASS cases=6");
+}
 int main(){
     group_order();
+    efficient_groups();
+    tune_once_test();
     for(unsigned mask=0;mask<32;++mask)
         assert(solo_pair(mask&1,mask&2,mask&4,mask&8,mask&16)==(mask==31));
     Cycle c;Deferred m4;

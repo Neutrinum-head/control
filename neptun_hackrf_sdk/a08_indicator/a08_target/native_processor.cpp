@@ -350,11 +350,12 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
     __attribute__((noipa)) bool measure_buffer(Channel& selected,neptun_indicator::band_moments::Workspace& band,
             const baseband::sample_t* input,uint32_t width,uint32_t rate,int32_t shift,bool decimate,
-            uint32_t& rails,neptun_indicator::fractional_moments::Block& out,int32_t offset_hz){
+            uint32_t& rails,neptun_indicator::fractional_moments::Block& out,int32_t offset_hz,
+            const diag::Stats* raw=nullptr){
         const bool ok=neptun_indicator::band_moments::measure(band,[input](unsigned i){
             const auto v=input[i];return neptun_indicator::IQ8{v.real(),v.imag()};
         },width,out,shift,&rails,rate,&last_diag_,decimate,nullptr,
-          neptun_indicator::simple_demod::Mode::Off,offset_hz);
+          neptun_indicator::simple_demod::Mode::Off,offset_hz,raw);
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
         if(ok)selected.band.remember(band);
 #else
@@ -534,7 +535,7 @@ private:
                 // No rearm until the group is invalidated. Every requested
                 // channel gets its own filter and moments.
                 const auto started=chTimeNow();
-                const bool ok=measure_buffer(*selected,band,neptun_rx::samples,width,rate,shift,decimate,rails,b,offset_hz);
+                const bool ok=measure_buffer(*selected,band,neptun_rx::samples,width,rate,shift,decimate,rails,b,offset_hz,&cache_.raw);
                 last_diag_.dsp_ms=uint32_t(chTimeNow()-started);
                 last_diag_.coverage=diag::coverage(1,1);
                 const auto ended=stamp();
@@ -552,7 +553,7 @@ private:
                     cache_.center=plan.center;cache_.rate=rate;cache_.dc=rf.dc;
                     cache_.group.oldest=measured.end_us;cache_.group.mark(index);
                     cache_.group.source=transaction_+1;
-                    cache_.stamp=measured;
+                    cache_.stamp=measured;cache_.raw=last_diag_;
                 }
             }
             return result;
@@ -605,6 +606,7 @@ private:
         uint32_t rate{};
         uint8_t dc{};
         bt::Stamp stamp{};
+        diag::Stats raw{};
     } cache_;
 #endif
     uint64_t epoch_{},profile_{},sequence_{};

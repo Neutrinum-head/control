@@ -79,6 +79,43 @@ inline bool iq_offset(uint64_t center,uint64_t lo,uint64_t hi,uint32_t rate,
        width<(rate+255u)/256u||width>rate/2||hi-lo>width)return false;
     return covers(center,lo+(hi-lo)/2,rate,width,offset);
 }
+// Fresh group nomination uses only already admissible native channel centers.
+struct GroupOffer {
+    uint64_t center{};
+    uint32_t width{},rate{},analog{};
+    uint16_t settle{};
+};
+inline unsigned group_popcount(uint8_t bits){
+    unsigned n=0;while(bits){bits&=uint8_t(bits-1u);++n;}return n;
+}
+inline uint8_t group_coverage(const GroupOffer* offers,unsigned count,uint8_t eligible,unsigned i){
+    if(!(eligible&(1u<<i)))return 0;
+    const auto& a=offers[i];
+    uint8_t hits=uint8_t(1u<<i);
+    for(unsigned j=0;j<count;++j){
+        if(!(eligible&(1u<<j))||j==i)continue;
+        const auto& b=offers[j];
+        if(a.rate!=b.rate||a.analog!=b.analog||a.settle<b.settle)continue;
+        int32_t offset=0;
+        if(a.center==b.center||((a.analog&255u)!=2u&&covers(a.center,b.center,a.rate,b.width,offset)))
+            hits|=uint8_t(1u<<j);
+    }
+    return hits;
+}
+inline unsigned group_leader(const GroupOffer* offers,unsigned count,uint8_t eligible,unsigned anchor){
+    if(anchor>=count||!(eligible&(1u<<anchor)))return anchor;
+    const uint8_t original=group_coverage(offers,count,eligible,anchor);
+    unsigned best=anchor,score=group_popcount(original);
+    for(unsigned j=0;j<count;++j){
+        if(!(eligible&(1u<<j))||j==anchor)continue;
+        const auto hits=group_coverage(offers,count,eligible,j);
+        // Never displace the anchor or discard an already covered member.
+        if((hits&original)!=original)continue;
+        const auto n=group_popcount(hits);
+        if(n>score){score=n;best=j;}
+    }
+    return best;
+}
 // Raw observation reuse is restricted to one round, unchanged geometry,
 // RF readback and a short age. The source time is never refreshed on reuse.
 // For raw IQ groups, lo is the physical center and hi is zero (not a channel band).

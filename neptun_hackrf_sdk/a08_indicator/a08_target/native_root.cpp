@@ -455,6 +455,22 @@ private:
         auto& rx=portapack::receiver_model;
         return uint32_t(rx_entry(j).rf.dc)|(uint32_t(rx.lna())<<8)|(uint32_t(rx.vga())<<16)|(uint32_t(rx.rf_amp())<<24);
     }
+    __attribute__((noipa)) unsigned group_leader(unsigned anchor,unsigned count,uint8_t pending)const{
+        if(reset_pending_||count>neptun_indicator::native_storage::channel_slots)return anchor;
+        rc::GroupOffer offers[neptun_indicator::native_storage::channel_slots];
+        uint8_t eligible=0;
+        for(unsigned j=0;j<count;++j){
+            if(!(pending&(1u<<j)))continue;
+            const auto& e=rx_entry(j);const auto& st=e.settings;
+            if(st.audio||rx_state(j).cursor||st.range.stop-st.range.start>bp::max_width(e.rf))continue;
+            const auto plan=bp::plan_visit({uint64_t(st.range.start),uint64_t(st.range.stop)},e.rf,true);
+            const auto gain=applied_gain(j);
+            offers[j]={plan.center,plan.width,plan.rate,
+                uint32_t(e.rf.dc)|(uint32_t(gain.lna)<<8)|(uint32_t(gain.vga)<<16)|(uint32_t(e.amp)<<24),e.settle_ms};
+            eligible|=uint8_t(1u<<j);
+        }
+        return rc::group_leader(offers,count,eligible,anchor);
+    }
     // One admission implementation, run once when nominating a channel
     // and again immediately pre-IPC with live readback and a fresh timestamp.
     __attribute__((noipa)) bool cached_visit(unsigned j,uint64_t now)const{
@@ -470,7 +486,7 @@ private:
         size_t fallback=enabled_from(session_.next);
         auto& rx=portapack::receiver_model;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        uint8_t candidates=0;
+        uint8_t candidates=0,pending=0;
         uint64_t source_now=0;
         const unsigned count=rx_count();
         if(!preview_&&!zero_.active()&&count>1){
@@ -478,7 +494,7 @@ private:
             for(unsigned j=0;j<count;++j)
                 if(rx_enabled(j))enabled|=uint8_t(1u<<j);
             if(enabled&(enabled-1u)){
-                auto pending=visit_round_.pending(enabled);
+                pending=visit_round_.pending(enabled);
                 if(!pending){visit_round_.clear();reuse_.clear();pending=enabled;}
                 fallback=first_pending(session_.next,count,pending);
                 if(reuse_.source&&!reset_pending_&&rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis&&
@@ -488,7 +504,7 @@ private:
         for(;;){
         const bool translated=candidates!=0;
         const size_t j=translated?
-            first_pending(session_.next,count,candidates):fallback;
+            first_pending(session_.next,count,candidates):group_leader(fallback,count,pending);
 #else
         const size_t j=fallback;
 #endif
@@ -522,6 +538,7 @@ private:
         const bool changed=!session_.capture.rate||!actual;
         if(!reset_gain(j)){fail_live();return;}
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
         rfctl::apply_gain(rx,{g.lna,g.vga,e.amp},false);
         if(uint64_t(rx.target_frequency())!=center){
@@ -531,6 +548,12 @@ private:
             rx.set_target_frequency(center);
             if(fast)radio::set_fast_retune(false);
         }
+#else
+        rfctl::retune_once(rx,center,rate,{g.lna,g.vga,e.amp},[&rx](uint64_t f){
+            portapack::persistent_memory::set_target_frequency(f);
+            rx.settings().frequency_app_override=f;
+        },[](bool fast){radio::set_fast_retune(fast);});
+#endif
         if(!rfctl::frequency_matches(rx,center,rate)){fail_live();return;}
         session_.capture.slice=slice;session_.capture.center=center;session_.capture.rate=rate;
         session_.capture.index=j;session_.tuned=true;

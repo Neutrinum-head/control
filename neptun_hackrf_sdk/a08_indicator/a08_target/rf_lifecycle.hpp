@@ -60,5 +60,28 @@ inline bool retune(Model& rx,uint64_t center,uint32_t rate,Gain g){
     if(uint64_t(rx.target_frequency())!=center)rx.set_target_frequency(center);
     return frequency_matches(rx,center,rate);
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Pinned PRALINE ReceiverModel::set_sampling_rate updates tuning itself.
+// Stage exactly the two logical center updates of set_target_frequency,
+// then invoke the existing stock method to apply Fs and the final center together.
+template<class Model,class Stage,class Fast>
+inline void retune_once(Model& rx,uint64_t center,uint32_t rate,Gain gain,Stage stage,Fast fast){
+    const bool changed_rate=rx.sampling_rate()!=rate;
+    const bool changed_center=uint64_t(rx.target_frequency())!=center;
+    if(changed_rate&&changed_center){
+        stage(center);
+        // Keep the previous rate-specific fast policy, not a new settle limit.
+        if(rate==20000000u)fast(true);
+        rx.set_sampling_rate(rate);
+        if(rate==20000000u)fast(false);
+    }else if(changed_rate)rx.set_sampling_rate(rate);
+    apply_gain(rx,gain,false);
+    if(uint64_t(rx.target_frequency())!=center){
+        if(rate==20000000u)fast(true);
+        rx.set_target_frequency(center);
+        if(rate==20000000u)fast(false);
+    }
+}
+#endif
 #undef NEPTUN_RF_SHARED
 }

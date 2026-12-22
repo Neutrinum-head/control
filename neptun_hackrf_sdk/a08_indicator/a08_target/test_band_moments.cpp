@@ -614,6 +614,19 @@ int main(){
         assert(pc>1100&&pc<1350&&pb>250&&pb<600&&pe<3);
         assert(burst.peak_power>2000u*65536u&&cw.peak_power<1500u*65536u);
         assert(dc.sum_power==db.sum_power&&db.sum_power==de.sum_power&&dc.peak_power==db.peak_power&&db.peak_power==de.peak_power);
+        // Reuse only raw diagnostics, not filtered moments.
+        for(int32_t offset:{cw_hz,burst_hz,empty_hz}){
+            d::Workspace ordinary{},cached{};
+            fractional_moments::Block x{},y{};
+            rf_diag::Stats a{},b{};
+            uint32_t ra=0,rb=0;
+            assert(d::measure(ordinary,reader,width,x,0,&ra,rate,&a,false,nullptr,simple_demod::Mode::Off,offset));
+            assert(d::measure(cached,reader,width,y,0,&rb,rate,&b,false,nullptr,simple_demod::Mode::Off,offset,&dc));
+            assert(x.sum_power==y.sum_power&&x.sum_envelope_squared==y.sum_envelope_squared&&
+                x.count==y.count&&x.sum_envelope==y.sum_envelope&&x.rail_count==y.rail_count&&x.peak_power==y.peak_power);
+            assert(ra==rb&&a.sum_i==b.sum_i&&a.sum_q==b.sum_q&&a.sum_power==b.sum_power&&
+                a.peak_power==b.peak_power&&a.rails==b.rails&&a.rate==b.rate);
+        }
         // Reject unsupported offsets, simultaneous exact+general shift,
         // and an unqualified pre-mixer decimation.
         assert(!d::measure(wb,reader,width,burst,0,nullptr,rate,nullptr,false,nullptr,simple_demod::Mode::Off,int32_t(rate/4)));
