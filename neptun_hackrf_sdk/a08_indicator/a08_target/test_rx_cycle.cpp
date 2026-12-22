@@ -95,6 +95,28 @@ static void scan_turn_order(){
     }
     std::printf("SCAN_SAME_TURN_HOST_PASS cases=%u\n",cases);
 }
+static void membership_restart(){
+    constexpr unsigned count=6;
+    unsigned cases=0;
+    for(unsigned before=0;before<64;++before){
+        for(unsigned slot=0;slot<count;++slot){
+            const uint8_t after=uint8_t(before^(1u<<slot));
+            VisitRound round{uint8_t(before)};
+            round.clear(); // same drain + reset as a live membership edit
+            auto origin=slot;
+            unsigned visits=0;
+            while(round.pending(after)){
+                const auto next=scan_round(origin,count,round.pending(after),[](unsigned){return true;});
+                assert(next<count&&(after&(1u<<next)));
+                if(!visits&&(after&(1u<<slot)))assert(next==slot);
+                round.mark(next);origin=(next+1)%count;++visits;
+            }
+            assert(visits==group_popcount(after));
+            ++cases;
+        }
+    }
+    printf("SCAN_MEMBERSHIP_RESTART_HOST_PASS cases=%u\n",cases);
+}
 static void efficient_groups(){
     GroupOffer offers[6]{
         {100000000,200000,5000000,0,20},{101100000,200000,5000000,0,20},
@@ -187,6 +209,7 @@ int main(){
     public_clock_test();
     group_order();
     scan_turn_order();
+    membership_restart();
     efficient_groups();
     stock_retune_test();
     for(unsigned mask=0;mask<32;++mask)

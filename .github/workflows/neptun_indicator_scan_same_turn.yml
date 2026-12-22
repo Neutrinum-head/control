@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR SCAN SAME TURN qualification
+name: NEPTUN INDICATOR SCAN SAME TURN COMPACT qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -64,9 +64,12 @@ jobs:
           ipc_ref=f7e250105dbe6dda8b56df126019f7649f7e1229
           scan_ref=3eb2cb38f2cc53d9620e1cad6e8e65d5e7dd1628
           scan_compact_ref=7f283f8aa1b482d5d5b00c06c0f29c9155a67aed
-          test "$(git rev-parse HEAD^)" = "$scan_compact_ref"
+          same_turn_ref=26b0c81d274f24026f99f905d8517ebe7ae3e301
+          test "$(git rev-parse HEAD^)" = "$same_turn_ref"
+          test "$(git rev-parse "$same_turn_ref^")" = "$scan_compact_ref"
+          test "$(git diff --name-only "$same_turn_ref" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_scan_same_turn.yml' "$target/SCAN_SAME_TURN_COMPACT_PRE_CODE_PLAN.json" "$target/native_root.cpp" "$target/test_rx_cycle.cpp")"
           test "$(git rev-parse "$scan_compact_ref^")" = "$scan_ref"
-          test "$(git diff --name-only "$scan_compact_ref" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_scan_same_turn.yml' "$target/SCAN_SAME_TURN_PRE_CODE_PLAN.json" "$target/native_root.cpp" "$target/rx_cycle.hpp" "$target/test_rx_cycle.cpp")"
+          test "$(git diff --name-only "$scan_compact_ref" "$same_turn_ref")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_scan_same_turn.yml' "$target/SCAN_SAME_TURN_PRE_CODE_PLAN.json" "$target/native_root.cpp" "$target/rx_cycle.hpp" "$target/test_rx_cycle.cpp")"
           test "$(git rev-parse "$scan_ref^")" = "$ipc_ref"
           test "$(git diff --name-only "$scan_ref" "$scan_compact_ref")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_scan_snd_compact.yml' 'neptun_hackrf_sdk/a08_indicator/a08_target/SCAN_SND_COMPACT_PRE_CODE_PLAN.json' 'neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/scan_release.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/test_snd_equivalence.cpp')"
           test "$(git rev-parse "$ipc_ref^")" = "$r1104_ref"
@@ -258,14 +261,24 @@ jobs:
           (cd "$scan_compact_tree" && python3 "$tool" plan "$target/SCAN_SND_COMPACT_PRE_CODE_PLAN.json" &&
             python3 "$tool" scan "$target/SCAN_SND_COMPACT_PRE_CODE_PLAN.json" --report /tmp/scan_snd_compact_precode.json)
           git worktree remove "$scan_compact_tree"
-          sha256sum -c <<'SCAN_SAME_TURN_PINS'
+          same_turn_tree=$(mktemp -d)
+          git worktree add --detach "$same_turn_tree" "$same_turn_ref"
+          (cd "$same_turn_tree" && sha256sum -c) <<'SCAN_SAME_TURN_PINS'
           30f035ee048af9574889a6ddf4980e5afa094bdeed4f20c101b78f7fd38386a7  neptun_hackrf_sdk/a08_indicator/a08_target/SCAN_SAME_TURN_PRE_CODE_PLAN.json
           c9505cacc95c68e3bbecb28891b3f58f605216b02ea82d95d1f14cf5371b21ae  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           08dcfde8901820135319f67b75d2c658b3e36b6272a87cb3accdbf0563dabd39  neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp
           40aeacf3e063ce75ef076dfaea808b54a4c80e616f7acaac7f7ee96e0a565569  neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp
           SCAN_SAME_TURN_PINS
-          python3 "$tool" plan "$target/SCAN_SAME_TURN_PRE_CODE_PLAN.json"
-          python3 "$tool" scan "$target/SCAN_SAME_TURN_PRE_CODE_PLAN.json" --report /tmp/scan_same_turn_precode.json
+          (cd "$same_turn_tree" && python3 "$tool" plan "$target/SCAN_SAME_TURN_PRE_CODE_PLAN.json" &&
+            python3 "$tool" scan "$target/SCAN_SAME_TURN_PRE_CODE_PLAN.json" --report /tmp/scan_same_turn_precode.json)
+          git worktree remove "$same_turn_tree"
+          sha256sum -c <<'SCAN_SAME_TURN_COMPACT_PINS'
+          ad6e0ff8319d4261c0ad9562447791e6af20cf1472df9d80020c0720f2126ce3  neptun_hackrf_sdk/a08_indicator/a08_target/SCAN_SAME_TURN_COMPACT_PRE_CODE_PLAN.json
+          314d2339c61b7fc1ff49a58cfec6ac72be8daf0d40254e7d3062c5beedc2e6cb  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          de25c37ac2376f9ec21783decfd4888338793949917f2afe1188956c3e6131f6  neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp
+          SCAN_SAME_TURN_COMPACT_PINS
+          python3 "$tool" plan "$target/SCAN_SAME_TURN_COMPACT_PRE_CODE_PLAN.json"
+          python3 "$tool" scan "$target/SCAN_SAME_TURN_COMPACT_PRE_CODE_PLAN.json" --report /tmp/scan_same_turn_compact_precode.json
           python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/choose_m4_size.py neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py neptun_hackrf_sdk/a08_indicator/a08_target/pro_p3_qualify.py neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest
           NEPTUN_ZERO6_BENCH_RESERVE=1164 python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest

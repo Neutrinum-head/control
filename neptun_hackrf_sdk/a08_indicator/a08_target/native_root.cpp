@@ -1165,7 +1165,8 @@ private:
     __attribute__((noipa)) void invalidate_rx(unsigned j){
         if(!session_.owned)return;
         reset_pending_|=uint8_t(1u<<j);
-        if(session_.capture.index==j)session_.tuned=false;
+        // Live gain/membership changes use the same re-nomination path.
+        session_.tuned=false;
     }
     __attribute__((noipa)) void refresh_and_resume(){refresh();queue_next();}
     __attribute__((noipa)) void save_edit(){++active_.revision;dirty_=true;save_profile();}
@@ -1214,11 +1215,9 @@ private:
         if(c==Command::Enable){
             auto& e=banks_.active()[j];
             e.enabled=!e.enabled;clear_reading(j,true);
-            // A drained solo SCAN may have prepared its next partial slice.
-            // A newly enabled peer must restore the normal visit scheduler.
-            if(e.enabled&&session_.tuned&&!session_.capture.whole_band&&j!=session_.capture.index){
-                session_.tuned=false;session_.next=j;
-            }
+            // Any membership change restarts nomination at the changed slot.
+            // The existing complete drain above has retired the old capture.
+            session_.next=j;
             // Disabled intervals must not carry a rolling MANUAL average.
             invalidate_rx(j);
         }
