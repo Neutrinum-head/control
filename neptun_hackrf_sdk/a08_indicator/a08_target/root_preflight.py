@@ -161,7 +161,7 @@ def select_linked():
     assert budget["status"]=="PRO_P0_BUDGET_MEASURED"
     assert len(image)==budget["m4_image_bytes"] and hashlib.sha256(image).hexdigest()==budget["m4_sha256"]
     reserve=int(os.environ.get("NEPTUN_ZERO6_BENCH_RESERVE","2048"))
-    assert reserve in (2048,1164,740) and reserve==budget["target_shared_reserve_bytes"]
+    assert reserve in (2048,1164,1104,740) and reserve==budget["target_shared_reserve_bytes"]
     limit=65536-len(image)-4-reserve
     assert limit==budget["max_m0_with_reserve_bytes"]
     if limit<=32768:
