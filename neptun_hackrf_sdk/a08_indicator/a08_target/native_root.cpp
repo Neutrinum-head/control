@@ -38,6 +38,9 @@ namespace ui::external_app::neptun_indicator {
 #include "/sdk/a08_indicator/a08_target/native_storage.hpp"
 #include "/sdk/a08_indicator/a08_target/rx_cycle.hpp"
 #include "/sdk/a08_indicator/a08_target/rf_lifecycle.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "/sdk/a08_indicator/a08_target/scan_release.hpp"
+#endif
 #include "/core_pin/core_audio/audio_client.hpp"
 namespace ctl=neptun_indicator::controller_audio;
 namespace gate=neptun_indicator::session_gate;
@@ -198,6 +201,10 @@ private:
     }
     uint8_t reset_pending_{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
+    // Local state only, valid for the accepted scan transaction.
+    bool scan_requested_{},scan_prepared_{},scan_chain_{};
+    uint64_t scan_center_{};
+    systime_t scan_tick_{};
     uint8_t sound_modes_[capacity]{}; // session preference; NIP1 bool unchanged
     rc::ReuseGroup reuse_{};
     rc::VisitRound visit_round_{};
@@ -507,9 +514,10 @@ private:
         auto& rx=portapack::receiver_model;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         uint8_t candidates=0,pending=0;
+        const bool chain=scan_chain_&&rx_enabled(session_.next)&&rx_state(session_.next).cursor;
         uint64_t source_now=0;
         const unsigned count=rx_count();
-        if(!preview_&&!zero_.active()&&count>1){
+        if(!chain&&!preview_&&!zero_.active()&&count>1){
             uint8_t enabled=0;
             for(unsigned j=0;j<count;++j)
                 if(rx_enabled(j))enabled|=uint8_t(1u<<j);
@@ -523,7 +531,7 @@ private:
         }
         for(;;){
         const bool translated=candidates!=0;
-        const size_t j=translated?
+        const size_t j=chain?session_.next:translated?
             first_pending(session_.next,count,candidates):group_leader(fallback,count,pending);
 #else
         const size_t j=fallback;
@@ -582,7 +590,10 @@ private:
         session_.capture.index=j;session_.tuned=true;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         session_.capture.whole_band=fast_visit;
-        if(changed){session_.capture.settle_tick=chTimeNow();reuse_.clear();}
+        if(scan_prepared_&&actual&&center==scan_center_)session_.capture.settle_tick=scan_tick_;
+        else if(changed||scan_prepared_)session_.capture.settle_tick=chTimeNow();
+        if(changed||scan_prepared_)reuse_.clear();
+        scan_prepared_=scan_chain_=false;
         return;
         }
 #else
@@ -614,6 +625,42 @@ private:
         return rfctl::matches(rx,cap.center,cap.rate,{g.lna,g.vga,e.amp});
     }
     bool ready_capture()const{return mb::done_hint(shared_memory.bb_data.data);}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // Only the next segment of the same immutable logical channel; never an
+    // early tune for a MUX partner, audio, ZERO, auto gain or preview.
+    uint64_t scan_next_center()const{
+        const auto& cap=session_.capture;const auto& e=rx_entry(cap.index);
+        if(preview_||zero_.active()||cap.whole_band||cap.shared_center||
+           cap.rate!=20000000u||e.settings.audio||rx_state(cap.index).range.automatic||
+           e.settings.mode!=pe::c::Mode::Manual||cap.slice.stop>=uint64_t(e.settings.range.stop))return 0;
+        const auto next=bp::slice(e.settings.range.start,e.settings.range.stop,cap.slice.stop,e.rf);
+        const auto plan=bp::plan_visit(next,e.rf,false);
+        return plan.rate==cap.rate&&plan.center!=cap.center?plan.center:0;
+    }
+    void try_scan_early(){
+        if(!session_.running||!scan_requested_||scan_prepared_||!image_idle()||
+           !controller_.pending()||ready_capture())return;
+        const auto id=controller_.transaction_identity();const auto& cap=session_.capture;
+        const auto& e=rx_entry(cap.index);
+        const auto center=scan_next_center();
+        if(portapack::receiver_model.modulation()!=ReceiverModel::Mode::SpectrumAnalysis||!center||!scan_release_probe::read(shared_memory.bb_data.data,512,id,e.settings.id)||
+           !tuned_context_matches())return;
+        auto& rx=portapack::receiver_model;
+        radio::set_fast_retune(true);rx.set_target_frequency(center);radio::set_fast_retune(false);
+        const auto g=applied_gain(cap.index);
+        if(!rfctl::matches(rx,center,cap.rate,{g.lna,g.vga,e.amp})){fail_live();return;}
+        scan_center_=center;scan_tick_=chTimeNow();scan_prepared_=true;
+    }
+    bool scan_retirement_matches()const{
+        // Old RF context was checked just after the exact physical proof and
+        // before the early tune. Now check the only allowed new RF context.
+        if(!scan_prepared_)return tuned_context_matches();
+        const auto& cap=session_.capture;const auto& e=rx_entry(cap.index);
+        const auto g=applied_gain(cap.index);
+        return scan_requested_&&scan_center_==scan_next_center()&&
+            rfctl::matches(portapack::receiver_model,scan_center_,cap.rate,{g.lna,g.vga,e.amp});
+    }
+#endif
     __attribute__((noipa)) void queue_next(){
         if(session_.running&&!timing_.next_queued&&!controller_.pending())timing_.next_queued=post_kick();
     }
@@ -648,6 +695,7 @@ private:
         // Recompute on each dispatch, including when the tuned context is reused.
         // Enabling another channel during LIVE must not keep the prior batch size.
         cap.blocks=uint8_t(solo?2:bp::visit_blocks(e.rf,cap.whole_band));
+        scan_requested_=!solo&&muted&&scan_next_center()!=0;
         auto& rx=portapack::receiver_model;
         const bool share=!preview_&&muted&&cap.whole_band&&cap.blocks==1&&!reset_pending_&&
             rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
@@ -670,7 +718,7 @@ private:
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
                                     session_.owned,uint16_t(delay)
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                                    ,sound_mode,requested_source_,muted,solo
+                                    ,sound_mode,requested_source_,muted,solo,scan_requested_
 #endif
                                     )){fail_live();return;}
         timing_.issue_end_tick=chTimeNow();
@@ -700,7 +748,11 @@ private:
         if(!aa::collect_retired(shared_memory.bb_data.data,512,id,rate,publish?state.diag:discarded,
                                measured_rails,publish?blocks:0))
             return false;
+        #if defined(NEPTUN_RF_CAL_ROLE)
         if(publish&&!tuned_context_matches())return false;
+#else
+        if(publish&&!scan_retirement_matches())return false;
+#endif
         if(!controller_.pending_sound(publish&&!preview_&&s.audio)){fail_live();return false;}
         // Submission is an oldest bound on capture time, including any
         // deferred settling. No subtraction of unrelated M4/M0 clocks.
@@ -764,10 +816,18 @@ private:
 #endif
         state.cursor=bp::advance(slice,s.range.stop);
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(!preview_&&!zero_.active()&&(!requested_source_||fresh))visit_round_.mark(j);
+        scan_chain_=scan_requested_&&fresh&&!changed&&state.cursor&&rx_enabled(j);
+        if(!scan_chain_&&!preview_&&!zero_.active()&&(!requested_source_||fresh))visit_round_.mark(j);
         if(!requested_source_)
 #endif
-        {session_.next=j+1;if(session_.next==rx_count())session_.next=0;}
+        {
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            session_.next=scan_chain_?j:j+1;
+#else
+            session_.next=j+1;
+#endif
+            if(session_.next==rx_count())session_.next=0;
+        }
         session_.tuned=!changed&&whole_band&&enabled_from(session_.next)==j
 #if !defined(NEPTUN_RF_CAL_ROLE)
             &&!capture.shared_center
@@ -797,9 +857,12 @@ private:
         return finish_capture(publish);
     }
     __attribute__((noipa)) void on_capture(bool recovered=false){
-        if(!session_.owned||!controller_.pending()||!ready_capture())return;
 #if defined(NEPTUN_RF_CAL_ROLE)
+        if(!session_.owned||!controller_.pending()||!ready_capture())return;
         const auto id=controller_.transaction_identity();
+#else
+        if(!session_.owned||!controller_.pending())return;
+        if(!ready_capture()){try_scan_early();return;}
 #endif
         if(!finish_capture(session_.running,recovered)){fail_live();return;}
 #if defined(NEPTUN_RF_CAL_ROLE)
@@ -856,6 +919,9 @@ private:
     // session, and reset gain policy only when the active profile changes.
     enum class Reset:uint8_t {Stop,Start,Profile};
     __attribute__((noipa)) void reset_channels(Reset mode){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        scan_requested_=scan_prepared_=scan_chain_=false;
+#endif
         for(size_t j=0;j<(preview_?rx_count():capacity);++j){
             auto& state=rx_state(j);
             if(mode==Reset::Stop){clear_reading(j,true);continue;}

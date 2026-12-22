@@ -19,6 +19,9 @@
 #endif
 #include "rx_cycle.hpp"
 #include "rx_mailbox.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "scan_release.hpp"
+#endif
 #include "/core_pin/core_audio/audio_service.hpp"
 #if !defined(NEPTUN_RF_CAL_ROLE)
 #include "pcm_control.hpp"
@@ -111,12 +114,12 @@ public:
             if(mode==SpectrumStreamingConfigMessage::Mode::Running){
                 uint16_t delay;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                uint8_t audio_mode=0;uint32_t source=0;bool muted=false,solo=false;
+                uint8_t audio_mode=0;uint32_t source=0;bool muted=false,solo=false,scan=false;
 #endif
                 if(!configured_||transaction_==UINT32_MAX||
                    !mb::read(shared_memory.bb_data.data,{epoch_,transaction_+1},mb::request,delay
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                       ,audio_mode,source,muted,&solo
+                       ,audio_mode,source,muted,&solo,&scan
 #endif
                        )||
                    !deferred_.queue()){fault_=true;return;}
@@ -167,11 +170,11 @@ private:
         const ipc::Identity id{epoch_,transaction_+1};
         uint16_t delay=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        uint8_t audio_mode=0;uint32_t source=0;bool muted=false,solo=false;
+        uint8_t audio_mode=0;uint32_t source=0;bool muted=false,solo=false,scan=false;
 #endif
         if(!mb::read(shared_memory.bb_data.data,id,mb::request,delay
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,audio_mode,source,muted,&solo
+            ,audio_mode,source,muted,&solo,&scan
 #endif
             )){fault_=true;return;}
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -181,7 +184,7 @@ private:
         uint32_t rails=0;
         capture(rails
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,audio_mode,source,muted,solo
+            ,audio_mode,source,muted,solo,scan
 #endif
             );
         if(fault_||transaction_!=id.transaction||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
@@ -369,7 +372,11 @@ private:
 #endif
     bt::Capture acquire_finite(Channel& selected,neptun_indicator::band_moments::Workspace& band,
             bp::Config rf,uint32_t rate,uint32_t width,int32_t shift,bool decimate,
-            uint32_t& rails,neptun_indicator::fractional_moments::Block& b,unsigned blocks){
+            uint32_t& rails,neptun_indicator::fractional_moments::Block& b,unsigned blocks
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            ,bool scan=false
+#endif
+            ){
         if(!bp::supported(width,rf))return bt::Capture::NoData;
         uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -400,6 +407,20 @@ private:
             capture_ms+=uint32_t(chTimeNow()-at);
         }
         const auto* input=pw::FinitePair::data(slot);
+        if(scan&&block+1==blocks){
+            // Final physical block, no further DMA is armed for this request.
+            const ipc::Identity id{epoch_,transaction_+1};
+            uint8_t proof[scan_release_probe::bytes];
+            if(!scan_release_probe::encode(proof,id,selected.state.settings().id,
+                {true,neptun_rx::dma_inactive()&&neptun_rx::disable_asserted()&&!LPC_SGPIO->CTRL_ENABLE,
+                 !neptun_rx::ownership_fault})){
+                (void)pair.release(slot);return bt::Capture::Fault;
+            }
+            neptun_indicator::private_codec::publish(shared_memory.bb_data.data+scan_release_probe::offset,proof,sizeof proof);
+            // Loss or replacement of this optional hint cannot replace normal retirement.
+            const SpecAnCapturedMessage early{uint16_t(id.epoch),id.transaction};
+            (void)shared_memory.application_queue.push(early);
+        }
 #else
         const auto* input=neptun_rx::samples;
 #endif
@@ -459,7 +480,7 @@ private:
 #endif
     void capture(uint32_t& rails
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                 ,uint8_t sound_mode,uint32_t source,bool muted,bool solo
+                 ,uint8_t sound_mode,uint32_t source,bool muted,bool solo,bool scan
 #endif
                  ){
         if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
@@ -503,6 +524,10 @@ private:
         auto& band=selected->band;
 #endif
         #if !defined(NEPTUN_RF_CAL_ROLE)
+        if(scan&&(fast||!muted||source||solo||rate!=20000000u||
+                  !bp::advance(slice,logical.stop)||selected->state.settings().mode!=ch::Mode::Manual)){
+            fault_=true;return;
+        }
         if(solo&&(!fast||!muted||source||rf.average)){
             fault_=true;return;
         }
@@ -546,7 +571,7 @@ private:
                 measured=cache_.stamp;cache_.group.mark(index);return bt::Capture::Complete;
             }
             cache_.group.clear();
-            const auto result=acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b,blocks);
+            const auto result=acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b,blocks,scan);
             if(result==bt::Capture::Complete){
                 measured=stamp();
                 if(share&&geometry&&measured.qualified&&!rails){
