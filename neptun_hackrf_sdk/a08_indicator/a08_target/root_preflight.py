@@ -23,7 +23,8 @@ def verify_sparse_entry(baseline,candidate):
     original=section_bytes(baseline,prefix+"default_entry")
     words=section_bytes(candidate,prefix+"sparse_entry_words")
     pairs=section_bytes(candidate,prefix+"sparse_entry_pairs")
-    assert len(original)==296 and len(words)==72 and len(pairs)==60
+    expected_size=296 if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else 288
+    assert len(original)==expected_size and len(words)==72 and len(pairs)==60
     decoded=bytearray(len(original))
     previous=-1
     for i,w in zip(pairs[::2],pairs[1::2]):
@@ -82,10 +83,12 @@ def choose_m0(root,rows,row,args):
         ("-falign-functions=2",))]
     assert not any(flags in variants for flags in fresh)
     focused=os.environ.get("NEPTUN_A09_FOCUSED")=="1"
+    compact=prior+("-fipa-sra","-fipa-cp")
     if focused:
-        variants=[(),prior]
+        variants=[(),prior] if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else [(),prior,compact]
     else:
         variants+=fresh
+        if os.environ.get("NEPTUN_BUILD_ROLE")!="rf_cal": variants.append(compact)
     reports=[];best=None;baseline=None
     for i,flags in enumerate(variants):
         obj=ev/("m0_size_trial_%d.o"%i)
@@ -234,9 +237,11 @@ def select_linked():
         prior=("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts")
         # #643 proved no improvement over #641. Do not repeat the
         # same compiler/link trials while only the M4 source changes.
-        assert [tuple(x["flags"]) for x in trial["trials"]]==[(),prior]
-        candidates=[x for x in trial["trials"] if tuple(x["flags"])==prior and x.get("scope_eligible")]
-        assert len(candidates)==1,"measured #641 baseline not reproducible"
+        compact=prior+("-fipa-sra","-fipa-cp")
+        expected=[(),prior] if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else [(),prior,compact]
+        assert [tuple(x["flags"]) for x in trial["trials"]]==expected
+        candidates=[x for x in trial["trials"] if tuple(x["flags"]) in expected[1:] and x.get("scope_eligible")]
+        assert any(tuple(x["flags"])==prior for x in candidates),"measured #641 baseline not reproducible"
     results=[]
     result_path=ev/"m0_linked_trials.json"
     winner=None

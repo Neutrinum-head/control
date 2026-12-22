@@ -48,8 +48,14 @@ inline bool entry(uint8_t (&b)[entry_bytes],const pe::Profile& p,size_t j){
     static_assert(ps::bytes==256&&entry_bytes>=ps::bytes,"NIP wire prefix");
     if(!ps::encode_bytes(b,{p.revision,uint32_t(j),uint32_t(p.count),false,e.rf},e.settings,lo,hi))return false;
     write_name(b+256,e.name);
+#if !defined(NEPTUN_RF_CAL_ROLE) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    static_assert(offsetof(pe::Entry,enabled)==0&&offsetof(pe::Entry,lna)==1&&offsetof(pe::Entry,vga)==2&&offsetof(pe::Entry,amp)==3&&offsetof(pe::Entry,settle_ms)==4&&sizeof(bool)==1,"exact NIP footer");
+    std::memcpy(b+289,&e,6);
+#else
     b[289]=e.enabled;b[290]=e.lna;b[291]=e.vga;b[292]=e.amp;
-    b[293]=uint8_t(e.settle_ms);b[294]=uint8_t(e.settle_ms>>8);b[295]=0;
+    b[293]=uint8_t(e.settle_ms);b[294]=uint8_t(e.settle_ms>>8);
+#endif
+    b[295]=0;
     private_codec::put32(b+296,private_codec::checksum(b,296));return true;
 }
 #if defined(__ARM_ARCH_6M__)
@@ -61,8 +67,12 @@ inline bool read_entry(const uint8_t (&b)[entry_bytes],pe::Profile& p,size_t j){
     e.rf={b[241],b[242],b[243]};
     if(!ps::decode_bytes(b,{p.revision,uint32_t(j),uint32_t(p.count),false,e.rf},e.settings,lo,hi))return false;
     if(!read_name(b+256,e.name))return false;
+#if !defined(NEPTUN_RF_CAL_ROLE) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    std::memcpy(reinterpret_cast<uint8_t*>(&e),b+289,6);
+#else
     e.enabled=b[289]!=0;e.lna=b[290];e.vga=b[291];e.amp=b[292]!=0;
     e.settle_ms=uint16_t(b[293]|uint16_t(b[294])<<8);
+#endif
     return pe::valid_gain(e)&&e.settings.profile_generation==p.generation;
 }
 using Read=bool(*)(void*,uint8_t*,size_t);

@@ -175,9 +175,18 @@ private:
     size_t rx_count()const{return preview_&&!zero_.active()?1:active_.count;}
     bool source_ready()const{return active_.count==neptun_indicator::native_storage::channel_slots;}
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((noipa))
+#endif
     const pe::Entry& rx_entry(size_t j)const{return rx_entries_[j];}
     bool rx_enabled(size_t j)const{return preview_||rx_entry(j).enabled;}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((noipa))
+#endif
     ChannelRuntime& rx_state(size_t j){return rx_states_[j];}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((noipa))
+#endif
     const ChannelRuntime& rx_state(size_t j)const{return rx_states_[j];}
     __attribute__((noipa)) void restore_rx_source(){
         preview_=nullptr;rx_states_=runtime_;
@@ -455,6 +464,16 @@ private:
         auto& rx=portapack::receiver_model;
         return uint32_t(rx_entry(j).rf.dc)|(uint32_t(rx.lna())<<8)|(uint32_t(rx.vga())<<16)|(uint32_t(rx.rf_amp())<<24);
     }
+    // One prepared geometry for nomination and actual dispatch.
+    // No change to whole-band eligibility or translated-source admission.
+    struct VisitGeometry {bp::Slice slice;uint64_t center;uint32_t rate,width;bool whole;};
+    __attribute__((noipa)) VisitGeometry visit_geometry(unsigned j)const{
+        const auto& e=rx_entry(j);const auto& st=e.settings;
+        const auto slice=bp::slice(st.range.start,st.range.stop,rx_state(j).cursor,e.rf);
+        const bool whole=bp::fast_visit(true,st.range.start,st.range.stop,slice.start,slice.stop);
+        const auto p=bp::plan_visit(slice,e.rf,whole);
+        return {slice,p.center,p.rate,p.width,whole};
+    }
     __attribute__((noipa)) unsigned group_leader(unsigned anchor,unsigned count,uint8_t pending)const{
         if(reset_pending_||count>neptun_indicator::native_storage::channel_slots)return anchor;
         rc::GroupOffer offers[neptun_indicator::native_storage::channel_slots];
@@ -462,8 +481,9 @@ private:
         for(unsigned j=0;j<count;++j){
             if(!(pending&(1u<<j)))continue;
             const auto& e=rx_entry(j);const auto& st=e.settings;
-            if(st.audio||rx_state(j).cursor||st.range.stop-st.range.start>bp::max_width(e.rf))continue;
-            const auto plan=bp::plan_visit({uint64_t(st.range.start),uint64_t(st.range.stop)},e.rf,true);
+            if(st.audio||rx_state(j).cursor)continue;
+            const auto plan=visit_geometry(j);
+            if(!plan.whole)continue;
             const auto gain=applied_gain(j);
             offers[j]={plan.center,plan.width,plan.rate,
                 uint32_t(e.rf.dc)|(uint32_t(gain.lna)<<8)|(uint32_t(gain.vga)<<16)|(uint32_t(e.amp)<<24),e.settle_ms};
@@ -514,16 +534,19 @@ private:
         if(!reset_gain(j)){fail_live();return;}
 #endif
         const auto& st=e.settings;
+
+#if defined(NEPTUN_RF_CAL_ROLE)
         const auto slice=bp::slice(st.range.start,st.range.stop,rx_state(j).cursor,e.rf);
         const bool fast_visit=bp::fast_visit(true,st.range.start,st.range.stop,slice.start,slice.stop);
         const auto g=applied_gain(j);
-#if defined(NEPTUN_RF_CAL_ROLE)
         const auto rf=bp::effective_visit(slice.stop-slice.start,e.rf,fast_visit);
         const auto center=bp::tune(slice.start,slice.stop,rf);
         const auto rate=bp::sample_rate(rf);
 #else
-        // A cache hit and a fresh capture share the same prepared geometry.
-        const auto plan=bp::plan_visit(slice,e.rf,fast_visit);
+        const auto g=applied_gain(j);
+        const auto plan=visit_geometry(j);
+        const auto slice=plan.slice;
+        const bool fast_visit=plan.whole;
         const auto rate=plan.rate;
         const auto center=translated?reuse_.key.lo:plan.center;
         const auto actual=rfctl::matches(rx,center,rate,{g.lna,g.vga,e.amp});

@@ -15,6 +15,7 @@ namespace mr=neptun_indicator::menu_routes;
 // All live state for one channel. One index calculation per capture, not
 // one per independent array; editor sees the same stopped diagnostics.
 struct ChannelRuntime {
+#if defined(NEPTUN_RF_CAL_ROLE)
     uint64_t cursor{};
     cr::Record record;
     rd::Stats diag{};
@@ -24,9 +25,18 @@ struct ChannelRuntime {
     int16_t band{};
     uint32_t timing[7]{};
     bool timing_valid{};
-#if !defined(NEPTUN_RF_CAL_ROLE)
+#else
+    uint64_t cursor{};
+    cr::Record record;
+    uint16_t rails{};
+    int16_t band{};
+    uint32_t timing[7]{};
+    bool timing_valid{};
     uint8_t guard{};
     uint32_t physical_blocks{},shared_visits{};
+    rd::Stats diag{};
+    neptun_indicator::auto_range::State range{};
+    neptun_indicator::visual_peak::Pair peaks{};
 #endif
     __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
 };
@@ -41,9 +51,10 @@ struct PreviewPort {
 };
 #if !defined(NEPTUN_RF_CAL_ROLE)
 struct RfScalar {
-    uint16_t channel_offset,global_offset;
+    uint8_t channel_offset,global_offset;
     uint8_t step,count;
 };
+static_assert(offsetof(pe::Entry,rf.average)<=UINT8_MAX&&offsetof(ns::General,average)<=UINT8_MAX,"compact RF descriptor offsets");
 static_assert(std::is_standard_layout<pe::Entry>::value&&std::is_standard_layout<ns::General>::value,"RF descriptor offsets");
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_scalars"),used))
 static constexpr RfScalar rf_scalars[]={

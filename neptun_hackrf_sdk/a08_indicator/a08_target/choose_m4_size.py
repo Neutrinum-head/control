@@ -126,6 +126,13 @@ set_property(TARGET baseband_neptun_indicator.elf PROPERTY SOURCES "${NEPTUN_NIN
                     "-DNEPTUN_A09_NATIVE_ENV_SQRT=1",
                     "-DNEPTUN_A09_HOLD_COMPACT=1","-DNEPTUN_A09_HOLD_RATIO=1","-DNEPTUN_A09_HOLD_EXACT=1",
                     "-DNEPTUN_A09_COMMON_ENERGY=1"}
+    # One precisely enumerated native-only candidate, not a global
+    # change of SDK flags or numeric/ABI semantics. Retain all scope checks.
+    compact_flags=("-fipa-sra","-fipa-cp","-fno-reorder-blocks")
+    if tuple(native_flags)==base_harmony[3]+compact_flags:
+        assert os.environ.get("NEPTUN_BUILD_ROLE")!="rf_cal"
+        assert tuple(flags)==base_harmony[1] and tuple(link_flags)==base_harmony[2]
+        allowed_native.update(compact_flags)
     assert set(native_flags)<=allowed_native
     assert len(native_flags)==len(set(native_flags))
     actual_lto=[f for f in current_nin[0] if f.startswith("-flto")]
@@ -399,13 +406,16 @@ energy=harmony+"_common_energy"
 energy_hold=energy+"_hold"
 variants.append((energy,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_COMMON_ENERGY=1",)))
 variants.append((energy_hold,base_harmony[1],base_harmony[2],base_harmony[3]+("-DNEPTUN_A09_COMMON_ENERGY=1","-DNEPTUN_A09_HOLD_COMPACT=1")))
+compact_native=harmony+"_compact_native"
+if os.environ.get("NEPTUN_BUILD_ROLE")!="rf_cal":
+    variants.append((compact_native,base_harmony[1],base_harmony[2],base_harmony[3]+("-fipa-sra","-fipa-cp","-fno-reorder-blocks")))
 if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal":
     variants=[v for v in variants if v[0] not in (energy,energy_hold)]
 if os.environ.get("NEPTUN_A09_FOCUSED")=="1":
     # #685 measured +1800/+1848 B for the prepared FP32 variants.
     # Stop repeating failed resource candidates; keep their source/oracles
     # and nonfocused inventory. Qualify the actual finite owner directly.
-    names=("baseline",harmony)
+    names=("baseline",harmony) if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else ("baseline",harmony,compact_native)
     variants=[v for v in variants if v[0] in names]
     assert tuple(v[0] for v in variants)==names
 rows=[];best=None;baseline=None
@@ -421,7 +431,7 @@ try:
             rows.append(rec);print("A09_M4_SDK_TRIAL_REJECTED",json.dumps(rec),flush=True)
             continue
         rec.update(name=name,flags=list(flags),link_flags=list(link_flags),native_flags=list(native_flags))
-        if name in (harmony,env_sqrt):
+        if name in (harmony,env_sqrt,compact_native):
             asm_text=subprocess.check_output(["arm-none-eabi-objdump","-d","-C",str(elf)],text=True)
             (ev/("m4_"+name+"_disassembly.txt")).write_text(asm_text)
             rec["vsqrt_instructions"]=len(re.findall(r"\bvsqrt\.f32\b",asm_text))

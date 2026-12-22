@@ -37,7 +37,12 @@ struct Name {
     }
     std::string_view text() const{return valid()?std::string_view(bytes,length):std::string_view{};}
 };
+#if defined(NEPTUN_RF_CAL_ROLE)
 struct Entry {Name name{};c::Settings settings{};bool enabled{};uint8_t lna{16},vga{16};bool amp{};uint16_t settle_ms{20};band_plan::Config rf{};
+#else
+// Hot RF fields are adjacent; NIP1 remains an explicitly encoded wire format.
+struct Entry {bool enabled{};uint8_t lna{16},vga{16};bool amp{};uint16_t settle_ms{20};band_plan::Config rf{};Name name{};c::Settings settings{};
+#endif
 #if defined(__ARM_ARCH_6M__) || defined(NEPTUN_A09_SPARSE_ENTRY) || defined(NEPTUN_A09_DIRECT_ENTRY)
     struct DefaultTag {};
     constexpr explicit Entry(DefaultTag) {}
@@ -46,9 +51,10 @@ struct Entry {Name name{};c::Settings settings{};bool enabled{};uint8_t lna{16},
 };
 #if defined(NEPTUN_A09_SPARSE_ENTRY)
 // Exact dictionary of the pinned ARM default-entry object representation.
-// The native preflight reconstructs all 296 bytes from these actual ELF
+// The native preflight reconstructs every byte from these actual ELF
 // sections and compares them with the independently compiled baseline.
 // If defaults/layout change, the candidate is rejected, not guessed.
+#if defined(NEPTUN_RF_CAL_ROLE)
 static_assert(std::is_trivially_copyable<Entry>::value&&std::is_standard_layout<Entry>::value&&
     sizeof(Entry)==296&&sizeof(double)==8&&std::numeric_limits<double>::is_iec559&&
     sizeof(bool)==1&&uint32_t(c::Mode::Manual)==0,"pinned sparse entry representation");
@@ -83,6 +89,42 @@ constexpr bool sparse_indices_valid(){
     return true;
 }
 static_assert(sizeof entry_words+sizeof entry_pairs==132&&sparse_indices_valid(),"sparse table extent");
+#else
+static_assert(std::is_trivially_copyable<Entry>::value&&std::is_standard_layout<Entry>::value&&
+    sizeof(Entry)==288&&sizeof(double)==8&&std::numeric_limits<double>::is_iec559&&
+    sizeof(bool)==1&&uint32_t(c::Mode::Manual)==0,"pinned sparse entry representation");
+static_assert(offsetof(Entry,name)==9&&offsetof(Entry,settings)==48&&
+    offsetof(Entry,enabled)==0&&offsetof(Entry,lna)==1&&offsetof(Entry,vga)==2&&
+    offsetof(Entry,amp)==3&&offsetof(Entry,settle_ms)==4&&offsetof(Entry,rf)==6,
+    "sparse entry member offsets");
+static_assert(__BYTE_ORDER__==__ORDER_LITTLE_ENDIAN__,"sparse little-endian target");
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.sparse_entry_words"),used))
+#endif
+static constexpr uint32_t entry_words[]={
+    0x00101000u,0x00000014u,0x33333333u,0x3fc33333u,0x9999999au,0x3fd99999u,
+    0x47ae147bu,0x3f847ae1u,0x3fb99999u,0x40000000u,0x3fe00000u,0x40180000u,
+    0x3ff00000u,0x3fa99999u,0xc04e0000u,0x0000003cu,0x4072c000u,0x40a38800u
+};
+#if defined(__ARM_ARCH_6M__)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.sparse_entry_pairs"),used))
+#endif
+static constexpr uint8_t entry_pairs[]={
+    0,0,1,1,24,2,25,3,26,4,27,5,28,6,29,7,30,4,31,8,33,9,35,10,
+    37,11,39,12,40,4,41,13,42,4,43,8,45,14,47,12,49,10,50,15,53,14,
+    55,12,57,10,58,15,63,14,67,16,69,17,71,14
+};
+constexpr bool sparse_indices_valid(){
+    int prior=-1;
+    for(unsigned i=0;i<sizeof entry_pairs;i+=2){
+        if(int(entry_pairs[i])<=prior||entry_pairs[i]>=sizeof(Entry)/4||
+           entry_pairs[i+1]>=sizeof entry_words/sizeof *entry_words)return false;
+        prior=entry_pairs[i];
+    }
+    return true;
+}
+static_assert(sizeof entry_words+sizeof entry_pairs==132&&sparse_indices_valid(),"sparse table extent");
+#endif
 NEPTUN_EDIT_SHARED inline Entry::Entry():settings(settings_validation::zero_settings()){
     // Members are alive before byte writes. All member representations
     // equal the original default object on the checked target.
@@ -201,6 +243,9 @@ public:
         original_=active.entries;original_capacity_=active.capacity;lo_=lo;hi_=hi;open_=true;
         return Result::Ok;
     }
+#if defined(__ARM_ARCH_6M__) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((noipa))
+#endif
     const Profile* draft() const{return open_?&draft_:nullptr;}
     NEPTUN_EDIT_SHARED Result rename(std::string_view name){
         if(!open_)return Result::NoDraft;
