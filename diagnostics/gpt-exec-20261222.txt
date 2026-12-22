@@ -1,0 +1,1 @@
+GPT execution diagnostic, 2026-12-22. Isolated branch; no production code changes. Local C++17 UBSan arithmetic test: 793881 combinations; deliberate +1 mutation rejected.
