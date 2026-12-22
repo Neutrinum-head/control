@@ -48,7 +48,7 @@ public:
     LocalButton& cal_status(){return profile_;}
     void cal_context(std::string_view text){rows_[0].name.set_text(text);}
 #endif
-    void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false,uint8_t sound_mode=0,uint8_t guard=0);
+    void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false,uint8_t guard=0);
     void clear(unsigned slot);
     void update_meter(unsigned slot,const cr::Record& record,uint16_t rails,MeterPeaks peaks,uint8_t guard=0){
         rows_[slot].meter.present(record,rails,peaks,guard);

@@ -85,9 +85,20 @@ int main(){
     for(uint8_t mode:{uint8_t(1),uint8_t(2)})for(unsigned frames=0;frames<=pcm_control::max_frames;++frames){
         assert(client.submit(req));const auto id=client.identity();
         assert(!rx_mailbox::publish(b,id,0,3));
-        assert(rx_mailbox::publish(b,id,20,mode));
+        // Operator removed ACT/MIX. Reject the former request both through
+        // the publisher and as a valid-checksum legacy byte record.
+        assert(!rx_mailbox::publish(b,id,20,mode));
+        assert(rx_mailbox::publish(b,id,20,0));
         uint8_t read_mode=0;uint16_t delay=0;
-        assert(rx_mailbox::read(b,id,rx_mailbox::request,delay,read_mode)&&delay==20&&read_mode==mode);
+        uint8_t legacy[32];
+        std::memcpy(legacy,b+rx_mailbox::offset,sizeof legacy);
+        legacy[3]=2;private_codec::put32(legacy+20,mode);
+        private_codec::put32(legacy+28,private_codec::checksum(legacy+1,27));
+        uint8_t saved[32];std::memcpy(saved,b+rx_mailbox::offset,sizeof saved);
+        private_codec::publish(b+rx_mailbox::offset,legacy,sizeof legacy);
+        assert(!rx_mailbox::read(b,id,rx_mailbox::request,delay,read_mode));
+        private_codec::publish(b+rx_mailbox::offset,saved,sizeof saved);
+        assert(rx_mailbox::read(b,id,rx_mailbox::request,delay,read_mode)&&delay==20&&!read_mode);
         for(unsigned k=0;k<32;++k){
             b[rx_mailbox::offset+k]^=1;
             assert(!rx_mailbox::read(b,id,rx_mailbox::request,delay,read_mode));

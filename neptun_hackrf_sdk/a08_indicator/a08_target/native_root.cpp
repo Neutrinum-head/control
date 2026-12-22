@@ -202,10 +202,9 @@ private:
     uint8_t reset_pending_{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
     // Local state only, valid for the accepted scan transaction.
-    bool scan_requested_{},scan_prepared_{},scan_chain_{};
-    uint64_t scan_center_{};
+    bool scan_prepared_{};
+    uint64_t scan_center_{},scan_stop_{};
     systime_t scan_tick_{};
-    uint8_t sound_modes_[capacity]{}; // session preference; NIP1 bool unchanged
     rc::ReuseGroup reuse_{};
     rc::VisitRound visit_round_{};
     uint32_t requested_source_{};
@@ -474,9 +473,9 @@ private:
     // One prepared geometry for nomination and actual dispatch.
     // No change to whole-band eligibility or translated-source admission.
     struct VisitGeometry {bp::Slice slice;uint64_t center;uint32_t rate,width;bool whole;};
-    __attribute__((noipa)) VisitGeometry visit_geometry(unsigned j)const{
+    __attribute__((noipa)) VisitGeometry visit_geometry(unsigned j,uint64_t cursor)const{
         const auto& e=rx_entry(j);const auto& st=e.settings;
-        const auto slice=bp::slice(st.range.start,st.range.stop,rx_state(j).cursor,e.rf);
+        const auto slice=bp::slice(st.range.start,st.range.stop,cursor,e.rf);
         const bool whole=bp::fast_visit(true,st.range.start,st.range.stop,slice.start,slice.stop);
         const auto p=bp::plan_visit(slice,e.rf,whole);
         return {slice,p.center,p.rate,p.width,whole};
@@ -489,7 +488,7 @@ private:
             if(!(pending&(1u<<j)))continue;
             const auto& e=rx_entry(j);const auto& st=e.settings;
             if(st.audio||rx_state(j).cursor)continue;
-            const auto plan=visit_geometry(j);
+            const auto plan=visit_geometry(j,rx_state(j).cursor);
             if(!plan.whole)continue;
             const auto gain=applied_gain(j);
             offers[j]={plan.center,plan.width,plan.rate,
@@ -514,10 +513,9 @@ private:
         auto& rx=portapack::receiver_model;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         uint8_t candidates=0,pending=0;
-        const bool chain=scan_chain_&&rx_enabled(session_.next)&&rx_state(session_.next).cursor;
         uint64_t source_now=0;
         const unsigned count=rx_count();
-        if(!chain&&!preview_&&!zero_.active()&&count>1){
+        if(!preview_&&!zero_.active()&&count>1){
             uint8_t enabled=0;
             for(unsigned j=0;j<count;++j)
                 if(rx_enabled(j))enabled|=uint8_t(1u<<j);
@@ -531,7 +529,7 @@ private:
         }
         for(;;){
         const bool translated=candidates!=0;
-        const size_t j=chain?session_.next:translated?
+        const size_t j=translated?
             first_pending(session_.next,count,candidates):group_leader(fallback,count,pending);
 #else
         const size_t j=fallback;
@@ -552,7 +550,7 @@ private:
         const auto rate=bp::sample_rate(rf);
 #else
         const auto g=applied_gain(j);
-        const auto plan=visit_geometry(j);
+        const auto plan=visit_geometry(j,rx_state(j).cursor);
         const auto slice=plan.slice;
         const bool fast_visit=plan.whole;
         const auto rate=plan.rate;
@@ -590,10 +588,7 @@ private:
         session_.capture.index=j;session_.tuned=true;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         session_.capture.whole_band=fast_visit;
-        if(scan_prepared_&&actual&&center==scan_center_)session_.capture.settle_tick=scan_tick_;
-        else if(changed||scan_prepared_)session_.capture.settle_tick=chTimeNow();
-        if(changed||scan_prepared_)reuse_.clear();
-        scan_prepared_=scan_chain_=false;
+        if(changed){session_.capture.settle_tick=chTimeNow();reuse_.clear();}
         return;
         }
 #else
@@ -628,38 +623,30 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
     // Only the next segment of the same immutable logical channel; never an
     // early tune for a MUX partner, audio, ZERO, auto gain or preview.
-    uint64_t scan_next_center()const{
+    __attribute__((noipa)) uint64_t scan_next_center(){
         const auto& cap=session_.capture;const auto& e=rx_entry(cap.index);
-        if(preview_||zero_.active()||cap.whole_band||cap.shared_center||
-           cap.rate!=20000000u||e.settings.audio||rx_state(cap.index).range.automatic||
+        if(portapack::receiver_model.modulation()!=ReceiverModel::Mode::SpectrumAnalysis||preview_||zero_.active()||cap.shared_center||
+           cap.rate!=20000000u||rx_state(cap.index).range.automatic||
            e.settings.mode!=pe::c::Mode::Manual||cap.slice.stop>=uint64_t(e.settings.range.stop))return 0;
-        const auto next=bp::slice(e.settings.range.start,e.settings.range.stop,cap.slice.stop,e.rf);
-        const auto plan=bp::plan_visit(next,e.rf,false);
-        return plan.rate==cap.rate&&plan.center!=cap.center?plan.center:0;
+        const auto plan=visit_geometry(cap.index,cap.slice.stop);
+        scan_stop_=plan.slice.stop;return plan.rate==cap.rate&&plan.center!=cap.center?plan.center:0;
     }
     void try_scan_early(){
-        if(!session_.running||!scan_requested_||scan_prepared_||!image_idle()||
-           !controller_.pending()||ready_capture())return;
+        if(!session_.running||!scan_center_||scan_prepared_||!image_idle())return;
         const auto id=controller_.transaction_identity();const auto& cap=session_.capture;
         const auto& e=rx_entry(cap.index);
-        const auto center=scan_next_center();
-        if(portapack::receiver_model.modulation()!=ReceiverModel::Mode::SpectrumAnalysis||!center||!scan_release_probe::read(shared_memory.bb_data.data,512,id,e.settings.id)||
+        const auto center=scan_center_;
+        if(!scan_release_probe::read(shared_memory.bb_data.data,512,id,e.settings.id)||
            !tuned_context_matches())return;
         auto& rx=portapack::receiver_model;
         radio::set_fast_retune(true);rx.set_target_frequency(center);radio::set_fast_retune(false);
-        const auto g=applied_gain(cap.index);
-        if(!rfctl::matches(rx,center,cap.rate,{g.lna,g.vga,e.amp})){fail_live();return;}
-        scan_center_=center;scan_tick_=chTimeNow();scan_prepared_=true;
+        // Physical old context was checked before retuning, captured slice and
+        // request identity remain immutable. Store only the new live center.
+        session_.capture.center=center;
+        if(!tuned_context_matches()){fail_live();return;}
+        scan_tick_=chTimeNow();scan_prepared_=true;
     }
-    bool scan_retirement_matches()const{
-        // Old RF context was checked just after the exact physical proof and
-        // before the early tune. Now check the only allowed new RF context.
-        if(!scan_prepared_)return tuned_context_matches();
-        const auto& cap=session_.capture;const auto& e=rx_entry(cap.index);
-        const auto g=applied_gain(cap.index);
-        return scan_requested_&&scan_center_==scan_next_center()&&
-            rfctl::matches(portapack::receiver_model,scan_center_,cap.rate,{g.lna,g.vga,e.amp});
-    }
+
 #endif
     __attribute__((noipa)) void queue_next(){
         if(session_.running&&!timing_.next_queued&&!controller_.pending())timing_.next_queued=post_kick();
@@ -687,7 +674,6 @@ private:
         const auto delay=rc::settle_remaining(tick,session_.capture.settle_tick,required);
 #if !defined(NEPTUN_RF_CAL_ROLE)
         const size_t j=session_.capture.index;
-        const uint8_t sound_mode=!preview_&&s.audio&&!rx_state(j).guard?sound_modes_[j]:0;
         const bool muted=preview_||!s.audio;
         auto& cap=session_.capture;
         const bool solo=rc::solo_pair(!preview_&&enabled_from((j+1)==rx_count()?0:j+1)==j,
@@ -695,7 +681,7 @@ private:
         // Recompute on each dispatch, including when the tuned context is reused.
         // Enabling another channel during LIVE must not keep the prior batch size.
         cap.blocks=uint8_t(solo?2:bp::visit_blocks(e.rf,cap.whole_band));
-        scan_requested_=!solo&&muted&&scan_next_center()!=0;
+        scan_center_=!solo&&muted?scan_next_center():0;
         auto& rx=portapack::receiver_model;
         const bool share=!preview_&&muted&&cap.whole_band&&cap.blocks==1&&!reset_pending_&&
             rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
@@ -718,7 +704,7 @@ private:
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
                                     session_.owned,uint16_t(delay)
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                                    ,sound_mode,requested_source_,muted,solo,scan_requested_
+                                    ,uint8_t(scan_center_?5:solo?4:muted?3:1),requested_source_
 #endif
                                     )){fail_live();return;}
         timing_.issue_end_tick=chTimeNow();
@@ -751,7 +737,7 @@ private:
         #if defined(NEPTUN_RF_CAL_ROLE)
         if(publish&&!tuned_context_matches())return false;
 #else
-        if(publish&&!scan_retirement_matches())return false;
+        if(publish&&!tuned_context_matches())return false;
 #endif
         if(!controller_.pending_sound(publish&&!preview_&&s.audio)){fail_live();return false;}
         // Submission is an oldest bound on capture time, including any
@@ -816,13 +802,13 @@ private:
 #endif
         state.cursor=bp::advance(slice,s.range.stop);
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        scan_chain_=scan_requested_&&fresh&&!changed&&state.cursor&&rx_enabled(j);
-        if(!scan_chain_&&!preview_&&!zero_.active()&&(!requested_source_||fresh))visit_round_.mark(j);
+        const bool scan_chain=scan_prepared_&&fresh&&!changed&&state.cursor&&rx_enabled(j);
+        if(!scan_chain&&!preview_&&!zero_.active()&&(!requested_source_||fresh))visit_round_.mark(j);
         if(!requested_source_)
 #endif
         {
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            session_.next=scan_chain_?j:j+1;
+            session_.next=scan_chain?j:j+1;
 #else
             session_.next=j+1;
 #endif
@@ -833,6 +819,17 @@ private:
             &&!capture.shared_center
 #endif
             ;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(scan_prepared_){
+            session_.capture.settle_tick=scan_tick_;
+            if(scan_chain){
+                session_.capture.slice.start=state.cursor;
+                session_.capture.slice.stop=scan_stop_;
+                session_.tuned=true;
+            }
+            scan_prepared_=false;
+        }
+#endif
         state.timing[0]=timing_.issue_end_tick-timing_.issue_start_tick;
         state.timing[3]=timing_.have_finish?timing_.issue_start_tick-timing_.last_finish_tick:0;
         state.timing[4]=timing_.issue_delay;
@@ -920,7 +917,7 @@ private:
     enum class Reset:uint8_t {Stop,Start,Profile};
     __attribute__((noipa)) void reset_channels(Reset mode){
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        scan_requested_=scan_prepared_=scan_chain_=false;
+        scan_center_=0;scan_prepared_=false;
 #endif
         for(size_t j=0;j<(preview_?rx_count():capacity);++j){
             auto& state=rx_state(j);
@@ -935,9 +932,6 @@ private:
         }
         if(mode==Reset::Profile){
             reset_pending_=0;
-#if !defined(NEPTUN_RF_CAL_ROLE)
-            std::memset(sound_modes_,0,sizeof sound_modes_);
-#endif
         }
     }
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -1147,7 +1141,7 @@ private:
         *end++='-';
         end=pe::append_rf_hz(end,e.settings.range.stop);
         auto& state=runtime_[j];state.guard=guard_level(e);
-        present_metadata(i,e.name.text(),std::string_view(range,size_t(end-range)),e.enabled,e.settings.audio,state.range.automatic,sound_modes_[j],state.guard);
+        present_metadata(i,e.name.text(),std::string_view(range,size_t(end-range)),e.enabled,e.settings.audio,state.range.automatic,state.guard);
     }
     __attribute__((noipa)) void refresh(){
         if(session_.page>=active_.count)session_.page=0;
@@ -1223,12 +1217,7 @@ private:
         }
         else{
             auto& on=banks_.active()[j].settings.audio;
-            auto& mode=sound_modes_[j];
-            if(!runtime_[j].guard&&on&&mode<2){
-                ++mode;
-                refresh_and_resume();return; // no profile write for a session-only choice
-            }
-            on=!on;mode=0;
+            on=!on;
         }
         save_edit();refresh_and_resume();
     }

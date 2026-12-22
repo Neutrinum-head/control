@@ -26,13 +26,13 @@ struct Scale32 {
 struct Config32 {
     Scale32 avg,act;
     float hold{},release{};
-    float tone_high{},tone_low{},tone_inverse{},tone_log_span{},tone_max{},squelch{};
+    float tone_high{},tone_inverse{},tone_log_span{},tone_max{},squelch{};
     bool prepare(const ch::Settings& s){
         if(!avg.prepare(s.avg_scale)||!act.prepare(s.act_scale))return false;
         hold=float(s.peak.hold);release=float(s.peak.release);
         if(!(hold>=0&&std::isfinite(hold)&&release>0&&std::isfinite(release)))return false;
         if(!s.audio||s.mode==ch::Mode::Guard)return true;
-        tone_high=float(s.tone_scale.high);tone_low=float(s.tone_scale.low);const float low=tone_low;
+        tone_high=float(s.tone_scale.high);const float low=float(s.tone_scale.low);
         tone_max=float(s.tone_scale.max_hz);const float minimum=float(s.tone_scale.min_hz);
         squelch=float(s.tone_scale.squelch);
         const float span=tone_high-low;
@@ -51,18 +51,7 @@ struct Config32 {
         if(!std::isfinite(db)||db<squelch)return 0;
         return pitch(db);
     }
-    // Use the existing ACT value before the display rounds to a whole LED.
-    // SND and carrier-level squelch are unchanged; no new signal processing.
-    uint16_t sound_tone(float level,float act_db,uint8_t mode)const{
-        if(!mode)return tone(level);
-        if(mode>2||!std::isfinite(level)||level<squelch)return 0;
-        const float scaled=(act_db-act.low)*act.inverse;
-        if(!(scaled>0)||!std::isfinite(scaled))return mode==2?pitch(level):0;
-        const float activity=tone_low+(tone_high-tone_low)*std::min(1.0f,scaled/float(act.segments));
-        const float selected=mode==1?activity:
-            0.5f*std::clamp(level,tone_low,tone_high)+0.5f*activity;
-        return pitch(selected);
-    }
+
 };
 struct Pulse {
     float held{};
@@ -189,11 +178,9 @@ public:
         if(result.valid_mask&1u){result.absolute_db10=result.primary_db10;result.valid_mask|=4u;}
         // GUARD is an operator-set LED threshold in M0, not a second DSP mode.
         // Native GUARD does not compute or emit a variable-frequency tone.
-        if(context.sound_mode<3&&settings_.audio&&settings_.mode!=ch::Mode::Guard&&(result.valid_mask&1u)){
-            // The visual rise must not change audio. In MUT the only log
-            // is the original ACT projection above.
-            const float sound_act=context.sound_mode && rise_power>act_power?fn::dbfs(act_power):act;
-            result.tone_hz=config_.sound_tone(absolute,sound_act,context.sound_mode);
+        if(context.sound_mode==0&&settings_.audio&&settings_.mode!=ch::Mode::Guard&&(result.valid_mask&1u)){
+            // Only SND sonar; ACT remains an independent visual measurement.
+            result.tone_hz=config_.tone(absolute);
             if(result.tone_hz)result.valid_mask|=64u;
         }
         return w::result_valid(result);

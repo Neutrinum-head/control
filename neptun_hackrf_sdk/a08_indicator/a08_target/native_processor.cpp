@@ -114,14 +114,16 @@ public:
             if(mode==SpectrumStreamingConfigMessage::Mode::Running){
                 uint16_t delay;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                uint8_t audio_mode=0;uint32_t source=0;bool muted=false,solo=false,scan=false;
+                uint8_t kind=0;uint32_t source=0;
 #endif
                 if(!configured_||transaction_==UINT32_MAX||
-                   !mb::read(shared_memory.bb_data.data,{epoch_,transaction_+1},mb::request,delay
-#if !defined(NEPTUN_RF_CAL_ROLE)
-                       ,audio_mode,source,muted,&solo,&scan
+
+#if defined(NEPTUN_RF_CAL_ROLE)
+                   !mb::read(shared_memory.bb_data.data,{epoch_,transaction_+1},mb::request,delay)
+#else
+                   !mb::read_mode(shared_memory.bb_data.data,{epoch_,transaction_+1},mb::request,delay,kind,source)
 #endif
-                       )||
+                   ||
                    !deferred_.queue()){fault_=true;return;}
                 EventDispatcher::events_flag(EVT_MASK_SPECTRUM);
                 return;
@@ -170,21 +172,21 @@ private:
         const ipc::Identity id{epoch_,transaction_+1};
         uint16_t delay=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        uint8_t audio_mode=0;uint32_t source=0;bool muted=false,solo=false,scan=false;
+        uint8_t kind=0;uint32_t source=0;
 #endif
-        if(!mb::read(shared_memory.bb_data.data,id,mb::request,delay
-#if !defined(NEPTUN_RF_CAL_ROLE)
-            ,audio_mode,source,muted,&solo,&scan
+        #if defined(NEPTUN_RF_CAL_ROLE)
+        if(!mb::read(shared_memory.bb_data.data,id,mb::request,delay))
+#else
+        if(!mb::read_mode(shared_memory.bb_data.data,id,mb::request,delay,kind,source))
 #endif
-            )){fault_=true;return;}
+        {fault_=true;return;}
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(audio_mode&&!audio_clock_){fault_=true;return;}
 #endif
         if(delay)chThdSleepMilliseconds(delay);
         uint32_t rails=0;
         capture(rails
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,audio_mode,source,muted,solo,scan
+            ,kind,source
 #endif
             );
         if(fault_||transaction_!=id.transaction||producer_.state()!=ipc::State::Ready||!neptun_rx::dma_inactive()||
@@ -480,9 +482,13 @@ private:
 #endif
     void capture(uint32_t& rails
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                 ,uint8_t sound_mode,uint32_t source,bool muted,bool solo,bool scan
+                 ,uint8_t kind,uint32_t source
 #endif
                  ){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        const bool muted=kind>=3,solo=kind==4,scan=kind==5;
+        const uint8_t sound_mode=muted?3:0;
+#endif
         if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
         if(producer_.state()==ipc::State::Idle&&!producer_.open(epoch_)){fault_=true;return;}
         // One authoritative snapshot and acceptance by the pinned CORE
@@ -588,7 +594,7 @@ private:
         bt::Context context{true,false,rate,&selected->pulse,&slice,decimate?rate/2:rate};
 #else
         nf::Context context{true,rate,&selected->pulse,&slice,decimate?rate/2:rate};
-        context.sound_mode=muted?3:sound_mode;
+        context.sound_mode=sound_mode;
         context.track_rise=fast;
         context.rise_offset_hz=offset_hz;
         // A fresh local pulse memory yields this visit's peak excess, not

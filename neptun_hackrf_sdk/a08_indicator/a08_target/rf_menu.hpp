@@ -472,7 +472,7 @@ private:
             const unsigned mode=rd::tone_mode(state.diag.dsp_ms);
             const unsigned hz=rd::tone_hz(state.diag.dsp_ms);
             line[0]='C';line[1]='H';line[2]=char('1'+index_);line[3]=' ';
-            line[4]=char(uint32_t(0x4d584153u)>>(8u*mode));
+            line[4]=mode==0?'S':'M';
             line[5]=' ';
             auto* end=pe::append_u32(line+6,hz);
             *end++=' ';*end++=(state.timing[6]&rd::audio_acknowledged_bit)?'+':'-';

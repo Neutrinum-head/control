@@ -219,40 +219,23 @@ int main(){
         cfg.tone_scale.min_hz=100;cfg.tone_scale.max_hz=4000;
         cfg.tone_scale.squelch=-90;
         f::Config32 c{};assert(c.prepare(cfg));
-        auto ref=c;ref.squelch=-1000;
+        // SND pitch transfer and squelch are retained exactly. ACT and MIX
+        // tone synthesis are intentionally removed; compare independent
+        // visual results across accepted and rejected tone modes below.
         unsigned cases=0;
+        uint16_t previous=0;
         for(int db=-150;db<=0;++db){
-            uint16_t previous=0;
-            for(unsigned a=0;a<=61;++a){
-                for(bool valid:{false,true}){
-                    const float level=float(db);
-                    const float act_db=valid?c.act.low+float(a)/(c.act.inverse*4.0f):
-                        std::numeric_limits<float>::quiet_NaN();
-                    assert(c.sound_tone(level,act_db,0)==c.tone(level));
-                    const auto act=c.sound_tone(level,act_db,1);
-                    const auto mix=c.sound_tone(level,act_db,2);
-                    if(level<c.squelch)assert(!act&&!mix);
-                    else if(!valid||!a){
-                        assert(!act&&mix==c.tone(level));
-                    }else{
-                        const float mapped=c.tone_low+(c.tone_high-c.tone_low)*std::min(1.0f,((act_db-c.act.low)*c.act.inverse)/float(c.act.segments));
-                        const float combined=0.5f*std::clamp(level,c.tone_low,c.tone_high)+0.5f*mapped;
-                        assert(act==ref.tone(mapped)&&mix==ref.tone(combined));
-                        assert(act>=100&&act<=4000&&mix>=100&&mix<=4000);
-                        assert(act>=previous);previous=act;
-                    }
-                    assert(!c.sound_tone(level,act_db,3));
-                    ++cases;
-                }
-            }
+            const float level=float(db);
+            const auto actual=c.tone(level);
+            const float x=std::clamp((c.tone_high-level)*c.tone_inverse,0.0f,1.0f);
+            const float hz=c.tone_max*fast_numeric::exp_neg(x*c.tone_log_span);
+            const uint16_t expected=level<c.squelch||hz<1.0f||hz>65535.0f?0:uint16_t(hz+0.5f);
+            assert(actual==expected&&actual>=previous);
+            if(actual)assert(actual>=100&&actual<=4000);
+            previous=actual;++cases;
         }
-        for(uint8_t m=0;m<3;++m){
-            assert(!c.sound_tone(std::numeric_limits<float>::infinity(),30.0f,m));
-            assert(!c.sound_tone(std::numeric_limits<float>::quiet_NaN(),30.0f,m));
-        }
-        const auto quiet=c.act.low+0.25f/c.act.inverse;
-        assert(!c.act.count(quiet)&&c.sound_tone(-45,quiet,1)!=0);
-        assert(c.sound_tone(-45,c.act.low,2)==c.tone(-45));
+        assert(!c.tone(std::numeric_limits<float>::infinity()));
+        assert(!c.tone(std::numeric_limits<float>::quiet_NaN()));
         using namespace neptun_indicator::rf_diag;
         for(unsigned m=0;m<4;++m)for(unsigned hz=0;hz<=4000;++hz){
             const auto packed=tone_diag(137,m,hz);
@@ -284,12 +267,12 @@ int main(){
                     a.primary_db10==v.primary_db10&&a.secondary_db10==v.secondary_db10&&
                     a.absolute_db10==v.absolute_db10&&a.primary_count==v.primary_count&&
                     a.secondary_count==v.secondary_count);
-                if(m==3)assert(!v.tone_hz&&!(v.valid_mask&64u));
-                else if(a.tone_hz!=v.tone_hz)++differing;
+                assert(!v.tone_hz&&!(v.valid_mask&64u));
+                if(a.tone_hz)++differing;
             }
         }
         assert(differing>0);
-        std::printf("A09_SOUND_MODES_HOST_PASS cases=%u measurements=2048 differing=%u\n",cases,differing);
+        std::printf("A09_SND_ONLY_HOST_PASS cases=%u measurements=2048 retired_modes_silent=%u\n",cases,differing);
         std::puts("A09_MUT_PROJECTION_HOST_PASS cases=2048");
     }
     // One physical timestamp, independent logical channel identities and

@@ -54,24 +54,27 @@ NEPTUN_RX_SHARED inline bool publish(volatile uint8_t* b,w::Identity id,uint16_t
 // an earlier physical transaction in the same session. Old dialects and
 // their strict reserved-field checks remain unchanged.
 // Dialect 4 is a silent physical two-block visit; never cached IQ.
-NEPTUN_RX_SHARED inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay,uint8_t& audio_mode,uint32_t& source,bool& muted,bool* solo=nullptr,bool* scan=nullptr){
-    if(!b||!id.epoch||!id.transaction||marker!=request)return false;
+// Compact modes: SND 1, muted 3, solo 4, scan 5. Removed ACT/MIX dialect 2 rejects.
+// Existing public test adapters remain source-compatible.
+NEPTUN_RX_SHARED inline bool read_mode(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay,uint8_t& kind,uint32_t& source){
+    if(!b||!w::valid(id)||marker!=request)return false;
     uint8_t r[bytes];
     if(!private_codec::snapshot(b+offset,r,bytes,marker))return false;
-    const auto d=private_codec::get32(r+16);
-    const auto mode=private_codec::get32(r+20);
-    const auto origin=private_codec::get32(r+24);
-    const bool pair=r[3]==4;
-    const bool early=r[3]==5;
-    const bool silent=r[3]==3||pair||early;
-    if(r[0]!=request||r[1]!='N'||r[2]!='R'||
-       (silent?(mode!=3||(pair&&(!solo||origin))||(early&&(!scan||origin))||(origin&&(origin>=id.transaction||d))):
-           (origin||(mode?mode>2||r[3]!=2:r[3]!=1)))||
+    const auto d=private_codec::get32(r+16),mode=private_codec::get32(r+20),origin=private_codec::get32(r+24);
+    const uint8_t dialect=r[3];
+    if(r[0]!=request||r[1]!='N'||r[2]!='R'||dialect<1||dialect==2||dialect>5||
+       mode!=(dialect>=3?3u:0u)||
+       (origin&&(dialect!=3||origin>=id.transaction||d))||
        private_codec::get32(r+4)!=id.transaction||private_codec::get64(r+8)!=id.epoch||
        d>200||private_codec::get32(r+28)!=private_codec::checksum(r+1,27))return false;
-    delay=uint16_t(d);audio_mode=silent?0:uint8_t(mode);source=origin;muted=silent;
-    if(solo)*solo=pair;
-    if(scan)*scan=early;
+    delay=uint16_t(d);kind=dialect;source=origin;return true;
+}
+inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay,uint8_t& audio_mode,uint32_t& source,bool& muted,bool* solo=nullptr,bool* scan=nullptr){
+    uint8_t kind=0;uint16_t wait=0;uint32_t origin=0;
+    if(!read_mode(b,id,marker,wait,kind,origin)||(kind==4&&!solo)||(kind==5&&!scan))return false;
+    delay=wait;source=origin;muted=kind>=3;audio_mode=0;
+    if(solo)*solo=kind==4;
+    if(scan)*scan=kind==5;
     return true;
 }
 inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay,uint8_t& audio_mode){
@@ -81,11 +84,9 @@ inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& del
 inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay){
     uint8_t audio_mode=0;return read(b,id,marker,delay,audio_mode)&&!audio_mode;
 }
-NEPTUN_RX_SHARED inline bool publish(volatile uint8_t* b,w::Identity id,uint16_t delay,uint8_t audio_mode=0,
-                                     uint32_t source=0,bool muted=false,bool solo=false,bool scan=false){
-    if(!b||!id.epoch||!id.transaction||delay>200||audio_mode>2||
-       (muted&&audio_mode)||(solo&&(!muted||source))||(scan&&(!muted||source||solo))||
-       (source&&(!muted||source>=id.transaction||delay)))return false;
+NEPTUN_RX_SHARED inline bool publish_mode(volatile uint8_t* b,w::Identity id,uint16_t delay,uint8_t kind,uint32_t source){
+    if(!b||!w::valid(id)||delay>200||kind<1||kind==2||kind>5||
+       (source&&(kind!=3||source>=id.transaction||delay)))return false;
     w::SharedWindow wire(b,512);
     uint8_t req[w::request_bytes];
     if(!wire.snapshot(w::Kind::Request,id,req,sizeof req))return false;
@@ -97,11 +98,16 @@ NEPTUN_RX_SHARED inline bool publish(volatile uint8_t* b,w::Identity id,uint16_t
         if(!wire.snapshot(w::Kind::Completion,{id.epoch,id.transaction-1},r,sizeof r)||
            r[24]==uint8_t(w::Status::Fault))return false;
     }
-    r[0]=request;r[1]='N';r[2]='R';r[3]=scan?5:solo?4:muted?3:audio_mode?2:1;
+    r[0]=request;r[1]='N';r[2]='R';r[3]=kind;
     private_codec::put32(r+4,id.transaction);private_codec::put64(r+8,id.epoch);
-    private_codec::put32(r+16,delay);private_codec::put32(r+20,muted?3:audio_mode);private_codec::put32(r+24,source);
+    private_codec::put32(r+16,delay);private_codec::put32(r+20,kind>=3?3:0);private_codec::put32(r+24,source);
     private_codec::put32(r+28,private_codec::checksum(r+1,27));
     private_codec::publish(p,r,bytes);return true;
+}
+inline bool publish(volatile uint8_t* b,w::Identity id,uint16_t delay,uint8_t audio_mode=0,
+                    uint32_t source=0,bool muted=false,bool solo=false,bool scan=false){
+    if(audio_mode||(solo&&(!muted||source))||(scan&&(!muted||source||solo)))return false;
+    return publish_mode(b,id,delay,scan?5:solo?4:muted?3:1,source);
 }
 #endif
 // Marker is only a wake-up hint. Full retirement and CORE validation follow.
