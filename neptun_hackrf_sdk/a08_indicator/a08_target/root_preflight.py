@@ -23,7 +23,9 @@ def verify_sparse_entry(baseline,candidate):
     original=section_bytes(baseline,prefix+"default_entry")
     words=section_bytes(candidate,prefix+"sparse_entry_words")
     pairs=section_bytes(candidate,prefix+"sparse_entry_pairs")
-    expected_size=296 if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else 288
+    role=os.environ.get("NEPTUN_BUILD_ROLE")
+    assert role in ("indicator","rf_cal"), "explicit native role required for sparse entry proof"
+    expected_size=296 if role=="rf_cal" else 288
     assert len(original)==expected_size and len(words)==72 and len(pairs)==60
     decoded=bytearray(len(original))
     previous=-1

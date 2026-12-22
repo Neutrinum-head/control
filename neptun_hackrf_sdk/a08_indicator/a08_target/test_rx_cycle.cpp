@@ -96,28 +96,27 @@ static void efficient_groups(){
 }
 struct TuneMock {
     uint64_t center=100000000,applied=100000000;uint32_t rate=5000000;
-    unsigned tunes=0,stages=0;bool fast=false;
+    unsigned tunes=0;
     uint8_t lna()const{return 16;}uint8_t vga()const{return 16;}bool rf_amp()const{return false;}
     void set_lna(uint8_t){}void set_vga(uint8_t){}void set_rf_amp(bool){}
     uint64_t target_frequency()const{return center;}uint32_t sampling_rate()const{return rate;}
     void set_sampling_rate(uint32_t r){rate=r;applied=center;++tunes;}
     void set_target_frequency(uint64_t f){center=applied=f;++tunes;}
 };
-static void tune_once_test(){
+static void stock_retune_test(){
     namespace rf=neptun_indicator::rf_lifecycle;
     for(auto r:{5000000u,10000000u,20000000u})for(auto f:{100000000ULL,101000000ULL}){
         TuneMock m;
-        rf::retune_once(m,f,r,{16,16,false},[&](uint64_t c){m.center=c;++m.stages;},[&](bool fast){m.fast=fast;});
-        assert(m.center==f&&m.applied==f&&m.rate==r&&!m.fast);
-        assert(m.tunes==unsigned(r!=5000000||f!=100000000));
-        assert(m.stages==unsigned(r!=5000000&&f!=100000000));
+        assert(rf::retune(m,f,r,{16,16,false}));
+        assert(m.center==f&&m.applied==f&&m.rate==r);
+        assert(m.tunes==unsigned(r!=5000000)+unsigned(f!=100000000));
     }
-    std::puts("A09_COMBINED_RETUNE_MODEL_HOST_PASS cases=6");
+    std::puts("A09_STOCK_RETUNE_MODEL_HOST_PASS cases=6");
 }
 int main(){
     group_order();
     efficient_groups();
-    tune_once_test();
+    stock_retune_test();
     for(unsigned mask=0;mask<32;++mask)
         assert(solo_pair(mask&1,mask&2,mask&4,mask&8,mask&16)==(mask==31));
     Cycle c;Deferred m4;

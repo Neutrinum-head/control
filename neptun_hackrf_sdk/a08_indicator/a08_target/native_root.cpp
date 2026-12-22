@@ -561,7 +561,6 @@ private:
         const bool changed=!session_.capture.rate||!actual;
         if(!reset_gain(j)){fail_live();return;}
 #endif
-#if defined(NEPTUN_RF_CAL_ROLE)
         if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
         rfctl::apply_gain(rx,{g.lna,g.vga,e.amp},false);
         if(uint64_t(rx.target_frequency())!=center){
@@ -571,12 +570,6 @@ private:
             rx.set_target_frequency(center);
             if(fast)radio::set_fast_retune(false);
         }
-#else
-        rfctl::retune_once(rx,center,rate,{g.lna,g.vga,e.amp},[&rx](uint64_t f){
-            portapack::persistent_memory::set_target_frequency(f);
-            rx.settings().frequency_app_override=f;
-        },[](bool fast){radio::set_fast_retune(fast);});
-#endif
         if(!rfctl::frequency_matches(rx,center,rate)){fail_live();return;}
         session_.capture.slice=slice;session_.capture.center=center;session_.capture.rate=rate;
         session_.capture.index=j;session_.tuned=true;
