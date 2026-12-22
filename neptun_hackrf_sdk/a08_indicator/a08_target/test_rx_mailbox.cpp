@@ -187,6 +187,29 @@ int main(){
         assert(!std::memcmp(b,prefix,sizeof prefix));
     }
     std::puts("SOLO_RX_MAILBOX_PASS: 3 accepted pairs, 768 rejected corruptions");
+    unsigned wide_checks=0;
+    for(uint8_t kind0:{uint8_t(6),uint8_t(7)})for(uint16_t delay0:{uint16_t(0),uint16_t(20),uint16_t(200)}){
+        assert(client.submit(req));const auto id=client.identity();
+        assert(!rx_mailbox::publish_mode(b,id,delay0,8,0));
+        assert(!rx_mailbox::publish_mode(b,id,0,kind0,id.transaction-1));
+        assert(rx_mailbox::publish_mode(b,id,delay0,kind0,0));
+        uint16_t delay=0;uint8_t kind=0,mode=0;uint32_t source=0;bool muted=false,solo=false,scan=false;
+        assert(!rx_mailbox::read(b,id,rx_mailbox::request,delay,mode,source,muted,&solo,&scan));
+        const auto read=[&](){return rx_mailbox::read_mode(b,id,rx_mailbox::request,delay,kind,source);};
+        assert(read()&&kind==kind0&&delay==delay0&&!source);
+        for(unsigned bit=0;bit<256;++bit){
+            b[rx_mailbox::offset+bit/8]^=uint8_t(1u<<(bit%8));
+            assert(!read());
+            b[rx_mailbox::offset+bit/8]^=uint8_t(1u<<(bit%8));++wide_checks;
+        }
+        IndicatorRequest got{};assert(producer.accept(got)&&got.start_hz==req.start_hz&&got.stop_hz==req.stop_hz);
+        assert(producer.complete(Status::NoData,nullptr,true));
+        assert(rf_diag::publish_empty(b,sizeof b,id));
+        Status status=Status::Fault;IndicatorResult actual{};
+        assert(client.collect(true,actual,status)&&status==Status::NoData);
+    }
+    std::printf("SCAN15_MAILBOX_HOST_PASS corrupt=%u\n",wide_checks);
+
 
 #endif
     assert(client.close(true)&&producer.close(true)&&wire.clear_after_release(true));

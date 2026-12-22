@@ -113,7 +113,7 @@ inline unsigned warmup_validated(uint32_t width,uint32_t rate){
     return (6u*rate+width-1u)/width;
 }
 inline bool supported(uint64_t width){return band_plan::supported(width,{});}
-// The validated prewarp argument is in [0,pi/4]. Restricted polynomial
+// The ordinary prewarp argument is in [0,pi/4]; centered SCAN15 reaches 3*pi/8. Restricted polynomial
 // avoids general-purpose argument reduction and its large constant tables.
 inline float prewarp(float x){
     const float z=x*x;
@@ -239,14 +239,20 @@ __attribute__((noipa))
 bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_bin=0,uint32_t* rail_count=nullptr,uint32_t rate=fs,rf_diag::Stats* diag=nullptr,bool decimate=false
 #if !defined(NEPTUN_RF_CAL_ROLE)
     ,simple_demod::Visit* pcm=nullptr,simple_demod::Mode audio_mode=simple_demod::Mode::Off,int32_t shared_hz=0,
-    const rf_diag::Stats* raw=nullptr
+    const rf_diag::Stats* raw=nullptr,bool scan15=false
 #endif
     ){
 #if !defined(NEPTUN_RF_CAL_ROLE)
     if(pcm)pcm->discard();
 #endif
     if(rail_count)*rail_count=0;
-    if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>rate/2||
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if(scan15&&(rate!=fs||center_bin||shared_hz||decimate||pcm))return false;
+    const auto max_width=scan15?band_plan::scan15_width:rate/2;
+#else
+    const auto max_width=rate/2;
+#endif
+    if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>max_width||
        (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
     // Width is already validated: 6*rate+width fits uint32_t.
     if(decimate&&!can_decimate(width,rate,center_bin))return false;

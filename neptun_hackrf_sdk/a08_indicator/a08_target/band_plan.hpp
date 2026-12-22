@@ -66,6 +66,18 @@ inline Slice slice(uint64_t lo,uint64_t hi,uint64_t cursor,Config c){
     return {start,left<=cap?hi:start+(left<2u*cap?(uint32_t(left)+1u)/2u:cap)};
 #endif
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Experimental geometry only for a single muted, manual, full-rate tiled visit.
+// Existing ordinary max_width(), whole-band, MUX and RF-CAL remain unchanged.
+constexpr uint32_t scan15_width=15000000u;
+inline bool scan15_eligible(uint64_t span,Config c){
+    return c.rate==0&&c.dc<2&&c.average<=3&&span>scan15_width;
+}
+inline Slice scan15_slice(uint64_t lo,uint64_t hi,uint64_t cursor){
+    const uint64_t start=cursor?cursor:lo,left=hi-start;
+    return {start,left<=scan15_width?hi:start+(left<2u*scan15_width?(uint32_t(left)+1u)/2u:scan15_width)};
+}
+#endif
 inline uint64_t advance(Slice s,uint64_t hi){return s.stop==hi?0:s.stop;}
 inline bool supported(uint64_t width,Config c){
     if(!valid(c))return false;

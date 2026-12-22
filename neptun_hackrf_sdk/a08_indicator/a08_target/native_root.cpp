@@ -129,7 +129,7 @@ private:
         systime_t settle_tick{};
 #if !defined(NEPTUN_RF_CAL_ROLE)
         uint8_t blocks{};
-        bool whole_band{},shared_center{};
+        bool whole_band{},shared_center{},scan15{};
 #endif
     };
     struct SessionState {
@@ -473,9 +473,9 @@ private:
     // One prepared geometry for nomination and actual dispatch.
     // No change to whole-band eligibility or translated-source admission.
     struct VisitGeometry {bp::Slice slice;uint64_t center;uint32_t rate,width;bool whole;};
-    __attribute__((noipa)) VisitGeometry visit_geometry(unsigned j,uint64_t cursor)const{
+    __attribute__((noipa)) VisitGeometry visit_geometry(unsigned j,uint64_t cursor,bool scan15=false)const{
         const auto& e=rx_entry(j);const auto& st=e.settings;
-        const auto slice=bp::slice(st.range.start,st.range.stop,cursor,e.rf);
+        const auto slice=scan15?bp::scan15_slice(st.range.start,st.range.stop,cursor):bp::slice(st.range.start,st.range.stop,cursor,e.rf);
         const bool whole=bp::fast_visit(true,st.range.start,st.range.stop,slice.start,slice.stop);
         const auto p=bp::plan_visit(slice,e.rf,whole);
         return {slice,p.center,p.rate,p.width,whole};
@@ -550,7 +550,10 @@ private:
         const auto rate=bp::sample_rate(rf);
 #else
         const auto g=applied_gain(j);
-        const auto plan=visit_geometry(j,rx_state(j).cursor);
+        const bool only=!preview_&&!zero_.active()&&enabled_from((j+1)==count?0:j+1)==j;
+        const bool wide=only&&!st.audio&&!rx_state(j).range.automatic&&
+            st.mode==pe::c::Mode::Manual&&bp::scan15_eligible(st.range.stop-st.range.start,e.rf);
+        const auto plan=visit_geometry(j,rx_state(j).cursor,wide);
         const auto slice=plan.slice;
         const bool fast_visit=plan.whole;
         const auto rate=plan.rate;
@@ -587,7 +590,7 @@ private:
         session_.capture.slice=slice;session_.capture.center=center;session_.capture.rate=rate;
         session_.capture.index=j;session_.tuned=true;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        session_.capture.whole_band=fast_visit;
+        session_.capture.whole_band=fast_visit;session_.capture.scan15=wide;
         if(changed){session_.capture.settle_tick=chTimeNow();reuse_.clear();}
         return;
         }
@@ -628,7 +631,7 @@ private:
         if(portapack::receiver_model.modulation()!=ReceiverModel::Mode::SpectrumAnalysis||preview_||zero_.active()||cap.shared_center||
            cap.rate!=20000000u||rx_state(cap.index).range.automatic||
            e.settings.mode!=pe::c::Mode::Manual||cap.slice.stop>=uint64_t(e.settings.range.stop))return 0;
-        const auto plan=visit_geometry(cap.index,cap.slice.stop);
+        const auto plan=visit_geometry(cap.index,cap.slice.stop,cap.scan15);
         scan_stop_=plan.slice.stop;return plan.rate==cap.rate&&plan.center!=cap.center?plan.center:0;
     }
     void try_scan_early(){
@@ -706,7 +709,7 @@ private:
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
                                     session_.owned,uint16_t(delay)
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                                    ,uint8_t(scan_center_?5:solo?4:muted?3:1),requested_source_
+                                    ,uint8_t(cap.scan15?(scan_center_?7:6):scan_center_?5:solo?4:muted?3:1),requested_source_
 #endif
                                     )){fail_live();return;}
         timing_.issue_end_tick=chTimeNow();
@@ -1224,6 +1227,8 @@ private:
         else{
             auto& on=banks_.active()[j].settings.audio;
             on=!on;
+            // A silent wide visit may no longer be admissible after an audio toggle.
+            session_.tuned=false;
         }
         save_edit();refresh_and_resume();
     }

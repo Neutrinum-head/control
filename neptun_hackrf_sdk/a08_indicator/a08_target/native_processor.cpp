@@ -356,11 +356,11 @@ private:
     __attribute__((noipa)) bool measure_buffer(Channel& selected,neptun_indicator::band_moments::Workspace& band,
             const baseband::sample_t* input,uint32_t width,uint32_t rate,int32_t shift,bool decimate,
             uint32_t& rails,neptun_indicator::fractional_moments::Block& out,int32_t offset_hz,
-            const diag::Stats* raw=nullptr){
+            const diag::Stats* raw=nullptr,bool scan15=false){
         const bool ok=neptun_indicator::band_moments::measure(band,[input](unsigned i){
             const auto v=input[i];return neptun_indicator::IQ8{v.real(),v.imag()};
         },width,out,shift,&rails,rate,&last_diag_,decimate,nullptr,
-          neptun_indicator::simple_demod::Mode::Off,offset_hz,raw);
+          neptun_indicator::simple_demod::Mode::Off,offset_hz,raw,scan15);
 #if defined(NEPTUN_A09_SHARED_WORKSPACE)
         if(ok)selected.band.remember(band);
 #else
@@ -376,9 +376,14 @@ private:
             bp::Config rf,uint32_t rate,uint32_t width,int32_t shift,bool decimate,
             uint32_t& rails,neptun_indicator::fractional_moments::Block& b,unsigned blocks
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,bool scan=false
+            ,bool scan=false,bool scan15=false
 #endif
             ){
+        #if !defined(NEPTUN_RF_CAL_ROLE)
+        if(scan15){
+            if(rate!=20000000u||shift||decimate||width<bp::min_width(rf)||width>bp::scan15_width)return bt::Capture::NoData;
+        }else
+#endif
         if(!bp::supported(width,rf))return bt::Capture::NoData;
         uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -433,7 +438,7 @@ private:
             const auto v=input[i];return neptun_indicator::IQ8{v.real(),v.imag()};
         },width,one,shift,&rails,rate,&last_diag_,decimate);
 #else
-        const bool ok=measure_buffer(selected,band,input,width,rate,shift,decimate,rails,block?one:b,0);
+        const bool ok=measure_buffer(selected,band,input,width,rate,shift,decimate,rails,block?one:b,0,nullptr,scan15);
 #endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(!pair.release(slot)){
@@ -486,7 +491,7 @@ private:
 #endif
                  ){
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        const bool muted=kind>=3,solo=kind==4,scan=kind==5;
+        const bool muted=kind>=3,solo=kind==4,scan=kind==5||kind==7,scan15=kind>=6;
         const uint8_t sound_mode=muted?3:0;
 #endif
         if(!configured_||transaction_==UINT32_MAX){fault_=true;return;}
@@ -501,7 +506,14 @@ private:
         rails=0;
         last_diag_={};
         const auto& logical=selected->state.settings().range;
+        #if !defined(NEPTUN_RF_CAL_ROLE)
+        if(scan15&&(!muted||source||!bp::scan15_eligible(logical.stop-logical.start,selected->rf)||
+                   selected->state.settings().mode!=ch::Mode::Manual)){fault_=true;return;}
+        const auto slice=scan15?bp::scan15_slice(logical.start,logical.stop,selected->cursor):
+                     bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
+#else
         const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
+#endif
         const bool fast=bp::fast_visit(true,
             logical.start,logical.stop,slice.start,slice.stop);
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -577,7 +589,7 @@ private:
                 measured=cache_.stamp;cache_.group.mark(index);return bt::Capture::Complete;
             }
             cache_.group.clear();
-            const auto result=acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b,blocks,scan);
+            const auto result=acquire_finite(*selected,band,rf,rate,width,shift,decimate,rails,b,blocks,scan,scan15);
             if(result==bt::Capture::Complete){
                 measured=stamp();
                 if(share&&geometry&&measured.qualified&&!rails){

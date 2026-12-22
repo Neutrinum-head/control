@@ -54,7 +54,8 @@ NEPTUN_RX_SHARED inline bool publish(volatile uint8_t* b,w::Identity id,uint16_t
 // an earlier physical transaction in the same session. Old dialects and
 // their strict reserved-field checks remain unchanged.
 // Dialect 4 is a silent physical two-block visit; never cached IQ.
-// Compact modes: SND 1, muted 3, solo 4, scan 5. Removed ACT/MIX dialect 2 rejects.
+// Compact modes: SND 1, muted 3, solo 4, scan 5. Wide tiled 6/7 (last / early).
+// Removed ACT/MIX dialect 2 and all unsupported dialects still reject.
 // Existing public test adapters remain source-compatible.
 NEPTUN_RX_SHARED inline bool read_mode(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay,uint8_t& kind,uint32_t& source){
     if(!b||!w::valid(id)||marker!=request)return false;
@@ -62,7 +63,7 @@ NEPTUN_RX_SHARED inline bool read_mode(volatile uint8_t* b,w::Identity id,uint8_
     if(!private_codec::snapshot(b+offset,r,bytes,marker))return false;
     const auto d=private_codec::get32(r+16),mode=private_codec::get32(r+20),origin=private_codec::get32(r+24);
     const uint8_t dialect=r[3];
-    if(r[0]!=request||r[1]!='N'||r[2]!='R'||dialect<1||dialect==2||dialect>5||
+    if(r[0]!=request||r[1]!='N'||r[2]!='R'||dialect<1||dialect==2||dialect>7||
        mode!=(dialect>=3?3u:0u)||
        (origin&&(dialect!=3||origin>=id.transaction||d))||
        private_codec::get32(r+4)!=id.transaction||private_codec::get64(r+8)!=id.epoch||
@@ -71,7 +72,7 @@ NEPTUN_RX_SHARED inline bool read_mode(volatile uint8_t* b,w::Identity id,uint8_
 }
 inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& delay,uint8_t& audio_mode,uint32_t& source,bool& muted,bool* solo=nullptr,bool* scan=nullptr){
     uint8_t kind=0;uint16_t wait=0;uint32_t origin=0;
-    if(!read_mode(b,id,marker,wait,kind,origin)||(kind==4&&!solo)||(kind==5&&!scan))return false;
+    if(!read_mode(b,id,marker,wait,kind,origin)||kind>5||(kind==4&&!solo)||(kind==5&&!scan))return false;
     delay=wait;source=origin;muted=kind>=3;audio_mode=0;
     if(solo)*solo=kind==4;
     if(scan)*scan=kind==5;
@@ -85,7 +86,7 @@ inline bool read(volatile uint8_t* b,w::Identity id,uint8_t marker,uint16_t& del
     uint8_t audio_mode=0;return read(b,id,marker,delay,audio_mode)&&!audio_mode;
 }
 NEPTUN_RX_SHARED inline bool publish_mode(volatile uint8_t* b,w::Identity id,uint16_t delay,uint8_t kind,uint32_t source){
-    if(!b||!w::valid(id)||delay>200||kind<1||kind==2||kind>5||
+    if(!b||!w::valid(id)||delay>200||kind<1||kind==2||kind>7||
        (source&&(kind!=3||source>=id.transaction||delay)))return false;
     w::SharedWindow wire(b,512);
     uint8_t req[w::request_bytes];

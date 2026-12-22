@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "component": "INDICATOR SCAN15 isolated source qualification for owned laboratory signal",
+  "baseline": "b13f5766fd033952087b1ba7bdc6127078d66a59",
+  "sdk_toolchain": "PRALINE Mayhem n_261211 exact SDK 5a2d755e436bfb364c1058334e7387ba322cc96a; GCC 9.2.1; core 8ef295ce422ba1d7eed1572024042e575396b7f6 with verified local-copy header",
+  "api_evidence": "PRALINE receiver_model.cpp uses rx_afe_policy.hpp capture_policy Fs*3/4, not the generic baseband_bandwidth parameter. No new stock imports or RF driver changes. 15 MHz is a nominal software experiment, not a measured analog usable band. Existing 5/10 MS/s, OFFSET, whole band, GUARD, MUX, audio, ZERO and RF-CAL geometry unchanged. Private mailbox dialect 6/7 explicitly separates wide terminal and early visits without changing wire layout; all previous checks retained.",
+  "memory_lifecycle": "No new allocation or buffer. One per-capture boolean; existing verified serialized drain and re-nomination on changes, ordinary geometry for all other paths. Exact width must match on both cores; independent DMA proof, fresh data identity, settling and completion required.",
+  "placement_review": "65536 physical limit, agreed INDICATOR minimum 740 B and RF-CAL 2048 B. Baseline 64772 B reserve 764. Native candidate ELF/link and actual reserve not yet verified. Exact M4 content will change intentionally, no change to ABI/stock checks or RF-CAL qualification.",
+  "test_plan": "62 HOST/UBSan existing suites and added centered synthetic 15 MHz tests, geometry transitions, explicit wide modes and corruption rejection. Extra RF-CAL filtered and mailbox test variants. Full pinned SDK ARM CI required separately; no deployable file or hardware claim.",
+  "rollback": "SCAN SAME TURN COMPACT commit b13f5766fd033952087b1ba7bdc6127078d66a59 CI 51124640089 SHA256 6a6d2a033c99815cf2ed591446f9aaa6b85557655a43e52f78c49e0083c261ee; IPC LOCAL COPY remains known fallback.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp"
+    }
+  ],
+  "reviews": {}
+}

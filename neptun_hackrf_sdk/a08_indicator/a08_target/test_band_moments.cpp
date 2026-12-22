@@ -637,5 +637,61 @@ int main(){
     assert(worst_mix<0.002&&worst_magnitude<0.0001);
     std::printf("A09R_SHARED_IQ_HOST_PASS rates=%u oscillator_error=%.9g magnitude_error=%.9g\n",shared_cases,worst_mix,worst_magnitude);
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    unsigned wide_geometry=0,wide_math=0;
+    for(uint8_t rate=0;rate<3;++rate)for(uint8_t dc=0;dc<3;++dc)
+       for(uint64_t size:{15000000ULL,15000001ULL,20000000ULL,30000000ULL,100000000ULL,200000000ULL}){
+        const bp::Config cfg{rate,dc,0};
+        assert(bp::scan15_eligible(size,cfg)==(rate==0&&dc!=2&&size>15000000));
+        if(!bp::scan15_eligible(size,cfg))continue;
+        uint64_t start=100000000,cursor=0,end=start+size,expected=start;
+        unsigned visits=0;
+        do{
+            auto slice=bp::scan15_slice(start,end,cursor);
+            assert(slice.start==expected&&slice.start<slice.stop&&slice.stop<=end&&slice.stop-slice.start<=bp::scan15_width);
+            const auto plan=bp::plan_visit(slice,cfg,false);
+            assert(plan.rate==20000000&&plan.bins==0&&plan.width==slice.stop-slice.start);
+            expected=slice.stop;cursor=bp::advance(slice,end);++visits;
+        }while(cursor);
+        assert(expected==end&&visits==(size+14999999)/15000000);++wide_geometry;
+    }
+    // A drained change between single/multiple active channels can change
+    // the geometry policy mid-sweep; the next logical cursor is retained.
+    for(unsigned mask=0;mask<256;++mask){
+        uint64_t lo=100000000,hi=lo+98765432,cursor=0,prev=lo;
+        unsigned visits=0;
+        do{
+            const bool wide=(mask>>(visits%8))&1u;
+            const auto slice=wide?bp::scan15_slice(lo,hi,cursor):bp::slice(lo,hi,cursor,{});
+            assert(slice.start==prev&&slice.stop>prev&&slice.stop<=hi);
+            assert(slice.stop-slice.start<=(wide?15000000u:10000000u));
+            prev=slice.stop;cursor=bp::advance(slice,hi);++visits;
+        }while(cursor);
+        assert(prev==hi);++wide_geometry;
+    }
+    for(uint32_t width:{10000000u,10000001u,11000000u,12500000u,15000000u}){
+        for(double f:{0.0,0.25*width,0.5*width,8500000.0}){
+            auto read=[f](unsigned j){
+                const auto x=6.283185307179586*f*j/20000000;
+                return IQ8{int8_t(std::lround(32*std::cos(x))),int8_t(std::lround(32*std::sin(x)))};
+            };
+            d::Workspace wide{};fractional_moments::Block actual{};
+            uint32_t rails=0;
+            assert(d::measure(wide,read,width,actual,0,&rails,20000000,nullptr,false,nullptr,simple_demod::Mode::Off,0,nullptr,true));
+            assert(!rails&&actual.count==d::n-d::warmup(width,20000000));
+            const auto mean=double(actual.sum_power)/actual.count/65536.0;
+            const auto response=d::digital_response_power(wide,20000000,false,f);
+            assert(std::abs(mean-1024*response)<45);
+            if(width>10000000)
+                assert(!d::measure(wide,read,width,actual,0,&rails,20000000));
+            assert(!d::measure(wide,read,width,actual,256,&rails,20000000,nullptr,false,nullptr,simple_demod::Mode::Off,0,nullptr,true));
+            assert(!d::measure(wide,read,width,actual,0,&rails,20000000,nullptr,false,nullptr,simple_demod::Mode::Off,1000,nullptr,true));
+            assert(!d::measure(wide,read,15000001,actual,0,&rails,20000000,nullptr,false,nullptr,simple_demod::Mode::Off,0,nullptr,true));
+            assert(!d::measure(wide,read,width,actual,0,&rails,10000000,nullptr,false,nullptr,simple_demod::Mode::Off,0,nullptr,true));
+            ++wide_math;
+        }
+    }
+    std::printf("SCAN15_NATIVE_HOST_PASS geometry=%u math=%u\n",wide_geometry,wide_math);
+#endif
     std::puts("A08_BAND_MOMENTS_HOST_PASS");
 }
