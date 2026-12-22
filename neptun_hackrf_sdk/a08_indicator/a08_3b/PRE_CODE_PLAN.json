@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "A08.3B standalone ARM compile-only comparison of immutable A08.3A synthetic C8 math kernels; no RF or device operation",
+  "baseline": "5da8e67866723b2790a729982663b417742df18f",
+  "sdk_toolchain": "Exact existing cache key and image SHA256 from F7-F3 workflow; GCC 9.2.1; no fallback download or installation. Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 baseband/CMakeLists.txt and ChibiOS ARMCMx/rules.cmake confirm O3, fno-math-errno, nano.specs, Cortex-M4, Thumb, hard fpv4-sp-d16, fsingle-precision-constant, section GC flags. Standalone subset of target flags; exact full SDK translation unit not qualified. Cache scope may block restore. PR #2 normal pull_request cache restoration succeeded in CI 47309524003; image hash, image ID and GCC 9.2.1 verified. Compile failure: target fsingle-precision-constant changes unsuffixed literals in host header to float; four std::max/clamp template deductions fail. Preserve flags and historical files.",
+  "api_evidence": "A08.3A block_moments.hpp immutable, two equivalent Q4 paths exhaustively tested; inspect compiler output for VSQRT.F32, calls, ABI, sections and individual stack frames. Only compiler-standard interfaces, no SDK import, runtime clock, RF, DMA, memory-mapped registers or hardware. ARM instruction timing documentation informs theoretical analysis only. Source scan and immutable comparison mandatory. Compile-only compatibility adaptation: construct ephemeral staging copy of exact immutable header, explicitly select <double> at four verified max/clamp call sites. Require each exact original fragment once, print unified diff, do not change bounded kernel or checked-in reference. This is not the unmodified target TU; final shared interface requires coordination.",
+  "memory_lifecycle": "No allocation, no buffers introduced in candidate wrapper. Caller-owned synthetic I/Q and Block; isolated compile-only object not linked into PPMA. Static section/stack data are not full runtime RAM or CPU measurements.",
+  "placement_review": "One thin C++ wrapper compiled twice with preprocessor path selection, separate objects. Inspect objdump/nm/readelf/size/stack usage; no target link, placement or execution claim. No historical workflow edit. Stage branch independent and strict immutable guard.",
+  "test_plan": "Formal PRE-CODE plan first, then exact cache restore and image hash/identity/compiler verification. If cache missing fail closed without download. If available compile both objects under identical standalone target flags, record symbols, disassembly, sections, stack usage and architecture; report unresolved imports explicitly, no actual cycles unless measured on hardware. Rerun immutable host reference A08.2 and A08.3A regression. No claim of winner from static instruction count alone. Compare original and staged HOST test results (normal/UBSan), retain source scan and exact image check. Generate only the temporary staging copy after plan check; no permanent duplicate header. Inspect ARM objects and imports; no hardware cycles.",
+  "rollback": "Stable A08.2 and accepted A08.3A branch unchanged; F7-F3 immutable. Abandon stage if cache unavailable; coordinate verified cache access through CORE; no dependency copies or firmware writes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_3b/arm_probe.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
