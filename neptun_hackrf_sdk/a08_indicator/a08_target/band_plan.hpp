@@ -49,6 +49,15 @@ inline Fit fit(uint64_t width,Config c){
     if(w<minimum_supported_width)return Fit::Minimum;
     return w<min_width(c)?Fit::AutoRate:Fit::Ok;
 }
+// UI classification only. Fit::Ok establishes width >= min_width(c)
+// and width <= max_width(c), so the preferred rate changes exactly when
+// a whole MANUAL channel fits at the next lower supported rate.
+inline bool display_auto_rate(Fit fit,uint64_t width,Config c,bool manual){
+    if(fit!=Fit::Ok)return fit==Fit::AutoRate;
+    if(!manual||c.rate>=2)return false;
+    ++c.rate;
+    return uint32_t(width)<=max_width(c);
+}
 #endif
 inline uint32_t filter_width(uint64_t width,Config c){
     return width<min_width(c)?min_width(c):uint32_t(width);

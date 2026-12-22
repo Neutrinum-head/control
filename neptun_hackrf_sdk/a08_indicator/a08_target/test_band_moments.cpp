@@ -644,6 +644,35 @@ int main(){
         assert(bp::max_width(cfg)==expected);
         assert(!bp::supported(uint64_t(expected)+1,cfg));
     }
+    // Exact UI label equivalence to the previous effective_visit call.
+    // Exercise every rate/DC/mode and all boundaries, including spans
+    // beyond 32 bits. Only the display classifier changed.
+    unsigned fit_cases=0;
+    uint32_t random=0x1bec9ad3u;
+    for(uint8_t rate=0;rate<3;++rate)for(uint8_t dc=0;dc<3;++dc)for(bool manual:{false,true}){
+        const bp::Config cfg{rate,dc,0};
+        auto compare=[&](uint64_t width){
+            const auto fit=bp::fit(width,cfg);
+            const bool old=fit==bp::Fit::AutoRate||
+                (fit==bp::Fit::Ok&&bp::effective_visit(width,cfg,manual).rate!=cfg.rate);
+            assert(bp::display_auto_rate(fit,width,cfg,manual)==old);
+            ++fit_cases;
+        };
+        for(uint8_t r=0;r<3;++r){
+            const bp::Config edge{r,dc,0};
+            for(uint64_t v:{uint64_t(bp::min_width(edge)),uint64_t(bp::max_width(edge)),
+                            uint64_t(bp::minimum_supported_width),uint64_t(0xffffffffu),bp::max_hz}){
+                compare(v-1);compare(v);compare(v+1);
+            }
+        }
+        compare(0);compare(UINT64_MAX);
+        for(unsigned j=0;j<4096;++j){
+            random=random*1664525u+1013904223u;
+            compare(random%16000001u);
+            compare(uint64_t(random)*2u);
+        }
+    }
+    std::printf("BAND_FIT_DISPLAY_EQUIVALENCE_PASS cases=%u\n",fit_cases);
     unsigned wide_cases=0;
     for(uint32_t width:{10000001u,12500000u,15000000u}){
         for(double f:{0.0,0.25*width,0.5*width,8500000.0}){

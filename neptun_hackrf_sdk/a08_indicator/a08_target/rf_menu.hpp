@@ -276,8 +276,7 @@ private:
         case 11:{
             const auto width=s.range.stop-s.range.start;
             const auto fit=bp::fit(width,e.rf);
-            const bool auto_rate=fit==bp::Fit::AutoRate||
-                (fit==bp::Fit::Ok&&bp::effective_visit(width,e.rf,s.mode==pe::c::Mode::Manual).rate!=e.rf.rate);
+            const bool auto_rate=bp::display_auto_rate(fit,width,e.rf,s.mode==pe::c::Mode::Manual);
             text=fit==bp::Fit::Scan?"SCAN / LAST TILE":fit==bp::Fit::Minimum?"MIN BW":auto_rate?"AUTO RATE":"OK";break;
         }
         default:text="---";break;
@@ -456,12 +455,7 @@ private:
         if(!config_.bank||!config_.bank(actions_.context,delta)){edge(0).set_text("PROFILE READ FAILED");return;}
         index_=0;page_index_=7;refresh();
     }
-    __attribute__((noipa)) void refresh(uint8_t mask=63){
-        const auto* draft=editor_.draft();if(!draft)return;
-        if(input_error_||index_>=draft->count)mask=63;
-        const bool full=mask==63;
-        if(index_>=draft->count)index_=0;
-        const uint8_t attr=mr::attributes(settings_,page_index_);
+    __attribute__((noipa)) void refresh_title(const pe::Profile* draft,uint8_t attr){
         const bool channel_nav=attr&mr::ChannelNav;
         const char* title_text;char line[40];
         if(input_error_)title_text="INVALID INPUT";
@@ -490,6 +484,15 @@ private:
             line[4+n]=0;title_text=line;
         }
         edge(0).set_text(title_text);
+    }
+    __attribute__((noipa)) void refresh(uint8_t mask=63){
+        const auto* draft=editor_.draft();if(!draft)return;
+        if(input_error_||index_>=draft->count)mask=63;
+        const bool full=mask==63;
+        if(index_>=draft->count)index_=0;
+        const uint8_t attr=mr::attributes(settings_,page_index_);
+        const bool channel_nav=attr&mr::ChannelNav;
+        refresh_title(draft,attr);
         input_error_=false;
         const bool show_preview=preview_allowed();
         if(full){

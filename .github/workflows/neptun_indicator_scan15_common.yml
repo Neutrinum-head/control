@@ -40,7 +40,11 @@ jobs:
           }
           # Historical gates run unchanged on the exact qualified source tree.
           scan15_base=b13f5766fd033952087b1ba7bdc6127078d66a59
-          test "$(git rev-parse HEAD^)" = "$scan15_base"
+          scan15_red=dc5044bbe7f0838a85ff0e050de86de7ab8ec841
+          test "$(git rev-parse HEAD^)" = "$scan15_red"
+          test "$(git rev-parse "$scan15_red^{tree}")" = ee032a5271ee0b98b6fe1ea0bbef2a0b2dcc5327
+          test "$(git rev-parse "$scan15_red^")" = "$scan15_base"
+          test "$(git diff --name-only "$scan15_red" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_scan15_common.yml' 'neptun_hackrf_sdk/a08_indicator/a08_target/SCAN15_COMMON_UI_COMPACT_PRE_CODE_PLAN.json' 'neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp')"
           test "$(git rev-parse "$scan15_base^{tree}")" = 25ca5c4c697756db85f6a618cdf42eb7ced40883
           scan15_base_tree=$(mktemp -d)
           git worktree add --detach "$scan15_base_tree" "$scan15_base"
@@ -289,17 +293,21 @@ jobs:
           popd
           git worktree remove "$scan15_base_tree"
           # Exactly the operator-approved common patch; no changed SDK/tests outside this scope.
-          test "$(git diff --name-only "$scan15_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_scan15_common.yml' 'neptun_hackrf_sdk/a08_indicator/a08_target/SCAN15_COMMON_PRE_CODE_PLAN.json' 'neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp')"
+          test "$(git diff --name-only "$scan15_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_scan15_common.yml' 'neptun_hackrf_sdk/a08_indicator/a08_target/SCAN15_COMMON_PRE_CODE_PLAN.json' 'neptun_hackrf_sdk/a08_indicator/a08_target/SCAN15_COMMON_UI_COMPACT_PRE_CODE_PLAN.json' 'neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp' 'neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp')"
           sha256sum -c <<'SCAN15_COMMON_PINS'
           8a16bdb5fda24519ba080ad1c643d58486395bfe41d66b9be82ad845d95f6eb6  neptun_hackrf_sdk/a08_indicator/a08_target/SCAN15_COMMON_PRE_CODE_PLAN.json
+          479edee4c8a654acc1e8276d097c91142ecf3e2844392a0e3f27cebcb97d7adb  neptun_hackrf_sdk/a08_indicator/a08_target/SCAN15_COMMON_UI_COMPACT_PRE_CODE_PLAN.json
           e6584b4988a294a7c46b34898946eddac8f475fd899a9df01131d64450a5f088  neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
-          27afdd8396a406a02b98c34e01a32a4822f74aea588e04437609e20d11a96a2f  neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
+          3863886f00e4d3c52b2590109da8eb52fb0100db1b334382d51c89ab510caae6  neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
+          2d4f8fa52e948aaaf802094afa95d03bddc7cf7849c1e6d828e761620303a84b  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           ba68e6af88f17ffa85bbc3d297ebb84dcdf7ada10d7f3442c443b080ccf3dbc9  neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp
-          a6e5299af4d3ddd729404a705b09f0a8929d4305ae98e23fe0b9ad3b6ae3596e  neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp
+          111c4b1e5afe4c2159e41d2d3571209c2ef81933b8769f8483d84eba135b7909  neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp
           65f2202d3c2b5cebd3b1087632f97385845be0bdb4223b74049a783481881778  neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp
           SCAN15_COMMON_PINS
           python3 "$tool" plan "$target/SCAN15_COMMON_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/SCAN15_COMMON_PRE_CODE_PLAN.json" --report /tmp/scan15_precode.json
+          python3 "$tool" plan "$target/SCAN15_COMMON_UI_COMPACT_PRE_CODE_PLAN.json"
+          python3 "$tool" scan "$target/SCAN15_COMMON_UI_COMPACT_PRE_CODE_PLAN.json" --report /tmp/scan15_ui_compact_precode.json
           python3 -m py_compile neptun_hackrf_sdk/a08_indicator/a08_target/choose_m4_size.py neptun_hackrf_sdk/a08_indicator/a08_target/compile_native.py neptun_hackrf_sdk/a08_indicator/a08_target/pro_p3_qualify.py neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest
           NEPTUN_ZERO6_BENCH_RESERVE=1164 python3 neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py --selftest
@@ -678,6 +686,8 @@ jobs:
               # SCAN15 intentionally changes M4. Preserve independent image audit,
               # actual digest equality, ABI/stock/P0-P3 and resource verification.
               assert m4["sha256"]!="812432891665b3d4adcbf239eb87479e979dd7ac2a5499aecc6f22ae782eeb50", "SCAN15 native M4 change absent"
+              assert len(image)==24340
+              assert m4["sha256"]=="f7372b90eedf6f84596c6990992b12915cde5ab04dc75e7b488c7c917ebc32eb"
               print("SCAN15 new M4 linked and audited against the exact pinned candidate")
           else:
               # RF-CAL must remain byte-identical to the baseline CI 51124640089.
