@@ -17,7 +17,7 @@ int main(){
         for(auto normal:{p::primary,p::accent}){
             const auto ink=uc::indicator_ink(enabled,focus,profile,normal);
             assert(ink.bg==(focus?p::selection:enabled&&!profile?p::panel:p::background));
-            assert(ink.fg==(enabled&&profile?p::success:focus?p::accent:normal));
+            assert(ink.fg==(focus?p::accent:enabled&&profile?p::success:normal));
         }
     }
     assert(uc::button(false).bg==p::panel&&uc::button(true).bg==p::selection);
