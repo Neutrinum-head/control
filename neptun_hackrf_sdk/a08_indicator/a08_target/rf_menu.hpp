@@ -62,7 +62,7 @@ static constexpr RfScalar rf_scalars[]={
     {offsetof(pe::Entry,vga),offsetof(ns::General,vga),2,32},
     {0,0,1,1}, // amp is handled as a typed boolean
     {offsetof(pe::Entry,rf.rate),offsetof(ns::General,rate),1,3},
-    {offsetof(pe::Entry,rf.dc),offsetof(ns::General,dc),1,3},
+    {offsetof(pe::Entry,rf.dc),offsetof(ns::General,dc),2,2},
     {offsetof(pe::Entry,rf.average),offsetof(ns::General,average),1,4}
 };
 // UI-owned target, borrowed by the serialized controller only while an
@@ -239,6 +239,9 @@ private:
         const auto& field=rf_scalars[k];
         auto* p=settings_?reinterpret_cast<uint8_t*>(&general_)+field.global_offset:
             reinterpret_cast<uint8_t*>(&item())+field.channel_offset;
+        // The legacy AUTO (0) and OFF (1) encodings remain readable.
+        // A deliberate edit cycles only between NORMAL (0) and OFFSET (2).
+        if(n==4)delta&=1;
         if(delta)*p=uint8_t(field.step*mr::wrap(*p/field.step,delta,field.count));
         return *p;
     }
@@ -400,7 +403,7 @@ private:
             const unsigned v=rf_value(n,b?0:delta);
             if(!b)return true;
             if(n==2)text=v?"ON":"OFF";
-            else if(n==4)text=v==0?"AUTO":v==1?"OFF":"OFFSET";
+            else if(n==4)text=v==2?"OFFSET":"NORMAL";
             else {number(*b,n==3?20u>>v:n==10?1u<<v:v);return true;}
         }else if(n>=42&&n<=46){
             if(n==42){
