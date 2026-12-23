@@ -1,0 +1,107 @@
+name: NEPTUN A08.4B ARM resource attribution
+on:
+  push:
+    branches: [work/neptun-indicator-a08-4b]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_4b/**', 'neptun_hackrf_sdk/a08_indicator/indicator_math.hpp', '.github/workflows/neptun_a08_4b_arm.yml']
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_4b/**', '.github/workflows/neptun_a08_4b_arm.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-4b')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE and exact scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code c6f43af9958fac4a1de85f996336b8d08d1fb9c7 -- . ':!neptun_hackrf_sdk/a08_indicator/a08_4b/**' ':!neptun_hackrf_sdk/a08_indicator/indicator_math.hpp' ':!.github/workflows/neptun_a08_4b_arm.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_4b/PRE_CODE_PLAN.json
+          if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_4b/resource_probe.cpp ]; then
+            git diff --exit-code c6f43af9958fac4a1de85f996336b8d08d1fb9c7 -- neptun_hackrf_sdk/a08_indicator/indicator_math.hpp
+            echo PLAN_ONLY_NOT_IMPLEMENTED
+            exit 0
+          fi
+          python3 - <<'PY'
+          import pathlib, subprocess
+          name='neptun_hackrf_sdk/a08_indicator/indicator_math.hpp'
+          old=subprocess.check_output(['git','show','c6f43af9958fac4a1de85f996336b8d08d1fb9c7:'+name],text=True)
+          for a,b in (
+              ('std::max(1.0,mean)','std::max<double>(1.0,mean)'),
+              ('std::max(0.0,p-a*a)','std::max<double>(0.0,p-a*a)'),
+              ('std::clamp((l.db-s.low)/s.step,0.0,double(s.segments))','std::clamp<double>((l.db-s.low)/s.step,0.0,double(s.segments))'),
+              ('std::clamp((l.db-c.low)/(c.high-c.low),0.0,1.0)','std::clamp<double>((l.db-c.low)/(c.high-c.low),0.0,1.0)')):
+              assert old.count(a)==1
+              old=old.replace(a,b)
+          assert pathlib.Path(name).read_text()==old
+          print('EXACT_FOUR_TEMPLATE_FIX_PASS')
+          PY
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_4b/PRE_CODE_PLAN.json
+      - name: Reference regressions
+        run: |
+          set -euo pipefail
+          r=neptun_hackrf_sdk/a08_indicator
+          if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_4b/resource_probe.cpp ]; then exit 0; fi
+          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp"; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror $flags "$src" -o /tmp/a08_4b
+              /tmp/a08_4b
+            done
+          done
+  arm:
+    needs: host
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-a08-4b'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        id: image_cache
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify exact existing compiler
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$CACHE_HIT" = true
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          image=neptun-toolchain:infra01
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker run --rm --network none --entrypoint /bin/sh "$image" -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1; arm-none-eabi-gcc --version'
+      - name: Compile and attribute M0 and M4 resource probe
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker run --rm --network none -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec '
+            for cpu in m0 m4; do
+              flags="-mcpu=cortex-$cpu -mthumb"
+              if [ "$cpu" = m0 ]; then flags="$flags -Os -mfloat-abi=soft --specs=nosys.specs"; else flags="$flags -O3 -falign-functions=16 -fno-math-errno -mfloat-abi=hard -mfpu=fpv4-sp-d16 -fsingle-precision-constant"; fi
+              arm-none-eabi-g++ -std=gnu++17 $flags --specs=nano.specs -ffunction-sections -fdata-sections -fno-common -fno-rtti -fno-exceptions -fstack-usage -c /sdk/a08_indicator/a08_4b/resource_probe.cpp -o /evidence/$cpu.o
+              arm-none-eabi-size -A /evidence/$cpu.o
+              arm-none-eabi-nm -S --size-sort -C /evidence/$cpu.o
+              arm-none-eabi-nm -u /evidence/$cpu.o
+              arm-none-eabi-readelf -A /evidence/$cpu.o
+              arm-none-eabi-objdump -dr /evidence/$cpu.o > /evidence/$cpu.dis
+              cat /evidence/$cpu.su
+            done
+          '
+          echo STANDALONE_RESOURCE_ONLY_NO_PPMA
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a08-4b-arm-resource
+          path: evidence/
+          if-no-files-found: ignore
