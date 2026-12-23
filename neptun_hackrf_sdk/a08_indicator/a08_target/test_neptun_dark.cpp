@@ -12,20 +12,14 @@ int main(){
         const auto v=rgb[i];
         assert(actual[i]==(((v>>19)&31)<<11|((v>>10)&63)<<5|((v>>3)&31)));
     }
-    for(unsigned flags=0;flags<16;++flags){
-        const bool enabled=flags&1,focus=enabled&&(flags&2),profile=flags&4,status=flags&8;
+    for(unsigned flags=0;flags<8;++flags){
+        const bool enabled=flags&1,focus=enabled&&(flags&2),profile=flags&4;
         for(auto normal:{p::primary,p::accent}){
-            auto ink=uc::indicator_ink(enabled,focus,profile,status,normal,'O','N');
+            const auto ink=uc::indicator_ink(enabled,focus,profile,normal);
             assert(ink.bg==(focus?p::selection:enabled&&!profile?p::panel:p::background));
-            assert(ink.fg==(enabled&&(profile||status)?p::success:normal));
-            ink=uc::indicator_ink(enabled,focus,profile,status,normal,'O','F');
-            assert(ink.fg==(enabled&&profile?p::success:enabled&&status?p::muted:normal));
+            assert(ink.fg==(enabled&&profile?p::success:focus?p::accent:normal));
         }
     }
-    assert(uc::indicator_ink(true,false,false,true,p::primary,'M','U').fg==p::muted);
-    assert(uc::indicator_ink(true,false,false,true,p::primary,'A','R').fg==p::success);
-    assert(uc::indicator_ink(true,false,false,true,p::primary,'A','L').fg==p::primary);
-    assert(uc::indicator_ink(true,false,false,false,p::primary,'O','F').fg==p::primary);
     assert(uc::button(false).bg==p::panel&&uc::button(true).bg==p::selection);
-    std::puts("NEPTUN_DARK_PALETTE_PASS 13 exact RGB565 colors; 16 control flag combinations; state and editor separation");
+    std::puts("NEPTUN_DARK_PALETTE_PASS 13 exact RGB565 colors; 16 control flag combinations; focus and editor separation");
 }

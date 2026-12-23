@@ -64,13 +64,10 @@ void LocalButton::paint(Painter& p){
     const Color bg=selected?base.foreground:label_only_?base.background:Color::RGB(0x202020);
     const Color fg=selected?Color::black():base.foreground;
 #else
-    const auto ink=::neptun::ui_common::indicator_ink(enabled_,selected,id==22,r.width()==24,base.foreground.v,label_[0],label_[1]);
+    const auto ink=::neptun::ui_common::indicator_ink(enabled_,selected,id==22,base.foreground.v);
     const Color bg{ink.bg},fg{ink.fg};
 #endif
     p.fill_rectangle(r,bg);
-#if !defined(NEPTUN_RF_CAL_ROLE)
-    if(selected)p.fill_rectangle(Rect{r.left(),r.top(),r.width(),1},Color{::neptun::ui_common::dark::accent});
-#endif
     const unsigned fit=unsigned(r.width())/5u;
     const unsigned n=length_<fit?length_:fit;
     if(!n)return;
