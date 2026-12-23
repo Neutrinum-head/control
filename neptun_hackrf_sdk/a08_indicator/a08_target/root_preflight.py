@@ -474,4 +474,3 @@ def audit():
 if __name__=="__main__":
     assert len(sys.argv)==2 and sys.argv[1] in ("compile","audit","select_linked")
     {"compile":compile_root,"audit":audit,"select_linked":select_linked}[sys.argv[1]]()
-
