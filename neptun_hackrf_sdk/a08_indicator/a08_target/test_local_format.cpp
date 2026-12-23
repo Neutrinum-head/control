@@ -268,10 +268,10 @@ int main(){
     std::puts("A08_WIDGET_LAYOUT_HOST_PASS controls=8");
     // Independent HW02 route oracle for all reachable page/row pairs.
     const unsigned set_pages[]={0,1,3,9,5};
-    const unsigned profile_pages[]={7,6,0,2};
+    const unsigned profile_pages[]={7,6,0,8,2};
     for(bool settings:{false,true}){
         const auto* pages=settings?set_pages:profile_pages;
-        const unsigned count=settings?5:4;
+        const unsigned count=5;
         for(unsigned j=0;j<count;++j){
             const unsigned page=pages[j];
             if(mr::next(settings,page)!=pages[(j+1)%count])return EXIT_FAILURE;
@@ -279,13 +279,13 @@ int main(){
             if(mr::channel_nav(settings,page)!=expected_nav)return EXIT_FAILURE;
             for(unsigned i=0;i<6;++i){
                 unsigned n=6*page+i;bool edit=false;
-                if(settings&&page==0){n=i;edit=true;}
+                if(page==0){n=i;edit=true;}
                 else if(settings&&page==1){n=i?41+i:10;edit=i<4;}
                 // Retired duplicate diagnostic pages are not reachable.
                 else if(page==9)n=57+i;
                 else if(page==7){n=47+i;edit=true;}
                 else if(page==6){n=36+i;edit=i!=0;}
-                else if(!settings&&page==0){n=i==4?10:i==5?11:i;edit=i!=5;}
+                else if(!settings&&page==8){n=i==0?10:i==1?11:127;edit=i==0;}
                 else if(page==2)edit=true;
                 else if(page==5){n=i?127:30;edit=!i;}
                 const auto code=mr::route(settings,page,i);
@@ -298,14 +298,14 @@ int main(){
         }
     }
     if(mr::route(false,10,0)!=mr::blank||mr::route(true,0,6)!=mr::blank)return EXIT_FAILURE;
-    std::puts("A08_MENU_ROUTE_HOST_PASS rows=54 page_transitions=9 channel_nav=9");
+    std::puts("A08_MENU_ROUTE_HOST_PASS rows=60 page_transitions=10 channel_nav=10");
     for(unsigned page:{4u,8u})for(unsigned row=0;row<6;++row)
         if(mr::route(true,page,row)!=mr::blank||mr::next(true,page)!=0)return EXIT_FAILURE;
-    const auto fit_route=mr::describe(false,0,5);
+    const auto fit_route=mr::describe(false,8,1);
     if(mr::field(fit_route.code)!=11||mr::editable(fit_route.code)||
-       fit_route.kind!=mr::Kind::Info||mr::dirty_rows(fit_route,5)!=32||
-       mr::available(false,fit_route,5,0,0)||
-       !mr::available(false,fit_route,5,0,1))return EXIT_FAILURE;
+       fit_route.kind!=mr::Kind::Info||mr::dirty_rows(fit_route,1)!=2||
+       mr::available(false,fit_route,1,0,0)||
+       !mr::available(false,fit_route,1,0,1))return EXIT_FAILURE;
     std::puts("A09_DIAG_COMPACT_ROUTE_HOST_PASS");
     namespace cr=neptun_indicator::channel_readout;
     namespace sc=neptun_indicator::screen;

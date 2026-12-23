@@ -21,14 +21,14 @@ static constexpr uint8_t rows[11][6]={
     {edit(47),edit(48),edit(49),edit(50),edit(51),edit(52)}, // PROFILE
     {blank,blank,blank,blank,blank,blank},             // retired static DSP placeholders
     {57,58,59,60,61,62},                             // RX TIMING
-    {edit(0),edit(1),edit(2),edit(3),edit(10),11}      // PROFILE RF / BAND FIT read-only
+    {edit(10),11,blank,blank,blank,blank}            // PROFILE DSP / BAND FIT read-only
 };
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
 inline uint8_t route(bool settings,unsigned page,unsigned row){
     if(page>9||row>5)return blank;
-    return rows[page==0&&!settings?10:page][row];
+    return rows[page==8&&!settings?10:page][row];
 }
 constexpr bool channel_nav(bool settings,unsigned page){return settings?page>=3&&page!=5:page!=7;}
 enum PageBit:uint8_t {ChannelNav=1,Overview=2,General=4,Diagnostic=8,Cal=16,Timing=32,Preview=64};
@@ -101,7 +101,7 @@ __attribute__((noipa))
 #endif
 inline Field describe(bool settings,unsigned page,unsigned row){
     if(page>9||row>5)return {blank,Kind::Blank};
-    return describe_code(settings,page,rows[page==0&&!settings?10:page][row]);
+    return describe_code(settings,page,rows[page==8&&!settings?10:page][row]);
 }
 constexpr bool available(bool general,Field d,unsigned row,unsigned index,unsigned count){
     return general||(d.kind==Kind::Overview?row<count:index<count);
@@ -139,7 +139,7 @@ inline int bounded(int v,int delta,int lo,int hi){
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.menu_next"),used))
 #endif
 static constexpr uint8_t page_next[2][10]={
-    {2,7,7,7,7,7,0,6,7,7},
+    {8,7,7,7,7,7,0,6,2,7},
     {1,3,0,9,0,0,0,0,0,5}
 };
 constexpr unsigned next(bool settings,unsigned page){

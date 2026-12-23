@@ -132,7 +132,7 @@ static constexpr char rf_labels[]=
     "CAL >\0"
     "CHANNEL >\0"
     "PROFILE >\0"
-    "\0"
+    "DSP >\0"
     "RF/DSP >\0"
     "ISS/WAIT ms\0"
     "COL/AUD ms\0"
@@ -142,12 +142,12 @@ static constexpr char rf_labels[]=
     "REC RX/SH\0"
     "DIAG TIME >\0";
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_label_offsets"),used))
-static constexpr uint16_t rf_label_offsets[]={0,56,115,200,218,253,326,382};
-static_assert(sizeof(rf_labels)==470&&sizeof(rf_label_offsets)==16,"label pool compact index");
+static constexpr uint16_t rf_label_offsets[]={0,56,115,200,218,253,326,387};
+static_assert(sizeof(rf_labels)==475&&sizeof(rf_label_offsets)==16,"label pool compact index");
 // Independent compact 64-entry offsets are compile-time only. Prove
 // every label offset including all empty slots and invalid fallbacks.
 constexpr bool label_offsets_match(){
-    constexpr uint16_t previous[]={0,7,14,21,30,44,54,55,56,57,58,66,75,85,95,105,115,128,134,147,160,171,179,190,200,201,202,203,204,205,206,217,218,219,220,221,222,228,236,245,253,258,266,277,285,292,304,312,326,336,344,354,355,361,371,381,382,391,403,414,425,436,447,457};
+    constexpr uint16_t previous[]={0,7,14,21,30,44,54,55,56,57,58,66,75,85,95,105,115,128,134,147,160,171,179,190,200,201,202,203,204,205,206,217,218,219,220,221,222,228,236,245,253,258,266,277,285,292,304,312,326,336,344,354,355,361,371,381,387,396,408,419,430,441,452,462};
     for(unsigned i=0;i<64;++i)
         if(mr::label_at(rf_labels,rf_label_offsets,i)!=rf_labels+previous[i])return false;
     return mr::label_at(rf_labels,rf_label_offsets,64)==rf_labels+previous[35]&&
@@ -212,7 +212,7 @@ private:
     static void rotate(void* p,LocalButton& b,int32_t delta){
         auto& self=*static_cast<ConfigMenu*>(p);if(!delta||self.cal_page())return;
         if(b.id==11&&!self.settings_){self.change_profile(delta);return;}
-        if(self.settings_||self.page_index_==0||self.page_index_==2||(self.page_index_==6&&b.id>=4))self.action(b.id,delta);
+        if(self.settings_||self.page_index_==0||self.page_index_==2||self.page_index_==8||(self.page_index_==6&&b.id>=4))self.action(b.id,delta);
     }
     static __attribute__((noipa)) void number(LocalButton& b,uint32_t n){
         char text[11];*pe::append_u32(text,n)=0;b.set_text(text);
