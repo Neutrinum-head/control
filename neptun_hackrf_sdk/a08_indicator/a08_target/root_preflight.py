@@ -256,9 +256,9 @@ def select_linked():
         assert any(tuple(x["flags"])==prior for x in candidates),"measured #641 baseline not reproducible"
         if reserve==468:
             # Owner approved 468 B for this ZERO/UI bench candidate only.
-            # CI 51405499535 measured all six variants on these unchanged
-            # C++ sources; compact was smallest (40724 B). Reproduce it
-            # under the newly approved bounded link, then run P1/P2/P3.
+            # The prior measured compact variant passed R468 qualification.
+            # NEPTUN DARK changes only rendering; recheck that candidate's
+            # flags under the unchanged 468 B floor, then run P1/P2/P3.
             assert os.environ.get("NEPTUN_BUILD_ROLE")=="indicator"
             assert len(image)==24340 and limit==40724
             candidates=[x for x in candidates if tuple(x["flags"])==compact]

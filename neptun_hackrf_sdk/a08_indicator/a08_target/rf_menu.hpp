@@ -203,8 +203,8 @@ private:
     std::string input_;uint8_t pending_{255};bool input_error_{};
     const ChannelRuntime* runtime_;
     bool settings_{},changed_{},general_changed_{};ns::General general_;const ConfigActions& config_;
-    Style normal_{font::fixed_5x8,Color::black(),Color::white()};
-    Style value_style_{font::fixed_5x8,Color::black(),Color::yellow()};
+    Style normal_{font::fixed_5x8,Color{::neptun::ui_common::dark::background},Color{::neptun::ui_common::dark::primary}};
+    Style value_style_{font::fixed_5x8,Color{::neptun::ui_common::dark::background},Color{::neptun::ui_common::dark::accent}};
     // Preserve all 18 objects and their original construction order:
     // five edge controls, six labels, six values, cancel.
     LocalButton widgets_[18],preview_button_;
@@ -216,7 +216,7 @@ private:
     LocalButton& value_widget(unsigned i){return widgets_[11+i];}
     LocalButton& cancel_widget(){return widgets_[17];}
     __attribute__((noipa)) void bind(LocalButton& b,Rect r,int16_t id,bool value){
-        place_button(b,r,id,value_style_,this,select,value?rotate:nullptr);
+        place_button(b,r,id,normal_,this,select,value?rotate:nullptr);
     }
     static void select(void* p,LocalButton& b){static_cast<ConfigMenu*>(p)->action(b.id,1);}
     static void rotate(void* p,LocalButton& b,int32_t delta){

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "local_button.hpp"
 #include <cstring>
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "indicator_dark_ink.hpp"
+#endif
 namespace ui::external_app::neptun_indicator {
 LocalRoot::LocalRoot():View(){}
 __attribute__((noipa)) std::string LocalRoot::app_title(){
@@ -61,15 +64,13 @@ void LocalButton::paint(Painter& p){
     const Color bg=selected?base.foreground:label_only_?base.background:Color::RGB(0x202020);
     const Color fg=selected?Color::black():base.foreground;
 #else
-    Color bg=Color::black(),fg=base.foreground;
-    // Both screens use the same profile control ID; no extra style storage.
-    if(enabled_){
-        if(selected)fg=Color::yellow();
-        else if(id==22)fg=Color::green();
-        else {bg=Color::yellow();fg=Color::black();}
-    }else if(!label_only_)fg=Color::white();
+    const auto ink=::neptun::ui_common::indicator_ink(enabled_,selected,id==22,r.width()==24,base.foreground.v,label_[0],label_[1]);
+    const Color bg{ink.bg},fg{ink.fg};
 #endif
     p.fill_rectangle(r,bg);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if(selected)p.fill_rectangle(Rect{r.left(),r.top(),r.width(),1},Color{::neptun::ui_common::dark::accent});
+#endif
     const unsigned fit=unsigned(r.width())/5u;
     const unsigned n=length_<fit?length_:fit;
     if(!n)return;

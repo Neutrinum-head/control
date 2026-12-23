@@ -5,6 +5,9 @@
 #include "target_model.hpp"
 #include "local_button.hpp"
 #include <string_view>
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "../../ui_common/neptun_dark_palette.hpp"
+#endif
 
 namespace ui::external_app::neptun_indicator {
 namespace model=neptun_indicator::screen;
@@ -66,9 +69,11 @@ private:
     static void selected(void* owner,LocalButton& button);
     static void bank_rotated(void*,LocalButton&,int32_t);
     Actions actions_{};
-    Style small_{font::fixed_5x8,Color::black(),Color::white()};
 #if defined(NEPTUN_RF_CAL_ROLE)
+    Style small_{font::fixed_5x8,Color::black(),Color::white()};
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
+#else
+    Style small_{font::fixed_5x8,Color{::neptun::ui_common::dark::background},Color{::neptun::ui_common::dark::primary}};
 #endif
     LocalButton profile_;
     Row rows_[geom::visible_rows];
