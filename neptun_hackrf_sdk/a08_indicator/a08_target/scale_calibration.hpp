@@ -162,9 +162,13 @@ template<unsigned N> struct ZeroRun {
         remaining=(1u<<N)-1;state=Collect;
     }
     State stop(){const auto result=state;state=Idle;return result;}
+    // The remaining mask is no longer needed once a retry is latched.
+    void retry(size_t j,bool timeout){remaining=uint8_t(j)|(timeout?128:0);state=Retry;}
+    unsigned failed_channel()const{return remaining&7;}
+    bool timed_out()const{return remaining&128;}
     bool capture(size_t j,const pv::Row& row,bool wrap,bool timeout){
         if(state!=Collect)return false;
-        if(timeout||!channels[j].observe(row,wrap)){state=Retry;return false;}
+        if(timeout||!channels[j].observe(row,wrap)){retry(j,timeout);return false;}
         if(channels[j].ready())remaining&=uint8_t(~(1u<<j));
         if(!remaining)state=Ready;
         return state==Collect;

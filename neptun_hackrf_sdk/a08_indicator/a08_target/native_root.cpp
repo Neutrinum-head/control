@@ -116,7 +116,7 @@ private:
     bool dirty_{},general_dirty_{};
     using Zero=cal::ZeroRun<ns::channel_slots>;
     Zero zero_;
-    systime_t zero_start_{};
+    systime_t zero_progress_{};
 #endif
     // Internal state only; preserve initialization order and exact types.
     // The serialized RX owner holds one immutable tuned context until
@@ -182,7 +182,13 @@ private:
     __attribute__((noipa))
 #endif
     const pe::Entry& rx_entry(size_t j)const{return rx_entries_[j];}
-    bool rx_enabled(size_t j)const{return preview_||rx_entry(j).enabled;}
+    bool rx_enabled(size_t j)const{
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        // All six channels enter ZERO, but completed sweeps need no extra visits.
+        if(zero_.state==Zero::Collect)return zero_.remaining&(1u<<j);
+#endif
+        return preview_||rx_entry(j).enabled;
+    }
 #if !defined(NEPTUN_RF_CAL_ROLE)
     __attribute__((noipa))
 #endif
@@ -426,7 +432,12 @@ private:
                 editor_.cancel();
                 label=write_zero()?"ZERO SAVED":"ZERO FAIL";
                 (void)begin_editor();
-            }else if(result!=Zero::Idle)label=result==Zero::Retry?"ZERO RETRY":"ZERO CANCELLED";
+            }else if(result==Zero::Retry){
+                char retry[]="ZERO RETRY CH1 INVALID";
+                retry[13]=char('1'+zero_.failed_channel());
+                if(zero_.timed_out())std::memcpy(retry+15,"TIMEOUT",7);
+                port->control->set_text(retry);return;
+            }else if(result!=Zero::Idle)label="ZERO CANCELLED";
             port->control->set_text(label);
 #endif
             return;
@@ -845,8 +856,10 @@ private:
 #endif
         state.timing_valid=true;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(zero_.active()&&!zero_.capture(j,row,!state.cursor,
-                uint32_t(chTimeNow()-zero_start_)>=MS2ST(20000)))session_.running=false;
+        if(zero_.active()){
+            if(!zero_.capture(j,row,!state.cursor,false))session_.running=false;
+            else zero_progress_=chTimeNow();
+        }
 #endif
         return true;
     }
@@ -874,9 +887,20 @@ private:
     }
     void watchdog(){
         if(!session_.owned)return;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        // ZERO is bounded by progress, not by total span or sweep count.
+        if(zero_.active()&&uint32_t(chTimeNow()-zero_progress_)>=MS2ST(20000)){
+            zero_.retry(session_.capture.index,true);stop_live();return;
+        }
+#endif
         if(!controller_.pending()){if(session_.running)kick();return;}
         if(ready_capture()){on_capture(true);return;}
-        if(uint32_t(chTimeNow()-timing_.issue_end_tick)>=MS2ST(2000))stop_live();
+        if(uint32_t(chTimeNow()-timing_.issue_end_tick)>=MS2ST(2000)){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            if(zero_.active())zero_.retry(session_.capture.index,true);
+#endif
+            stop_live();
+        }
     }
     void sample(){
         if(!session_.running)return;
@@ -958,7 +982,7 @@ private:
 #endif
     bool start_preview(const pe::Entry* e,PreviewPort* port){
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(!e){zero_.start();zero_start_=chTimeNow();}
+        if(!e){zero_.start();zero_progress_=chTimeNow();}
         else
 #endif
         {rx_entries_=e;rx_states_=runtime_+capacity-1;rx_state(0).range.mode(false);}

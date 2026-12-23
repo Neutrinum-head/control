@@ -163,7 +163,7 @@ public:
        settings_(settings),general_(general),config_(config){
         if(!editor_.draft()->count&&!settings_)page_index_=7;
         set_style(&normal_);
-        bind(edge(0),{4,4,232,16},11,true);edge(0).set_focusable(!settings_);
+        bind(edge(0),{4,4,232,16},11,true);edge(0).set_style(settings_?&normal_:&profile_style_);edge(0).set_focusable(!settings_);
         for(unsigned i=0;i<6;++i){
             const Coord y=Coord(neptun_indicator::widget_layout::editor_y(false,i));
             const Dim h=Dim(neptun_indicator::widget_layout::editor_h(false));
@@ -194,7 +194,9 @@ private:
     const ChannelRuntime* runtime_;
     bool settings_{},changed_{},general_changed_{};ns::General general_;const ConfigActions& config_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
-    Style value_style_{font::fixed_5x8,Color::black(),Color::cyan()};
+    Style value_style_{font::fixed_5x8,Color::yellow(),Color::black()};
+    Style edit_label_{font::fixed_5x8,Color::black(),Color::yellow()};
+    Style profile_style_{font::fixed_5x8,Color::black(),Color::green()};
     // Preserve all 18 objects and their original construction order:
     // five edge controls, six labels, six values, cancel.
     LocalButton widgets_[18],preview_button_;
@@ -206,7 +208,7 @@ private:
     LocalButton& value_widget(unsigned i){return widgets_[11+i];}
     LocalButton& cancel_widget(){return widgets_[17];}
     __attribute__((noipa)) void bind(LocalButton& b,Rect r,int16_t id,bool value){
-        place_button(b,r,id,value?value_style_:normal_,this,select,value?rotate:nullptr);
+        place_button(b,r,id,value_style_,this,select,value?rotate:nullptr);
     }
     static void select(void* p,LocalButton& b){static_cast<ConfigMenu*>(p)->action(b.id,1);}
     static void rotate(void* p,LocalButton& b,int32_t delta){
@@ -519,7 +521,9 @@ private:
             const unsigned n=mr::field(code);
             const bool available=general||(overview?i<draft->count:has);
             if(full){
-                b.set_focusable(mr::editable(code)&&available);
+                const bool editable=mr::editable(code)&&available;
+                b.set_focusable(editable);
+                label_widget(i).set_style(editable?&edit_label_:&normal_);
                 if(!overview)label_widget(i).set_text(n==mr::blank?"":label(n));
             }
             const char* text;

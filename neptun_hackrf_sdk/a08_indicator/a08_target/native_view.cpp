@@ -83,7 +83,7 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     for(unsigned i=0;i<geom::visible_rows;++i){
         auto& row=rows_[i];
         bind(row.name,geom::name(i),int16_t(i*3),true);
-        row.frequency.as_label();place(row.frequency,rect(geom::frequency(i)),heading_);
+        row.frequency.as_label();place(row.frequency,rect(geom::frequency(i)),small_);
         bind(row.audio,geom::audio(i),int16_t(i*3+1),false,bank_rotated);
         bind(row.enable,geom::enable(i),int16_t(i*3+2),false,bank_rotated);
         const auto area=geom::row(i);
@@ -100,8 +100,8 @@ NativeView::NativeView(Actions actions):actions_{actions}{
 #endif
 }
 #if !defined(NEPTUN_RF_CAL_ROLE)
-__attribute__((noipa)) void NativeView::bind(LocalButton& button,geom::Region r,int16_t id,bool heading,LocalButton::Rotate rotate){
-    place_button(button,rect(r),id,heading?heading_:small_,this,selected,rotate);
+__attribute__((noipa)) void NativeView::bind(LocalButton& button,geom::Region r,int16_t id,bool,LocalButton::Rotate rotate){
+    place_button(button,rect(r),id,id==22?heading_:button_,this,selected,rotate);
 }
 #endif
 void NativeView::selected(void* owner,LocalButton& b){static_cast<NativeView*>(owner)->dispatch(b);}

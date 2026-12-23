@@ -57,8 +57,14 @@ void LocalButton::paint(Painter& p){
     const auto r=screen_rect();
     const bool selected=enabled_&&(has_focus()||armed_);
     const auto& base=style();
+#if defined(NEPTUN_RF_CAL_ROLE)
     const Color bg=selected?base.foreground:label_only_?base.background:Color::RGB(0x202020);
     const Color fg=selected?Color::black():base.foreground;
+#else
+    const bool styled=enabled_||label_only_;
+    const Color bg=selected?base.foreground:styled?base.background:Color::black();
+    const Color fg=selected?base.background:styled?base.foreground:Color::white();
+#endif
     p.fill_rectangle(r,bg);
     const unsigned fit=unsigned(r.width())/5u;
     const unsigned n=length_<fit?length_:fit;
