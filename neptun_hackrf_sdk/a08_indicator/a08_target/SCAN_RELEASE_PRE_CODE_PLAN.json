@@ -1,0 +1,20 @@
+{
+  "schema":1,
+  "component":"INDICATOR same-channel SCAN private early-release source candidate (own controlled lab only)",
+  "baseline":"f7e250105dbe6dda8b56df126019f7649f7e1229",
+  "sdk_toolchain":"PRALINE n_261211 Mayhem 5a2d755e436bfb364c1058334e7387ba322cc96a, GCC 9.2.1, exact CI 51057900224 qualified stock and CORE pin 8ef295ce422ba1d7eed1572024042e575396b7f6 with local-copy header.",
+  "api_evidence":"Reuse existing ReceiverModel, scoped stock FAST RETUNE and SpecAnCapturedMessage, no new SDK calls. CI103 spectrum early-release principle, not its wire. INDICATOR FinalPair::finish verifies DMA quiet and last block. New private early-release message uses only the existing private completion-mailbox phase: CORE reads only after ordinary retired request marker; final CORE Completion and all independent result checks unchanged.",
+  "memory_lifecycle":"No new allocations or DMA transfer, no second owner; early proof exclusively after last completed physical capture, no next request before normal result retirement. Old visit context preserved; exact pre-tune RF readback and post-result next-context readback. No early path for calibration, preview, ZERO, audio, automatic gain, reuse, SOLO or across channel boundaries. Failed/missed optional early proof falls back to normal retirement. No format changes to CORE/SDK. Private mailbox dialect version reviewed separately.",
+  "placement_review":"Target-local source only, fixed bounded proof and test. Mandatory ARM and actual budget; no new SDK import or global compile/link flags, keep all previous gates. Owner permits reserve use for controlled bench but exact minimum to be approved with full CI scope.",
+  "test_plan":"Existing all HOST/UBSan/ABI/PRELINK/P0-P3/stock gates retained. Add exact phase scope, full identity, corrupt proof, stale and partial marker tests, normal CORE completion acceptance, and independently test physical ownership and cancellation/lifecycle on target. No PPMA until full qualification and bench confirmation.",
+  "rollback":"IPC LOCAL COPY 64356 B reserve 1180 B SHA256 d045573517282a6914f2dd27a7f21c942759221b80ebd23d16b21c026358000c user bench checked, CI 51057900224.",
+  "files":[
+    {"candidate":"neptun_hackrf_sdk/a08_indicator/a08_target/scan_release.hpp","reference":null},
+    {"candidate":"neptun_hackrf_sdk/a08_indicator/a08_target/test_scan_release.cpp","reference":null},
+    {"candidate":"neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp","reference":"neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp"},
+    {"candidate":"neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp","reference":"neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp"},
+    {"candidate":"neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp","reference":"neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"},
+    {"candidate":"neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp","reference":"neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"}
+  ],
+  "reviews":{}
+}
