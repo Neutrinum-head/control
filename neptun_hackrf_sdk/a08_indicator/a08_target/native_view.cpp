@@ -101,7 +101,7 @@ NativeView::NativeView(Actions actions):actions_{actions}{
 }
 #if !defined(NEPTUN_RF_CAL_ROLE)
 __attribute__((noipa)) void NativeView::bind(LocalButton& button,geom::Region r,int16_t id,LocalButton::Rotate rotate){
-    place_button(button,rect(r),id,id==22?heading_:small_,this,selected,rotate);
+    place_button(button,rect(r),id,small_,this,selected,rotate);
 }
 #endif
 void NativeView::selected(void* owner,LocalButton& b){static_cast<NativeView*>(owner)->dispatch(b);}

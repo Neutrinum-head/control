@@ -154,6 +154,16 @@ constexpr bool label_offsets_match(){
            mr::label_at(rf_labels,rf_label_offsets,UINT32_MAX)==rf_labels+previous[35];
 }
 static_assert(label_offsets_match(),"all 64 RF label routes preserved");
+// Optional cold menu-only size trials. Acquisition, IPC, DSP and loader
+// compilation flags stay unchanged. Linked footprint selects the winner.
+#if defined(NEPTUN_ZERO_UI_COLD)
+#pragma GCC push_options
+#if NEPTUN_ZERO_UI_COLD == 1
+#pragma GCC optimize ("no-inline-functions-called-once")
+#elif NEPTUN_ZERO_UI_COLD == 2
+#pragma GCC optimize ("no-inline-small-functions", "no-inline-functions-called-once")
+#endif
+#endif
 class ConfigMenu final:public LocalRoot {
 public:
     ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
@@ -163,7 +173,7 @@ public:
        settings_(settings),general_(general),config_(config){
         if(!editor_.draft()->count&&!settings_)page_index_=7;
         set_style(&normal_);
-        bind(edge(0),{4,4,232,16},11,true);edge(0).set_focusable(!settings_);
+        bind(edge(0),{4,4,232,16},22,true);edge(0).set_focusable(!settings_);
         for(unsigned i=0;i<6;++i){
             const Coord y=Coord(neptun_indicator::widget_layout::editor_y(false,i));
             const Dim h=Dim(neptun_indicator::widget_layout::editor_h(false));
@@ -211,7 +221,7 @@ private:
     static void select(void* p,LocalButton& b){static_cast<ConfigMenu*>(p)->action(b.id,1);}
     static void rotate(void* p,LocalButton& b,int32_t delta){
         auto& self=*static_cast<ConfigMenu*>(p);if(!delta||self.cal_page())return;
-        if(b.id==11&&!self.settings_){self.change_profile(delta);return;}
+        if(b.id==22&&!self.settings_){self.change_profile(delta);return;}
         if(self.settings_||self.page_index_==0||self.page_index_==2||self.page_index_==8||(self.page_index_==6&&b.id>=4))self.action(b.id,delta);
     }
     static __attribute__((noipa)) void number(LocalButton& b,uint32_t n){
@@ -576,7 +586,7 @@ private:
             if(actions_.finished)actions_.finished(actions_.context,applied);
             return;
         }
-        if(id==11){if(!settings_)prompt(0);return;}
+        if(id==22){if(!settings_)prompt(0);return;}
         if(id==6||id==7){
             if(draft->count&&mr::channel_nav(settings_,page_index_)){
                 // Normal refresh keeps index in range; retain the original
@@ -605,5 +615,8 @@ private:
         if(field_io(n,nullptr,delta))edited(general,had_input?63:mr::dirty_rows(code,row));
     }
 };
+#if defined(NEPTUN_ZERO_UI_COLD)
+#pragma GCC pop_options
+#endif
 #endif
 }

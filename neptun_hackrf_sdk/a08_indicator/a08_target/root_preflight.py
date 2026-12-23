@@ -87,7 +87,13 @@ def choose_m0(root,rows,row,args):
     focused=os.environ.get("NEPTUN_A09_FOCUSED")=="1"
     compact=prior+("-fipa-sra","-fipa-cp")
     if focused:
-        variants=[(),prior] if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else [(),prior,compact]
+        # ZERO UI cold-path alternatives; scope and actual independent
+        # link gates decide. No new compiler option on RF-CAL.
+        cold=[compact+("-DNEPTUN_ZERO_UI_COLD=1",),
+              compact+("-DNEPTUN_ZERO_UI_COLD=2",),
+              compact+("-DNEPTUN_ZERO_UI_COLD=1","-falign-functions=2"),
+              compact+("-fno-reorder-blocks","-falign-functions=2")]
+        variants=[(),prior] if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else [(),prior,compact]+cold
     else:
         variants+=fresh
         if os.environ.get("NEPTUN_BUILD_ROLE")!="rf_cal": variants.append(compact)
@@ -240,7 +246,11 @@ def select_linked():
         # #643 proved no improvement over #641. Do not repeat the
         # same compiler/link trials while only the M4 source changes.
         compact=prior+("-fipa-sra","-fipa-cp")
-        expected=[(),prior] if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else [(),prior,compact]
+        cold=[compact+("-DNEPTUN_ZERO_UI_COLD=1",),
+              compact+("-DNEPTUN_ZERO_UI_COLD=2",),
+              compact+("-DNEPTUN_ZERO_UI_COLD=1","-falign-functions=2"),
+              compact+("-fno-reorder-blocks","-falign-functions=2")]
+        expected=[(),prior] if os.environ.get("NEPTUN_BUILD_ROLE")=="rf_cal" else [(),prior,compact]+cold
         assert [tuple(x["flags"]) for x in trial["trials"]]==expected
         candidates=[x for x in trial["trials"] if tuple(x["flags"]) in expected[1:] and x.get("scope_eligible")]
         assert any(tuple(x["flags"])==prior for x in candidates),"measured #641 baseline not reproducible"
@@ -464,3 +474,4 @@ def audit():
 if __name__=="__main__":
     assert len(sys.argv)==2 and sys.argv[1] in ("compile","audit","select_linked")
     {"compile":compile_root,"audit":audit,"select_linked":select_linked}[sys.argv[1]]()
+

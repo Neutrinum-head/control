@@ -116,7 +116,6 @@ private:
     bool dirty_{},general_dirty_{};
     using Zero=cal::ZeroRun<ns::channel_slots>;
     Zero zero_;
-    systime_t zero_progress_{};
 #endif
     // Internal state only; preserve initialization order and exact types.
     // The serialized RX owner holds one immutable tuned context until
@@ -852,10 +851,7 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(zero_.active()){
             if(!zero_.capture(j,row,!state.cursor,false))session_.running=false;
-            else {
-                zero_progress_=timing_.last_finish_tick;
-                if(!(zero_.remaining&(1u<<j)))session_.tuned=false;
-            }
+            else if(!(zero_.remaining&(1u<<j)))session_.tuned=false;
         }
 #endif
         return true;
@@ -890,7 +886,7 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
         // ZERO is bounded by progress, not by total span or sweep count.
         const auto now=chTimeNow();
-        const bool zero_stalled=zero_.active()&&uint32_t(now-zero_progress_)>=MS2ST(20000);
+        const bool zero_stalled=zero_.active()&&uint32_t(now-timing_.last_finish_tick)>=MS2ST(20000);
         if(!zero_stalled){
             if(!controller_.pending()){if(session_.running)kick();return;}
             if(ready_capture()){on_capture(true);return;}
@@ -984,7 +980,7 @@ private:
 #endif
     bool start_preview(const pe::Entry* e,PreviewPort* port){
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(!e){zero_.start();zero_progress_=chTimeNow();}
+        if(!e){zero_.start();timing_.last_finish_tick=chTimeNow();}
         else
 #endif
         {rx_entries_=e;rx_states_=runtime_+capacity-1;rx_state(0).range.mode(false);}

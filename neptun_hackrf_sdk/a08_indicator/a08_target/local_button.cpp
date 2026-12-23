@@ -62,11 +62,10 @@ void LocalButton::paint(Painter& p){
     const Color fg=selected?Color::black():base.foreground;
 #else
     Color bg=Color::black(),fg=base.foreground;
-    // Main title has green style; the profile editor's enabled header uses
-    // ID 11 and the yellow editor style (main screen rows use white).
+    // Both screens use the same profile control ID; no extra style storage.
     if(enabled_){
         if(selected)fg=Color::yellow();
-        else if(fg.v==Color::green().v||(id==11&&fg.v==Color::yellow().v))fg=Color::green();
+        else if(id==22)fg=Color::green();
         else {bg=Color::yellow();fg=Color::black();}
     }else if(!label_only_)fg=Color::white();
 #endif

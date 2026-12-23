@@ -69,8 +69,6 @@ private:
     Style small_{font::fixed_5x8,Color::black(),Color::white()};
 #if defined(NEPTUN_RF_CAL_ROLE)
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
-#else
-    Style heading_{font::fixed_5x8,Color::black(),Color::green()};
 #endif
     LocalButton profile_;
     Row rows_[geom::visible_rows];

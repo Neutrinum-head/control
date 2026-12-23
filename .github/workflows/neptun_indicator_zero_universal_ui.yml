@@ -649,7 +649,7 @@ jobs:
           base=5a1c1e21a972b7ebb5b11bdfc5c143514b947cae
           target=neptun_hackrf_sdk/a08_indicator/a08_target
           git diff --check "$base" HEAD
-          test "$(git diff --name-only "$base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/local_button.cpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/rf_menu.hpp" "$target/scale_calibration.hpp" "$target/test_zero_universal.cpp")"
+          test "$(git diff --name-only "$base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/local_button.cpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/scale_calibration.hpp" "$target/test_zero_universal.cpp")"
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           python3 "$tool" plan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" --report /tmp/zero_ui_precode.json
