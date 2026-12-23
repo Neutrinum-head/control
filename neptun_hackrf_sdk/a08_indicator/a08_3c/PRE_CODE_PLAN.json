@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "A08.3C synthetic laboratory benchmark harness; host only, no device access",
+  "baseline": "3d0cb0da22e771307dab34bcb3938a2d97464997",
+  "sdk_toolchain": "Preserve A08.3B-F1 94b76f524ff71a37c3ae8732ec3b896cbcbf2149 CI47309859966. Exact cached GCC9.2.1/Mayhem pin 834076356ef40c1cd5160a920ce6d912e83db427 previously verified; no ARM installation, SDK copy or new dependency in this HOST stage. Existing host C++17 normal/UBSan.",
+  "api_evidence": "Reviewed pinned Mayhem common/performance_counter.cpp (RTOS ticks/idle percentage), LPC43xx_M4/lpc43xx_m4.h includes core_cm4.h. ARM CMSIS DWT CYCCNT is candidate if present, running and owned; no register writes or direct clock access here. Benchmark accepts synthetic caller-owned immutable sample block, two collectors and injected monotonically advancing modulo uint32 clock. Explicit external contract: stable clock and bounded interval shorter than full wrap; no assumption about target clock frequency. Timing includes calls and IRQs, not subtract unmeasured overhead. Caller must supply a compiler/CPU ordered counter adapter and ensure no concurrent sample writes. Alternate order AB/BA to reduce order bias; require exact equality of output moments; no claim fake-clock results indicate actual performance.",
+  "memory_lifecycle": "No heap, RF/audio, files, persistent state or device operations. Caller-owned arrays; bounded pair count positive even <=1024 for one benchmark session, a provisional diagnostic bound not product limit; counters uint32 elapsed, uint64 total; reject zero and over-budget interval, invalid counts or mismatch; commit results only after successful complete run. No direct cycle counter enable/reset; later adapter audit must verify ownership/availability, interrupt and stop semantics, actual clock, wall-clock bound, barriers and restoration. Do not run long benchmark from ISR.",
+  "placement_review": "Two new stage-local files and independent HOST workflow. Reference A08.2/3A/3B and earlier workflows immutable. No SDK symbols, target code placement or runtime size claim; later exact ARM compile/full link/import/ABI/stack gates. No DWT or hardware test in this stage.",
+  "test_plan": "Fake clock deterministic tests verify both orderings, min/max/count/sum and wrap, overhead reporting, zero/over-budget interval, failure atomicity, mismatched output, invalid count, stopped clock, failed collectors. Real reference collectors on synthetic CW-like/variable blocks with fake time, exact output match. Repeat original A08.2 68069 and A08.3A 229551 HOST/UBSan checks. Actual ARM cycles, interrupt/audio load, full latency NOT TESTED until integrated candidate.",
+  "rollback": "Separate work/neptun-indicator-a08-3c branch; stable and prior stages unchanged; no PPMA, no merge, no hardware. Revert stage additions only.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_3c/benchmark.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_3c/test_benchmark.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
