@@ -85,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$CACHE_HIT" = true
-          echo "20eba643ffbbd74781614c3660737121a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c
           gzip -dc .neptun-toolchain/image.tar.gz | docker load
           test "$(docker image inspect --format '{{.Id}}' neptun-toolchain:infra01)" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
           docker run --rm --network none --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1'
