@@ -182,13 +182,7 @@ private:
     __attribute__((noipa))
 #endif
     const pe::Entry& rx_entry(size_t j)const{return rx_entries_[j];}
-    bool rx_enabled(size_t j)const{
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        // All six channels enter ZERO, but completed sweeps need no extra visits.
-        if(zero_.state==Zero::Collect)return zero_.remaining&(1u<<j);
-#endif
-        return preview_||rx_entry(j).enabled;
-    }
+    bool rx_enabled(size_t j)const{return preview_||rx_entry(j).enabled;}
 #if !defined(NEPTUN_RF_CAL_ROLE)
     __attribute__((noipa))
 #endif
@@ -433,10 +427,7 @@ private:
                 label=write_zero()?"ZERO SAVED":"ZERO FAIL";
                 (void)begin_editor();
             }else if(result==Zero::Retry){
-                char retry[]="ZERO RETRY CH1 INVALID";
-                retry[13]=char('1'+zero_.failed_channel());
-                if(zero_.timed_out())std::memcpy(retry+15,"TIMEOUT",7);
-                port->control->set_text(retry);return;
+                zero_retry_text(*port->control);return;
             }else if(result!=Zero::Idle)label="ZERO CANCELLED";
             port->control->set_text(label);
 #endif
@@ -448,6 +439,9 @@ private:
     }
     __attribute__((noipa)) size_t enabled_from(size_t j)const{
         const size_t count=rx_count();
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(zero_.state==Zero::Collect)return first_pending(j,count,zero_.remaining);
+#endif
         for(size_t k=0;k<count&&!rx_enabled(j);++k){if(++j==count)j=0;}
         return j;
     }
@@ -526,7 +520,7 @@ private:
         uint8_t candidates=0,pending=0;
         uint64_t source_now=0;
         const unsigned count=rx_count();
-        if(!preview_&&!zero_.active()&&count>1){
+        if(!preview_&&count>1){
             uint8_t enabled=0;
             for(unsigned j=0;j<count;++j)
                 if(rx_enabled(j))enabled|=uint8_t(1u<<j);
@@ -580,7 +574,7 @@ private:
 #endif
 #if defined(PRALINE) && !defined(NEPTUN_RF_CAL_ROLE)
         const bool combined=session_.owned&&session_.rx_enabled&&session_.capture.rate&&
-            session_.capture.rate==rx.sampling_rate()&&!preview_&&!zero_.active()&&!st.audio&&
+            session_.capture.rate==rx.sampling_rate()&&!preview_&&!st.audio&&
             rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
         if(!rfctl::rate_before_target(rx,portapack::clock_manager,center,rate,combined)){fail_live();return;}
 #else
@@ -636,7 +630,7 @@ private:
     // early tune for a MUX partner, audio, ZERO, auto gain or preview.
     __attribute__((noipa)) uint64_t scan_next_center(){
         const auto& cap=session_.capture;const auto& e=rx_entry(cap.index);
-        if(portapack::receiver_model.modulation()!=ReceiverModel::Mode::SpectrumAnalysis||preview_||zero_.active()||cap.shared_center||
+        if(portapack::receiver_model.modulation()!=ReceiverModel::Mode::SpectrumAnalysis||preview_||cap.shared_center||
            cap.rate!=20000000u||rx_state(cap.index).range.automatic||
            e.settings.mode!=pe::c::Mode::Manual||cap.slice.stop>=uint64_t(e.settings.range.stop))return 0;
         const auto plan=visit_geometry(cap.index,cap.slice.stop);
@@ -816,7 +810,7 @@ private:
         state.cursor=bp::advance(slice,s.range.stop);
 #if !defined(NEPTUN_RF_CAL_ROLE)
         const bool scan_chain=scan_prepared_&&fresh&&!changed&&state.cursor&&rx_enabled(j);
-        if(!scan_chain&&!preview_&&!zero_.active()&&(!requested_source_||fresh))visit_round_.mark(j);
+        if(!scan_chain&&!preview_&&(!requested_source_||fresh))visit_round_.mark(j);
         if(!requested_source_)
 #endif
         {
@@ -858,7 +852,10 @@ private:
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(zero_.active()){
             if(!zero_.capture(j,row,!state.cursor,false))session_.running=false;
-            else zero_progress_=chTimeNow();
+            else {
+                zero_progress_=timing_.last_finish_tick;
+                if(!(zero_.remaining&(1u<<j)))session_.tuned=false;
+            }
         }
 #endif
         return true;
@@ -885,22 +882,27 @@ private:
         // Avoid a second M0 queue hop on the normal capture path.
         if(session_.running)kick();else stop_live();
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((noipa))
+#endif
     void watchdog(){
         if(!session_.owned)return;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         // ZERO is bounded by progress, not by total span or sweep count.
-        if(zero_.active()&&uint32_t(chTimeNow()-zero_progress_)>=MS2ST(20000)){
-            zero_.retry(session_.capture.index,true);stop_live();return;
+        const auto now=chTimeNow();
+        const bool zero_stalled=zero_.active()&&uint32_t(now-zero_progress_)>=MS2ST(20000);
+        if(!zero_stalled){
+            if(!controller_.pending()){if(session_.running)kick();return;}
+            if(ready_capture()){on_capture(true);return;}
+            if(uint32_t(now-timing_.issue_end_tick)<MS2ST(2000))return;
         }
-#endif
+        if(zero_.active())zero_.retry(session_.capture.index,true);
+        stop_live();
+#else
         if(!controller_.pending()){if(session_.running)kick();return;}
         if(ready_capture()){on_capture(true);return;}
-        if(uint32_t(chTimeNow()-timing_.issue_end_tick)>=MS2ST(2000)){
-#if !defined(NEPTUN_RF_CAL_ROLE)
-            if(zero_.active())zero_.retry(session_.capture.index,true);
+        if(uint32_t(chTimeNow()-timing_.issue_end_tick)>=MS2ST(2000))stop_live();
 #endif
-            stop_live();
-        }
     }
     void sample(){
         if(!session_.running)return;
@@ -1082,6 +1084,12 @@ private:
     }
 #endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((noipa)) void zero_retry_text(LocalButton& button){
+        char retry[]="ZERO RETRY CH1 INVALID";
+        retry[13]=char('1'+zero_.failed_channel());
+        if(zero_.timed_out())std::memcpy(retry+15,"TIMEOUT",7);
+        button.set_text(retry);
+    }
     __attribute__((noipa)) bool write_zero(){
         auto pending=active_;
         pending.entries=banks_.draft();

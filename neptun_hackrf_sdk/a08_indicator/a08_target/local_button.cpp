@@ -61,9 +61,14 @@ void LocalButton::paint(Painter& p){
     const Color bg=selected?base.foreground:label_only_?base.background:Color::RGB(0x202020);
     const Color fg=selected?Color::black():base.foreground;
 #else
-    const bool styled=enabled_||label_only_;
-    const Color bg=selected?base.foreground:styled?base.background:Color::black();
-    const Color fg=selected?base.background:styled?base.foreground:Color::white();
+    Color bg=Color::black(),fg=base.foreground;
+    // Main title has green style; the profile editor's enabled header uses
+    // ID 11 and the yellow editor style (main screen rows use white).
+    if(enabled_){
+        if(selected)fg=Color::yellow();
+        else if(fg.v==Color::green().v||(id==11&&fg.v==Color::yellow().v))fg=Color::green();
+        else {bg=Color::yellow();fg=Color::black();}
+    }else if(!label_only_)fg=Color::white();
 #endif
     p.fill_rectangle(r,bg);
     const unsigned fit=unsigned(r.width())/5u;

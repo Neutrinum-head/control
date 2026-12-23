@@ -163,7 +163,7 @@ public:
        settings_(settings),general_(general),config_(config){
         if(!editor_.draft()->count&&!settings_)page_index_=7;
         set_style(&normal_);
-        bind(edge(0),{4,4,232,16},11,true);edge(0).set_style(settings_?&normal_:&profile_style_);edge(0).set_focusable(!settings_);
+        bind(edge(0),{4,4,232,16},11,true);edge(0).set_focusable(!settings_);
         for(unsigned i=0;i<6;++i){
             const Coord y=Coord(neptun_indicator::widget_layout::editor_y(false,i));
             const Dim h=Dim(neptun_indicator::widget_layout::editor_h(false));
@@ -194,9 +194,7 @@ private:
     const ChannelRuntime* runtime_;
     bool settings_{},changed_{},general_changed_{};ns::General general_;const ConfigActions& config_;
     Style normal_{font::fixed_5x8,Color::black(),Color::white()};
-    Style value_style_{font::fixed_5x8,Color::yellow(),Color::black()};
-    Style edit_label_{font::fixed_5x8,Color::black(),Color::yellow()};
-    Style profile_style_{font::fixed_5x8,Color::black(),Color::green()};
+    Style value_style_{font::fixed_5x8,Color::black(),Color::yellow()};
     // Preserve all 18 objects and their original construction order:
     // five edge controls, six labels, six values, cancel.
     LocalButton widgets_[18],preview_button_;
@@ -523,7 +521,7 @@ private:
             if(full){
                 const bool editable=mr::editable(code)&&available;
                 b.set_focusable(editable);
-                label_widget(i).set_style(editable?&edit_label_:&normal_);
+                label_widget(i).set_style(editable?&value_style_:&normal_);
                 if(!overview)label_widget(i).set_text(n==mr::blank?"":label(n));
             }
             const char* text;

@@ -61,7 +61,7 @@ private:
         Meter meter{};
         bool initialized{};
     };
-    void bind(LocalButton& button,geom::Region r,int16_t id,bool heading=false,LocalButton::Rotate rotate=nullptr);
+    void bind(LocalButton& button,geom::Region r,int16_t id,LocalButton::Rotate rotate=nullptr);
     void dispatch(LocalButton& button);
     static void selected(void* owner,LocalButton& button);
     static void bank_rotated(void*,LocalButton&,int32_t);
@@ -71,7 +71,6 @@ private:
     Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
 #else
     Style heading_{font::fixed_5x8,Color::black(),Color::green()};
-    Style button_{font::fixed_5x8,Color::yellow(),Color::black()};
 #endif
     LocalButton profile_;
     Row rows_[geom::visible_rows];
