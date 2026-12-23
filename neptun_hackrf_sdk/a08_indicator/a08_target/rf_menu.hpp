@@ -239,7 +239,10 @@ private:
         const auto& field=rf_scalars[k];
         auto* p=settings_?reinterpret_cast<uint8_t*>(&general_)+field.global_offset:
             reinterpret_cast<uint8_t*>(&item())+field.channel_offset;
-        if(delta)*p=uint8_t(field.step*mr::wrap(*p/field.step,delta,field.count));
+        // The legacy AUTO (0) and OFF (1) encodings remain readable.
+        // A deliberate edit cycles only between NORMAL (0) and OFFSET (2).
+        if(n==4){if(delta%2)*p=uint8_t(*p==2?0:2);}
+        else if(delta)*p=uint8_t(field.step*mr::wrap(*p/field.step,delta,field.count));
         return *p;
     }
     // Shared edit completion: redraw only the descriptor's dependent rows.
@@ -400,7 +403,7 @@ private:
             const unsigned v=rf_value(n,b?0:delta);
             if(!b)return true;
             if(n==2)text=v?"ON":"OFF";
-            else if(n==4)text=v==0?"AUTO":v==1?"OFF":"OFFSET";
+            else if(n==4)text=v==2?"OFFSET":"NORMAL";
             else {number(*b,n==3?20u>>v:n==10?1u<<v:v);return true;}
         }else if(n>=42&&n<=46){
             if(n==42){
