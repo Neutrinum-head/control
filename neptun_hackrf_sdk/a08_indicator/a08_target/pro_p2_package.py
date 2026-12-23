@@ -14,7 +14,7 @@ import validate_combined as c
 m0,m4,arm=c.m0,c.m4,c.arm
 require=c.require
 RESERVE_TEXT=os.environ.get("NEPTUN_ZERO6_BENCH_RESERVE","2048")
-require(RESERVE_TEXT in ("2048","1164","1104","740","724","716"),"invalid bench reserve policy")
+require(RESERVE_TEXT in ("2048","1164","1104","740","724","716","468"),"invalid bench reserve policy")
 RESERVE=int(RESERVE_TEXT)
 BASE=0x10080000
 APP="neptun_indicator"

@@ -4,8 +4,8 @@
   "baseline": "5a1c1e21a972b7ebb5b11bdfc5c143514b947cae",
   "sdk_toolchain": "Exact pinned Mayhem SDK 5a2d755e436bfb364c1058334e7387ba322cc96a and GCC 9.2.1; no loader, FPGA, firmware, ABI or M4 modifications.",
   "api_evidence": "Existing ZERO owner, watchdog, capture, validation, storage and LocalButton native UI API. Completed channels leave the ZERO visit mask; active profile still calibrates all six channels. Thresholds and four full sweeps preserved.",
-  "memory_lifecycle": "Reuse existing last-finish timestamp and remaining mask; no additional ZERO storage or allocation. Preserve existing 2 s per-request watchdog and apply 20 s to absence of progress only. Retry remains all-or-nothing. Reuse existing UI objects, title control ID 22 on both screens and existing styles; 716-byte INDICATOR minimum and 2048-byte RF-CAL floor remain.",
-  "placement_review": "Exact ARM PRELINK/P0-P3, stock linker negative, unchanged M4 hash, ABI/import/relocation/loader/negative tests and exact retained ELF/MAP mandatory. CI 51394379981 M0 40720 B, 244 B over 40476 B budget. Cold ConfigMenu-only existing GCC optimization trials and two code-layout trials (2-byte function alignment and no block reordering); selected by actual linked footprint, source/import/placement gates unchanged. RF-CAL and pinned SDK unmodified.",
+  "memory_lifecycle": "Reuse existing last-finish timestamp and remaining mask; no additional ZERO storage or allocation. Preserve existing 2 s per-request watchdog and apply 20 s to absence of progress only. Retry remains all-or-nothing. Reuse existing UI objects, title control ID 22 on both screens and existing styles; 468-byte INDICATOR bench candidate minimum explicitly approved on 2026-12-23 21:37 Kyiv; RF-CAL floor remains 2048 B and physical bank stays 65536 B.",
+  "placement_review": "Exact ARM PRELINK/P0-P3, stock linker negative, unchanged M4 hash, ABI/import/relocation/loader/negative tests and exact retained ELF/MAP mandatory. CI 51405499535 measured all six M0 links: compact won at 40724 B, M4 24340 B; total with 4 B checksum 65068 B and nominal remaining 468 B. Owner approved 468 B for this bench candidate, so rerun the measured compact link and all final gates; no C++ change, no prior qualification weakened. RF-CAL and pinned SDK unmodified.",
   "test_plan": "HOST/UBSan real ZeroRun and band_plan model: 756 visits in reported profile, 196 short, 2036 full 0.1\u20137000 MHz, 18 negative cases; 22 local format groups, profile editor and RF/DSP isolation; actual native build and hardware audit candidate separate.",
   "rollback": "R716 commit 5a1c1e2, known exact candidate CI 51373484364, no merge. Revert to R716 if required.",
   "files": [
@@ -40,6 +40,10 @@
     {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py"
     }
   ],
   "reviews": {}

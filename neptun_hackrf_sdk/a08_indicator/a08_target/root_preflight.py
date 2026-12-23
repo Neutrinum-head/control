@@ -167,7 +167,7 @@ def select_linked():
     assert budget["status"]=="PRO_P0_BUDGET_MEASURED"
     assert len(image)==budget["m4_image_bytes"] and hashlib.sha256(image).hexdigest()==budget["m4_sha256"]
     reserve=int(os.environ.get("NEPTUN_ZERO6_BENCH_RESERVE","2048"))
-    assert reserve in (2048,1164,1104,740,724,716) and reserve==budget["target_shared_reserve_bytes"]
+    assert reserve in (2048,1164,1104,740,724,716,468) and reserve==budget["target_shared_reserve_bytes"]
     limit=65536-len(image)-4-reserve
     assert limit==budget["max_m0_with_reserve_bytes"]
     if limit<=32768:
@@ -254,6 +254,15 @@ def select_linked():
         assert [tuple(x["flags"]) for x in trial["trials"]]==expected
         candidates=[x for x in trial["trials"] if tuple(x["flags"]) in expected[1:] and x.get("scope_eligible")]
         assert any(tuple(x["flags"])==prior for x in candidates),"measured #641 baseline not reproducible"
+        if reserve==468:
+            # Owner approved 468 B for this ZERO/UI bench candidate only.
+            # CI 51405499535 measured all six variants on these unchanged
+            # C++ sources; compact was smallest (40724 B). Reproduce it
+            # under the newly approved bounded link, then run P1/P2/P3.
+            assert os.environ.get("NEPTUN_BUILD_ROLE")=="indicator"
+            assert len(image)==24340 and limit==40724
+            candidates=[x for x in candidates if tuple(x["flags"])==compact]
+            assert len(candidates)==1,"measured compact winner not eligible"
     results=[]
     result_path=ev/"m0_linked_trials.json"
     winner=None
