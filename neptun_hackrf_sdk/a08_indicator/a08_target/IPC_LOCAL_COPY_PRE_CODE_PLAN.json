@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "INDICATOR isolated IPC local-copy qualification; no format or SDK ABI changes",
+  "baseline": "71aa8a94c6f09803f8fd39fc1d80c9f000714b11",
+  "sdk_toolchain": "Exact PRALINE n_261211, Mayhem 5a2d755e436bfb364c1058334e7387ba322cc96a, GCC 9.2.1 and verified stock ELF. CORE source pin 8ef295ce422ba1d7eed1572024042e575396b7f6.",
+  "api_evidence": "Existing SharedWindow::snapshot validates a stable copy including checksum, reserved bytes and identity before unpacking. No new API/import. Exact ARM evidence run 51039163784 confirms repeated validate after snapshot. Session::finish remains unchanged.",
+  "memory_lifecycle": "No new shared window slots, allocations, mutable aliases, DMA ownership or M0/M4 lifecycle changes. Isolated header staged only into disposable INDICATOR core pin; RF-CAL original remains unchanged. Existing result and request payloads and all checks preserved.",
+  "placement_review": "Only local fixed bounded copies replace a redundant decode of a previously validated immutable local snapshot. No new API, flags or stock changes; actual ARM placement/resource checks mandatory. INDICATOR reserve 1104 B, RF-CAL 2048 B.",
+  "test_plan": "Preserve existing source and native gates, add both original and candidate 4096 mutation differential test, host and UBSan, prior transaction suite. Full PRELINK P0–P3, stock/ABI and physical size; hardware separately.",
+  "rollback": "PUBLIC CLOCK R1104 64432 B, operator checked 5/10/20 MS/s and no observed regression. SHA256 f2fc52de3f8d171885e284a823e49b761861b93130bd110c6de1759329c1ea3d.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/ipc_local_copy_transaction.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_ipc_local_copy_equivalence.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
