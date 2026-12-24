@@ -39,6 +39,11 @@ void Meter::present(const cr::Record& v,uint16_t rails,MeterPeaks peaks,uint8_t 
     if(met::equal(next,desired_))return;
     desired_=next;set_dirty();
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.meter_colors"),used))
+static constexpr Color meter_colors[2][5]={{Color::dark_grey(),Color::RGB(0x193826),Color::green(),Color::red(),Color::red()},
+                                      {Color::dark_grey(),Color::RGB(0x39331b),Color::yellow(),Color::red(),Color::red()}};
+#endif
 void Meter::paint(Painter& p){
     const auto r=screen_rect();
     if(r.width()!=240||r.height()!=30){paint_valid_=false;return;}
@@ -47,19 +52,34 @@ void Meter::paint(Painter& p){
     const bool full=!paint_valid_||(parent()&&parent()->dirty());
     if(full)p.fill_rectangle(r,Color::black());
     for(unsigned j=0;j<2;++j){
+#if defined(NEPTUN_RF_CAL_ROLE)
         const Color lit=j?Color::yellow():Color::green();
         const Color dim=j?Color::RGB(0x39331b):Color::RGB(0x193826);
+#else
+        const auto* row_colors=meter_colors[j];
+        const Color lit=row_colors[2];
+#endif
 #if defined(NEPTUN_RF_CAL_ROLE)
         for(unsigned k=0;k<geom::segments;++k){
 #else
         static_assert(geom::segments==60,"same geometry as changed_span()");
-        const auto span=met::changed_span(desired_,painted_,j,full);
+        const auto next=met::row_word(desired_,j),prev=met::row_word(painted_,j);
+        const auto span=met::changed_span(next,prev,full);
         for(unsigned k=span.first;k<span.last;++k){
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
             const unsigned state=met::pixel(desired_,j,k);
             if(full||state!=met::pixel(painted_,j,k)){
+#else
+            const unsigned state=met::pixel_word(next,k);
+            if(full||state!=met::pixel_word(prev,k)){
+#endif
                 p.fill_rectangle(Rect{Coord(r.left()+4+3*k),Coord(r.top()+3+13*j),2,10},
+#if defined(NEPTUN_RF_CAL_ROLE)
                     state>=3?Color::red():state==2?lit:state==1?dim:Color::dark_grey());
+#else
+                    row_colors[state]);
+#endif
             }
         }
         if(full||met::text_changed(desired_,painted_,j)){
@@ -98,7 +118,7 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     }
     for(unsigned i=0;i<3;++i){
         const auto& d=neptun_indicator::widget_layout::footer[i];
-        auto& button=footer_[i==0?0:3-i];
+        auto& button=footer_[i];
         bind(button,d.region(),d.id);
         button.set_text(i==0?"START":i==1?"PROFILE":"SET");
     }

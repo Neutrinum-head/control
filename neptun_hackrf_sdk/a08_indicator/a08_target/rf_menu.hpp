@@ -215,7 +215,7 @@ private:
     LocalButton& label_widget(unsigned i){return widgets_[5+i];}
     LocalButton& value_widget(unsigned i){return widgets_[11+i];}
     LocalButton& cancel_widget(){return widgets_[17];}
-    __attribute__((noipa)) void bind(LocalButton& b,Rect r,int16_t id,bool value){
+    void bind(LocalButton& b,Rect r,int16_t id,bool value){
         place_button(b,r,id,normal_,this,select,value?rotate:nullptr);
     }
     static void select(void* p,LocalButton& b){static_cast<ConfigMenu*>(p)->action(b.id,1);}
@@ -257,12 +257,12 @@ private:
     }
     // Shared edit completion: redraw only the descriptor's dependent rows.
     // Full refresh remains mandatory for navigation and returned keyboard input.
-    __attribute__((noipa)) void edited(bool general,uint8_t rows){
+    void edited(bool general,uint8_t rows){
         if(general)general_changed_=true;else changed_=true;
         refresh(rows);
     }
     static __attribute__((noipa)) const char* label(unsigned n){return mr::label_at(rf_labels,rf_label_offsets,n);}
-    __attribute__((noipa)) void show_diag(unsigned n,LocalButton& b,const rd::Stats& d){
+    void show_diag(unsigned n,LocalButton& b,const rd::Stats& d){
         if(n==23){decimal(b,runtime_[index_].band);return;}
         static_assert(std::is_standard_layout<rd::Stats>::value&&
             offsetof(rd::Stats,sum_i)==0&&offsetof(rd::Stats,sum_q)==4&&
@@ -368,7 +368,7 @@ private:
         input_.clear();
         if(!ok)input_error_=true;else changed_=true;
     }
-    static __attribute__((noipa)) void assign_text(std::string& target, std::string_view text) {
+    static void assign_text(std::string& target, std::string_view text) {
         target.assign(text.data(), text.size());
     }
     void prompt(unsigned field){
@@ -394,9 +394,8 @@ private:
         pending_=uint8_t(field);
         text_prompt(nav_,input_,31u,ENTER_KEYBOARD_MODE_ALPHA);
     }
-    void manage_row(unsigned i){
-        auto& b=value_widget(i);char name[]="CH 1";name[3]=char('1'+i);label_widget(i).set_text(name);
-        const auto* d=editor_.draft();
+    void manage_row(unsigned i,const pe::Profile* d,LocalButton& b){
+        char name[]="CH 1";name[3]=char('1'+i);label_widget(i).set_text(name);
         b.set_text(i<d->count?d->entries[i].name.text():std::string_view{"---",3});
     }
     // The existing single route byte is the descriptor. No dynamic kind
@@ -441,7 +440,11 @@ private:
             if(n>=37&&n<=39){
                 if(!b){prompt(n-36);return false;}
                 if(n==37)b->set_text(e.name.text());
-                else b->set_text(pe::format_rf_hz(n==38?s.range.start:s.range.stop).data);
+                else {
+                    char digits[10];
+                    const char* end=pe::append_rf_hz(digits,n==38?s.range.start:s.range.stop);
+                    b->set_text(std::string_view{digits,size_t(end-digits)});
+                }
                 return true;
             }
             if(n==40){
@@ -464,13 +467,12 @@ private:
         if(!config_.bank||!config_.bank(actions_.context,delta)){edge(0).set_text("PROFILE READ FAILED");return;}
         index_=0;page_index_=7;refresh();
     }
-    __attribute__((noipa)) void refresh_title(const pe::Profile* draft,uint8_t attr){
+    __attribute__((noipa)) void refresh_title(const pe::Profile* draft,uint8_t attr,bool diag_valid){
         const bool channel_nav=attr&mr::ChannelNav;
         const char* title_text;char line[40];
         if(input_error_)title_text="INVALID INPUT";
         else if(settings_&&!channel_nav)title_text=page_index_==5?"ZERO / 50 OHM":"SET / DEFAULTS";
-        else if((attr&mr::Timing)&&index_<draft->count&&runtime_[index_].timing_valid&&
-                rd::valid(runtime_[index_].diag)&&!runtime_[index_].guard.level){
+        else if((attr&mr::Timing)&&diag_valid&&runtime_[index_].timing_valid&&!runtime_[index_].guard.level){
             const auto& state=runtime_[index_];
             const unsigned mode=rd::tone_mode(state.diag.dsp_ms);
             const unsigned hz=rd::tone_hz(state.diag.dsp_ms);
@@ -501,7 +503,10 @@ private:
         if(index_>=draft->count)index_=0;
         const uint8_t attr=mr::attributes(settings_,page_index_);
         const bool channel_nav=attr&mr::ChannelNav;
-        refresh_title(draft,attr);
+        const bool has=index_<draft->count;
+        // Reuse the same stopped diagnostic validity for title and rows.
+        const bool diag_valid=(attr&(mr::Diagnostic|mr::Timing))&&has&&rd::valid(runtime_[index_].diag);
+        refresh_title(draft,attr,diag_valid);
         input_error_=false;
         const bool show_preview=preview_allowed();
         if(full){
@@ -515,9 +520,6 @@ private:
         }
         const bool general=attr&mr::General;
         const bool overview=attr&mr::Overview;
-        const bool has=index_<draft->count;
-        // Same stopped diagnostic snapshot for the entire refresh.
-        const bool diag_valid=(attr&(mr::Diagnostic|mr::Timing))&&has&&rd::valid(runtime_[index_].diag);
         for(unsigned i=0;i<6;++i){
             if(!(mask&(1u<<i)))continue;
             auto& b=value_widget(i);
@@ -532,7 +534,7 @@ private:
             }
             const char* text;
             if(n==mr::blank)text="";
-            else if(overview){manage_row(i);continue;}
+            else if(overview){manage_row(i,draft,b);continue;}
             else if(n==36){number(b,unsigned(index_+1));continue;}
             else if(attr&mr::Cal)text="ZERO";
             else if(!available)text="---";

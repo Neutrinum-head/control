@@ -310,7 +310,12 @@ private:
         watchdog_thread_=nullptr;
     }
     // Preserve sentinel 10: keep the displayed bank.
+#if defined(NEPTUN_RF_CAL_ROLE)
     __attribute__((noipa)) void status(std::string_view message,bool running,bool update_bank=false){
+#else
+    __attribute__((noipa)) void status(const char* literal,bool running,bool update_bank=false){
+        const std::string_view message{literal};
+#endif
 #if defined(NEPTUN_RF_CAL_ROLE)
         (void)update_bank;set_profile(message,running);
 #else
@@ -326,7 +331,7 @@ private:
            !image_idle()||!ps::Window(shared_memory.bb_data.data,512).empty()||
            portapack::get_antenna_bias()||portapack::persistent_memory::config_converter()||
            portapack::persistent_memory::config_freq_rx_correction()!=0){
-            status(std::string_view{"RX START BLOCKED", 16},false);return;
+            status("RX START BLOCKED",false);return;
         }
         const size_t count=rx_count();
         bool any=false;
@@ -335,13 +340,13 @@ private:
             if(!preview_&&!e.enabled)continue;
             const auto& range=e.settings.range;
             const auto width=range.stop-range.start;
-            if(width<=0||!bp::valid(e.rf)){status(std::string_view{"INVALID PROFILE", 15},false);return;}
+            if(width<=0||!bp::valid(e.rf)){status("INVALID PROFILE",false);return;}
             any=true;
         }
-        if(!any){status(std::string_view{"ENABLE CHANNEL", 14},false);return;}
-        if(watchdog_thread_){status(std::string_view{"WATCHDOG BUSY", 13},false);return;}
+        if(!any){status("ENABLE CHANNEL",false);return;}
+        if(watchdog_thread_){status("WATCHDOG BUSY",false);return;}
         watchdog_thread_=chThdCreateStatic(watchdog_wa_,sizeof watchdog_wa_,NORMALPRIO-1,watchdog_main,nullptr);
-        if(!watchdog_thread_){status(std::string_view{"WATCHDOG FAILED", 15},false);return;}
+        if(!watchdog_thread_){status("WATCHDOG FAILED",false);return;}
         auto& rx=portapack::receiver_model;
         rfctl::save(rx,session_.saved_rf);
         baseband::run_image(portapack::spi_flash::image_tag_t{'N','I','N','1'});
@@ -380,7 +385,7 @@ private:
         if(!session_.running)return;
         session_.running=false;timing_.next_queued=false;
         if(!controller_.pending())stop_live();
-        else status(std::string_view{"STOPPING", 8},true,true);
+        else status("STOPPING",true,true);
     }
     __attribute__((noipa)) void stop_live(){
         if(!session_.owned)return;
@@ -1177,7 +1182,8 @@ private:
     }
     __attribute__((noipa)) void refresh(){
         if(session_.page>=active_.count)session_.page=0;
-        set_profile(active_.count>neptun_indicator::native_storage::channel_slots?std::string_view{"LEGACY >6 / F16", 15}:dirty_&&!session_.owned?std::string_view{"SD SAVE FAILED", 14}:general_dirty_?std::string_view{"SET SAVE FAILED", 15}:storage_.recovery_pending()?std::string_view{"SD RECOVERY PENDING", 19}:active_.name.text(),session_.running,storage_.bank());
+        const char* msg=active_.count>neptun_indicator::native_storage::channel_slots?"LEGACY >6 / F16":dirty_&&!session_.owned?"SD SAVE FAILED":general_dirty_?"SET SAVE FAILED":storage_.recovery_pending()?"SD RECOVERY PENDING":nullptr;
+        set_profile(msg?std::string_view{msg}:active_.name.text(),session_.running,storage_.bank());
         refresh_rows(true);
     }
     void edit(size_t index,bool settings=false,bool overview=false){
@@ -1185,7 +1191,7 @@ private:
         // the existing safe stop path before opening it; no auto restart.
         if(session_.owned)stop_live();
         if(session_.owned)return;
-        if(active_.count!=neptun_indicator::native_storage::channel_slots){status(std::string_view{"LEGACY >6 / F16", 15},false,true);return;}
+        if(active_.count!=neptun_indicator::native_storage::channel_slots){status("LEGACY >6 / F16",false,true);return;}
         if(!begin_editor())return;
         const ProfileActions actions{this,stopped,finished};
         __attribute__((section(".rodata.ui.external_app.neptun_indicator.config_actions"),used))
@@ -1206,8 +1212,8 @@ private:
         if(c==Command::Run){if(session_.running)request_stop();else if(!session_.owned)start_live();return;}
         if(session_.owned&&!session_.running)return;
         if(c==Command::BankNext||c==Command::BankPrev){
-            if(session_.owned){status(std::string_view{"STOP BEFORE PROFILE", 19},session_.running,true);return;}
-            if(!change_bank(c==Command::BankNext?1:-1))status(std::string_view{"PROFILE READ FAILED", 19},false,true);
+            if(session_.owned){status("STOP BEFORE PROFILE",session_.running,true);return;}
+            if(!change_bank(c==Command::BankNext?1:-1))status("PROFILE READ FAILED",false,true);
             return;
         }
         if(c==Command::Page){
@@ -1230,7 +1236,7 @@ private:
         const bool on=c==Command::AutoGain;
         if(gain){
             if(on&&e.settings.mode!=pe::c::Mode::Manual){
-                status(std::string_view{"AR: MANUAL MODE", 15},session_.running,true);return;
+                status("AR: MANUAL MODE",session_.running,true);return;
             }
             if(on==state.range.automatic)return;
         }else if(active_.revision==UINT64_MAX||(c!=Command::Enable&&c!=Command::Audio))return;
