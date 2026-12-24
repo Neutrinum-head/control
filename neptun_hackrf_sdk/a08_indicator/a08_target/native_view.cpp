@@ -49,7 +49,13 @@ void Meter::paint(Painter& p){
     for(unsigned j=0;j<2;++j){
         const Color lit=j?Color::yellow():Color::green();
         const Color dim=j?Color::RGB(0x39331b):Color::RGB(0x193826);
+#if defined(NEPTUN_RF_CAL_ROLE)
         for(unsigned k=0;k<geom::segments;++k){
+#else
+        static_assert(geom::segments==60,"same geometry as changed_span()");
+        const auto span=met::changed_span(desired_,painted_,j,full);
+        for(unsigned k=span.first;k<span.last;++k){
+#endif
             const unsigned state=met::pixel(desired_,j,k);
             if(full||state!=met::pixel(painted_,j,k)){
                 p.fill_rectangle(Rect{Coord(r.left()+4+3*k),Coord(r.top()+3+13*j),2,10},

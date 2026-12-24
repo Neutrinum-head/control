@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "local_format.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include <cstring>
+#include <type_traits>
+#endif
 namespace neptun_indicator::meter_render {
 struct Frame {
     int16_t db[2];
@@ -10,8 +14,14 @@ struct Frame {
     uint8_t guard{};
 };
 inline bool equal(const Frame& a,const Frame& b){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // No padding or alternative representations: compare the initialized frame once.
+    static_assert(sizeof(Frame)==12&&std::has_unique_object_representations<Frame>::value,"exact frame bytes required");
+    return std::memcmp(&a,&b,sizeof(Frame))==0;
+#else
     return a.db[0]==b.db[0]&&a.db[1]==b.db[1]&&a.rails==b.rails&&a.peaks==b.peaks&&
         a.count[0]==b.count[0]&&a.count[1]==b.count[1]&&a.available==b.available&&a.guard==b.guard;
+#endif
 }
 // 0 unavailable; 1 dim; 2 lit; 3 retained peak; 4 operator GUARD marker.
 #if defined(__ARM_ARCH_6M__)
@@ -27,6 +37,17 @@ inline unsigned pixel(const Frame& f,unsigned j,unsigned k){
     if(peak<=60&&k<peak&&peak-k<=2)return 3;
     return f.available?(k<f.count[j]?2:1):0;
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Meter::present bounds counts to [0,60]. Availability, retained peaks and
+// GUARD mask the counts; only the half-open count delta can otherwise differ.
+struct Span {unsigned first,last;};
+inline Span changed_span(const Frame& next,const Frame& prev,unsigned j,bool full){
+    if(full||next.available!=prev.available||next.guard!=prev.guard||
+       uint8_t((next.peaks^prev.peaks)>>(8*j)))return {0,60};
+    const unsigned a=next.count[j],b=prev.count[j];
+    return a<b?Span{a,b}:Span{b,a};
+}
+#endif
 inline bool text_changed(const Frame& a,const Frame& b,unsigned j){
     return a.rails!=b.rails||a.available!=b.available||a.db[j]!=b.db[j];
 }

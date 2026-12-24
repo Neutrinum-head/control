@@ -10,11 +10,22 @@ namespace w=neptun_ipc;
 #else
 #define NEPTUN_CODEC_SHARED
 #endif
+#if !defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE)
+// These five pinned byte primitives are already linked into INDICATOR
+// M0. Using declarations select exactly those operations, not wrappers.
+// Volatile shared snapshots and commit ordering below are unchanged.
+using w::put32;
+using w::get32;
+using w::put64;
+using w::get64;
+using w::checksum;
+#else
 NEPTUN_CODEC_SHARED inline void put32(uint8_t* p,uint32_t v){w::put32(p,v);}
 NEPTUN_CODEC_SHARED inline uint32_t get32(const uint8_t* p){return w::get32(p);}
 NEPTUN_CODEC_SHARED inline void put64(uint8_t* p,uint64_t v){put32(p,uint32_t(v));put32(p+4,uint32_t(v>>32));}
 NEPTUN_CODEC_SHARED inline uint64_t get64(const uint8_t* p){return uint64_t(get32(p))|(uint64_t(get32(p+4))<<32);}
 NEPTUN_CODEC_SHARED inline uint32_t checksum(const uint8_t* p,size_t n){return w::checksum(p,n);}
+#endif
 NEPTUN_CODEC_SHARED inline bool snapshot(const volatile uint8_t* src,uint8_t* dst,size_t n,uint8_t marker){
     if(src[0]!=marker)return false;
     w::shared_barrier();

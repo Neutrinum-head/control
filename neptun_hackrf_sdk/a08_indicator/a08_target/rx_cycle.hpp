@@ -93,10 +93,19 @@ inline bool iq_offset(uint64_t center,uint64_t lo,uint64_t hi,uint32_t rate,
 }
 // Fresh group nomination uses only already admissible native channel centers.
 struct GroupOffer {
+#if !defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE)
+    // Only complete, eligible entries are read. Avoid zeroing all six
+    // before populating the eligible subset in ControllerView::group_leader.
+    uint64_t center;
+    uint32_t width,rate,analog;
+    uint16_t settle;
+#else
     uint64_t center{};
     uint32_t width{},rate{},analog{};
     uint16_t settle{};
+#endif
 };
+inline bool multiple_pending(uint8_t mask){return (mask&(mask-1u))!=0;}
 inline unsigned group_popcount(uint8_t bits){
     unsigned n=0;while(bits){bits&=uint8_t(bits-1u);++n;}return n;
 }
@@ -117,6 +126,11 @@ inline uint8_t group_coverage(const GroupOffer* offers,unsigned count,uint8_t el
 inline unsigned group_leader(const GroupOffer* offers,unsigned count,uint8_t eligible,unsigned anchor){
     if(anchor>=count||!(eligible&(1u<<anchor)))return anchor;
     const uint8_t original=group_coverage(offers,count,eligible,anchor);
+#if !defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE)
+    // Strictly higher coverage is required; if all eligible offers are
+    // already covered nothing can displace the anchor.
+    if(original==eligible)return anchor;
+#endif
     unsigned best=anchor,score=group_popcount(original);
     for(unsigned j=0;j<count;++j){
         if(!(eligible&(1u<<j))||j==anchor)continue;

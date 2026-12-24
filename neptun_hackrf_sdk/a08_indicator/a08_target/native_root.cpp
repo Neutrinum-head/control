@@ -492,7 +492,7 @@ private:
             if(!(pending&(1u<<j)))continue;
             const auto& e=rx_entry(j);const auto& st=e.settings;
             if(st.audio||rx_state(j).cursor)continue;
-            const auto plan=visit_geometry(j,rx_state(j).cursor);
+            const auto plan=visit_geometry(j,0); // cursor was just checked in this scheduler turn
             if(!plan.whole)continue;
             const auto gain=applied_gain(j);
             offers[j]={plan.center,plan.width,plan.rate,
@@ -523,7 +523,7 @@ private:
             uint8_t enabled=0;
             for(unsigned j=0;j<count;++j)
                 if(rx_enabled(j))enabled|=uint8_t(1u<<j);
-            if(enabled&(enabled-1u)){
+            if(rc::multiple_pending(enabled)){
                 pending=visit_round_.pending(enabled);
                 if(!pending){visit_round_.clear();reuse_.clear();pending=enabled;}
                 fallback=first_pending(session_.next,count,pending);
@@ -534,7 +534,8 @@ private:
         for(;;){
         const bool translated=candidates!=0;
         const size_t j=translated?
-            first_pending(session_.next,count,candidates):group_leader(fallback,count,pending);
+            first_pending(session_.next,count,candidates):
+            rc::multiple_pending(pending)?group_leader(fallback,count,pending):fallback;
 #else
         const size_t j=fallback;
 #endif
