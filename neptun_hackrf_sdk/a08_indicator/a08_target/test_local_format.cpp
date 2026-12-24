@@ -497,7 +497,11 @@ int main(){
         met::Frame marker{};marker.available=a;marker.count[0]=marker.count[1]=30;
         marker.guard=uint8_t(g);
         for(unsigned j=0;j<2;++j)for(unsigned k=0;k<60;++k){
+ #if defined(NEPTUN_RF_CAL_ROLE)
             const unsigned expected=!j&&k+1==g?4:a?(k<30?2:1):0;
+#else
+            const unsigned expected=k+1==g?4:a?(k<30?2:1):0;
+#endif
             if(met::pixel(marker,j,k)!=expected)return EXIT_FAILURE;
             ++guard_pixels;
         }

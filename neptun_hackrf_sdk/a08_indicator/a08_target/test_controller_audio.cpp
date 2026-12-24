@@ -70,9 +70,33 @@ int main(){
         t+=1000;transaction();
         assert(controller.collect(true,{true,t},t,1000000,uint8_t(threshold)));
         const auto& row=controller.view().row;
-        const auto expected=(row.flags&presentation::PrimaryBar)&&row.primary_count>=threshold?1000:0;
+        const auto expected=((row.flags&presentation::PrimaryBar)&&row.primary_count>=threshold)||((row.flags&presentation::SecondaryBar)&&row.secondary_count>=threshold)?ca::alarm_hz:0;
         assert(controller.acknowledged_tone()==expected);
     }
+    // Independent exhaustive truth table: each bar alone, both, neither, invalid and edge thresholds.
+    unsigned cases=0;
+    for(unsigned flags=0;flags<4;++flags)for(unsigned a=0;a<=60;++a)for(unsigned b=0;b<=60;++b){
+        presentation::Row row{};
+        row.flags=uint8_t((flags&1?presentation::PrimaryBar:0)|(flags&2?presentation::SecondaryBar:0));
+        row.primary_count=uint8_t(a);row.secondary_count=uint8_t(b);
+        for(unsigned threshold=0;threshold<=61;++threshold){
+            const bool expected=threshold>=1&&threshold<=60&&((flags&1&&a>=threshold)||(flags&2&&b>=threshold));
+            assert(ca::alarm_crossed(row,uint8_t(threshold))==expected);++cases;
+        }
+    }
+    for(unsigned t=0;t<=255;++t)for(bool previous:{false,true})
+        assert(ca::alarm_threshold(uint8_t(t),previous)==t-(previous&&t>1&&t<=60));
+    const auto& r=controller.view().row;
+    unsigned level=0;
+    if(r.flags&presentation::PrimaryBar)level=r.primary_count;
+    if((r.flags&presentation::SecondaryBar)&&r.secondary_count>level)level=r.secondary_count;
+    assert(level>=1&&level<60);
+    for(bool previous:{false,true}){
+        t+=1000;transaction();
+        assert(controller.collect(true,{true,t},t,1000000,ca::alarm_threshold(uint8_t(level+1),previous)));
+        assert(controller.acknowledged_tone()==(previous?ca::alarm_hz:0));
+    }
+    std::printf("GUARD_DUAL_BAR_HOST_PASS %u cases; per-channel hysteresis\n",cases);
     assert(controller.stop()&&!controller.acknowledged_tone()&&!controller.close());
     assert(owner.service.stop(owner.lease)==au::Result::Ok);
     assert(!controller.close());

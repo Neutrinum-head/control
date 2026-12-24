@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR ZERO UNIVERSAL + NEPTUN DARK qualification
+name: NEPTUN INDICATOR G01 VERSION + DUAL GUARD + ALARM qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -9,7 +9,7 @@ permissions:
   actions: read
 jobs:
   source:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-neptun-dark'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-guard-g01'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -643,16 +643,20 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: ZERO UNIVERSAL and UI COLOR exact delta and regression
+      - name: G01 exact delta and regression
         run: |
           set -euo pipefail
           base=5a1c1e21a972b7ebb5b11bdfc5c143514b947cae
           target=neptun_hackrf_sdk/a08_indicator/a08_target
           git diff --check "$base" HEAD
-          test "$(git diff --name-only "$base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/scale_calibration.hpp" "$target/test_neptun_dark.cpp" "$target/test_zero_universal.cpp" "neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp")"
+          test "$(git diff --name-only "$base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/scale_calibration.hpp" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp" "$target/test_neptun_dark.cpp" "$target/test_zero_universal.cpp" "neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp")"
           dark_base=a16beaffe233cfceffaa6429ffc171fab79c4749
           git diff --check "$dark_base" HEAD
-          test "$(git diff --name-only "$dark_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/native_view.hpp" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/test_neptun_dark.cpp" 'neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp')"
+          test "$(git diff --name-only "$dark_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.hpp" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp" "$target/test_neptun_dark.cpp" 'neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp')"
+          g01_base=ecb3ed805c79b923ec221e8e4592b1cea8769ec4
+          test "$(git rev-parse "$g01_base^{tree}")" = 88b6fe6f1f8a5e6763f1e3f72a1d8b3b7e5ddb71
+          git diff --check "$g01_base" HEAD
+          test "$(git diff --name-only "$g01_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/rf_menu.hpp" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp")"
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           python3 "$tool" plan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" --report /tmp/zero_ui_precode.json
@@ -663,10 +667,19 @@ jobs:
               "/tmp/$f-zero-ui"
             done
           done
-          echo ZERO_UNIVERSAL_UI_SOURCE_PASS
+          echo "427993d6d18f3a0b93608d21edb8232e83c8564fbed8e879e826dd9ac3bf4b81  /tmp/a08-core-pin/ipc_transaction.hpp" | sha256sum -c
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            for define in "" "-DNEPTUN_A09_CHECKED_IPC=1"; do
+              g++ -std=c++17 -Wall -Wextra -Werror $define -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a $flags "$target/test_controller_audio.cpp" -o /tmp/g01-controller
+              /tmp/g01-controller
+            done
+          done
+          grep -Fq 'text=n==45?"dBFS / RAW":"G01";' "$target/rf_menu.hpp"
+          ! grep -Fq 'A09 DEV' "$target/rf_menu.hpp"
+          echo G01_VERSION_GUARD_ALARM_SOURCE_PASS
   native:
     needs: source
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-neptun-dark'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-guard-g01'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:

@@ -29,6 +29,17 @@ bool apply_tone(Service& service,aud::Lease lease,uint16_t hz){
     if(hz)return service.tone(lease,hz)==aud::Result::Ok;
     return service.silence(lease)==aud::Result::Ok;
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+inline constexpr uint16_t alarm_hz=3000; // existing finite 10 ms beep, above default SND range
+constexpr __attribute__((always_inline)) uint8_t alarm_threshold(uint8_t guard,bool previous){
+    return uint8_t(guard-(previous&&guard>1&&guard<=60));
+}
+constexpr __attribute__((always_inline)) bool alarm_crossed(const presentation::Row& r,uint8_t threshold){
+    return threshold<=60&&threshold&&
+        (((r.flags&presentation::PrimaryBar)&&r.primary_count>=threshold)||
+         ((r.flags&presentation::SecondaryBar)&&r.secondary_count>=threshold));
+}
+#endif
 class Controller {
 public:
     explicit Controller(wire::SharedWindow& window,AudioPort audio)
@@ -139,7 +150,7 @@ private:
         const auto& v=received_;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(guard_)return command(sound_&&v.quality()==channel::Quality::Fresh&&
-            (v.row.flags&presentation::PrimaryBar)&&guard_<=60&&v.row.primary_count>=guard_?1000:0);
+            alarm_crossed(v.row,guard_)?alarm_hz:0);
 #endif
         const uint16_t hz=sound_&&v.quality()==channel::Quality::Fresh&&
             (v.extra&sc::ToneValid)?v.tone_hz:0;

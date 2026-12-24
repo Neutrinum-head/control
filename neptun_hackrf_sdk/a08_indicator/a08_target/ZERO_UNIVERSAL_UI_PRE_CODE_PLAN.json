@@ -1,61 +1,37 @@
 {
   "schema": 1,
-  "component": "INDICATOR ZERO UNIVERSAL + NEPTUN DARK",
-  "baseline": "5a1c1e21a972b7ebb5b11bdfc5c143514b947cae",
+  "component": "INDICATOR G01: VERSION / dual GUARD / distinct ALARM",
+  "baseline": "ecb3ed805c79b923ec221e8e4592b1cea8769ec4",
   "sdk_toolchain": "Exact pinned Mayhem SDK 5a2d755e436bfb364c1058334e7387ba322cc96a and GCC 9.2.1; no loader, FPGA, firmware, ABI or M4 modifications.",
-  "api_evidence": "Retain R468 ZERO progress/calibration, thresholds, 4 sweeps, SD, M0/M4 ownership and existing UI geometry. Adopt the canonical 13 RGB565 colors from HLOG F4.3 SRR; source provenance work/neptun-hunter-pro fb5fe2c88076e2a92af145827a671a98fbdd58dc. Only LocalButton painting, existing styles, and pure palette helpers change; black background, dark panel, primary text, accent editable labels and focus text, selection blue, soft-green unfocused profile, plain read-only information. Status labels retain their readable primary text; no extra stripe paint or dynamic classification. RF-CAL and AVG/ACT unchanged.",
-  "memory_lifecycle": "Keep existing layout, widget state, styles count, allocation, ZERO progress, RF/DSP and SD unchanged relative to R468. Shared palette compile-time constants only. Minimum INDICATOR reserve 468 B retained from explicitly approved R468 laboratory candidate; RF-CAL 2048 B, hard physical bank 65536 B. No new theme, dynamic storage or display layout.",
-  "placement_review": "Exact ARM PRELINK/P0-P3, stock linker negative, same M4 SHA, ABI/import/relocation/loader/negative tests and exact ELF/MAP mandatory. R468 CI 51421343914 passed all 4 jobs, 15 final checks, M0 40724 B/65068 B package and reserve 468 B, exact rollback candidate SHA e5fd8c18eabe692c474d759ff360dd55abb2986f26549708203b239b26d4b393. Re-test measured compact flags on the new palette; no relaxed gate or application-size assumption. RF-CAL and pinned SDK unmodified.",
-  "test_plan": "Existing HOST/UBSan real ZeroRun and band_plan model and all old format/profile tests; NEPTUN DARK exact 13 RGB565 colors and 16 control flag combinations with state and editor separation. Source scope against exact R468; visual mockup approved as NEPTUN DARK; actual screen hardware audit pending.",
-  "rollback": "R468 source a16beaffe233cfceffaa6429ffc171fab79c4749, CI 51426554127 / artifact 17703075264 (functional ZERO, palette rejected). R716 previous candidate 5a1c1e2. No merge.",
+  "api_evidence": "Preserve approved R472 NEPTUN DARK and ZERO. VERSION=G01 uniquely names this package. One existing 1..60 LED threshold and two visible markers. Fresh independent valid AVG or ACT at or above the threshold triggers the existing finite 10 ms alarm burst at 3000 Hz (native accepted 100..4000 Hz). No M4, protocol, RF/DSP, calibration, gain, meter mathematics or SND changes. Per-channel previous accepted alarm permits one division release hysteresis, never below 1; mute, disabled, invalid, threshold edit, STOP/START/profile clear state.",
+  "memory_lifecycle": "One per-channel bool in the existing aligned timing/guard group. No new heap or audio buffers, no new DMA or transport owner. Existing single audio transaction and exact acknowledgement/drain unchanged. RF-CAL conditional code unchanged. Minimum INDICATOR reserve 468 B, RF-CAL 2048 B, physical 65536 B.",
+  "placement_review": "Exact R472 base; known good CI 51439888036, M0 40720 B, M4 24340 B, PPMA 65064 B, reserve 472 B, prior R472 package run 51446765810. Require full ARM, PRELINK, P0-P3, stock negative/restoration, ABI/import/relocation, negative tests and retained ELF. M4 exact SHA f7372b90eedf6f84596c6990992b12915cde5ab04dc75e7b488c7c917ebc32eb. No weakened limits.",
+  "test_plan": "Retain all prior HOST/UBSan tests. Exhaustive 922808 independent dual-bar truth table, all 512 hysteresis thresholds/previous states, native controller mock transitions, audio acknowledgement, both 60-segment markers and existing meter delta tests. UI and physical alarm audibility still require hardware audit.",
+  "rollback": "R472 source ecb3ed805c79b923ec221e8e4592b1cea8769ec4, package 51446765810 artifact 17711266579, SHA 674ed81821e76620745632054796a918a5aeab5d8957dd701d37b2010c5d25c6. User approved visual R472, no full hardware result inferred.",
   "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/controller_audio.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/controller_audio.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp"
+    },
     {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp",
-      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/local_button.cpp",
-      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/local_button.cpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp",
-      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp",
-      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp"
     },
     {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
     },
     {
-      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_zero_universal.cpp",
-      "reference": null
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_controller_audio.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_controller_audio.cpp"
     },
     {
-      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
-      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py",
-      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py"
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/indicator_dark_ink.hpp",
-      "reference": null
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_neptun_dark.cpp",
-      "reference": null
-    },
-    {
-      "candidate": "neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp",
-      "reference": null
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp"
     }
   ],
   "reviews": {}

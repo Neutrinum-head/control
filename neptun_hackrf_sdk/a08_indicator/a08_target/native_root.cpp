@@ -751,7 +751,7 @@ private:
         timing_.audio_ticks=0;
         const bool fresh=controller_.collect(true,{true,timing_.capture_begin},now,s.max_age_us
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,state.guard
+            ,ctl::alarm_threshold(state.guard,state.guard_alarm)
 #endif
             );
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
@@ -764,6 +764,9 @@ private:
         // Native Complete coverage/rate/rails checked during retirement,
         // before CORE collect and before any AUDIO command.
         state.record=fresh?controller_.view():empty_record();
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        state.guard_alarm=fresh&&state.guard&&controller_.acknowledged_tone();
+#endif
         state.rails=fresh?0:measured_rails;
         if(state.rails)state.record.end_us=timing_.capture_begin;
         state.band=fresh?state.record.row.absolute:neptun_indicator::presentation::unavailable;
@@ -930,6 +933,7 @@ private:
         if(peak)state.peaks.reset();
 #if !defined(NEPTUN_RF_CAL_ROLE)
         else state.peaks.flash.reset();
+        state.guard_alarm=false;
 #endif
     }
     __attribute__((noipa)) void clear_channel(size_t j){
@@ -1220,7 +1224,7 @@ private:
             if(!level||active_.revision==UINT64_MAX)return;
             const auto next=uint8_t(mr::bounded(level,c==Command::GuardUp?1:-1,1,60));
             if(next==level)return;
-            level=next;e.settings.comparison.threshold_db=next;e.settings.comparison.hysteresis_db=0;
+            runtime_[j].guard_alarm=false;level=next;e.settings.comparison.threshold_db=next;e.settings.comparison.hysteresis_db=0;
             save_edit();refresh_rows(false);return;
         }
         const bool gain=c==Command::AutoGain||c==Command::FixedGain;
@@ -1251,7 +1255,7 @@ private:
         }
         else{
             auto& on=banks_.active()[j].settings.audio;
-            on=!on;
+            on=!on;runtime_[j].guard_alarm=false;
         }
         save_edit();refresh_and_resume();
     }

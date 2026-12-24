@@ -18,7 +18,11 @@ inline bool equal(const Frame& a,const Frame& b){
 __attribute__((noipa))
 #endif
 inline unsigned pixel(const Frame& f,unsigned j,unsigned k){
+#if defined(NEPTUN_RF_CAL_ROLE)
     if(!j&&f.guard&&f.guard<=60&&k+1==f.guard)return 4;
+#else
+    if(f.guard&&f.guard<=60&&k+1==f.guard)return 4;
+#endif
     const unsigned peak=(f.peaks>>(8*j))&255u;
     if(peak<=60&&k<peak&&peak-k<=2)return 3;
     return f.available?(k<f.count[j]?2:1):0;

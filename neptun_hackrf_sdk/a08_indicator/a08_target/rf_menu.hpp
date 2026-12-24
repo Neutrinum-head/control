@@ -33,6 +33,7 @@ struct ChannelRuntime {
     uint32_t timing[7]{};
     bool timing_valid{};
     uint8_t guard{};
+    bool guard_alarm{}; // per-channel hysteresis; existing alignment padding
     uint32_t physical_blocks{},shared_visits{};
     rd::Stats diag{};
     neptun_indicator::auto_range::State range{};
@@ -428,7 +429,7 @@ private:
                 auto& v=general_.volume;
                 if(b)number(*b,v);else v=uint8_t(mr::bounded(v,delta,0,99));
                 return true;
-            }else{if(!b)return false;text=n==45?"dBFS / RAW":"A09 DEV";}
+            }else{if(!b)return false;text=n==45?"dBFS / RAW":"G01";}
         }else{
             if(!((n>=12&&n<=17)||(n>=37&&n<=41)))return false;
             auto& e=item();auto& s=e.settings;
