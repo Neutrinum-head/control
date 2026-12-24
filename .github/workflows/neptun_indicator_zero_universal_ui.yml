@@ -652,15 +652,20 @@ jobs:
           test "$(git diff --name-only "$base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/scale_calibration.hpp" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp" "$target/test_neptun_dark.cpp" "$target/test_zero_universal.cpp" "neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp")"
           dark_base=a16beaffe233cfceffaa6429ffc171fab79c4749
           git diff --check "$dark_base" HEAD
-          test "$(git diff --name-only "$dark_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.hpp" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp" "$target/test_neptun_dark.cpp" 'neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp')"
+          test "$(git diff --name-only "$dark_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.hpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp" "$target/test_neptun_dark.cpp" 'neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp')"
           g01_base=ecb3ed805c79b923ec221e8e4592b1cea8769ec4
           test "$(git rev-parse "$g01_base^{tree}")" = 88b6fe6f1f8a5e6763f1e3f72a1d8b3b7e5ddb71
           git diff --check "$g01_base" HEAD
-          test "$(git diff --name-only "$g01_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/rf_menu.hpp" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp")"
+          test "$(git diff --name-only "$g01_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp")"
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           python3 "$tool" plan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" --report /tmp/zero_ui_precode.json
           NEPTUN_ZERO6_BENCH_RESERVE=468 python3 "$target/pro_p2_package.py" --selftest
+          NEPTUN_ZERO6_BENCH_RESERVE=320 NEPTUN_BUILD_ROLE=indicator NEPTUN_G01_BENCH=1 python3 "$target/pro_p2_package.py" --selftest
+          if env NEPTUN_ZERO6_BENCH_RESERVE=320 NEPTUN_BUILD_ROLE=rf_cal NEPTUN_G01_BENCH=1 python3 "$target/pro_p2_package.py" --selftest >/tmp/g01-reserve-role.log 2>&1; then exit 1; fi
+          grep -Fq "320 B is G01 indicator bench only" /tmp/g01-reserve-role.log
+          if env NEPTUN_ZERO6_BENCH_RESERVE=320 NEPTUN_BUILD_ROLE=indicator NEPTUN_G01_BENCH=0 python3 "$target/pro_p2_package.py" --selftest >/tmp/g01-reserve-selector.log 2>&1; then exit 1; fi
+          grep -Fq "320 B is G01 indicator bench only" /tmp/g01-reserve-selector.log
           for f in test_zero_universal test_local_format test_profile_editor test_profile_rf_extra test_neptun_dark; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
               g++ -std=c++17 -Wall -Wextra -Werror $flags "$target/$f.cpp" -o "/tmp/$f-zero-ui"
@@ -688,8 +693,9 @@ jobs:
         role: [indicator, rf_cal]
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
-      # Owner explicitly approved 468 B for ZERO/UI laboratory candidate; RF-CAL floor unchanged.
-      NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '468' || '2048' }}"
+      # Owner approved 320 B for G01 bench candidate only (2026-12-24 11:02 Kyiv).
+      NEPTUN_G01_BENCH: "${{ matrix.role == 'indicator' && '1' || '0' }}"
+      NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '320' || '2048' }}"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -813,7 +819,7 @@ jobs:
           physical=65536
           import os
           reserve=int(os.environ["NEPTUN_ZERO6_BENCH_RESERVE"])
-          assert reserve==(468 if os.environ["NEPTUN_BUILD_ROLE"]=="indicator" else 2048)
+          assert reserve==(320 if os.environ["NEPTUN_BUILD_ROLE"]=="indicator" else 2048)
           if os.environ["NEPTUN_BUILD_ROLE"]=="indicator":
               # SCAN15 intentionally changes M4. Preserve independent image audit,
               # actual digest equality, ABI/stock/P0-P3 and resource verification.
@@ -853,7 +859,7 @@ jobs:
       - name: Select actual bounded M0 link footprint
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_ZERO6_BENCH_RESERVE -e NEPTUN_BUILD_ROLE -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
+          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_ZERO6_BENCH_RESERVE -e NEPTUN_G01_BENCH -e NEPTUN_BUILD_ROLE -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
           python3 - <<'PY'
           import json
@@ -1287,7 +1293,7 @@ jobs:
           m4elf=ev/"ZERO_UI_exact_baseband.elf"
           mp=ev/"pro_p1_application.map"
           checks(target["candidate_commit"]==os.environ["CANDIDATE_SHA"],"exact candidate source")
-          checks(target["candidate_bytes"]<=65068 and target["sdk"]=="n_261211" and target["board"]=="PRALINE" and target["commit"]=="5a2d755e436bfb364c1058334e7387ba322cc96a","target pin")
+          checks(target["candidate_bytes"]<=65216 and target["sdk"]=="n_261211" and target["board"]=="PRALINE" and target["commit"]=="5a2d755e436bfb364c1058334e7387ba322cc96a","target pin")
           checks(p1["status"]==p3["status"]=="PRO_P3_STATIC_PASS" and p2["status"]=="PRO_P2_DIAGNOSTIC_PASS","P1 P2 P3")
           checks(elf.read_bytes()[:6]==b"\x7fELF\x01\x01" and sha(elf)==p1["elf_sha256"],"retained exact extended ELF")
           checks(m4elf.read_bytes()[:6]==b"\x7fELF\x01\x01","retained M4 ELF")
@@ -1299,7 +1305,7 @@ jobs:
           image=ev/"pro_p2_candidate.ppma.unqualified"
           checks(sha(image)==p2["sha256"]==target["candidate_sha256"],"exact diagnostic SHA")
           b=image.read_bytes()
-          checks(len(b)==target["candidate_bytes"] and 65536-len(b)>=468 and sum(struct.unpack("<"+"I"*(len(b)//4),b))&0xffffffff==0,"size reserve checksum")
+          checks(len(b)==target["candidate_bytes"] and p0["target_shared_reserve_bytes"]==320 and 65536-len(b)>=320 and sum(struct.unpack("<"+"I"*(len(b)//4),b))&0xffffffff==0,"size reserve checksum")
           checks(p2["m0_bytes"]+p2["m4_bytes"]+4==len(b) and p2["m4_bytes"]==24340 and hashlib.sha256(b[p2["m0_bytes"]:-4]).hexdigest()==p0["m4_sha256"]=="f7372b90eedf6f84596c6990992b12915cde5ab04dc75e7b488c7c917ebc32eb","identical M4 extent/hash")
           m=mp.read_text()
           match=re.search(r"^\.external_app_neptun_indicator\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)",m,re.M)
