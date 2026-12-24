@@ -719,6 +719,23 @@ private:
         // request, including when STOP discards that unfinished request.
         timing_.issue_start_tick=started;timing_.issue_delay=delay;
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // One diagnostic snapshot and one acknowledged-tone predicate.
+    // Keep the large capture routine's live register set independent of UI timing.
+    __attribute__((noipa)) void finish_timing(ChannelRuntime& state,uint32_t started,bool recovered,bool fresh,bool changed){
+        state.timing[0]=timing_.issue_end_tick-timing_.issue_start_tick;
+        state.timing[3]=timing_.have_finish?timing_.issue_start_tick-timing_.last_finish_tick:0;
+        state.timing[4]=timing_.issue_delay;
+        timing_.last_finish_tick=chTimeNow();timing_.have_finish=true;
+        state.timing[1]=started-timing_.issue_end_tick;
+        state.timing[2]=timing_.last_finish_tick-started;
+        state.timing[5]=recovered?1:0;
+        const bool ack=fresh&&controller_.acknowledged_tone();
+        state.timing[6]=timing_.audio_ticks|(ack?rd::audio_acknowledged_bit:0);
+        state.guard_alarm=ctl::alarm_latched(state.guard,ack,changed);
+        state.timing_valid=true;
+    }
+#endif
     __attribute__((noipa)) bool finish_capture(bool publish,bool recovered=false){
         const uint32_t started=chTimeNow();
         const auto id=controller_.transaction_identity();
@@ -764,9 +781,6 @@ private:
         // Native Complete coverage/rate/rails checked during retirement,
         // before CORE collect and before any AUDIO command.
         state.record=fresh?controller_.view():empty_record();
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        state.guard_alarm=fresh&&state.guard&&controller_.acknowledged_tone();
-#endif
         state.rails=fresh?0:measured_rails;
         if(state.rails)state.record.end_us=timing_.capture_begin;
         state.band=fresh?state.record.row.absolute:neptun_indicator::presentation::unavailable;
@@ -839,6 +853,9 @@ private:
             scan_prepared_=false;
         }
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        finish_timing(state,started,recovered,fresh,changed);
+#else
         state.timing[0]=timing_.issue_end_tick-timing_.issue_start_tick;
         state.timing[3]=timing_.have_finish?timing_.issue_start_tick-timing_.last_finish_tick:0;
         state.timing[4]=timing_.issue_delay;
@@ -847,10 +864,8 @@ private:
         state.timing[2]=timing_.last_finish_tick-started;
         state.timing[5]=recovered?1:0;
         state.timing[6]=timing_.audio_ticks;
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        if(fresh&&controller_.acknowledged_tone())state.timing[6]|=rd::audio_acknowledged_bit;
-#endif
         state.timing_valid=true;
+#endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(zero_.active()){
             if(!zero_.capture(j,row,!state.cursor,false))session_.running=false;
@@ -1219,33 +1234,33 @@ private:
         if(c==Command::Settings){edit(enabled_from(session_.page),true);return;}
         if(active_.count!=neptun_indicator::native_storage::channel_slots||j>=active_.count)return;
         if(c==Command::Select){edit(j);return;}
+        auto& e=banks_.active()[j];auto& state=runtime_[j];
         if(c==Command::GuardUp||c==Command::GuardDown){
-            auto& e=banks_.active()[j];auto& level=runtime_[j].guard;
+            auto& level=state.guard;
             if(!level||active_.revision==UINT64_MAX)return;
             const auto next=uint8_t(mr::bounded(level,c==Command::GuardUp?1:-1,1,60));
             if(next==level)return;
-            runtime_[j].guard_alarm=false;level=next;e.settings.comparison.threshold_db=next;e.settings.comparison.hysteresis_db=0;
+            state.guard_alarm=false;level=next;e.settings.comparison.threshold_db=next;e.settings.comparison.hysteresis_db=0;
             save_edit();refresh_rows(false);return;
         }
         const bool gain=c==Command::AutoGain||c==Command::FixedGain;
         const bool on=c==Command::AutoGain;
         if(gain){
-            if(on&&banks_.active()[j].settings.mode!=pe::c::Mode::Manual){
+            if(on&&e.settings.mode!=pe::c::Mode::Manual){
                 status(std::string_view{"AR: MANUAL MODE", 15},session_.running,true);return;
             }
-            if(on==runtime_[j].range.automatic)return;
+            if(on==state.range.automatic)return;
         }else if(active_.revision==UINT64_MAX||(c!=Command::Enable&&c!=Command::Audio))return;
         // All three live mutations retire exactly one prior request
         // before any profile, gain or audio state can change.
         if(!drain_capture(true)){fail_live();return;}
         reuse_.clear();visit_round_.clear();
         if(gain){
-            runtime_[j].range.mode(on);clear_channel(j);
+            state.range.mode(on);clear_channel(j);
             invalidate_rx(j);
             refresh_and_resume();return;
         }
         if(c==Command::Enable){
-            auto& e=banks_.active()[j];
             e.enabled=!e.enabled;clear_reading(j,true);
             // Any membership change restarts nomination at the changed slot.
             // The existing complete drain above has retired the old capture.
@@ -1254,8 +1269,8 @@ private:
             invalidate_rx(j);
         }
         else{
-            auto& on=banks_.active()[j].settings.audio;
-            on=!on;runtime_[j].guard_alarm=false;
+            auto& on=e.settings.audio;
+            on=!on;state.guard_alarm=false;
         }
         save_edit();refresh_and_resume();
     }

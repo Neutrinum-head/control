@@ -86,6 +86,8 @@ int main(){
     }
     for(unsigned t=0;t<=255;++t)for(bool previous:{false,true})
         assert(ca::alarm_threshold(uint8_t(t),previous)==t-(previous&&t>1&&t<=60));
+    for(unsigned t=0;t<=255;++t)for(bool ack:{false,true})for(bool changed:{false,true})
+        assert(ca::alarm_latched(uint8_t(t),ack,changed)==(t!=0&&ack&&!changed));
     const auto& r=controller.view().row;
     unsigned level=0;
     if(r.flags&presentation::PrimaryBar)level=r.primary_count;

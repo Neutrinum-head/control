@@ -32,10 +32,13 @@ bool apply_tone(Service& service,aud::Lease lease,uint16_t hz){
 #if !defined(NEPTUN_RF_CAL_ROLE)
 inline constexpr uint16_t alarm_hz=3000; // existing finite 10 ms beep, above default SND range
 constexpr __attribute__((always_inline)) uint8_t alarm_threshold(uint8_t guard,bool previous){
-    return uint8_t(guard-(previous&&guard>1&&guard<=60));
+    return uint8_t(guard-(previous&&uint8_t(guard-2)<59));
+}
+constexpr __attribute__((always_inline)) bool alarm_latched(uint8_t guard,bool ack,bool gain_changed){
+    return ack&&!gain_changed&&guard;
 }
 constexpr __attribute__((always_inline)) bool alarm_crossed(const presentation::Row& r,uint8_t threshold){
-    return threshold<=60&&threshold&&
+    return uint8_t(threshold-1)<60&&
         (((r.flags&presentation::PrimaryBar)&&r.primary_count>=threshold)||
          ((r.flags&presentation::SecondaryBar)&&r.secondary_count>=threshold));
 }
@@ -149,11 +152,13 @@ private:
     NEPTUN_CTL_SHARED bool update_sound(){
         const auto& v=received_;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(guard_)return command(sound_&&v.quality()==channel::Quality::Fresh&&
-            alarm_crossed(v.row,guard_)?alarm_hz:0);
-#endif
+        if(!sound_||v.quality()!=channel::Quality::Fresh)return command(0);
+        if(guard_)return command(alarm_crossed(v.row,guard_)?alarm_hz:0);
+        const uint16_t hz=(v.extra&sc::ToneValid)?v.tone_hz:0;
+#else
         const uint16_t hz=sound_&&v.quality()==channel::Quality::Fresh&&
             (v.extra&sc::ToneValid)?v.tone_hz:0;
+#endif
         return command(hz);
     }
     NEPTUN_CTL_SHARED bool command(uint16_t hz){
