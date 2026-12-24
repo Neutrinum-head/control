@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "component": "INDICATOR bounded laboratory receiver efficiency, exact statistics reuse and grouped retune planning",
+  "baseline": "cf6efebffe25e2f13d52e1e844bba0781fff6675",
+  "sdk_toolchain": "Pinned Mayhem 5a2d755e436bfb364c1058334e7387ba322cc96a PRALINE n_261211, immutable GCC 9.2.1 CI cache. Baseline CI 50901971847 PPMA 64372, reserve 1164. Owner reports RX/SH 482/0,0/482,0/482,482/0,0/482,481/0.",
+  "api_evidence": "Stock public ReceiverModel::settings(), set_sampling_rate(), set_target_frequency(); persistent_memory::set_target_frequency declaration and baseline stock linked map present. Only combined rate/center transitions stage the same persistent setting and override before stock set_sampling_rate. Stock tuning and gain checks remain; no private address. Existing raw IQ cache validated by source transaction/rate/geometry/age/ownership.",
+  "memory_lifecycle": "Only immutable raw block diagnostics and bounded per-round grouping; no new RX DMA owner, allocation, IPC or profile format. RF-CAL unchanged. All existing retirement and timestamp checks stay. No arbitrary reduction of SETTLE or widening of qualified window.",
+  "placement_review": "No changes to stock application, hardware, linker or gates. Public setter import must pass reference ELF qualification. Preserve 1164 B floor; no release without exact ARM and placement gates.",
+  "test_plan": "Existing HOST/UBSan RX geometry and band moment regressions; differential statistics and group selection tests; mock stock tune path. CI full immutable qualification required before PPMA/hardware use.",
+  "rollback": "Preserve exact cf6efebf and 64372-byte controlled bench PPMA; no push until CI authorization.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_lifecycle.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_lifecycle.hpp"
+    }
+  ],
+  "reviews": {}
+}
