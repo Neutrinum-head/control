@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "A08.4B standalone ARM resource attribution of existing synthetic channel composition and minimal typed template compatibility",
+  "baseline": "c6f43af9958fac4a1de85f996336b8d08d1fb9c7",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427; exact existing GCC9.2.1 image/cache identity from A08.3B-F1. M0 application -Os soft and M4 baseband -O3 hard FPv4-SP-D16 with fsingle-precision-constant, verified upstream CMakeLists and rules.cmake. Standalone flag subsets only, not full SDK TU. No fallback download.",
+  "api_evidence": "CORE design contract CORE_BRANCH_01.md at 280b0d0966013c140577870eea24191448211b27; inherited CORE math 61737ec0f0356acc54701a18c80daa39fdc53078 unchanged. Reviewed channel_state.hpp, F7 config_wire.hpp, target_dsp.hpp and finite RX adapter (2048 C8, explicit ownership). No IPC wire or RF changes. Existing reference header fails M4 template deduction at four max/clamp calls; use exact explicit double template selections verified transiently in A08.3B. Candidate modifies that header only on isolated new branch; no shared CORE or historical branch change. Compile-only wrappers for generic lifecycle/publication/snapshot and sizeof state, not actual RF/device operations.",
+  "memory_lifecycle": "Caller-owned state, no additional allocations or global sample buffers. Measure sizeof State/Settings/Snapshot/Measurement and static function frames through object symbols. No claim full stack/IRQ budget. Pure synthetic data contract; no target register, DMA, clock or audio access.",
+  "placement_review": "Exact scope: four-line compatibility change to indicator_math.hpp, stage-local resource_probe.cpp and new workflow; baseline diff plus prior regressions. Separate M0/M4 relocatable objects; inspect sections/imports/attributes/stack. Unresolved symbols reported, not accepted ABI. Do not link or deploy PPMA. Existing historical workflows unchanged.",
+  "test_plan": "PRE-CODE structure before code; source scan and check exact four replacement fragments; HOST/UBSan prior A08.2/3A/3C/3D/4A regression; PR only restore pinned cache, archive SHA256/image ID/compiler version check; ARM compile identical resource probe for M0 and M4 using pinned compiler; save nm size/undefined, readelf, objdump, stack usage. Quantify code and data representation; no measured performance or final placement claim.",
+  "rollback": "Stable A08.4A-F1 and all prior stages unchanged. Isolated stage branch, close qualification PR unmerged. Preserve F7-F3, no new dependencies, hardware writes or SDK copies.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/indicator_math.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/indicator_math.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_4b/resource_probe.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
