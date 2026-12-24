@@ -30,6 +30,7 @@ bool apply_tone(Service& service,aud::Lease lease,uint16_t hz){
     return service.silence(lease)==aud::Result::Ok;
 }
 #if !defined(NEPTUN_RF_CAL_ROLE)
+struct GuardState { uint8_t level{}; bool active{}; };
 inline constexpr uint16_t alarm_hz=3000; // existing finite 10 ms beep, above default SND range
 constexpr __attribute__((always_inline)) uint8_t alarm_threshold(uint8_t guard,bool previous){
     return uint8_t(guard-(previous&&uint8_t(guard-2)<59));
@@ -83,10 +84,16 @@ public:
     }
     NEPTUN_CTL_SHARED bool collect(bool transport_done,ipc_display::Timing timing,uint64_t now_us,uint64_t max_age_us
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        ,uint8_t guard=0
+        ,GuardState* guard=nullptr
 #endif
         ){
         if(!gate_.usable()||!pending_)return false;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        // The native owner supplies only the published channel; discarded
+        // requests have no borrowed state. Clear previous on invalid result.
+        const uint8_t threshold=guard?alarm_threshold(guard->level,guard->active):0;
+        if(guard)guard->active=false;
+#endif
         if(!transport_done){gate_.fault();invalidate();return false;}
         pending_=false;
         wire::IndicatorResult r{};
@@ -111,9 +118,13 @@ public:
         if(outcome!=ipc_display::Outcome::Ready){invalidate();return false;}
         sequence_=r.sequence;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        guard_=guard;
-#endif
+        guard_=threshold;
+        const bool accepted=update_sound();
+        if(guard)guard->active=alarm_latched(guard->level,accepted&&tone_,false);
+        return accepted;
+#else
         return update_sound();
+#endif
     }
     bool pending_sound(bool enabled){
         if(!gate_.usable()||!pending_||tone_||

@@ -350,7 +350,7 @@ private:
         for(size_t j=0;j<count;++j){
             const auto& e=rx_entry(j);
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            rx_state(j).guard=guard_level(e);
+            rx_state(j).guard={guard_level(e),false};
 #endif
             // Live setup retains metrics for immediate SND/MUT toggles.
             // Preview and CAL are silent; no unused LOG/EXP tone work.
@@ -719,23 +719,6 @@ private:
         // request, including when STOP discards that unfinished request.
         timing_.issue_start_tick=started;timing_.issue_delay=delay;
     }
-#if !defined(NEPTUN_RF_CAL_ROLE)
-    // One diagnostic snapshot and one acknowledged-tone predicate.
-    // Keep the large capture routine's live register set independent of UI timing.
-    __attribute__((noipa)) void finish_timing(ChannelRuntime& state,uint32_t started,bool recovered,bool fresh,bool changed){
-        state.timing[0]=timing_.issue_end_tick-timing_.issue_start_tick;
-        state.timing[3]=timing_.have_finish?timing_.issue_start_tick-timing_.last_finish_tick:0;
-        state.timing[4]=timing_.issue_delay;
-        timing_.last_finish_tick=chTimeNow();timing_.have_finish=true;
-        state.timing[1]=started-timing_.issue_end_tick;
-        state.timing[2]=timing_.last_finish_tick-started;
-        state.timing[5]=recovered?1:0;
-        const bool ack=fresh&&controller_.acknowledged_tone();
-        state.timing[6]=timing_.audio_ticks|(ack?rd::audio_acknowledged_bit:0);
-        state.guard_alarm=ctl::alarm_latched(state.guard,ack,changed);
-        state.timing_valid=true;
-    }
-#endif
     __attribute__((noipa)) bool finish_capture(bool publish,bool recovered=false){
         const uint32_t started=chTimeNow();
         const auto id=controller_.transaction_identity();
@@ -768,7 +751,7 @@ private:
         timing_.audio_ticks=0;
         const bool fresh=controller_.collect(true,{true,timing_.capture_begin},now,s.max_age_us
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            ,ctl::alarm_threshold(state.guard,state.guard_alarm)
+            ,publish?&state.guard:nullptr
 #endif
             );
         if(controller_.state()==gate::State::Fault){fail_live();return false;}
@@ -853,9 +836,6 @@ private:
             scan_prepared_=false;
         }
 #endif
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        finish_timing(state,started,recovered,fresh,changed);
-#else
         state.timing[0]=timing_.issue_end_tick-timing_.issue_start_tick;
         state.timing[3]=timing_.have_finish?timing_.issue_start_tick-timing_.last_finish_tick:0;
         state.timing[4]=timing_.issue_delay;
@@ -864,8 +844,10 @@ private:
         state.timing[2]=timing_.last_finish_tick-started;
         state.timing[5]=recovered?1:0;
         state.timing[6]=timing_.audio_ticks;
-        state.timing_valid=true;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(fresh&&controller_.acknowledged_tone())state.timing[6]|=rd::audio_acknowledged_bit;
 #endif
+        state.timing_valid=true;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(zero_.active()){
             if(!zero_.capture(j,row,!state.cursor,false))session_.running=false;
@@ -948,7 +930,7 @@ private:
         if(peak)state.peaks.reset();
 #if !defined(NEPTUN_RF_CAL_ROLE)
         else state.peaks.flash.reset();
-        state.guard_alarm=false;
+        state.guard.active=false;
 #endif
     }
     __attribute__((noipa)) void clear_channel(size_t j){
@@ -1177,7 +1159,7 @@ private:
             const auto& e=banks_.active()[j];const auto& state=runtime_[j];
             if(metadata)refresh_metadata(i,j);
             update_meter(i,e.enabled?state.record:empty_record(),
-                e.enabled?state.rails:0,e.enabled?state.peaks.display(tick):0,state.guard);
+                e.enabled?state.rails:0,e.enabled?state.peaks.display(tick):0,state.guard.level);
         }
     }
     __attribute__((noipa)) void refresh_metadata(unsigned i,size_t j){
@@ -1189,8 +1171,8 @@ private:
         end=pe::append_rf_hz(end,e.settings.range.start);
         *end++='-';
         end=pe::append_rf_hz(end,e.settings.range.stop);
-        auto& state=runtime_[j];state.guard=guard_level(e);
-        present_metadata(i,e.name.text(),std::string_view(range,size_t(end-range)),e.enabled,e.settings.audio,state.range.automatic,state.guard);
+        auto& state=runtime_[j];state.guard.level=guard_level(e);
+        present_metadata(i,e.name.text(),std::string_view(range,size_t(end-range)),e.enabled,e.settings.audio,state.range.automatic,state.guard.level);
     }
     __attribute__((noipa)) void refresh(){
         if(session_.page>=active_.count)session_.page=0;
@@ -1236,11 +1218,11 @@ private:
         if(c==Command::Select){edit(j);return;}
         auto& e=banks_.active()[j];auto& state=runtime_[j];
         if(c==Command::GuardUp||c==Command::GuardDown){
-            auto& level=state.guard;
+            auto& level=state.guard.level;
             if(!level||active_.revision==UINT64_MAX)return;
             const auto next=uint8_t(mr::bounded(level,c==Command::GuardUp?1:-1,1,60));
             if(next==level)return;
-            state.guard_alarm=false;level=next;e.settings.comparison.threshold_db=next;e.settings.comparison.hysteresis_db=0;
+            state.guard={next,false};e.settings.comparison.threshold_db=next;e.settings.comparison.hysteresis_db=0;
             save_edit();refresh_rows(false);return;
         }
         const bool gain=c==Command::AutoGain||c==Command::FixedGain;
@@ -1270,7 +1252,7 @@ private:
         }
         else{
             auto& on=e.settings.audio;
-            on=!on;state.guard_alarm=false;
+            on=!on;state.guard.active=false;
         }
         save_edit();refresh_and_resume();
     }

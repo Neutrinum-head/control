@@ -68,10 +68,12 @@ int main(){
     // Threshold uses the exact accepted LED count, not another RF model.
     for(unsigned threshold=1;threshold<=60;++threshold){
         t+=1000;transaction();
-        assert(controller.collect(true,{true,t},t,1000000,uint8_t(threshold)));
+        ca::GuardState guard{uint8_t(threshold),false};
+        assert(controller.collect(true,{true,t},t,1000000,&guard));
         const auto& row=controller.view().row;
         const auto expected=((row.flags&presentation::PrimaryBar)&&row.primary_count>=threshold)||((row.flags&presentation::SecondaryBar)&&row.secondary_count>=threshold)?ca::alarm_hz:0;
         assert(controller.acknowledged_tone()==expected);
+        assert(guard.active==(expected!=0));
     }
     // Independent exhaustive truth table: each bar alone, both, neither, invalid and edge thresholds.
     unsigned cases=0;
@@ -95,9 +97,25 @@ int main(){
     assert(level>=1&&level<60);
     for(bool previous:{false,true}){
         t+=1000;transaction();
-        assert(controller.collect(true,{true,t},t,1000000,ca::alarm_threshold(uint8_t(level+1),previous)));
+        ca::GuardState guard{uint8_t(level+1),previous};
+        assert(controller.collect(true,{true,t},t,1000000,&guard));
         assert(controller.acknowledged_tone()==(previous?ca::alarm_hz:0));
+        assert(guard.active==previous);
     }
+    ca::GuardState borrowed{1,true};
+    t+=1000;transaction();
+    assert(controller.pending_sound(false));
+    assert(controller.collect(true,{true,t},t,1000000,&borrowed));
+    assert(!borrowed.active&&!controller.acknowledged_tone());
+    t+=1000;transaction();assert(controller.pending_sound(true));
+    borrowed.active=true;
+    assert(!controller.collect(true,{true,t},t+1000001,1000000,&borrowed));
+    assert(!borrowed.active&&!controller.acknowledged_tone());
+    // An unpublished transaction cannot modify the prior channel's latch.
+    t+=2000000;transaction();assert(controller.pending_sound(false));
+    borrowed.active=true;
+    assert(controller.collect(true,{true,t},t,1000000));
+    assert(borrowed.active&&!controller.acknowledged_tone());
     std::printf("GUARD_DUAL_BAR_HOST_PASS %u cases; per-channel hysteresis\n",cases);
     assert(controller.stop()&&!controller.acknowledged_tone()&&!controller.close());
     assert(owner.service.stop(owner.lease)==au::Result::Ok);

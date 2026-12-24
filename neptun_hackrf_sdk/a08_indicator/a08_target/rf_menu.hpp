@@ -32,8 +32,7 @@ struct ChannelRuntime {
     int16_t band{};
     uint32_t timing[7]{};
     bool timing_valid{};
-    uint8_t guard{};
-    bool guard_alarm{}; // per-channel hysteresis; existing alignment padding
+    neptun_indicator::controller_audio::GuardState guard{}; // existing alignment group
     uint32_t physical_blocks{},shared_visits{};
     rd::Stats diag{};
     neptun_indicator::auto_range::State range{};
@@ -301,30 +300,26 @@ private:
     // use one bounded formatter; no new measurement or polling.
     __attribute__((noipa)) void show_timing(unsigned i,LocalButton& b,bool diag_valid){
         const auto& state=runtime_[index_];
+        char pair[24];
+        const auto& t=state.timing;
         if(i==3||i==4){
             if(!diag_valid){b.set_text("---");return;}
             if(i==4){number(b,state.diag.rate);return;}
-            char pair[22];
             neptun_indicator::local_format::unsigned_pair(pair,state.diag.capture_ms,rd::dsp_timing(state.diag.dsp_ms));
-            b.set_text(pair);return;
+        }else{
+            if(!state.timing_valid){b.set_text("---");return;}
+            if(i==5){
+                pair[0]=t[5]?'R':' ';pair[1]=' ';
+                neptun_indicator::local_format::unsigned_pair(pair+2,state.physical_blocks,state.shared_visits);
+            }else if(i==1){
+                char timing[10];
+                neptun_indicator::local_format::timing_pair(t[2],t[6]&~rd::audio_acknowledged_bit,timing);
+                b.set_text(timing);return;
+            }else{
+                const unsigned k=i?3:0;
+                neptun_indicator::local_format::unsigned_pair(pair,t[k],t[k+1]);
+            }
         }
-        if(!state.timing_valid){b.set_text("---");return;}
-        const auto& t=state.timing;
-        if(i==5){
-            // R = recovered notification; counts distinguish actual
-            // accepted physical blocks from logical shared observations.
-            char pair[24];pair[0]=t[5]?'R':' ';pair[1]=' ';
-            neptun_indicator::local_format::unsigned_pair(pair+2,state.physical_blocks,state.shared_visits);
-            b.set_text(pair);return;
-        }
-        if(i==1){
-            char pair[10];
-            neptun_indicator::local_format::timing_pair(t[2],t[6]&~rd::audio_acknowledged_bit,pair);
-            b.set_text(pair);return;
-        }
-        char pair[22];
-        const unsigned k=i?3:0;
-        neptun_indicator::local_format::unsigned_pair(pair,t[k],t[k+1]);
         b.set_text(pair);
     }
     bool has_channel()const{return index_<editor_.draft()->count;}
@@ -475,7 +470,7 @@ private:
         if(input_error_)title_text="INVALID INPUT";
         else if(settings_&&!channel_nav)title_text=page_index_==5?"ZERO / 50 OHM":"SET / DEFAULTS";
         else if((attr&mr::Timing)&&index_<draft->count&&runtime_[index_].timing_valid&&
-                rd::valid(runtime_[index_].diag)&&!runtime_[index_].guard){
+                rd::valid(runtime_[index_].diag)&&!runtime_[index_].guard.level){
             const auto& state=runtime_[index_];
             const unsigned mode=rd::tone_mode(state.diag.dsp_ms);
             const unsigned hz=rd::tone_hz(state.diag.dsp_ms);
