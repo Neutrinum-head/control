@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "component": "INDICATOR G01: VERSION / dual GUARD / distinct ALARM",
+  "baseline": "ecb3ed805c79b923ec221e8e4592b1cea8769ec4",
+  "sdk_toolchain": "Exact pinned Mayhem SDK 5a2d755e436bfb364c1058334e7387ba322cc96a and GCC 9.2.1; no loader, FPGA, firmware, ABI or M4 modifications.",
+  "api_evidence": "Preserve approved R472 NEPTUN DARK and ZERO. VERSION=G01 uniquely names this package. One existing 1..60 LED threshold and two visible markers. Fresh independent valid AVG or ACT at or above the threshold triggers the existing finite 10 ms alarm burst at 3000 Hz (native accepted 100..4000 Hz). No M4, protocol, RF/DSP, calibration, gain, meter mathematics or SND changes. Per-channel previous accepted alarm permits one division release hysteresis, never below 1; mute, disabled, invalid, threshold edit, STOP/START/profile clear state.",
+  "memory_lifecycle": "One compact GuardState (uint8 threshold and bool latch) in the existing aligned timing/guard group; one existing serialized controller collect receives a borrowed state for the duration of a published capture. No new heap or audio buffers, no new DMA or transport owner. Existing single audio transaction and exact acknowledgement/drain unchanged. RF-CAL conditional code unchanged. CI 51536872952 measured M0 40868 B (+148 B versus R472, 144 B over allowed limit); MAP attributes growth to finish_capture +104 B, dispatch_request +24 B, update_sound +20 B and clear_reading +4 B before other offsets. CI 51541938385 measured 40876 B (+8 B versus first G01), MAP shows extraction of timing snapshot ineffective (192 B helper versus 160 B smaller caller). Restore original timing snapshot; transfer the guard state into the existing controller collect boundary, update acknowledged per-channel latch there, use identical shared valid-sound predicate, consolidate timing menu formatting without changing output or diagnostic data. Retain panel and thresholds; no functional reduction; sole budget change authorized below. CI 51546904358 measured M0 40872 B, deficit 148 B against 40724; owner explicitly approved 320 B only for G01 hardware-audit candidate on 2026-12-24 11:02 Kyiv. G01-specific minimum reserve 320 B, RF-CAL 2048 B and other policies unchanged, physical 65536 B. 320 B requires an explicit G01 bench selector and indicator role. No hardware/release claim.",
+  "placement_review": "Exact R472 base; known good CI 51439888036, M0 40720 B, M4 24340 B, PPMA 65064 B, reserve 472 B, prior R472 package run 51446765810. Require full ARM, PRELINK, P0-P3, stock negative/restoration, ABI/import/relocation, negative tests and retained ELF. M4 exact SHA f7372b90eedf6f84596c6990992b12915cde5ab04dc75e7b488c7c917ebc32eb. All other limits and stock/ABI/loader/negative tests unchanged. G01 M0 cap 40872 B; maximum PPMA 65216 B.",
+  "test_plan": "Retain all prior HOST/UBSan tests. Exhaustive 922808 independent dual-bar truth table, all 512 hysteresis thresholds/previous states, native controller mock transitions, audio acknowledgement, both 60-segment markers and existing meter delta tests. UI and physical alarm audibility still require hardware audit.",
+  "rollback": "R472 source ecb3ed805c79b923ec221e8e4592b1cea8769ec4, package 51446765810 artifact 17711266579, SHA 674ed81821e76620745632054796a918a5aeab5d8957dd701d37b2010c5d25c6. User approved visual R472, no full hardware result inferred.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/controller_audio.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/controller_audio.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_controller_audio.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_controller_audio.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    }
+  ],
+  "reviews": {}
+}
