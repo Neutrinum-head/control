@@ -1,0 +1,37 @@
+name: NEPTUN A08.3C benchmark harness host qualification
+on:
+  push:
+    branches: [work/neptun-indicator-a08-3c]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_3c/**', '.github/workflows/neptun_a08_3c_host.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE and immutable baseline
+        run: |
+          set -euo pipefail
+          git diff --exit-code 3d0cb0da22e771307dab34bcb3938a2d97464997 -- . ':!neptun_hackrf_sdk/a08_indicator/a08_3c/**' ':!.github/workflows/neptun_a08_3c_host.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_3c/PRE_CODE_PLAN.json
+      - name: Reference regression and candidate
+        run: |
+          set -euo pipefail
+          root=neptun_hackrf_sdk/a08_indicator
+          p=$root/a08_3c
+          if [ ! -f "$p/benchmark.hpp" ] && [ ! -f "$p/test_benchmark.cpp" ]; then
+            echo PLAN_ONLY_NOT_IMPLEMENTED
+            exit 0
+          fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan "$p/PRE_CODE_PLAN.json"
+          for src in "$root/test_indicator_math.cpp" "$root/a08_3/test_block_moments.cpp" "$p/test_benchmark.cpp"; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror $flags "$src" -o /tmp/a08_3c
+              /tmp/a08_3c
+            done
+          done
+          echo HOST_FAKE_CLOCK_ONLY_NO_PPMA
