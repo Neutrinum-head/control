@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR G03 ASTRA AUDIT optimization qualification
+name: NEPTUN INDICATOR G04 ASTRA UI optimization qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -9,7 +9,7 @@ permissions:
   actions: read
 jobs:
   source:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g03'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g04'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -643,14 +643,18 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: G03 exact delta, preserved G02 ancestry and regression
+      - name: G04 exact UI delta, preserved G03 and G02 ancestry and regression
         run: |
           set -euo pipefail
           g03_base=40486d3b91e211cf497c425b86a10e18f4f9ebc6
           test "$(git rev-parse "$g03_base^{tree}")" = 533601efc3ceca8024ae264f2f8651aee844b628
           git merge-base --is-ancestor "$g03_base" HEAD
-          # The existing historical gates continue to verify exact G02;
-          # only the separately enumerated G03 delta is admitted after it.
+          g04_base=d434ac6b328c625ebb9faa81ef1480939de915b1
+          test "$(git rev-parse "$g04_base^{tree}")" = b113d618370e2827a28bc4fee7d2182ec92ece08
+          test "$(git rev-parse HEAD^)" = "$g04_base"
+          git merge-base --is-ancestor "$g04_base" HEAD
+          # Historical G02 and G03 exact deltas are checked at immutable commits.
+          # The additional G04 UI-only delta is independently admitted below.
           base=5a1c1e21a972b7ebb5b11bdfc5c143514b947cae
           target=neptun_hackrf_sdk/a08_indicator/a08_target
           git diff --check "$base" "$g03_base"
@@ -670,10 +674,13 @@ jobs:
           test "$(git rev-parse "$compact_base^{tree}")" = f5b11a60986c55bd5a806acc5cb0ced50956d46a
           git diff --check "$compact_base" "$g03_base"
           test "$(git diff --name-only "$compact_base" "$g03_base")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/rf_menu.hpp" "$target/test_astra_g02_compact.cpp")"
-          git diff --check "$g03_base" HEAD
-          test "$(git diff --name-only "$g03_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G02_REPEAT_PRE_CODE_PLAN.json" "$target/local_format.hpp" "$target/meter_render.hpp" "$target/native_view.cpp" "$target/profile_editor.hpp" "$target/profile_storage.hpp" "$target/rf_menu.hpp" "$target/test_astra_g02_repeat_storage.cpp" "$target/test_astra_g02_repeat_ui.cpp")"
-          # Exact audited patch source inputs remain pinned; the read-only
-          # version field is the sole additional application-source edit.
+          git diff --check "$g03_base" "$g04_base"
+          test "$(git diff --name-only "$g03_base" "$g04_base")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G02_REPEAT_PRE_CODE_PLAN.json" "$target/local_format.hpp" "$target/meter_render.hpp" "$target/native_view.cpp" "$target/profile_editor.hpp" "$target/profile_storage.hpp" "$target/rf_menu.hpp" "$target/test_astra_g02_repeat_storage.cpp" "$target/test_astra_g02_repeat_ui.cpp")"
+          # Verify the original exact G03 file pins on the immutable G03 snapshot.
+          g03_snapshot="$(mktemp -d)"
+          git archive "$g04_base" neptun_hackrf_sdk | tar -x -C "$g03_snapshot"
+          (
+          cd "$g03_snapshot"
           sha256sum -c <<'EOF'
           d215685d1cbc6ee532807ebdc8a8029484db21f7b274bffbdaf2e731f28dcd19  neptun_hackrf_sdk/a08_indicator/a08_target/local_format.hpp
           e5c485293adabad0245cb71cad922e768b87846b9fe0ca71759eb0453d12de7f  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
@@ -683,14 +690,27 @@ jobs:
           488e72ad33fbffe4abcb5023b0e67b2106f1bad549722542180d8734bf00fb82  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g02_repeat_storage.cpp
           8296835d563755b827dba778defaadfd51626eab5487578d03046ba32fa403c0  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g02_repeat_ui.cpp
           EOF
+          )
           python3 - <<'PY'
           import subprocess
           from pathlib import Path
           f="neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
           old=subprocess.check_output(["git","show","40486d3b91e211cf497c425b86a10e18f4f9ebc6:"+f])
           v=b'text=n==45?"dBFS / RAW":"G02";'
-          assert old.count(v)==1 and Path(f).read_bytes()==old.replace(v,b'text=n==45?"dBFS / RAW":"G03";')
+          g03=subprocess.check_output(["git","show","d434ac6b328c625ebb9faa81ef1480939de915b1:"+f])
+          assert old.count(v)==1 and g03==old.replace(v,b'text=n==45?"dBFS / RAW":"G03";')
+          v=b'text=n==45?"dBFS / RAW":"G03";'
+          assert g03.count(v)==1 and Path(f).read_bytes()==g03.replace(v,b'text=n==45?"dBFS / RAW":"G04";')
           PY
+          git diff --check "$g04_base" HEAD
+          test "$(git diff --name-only "$g04_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G03_UI_PRE_CODE_PLAN.json" "$target/meter_render.hpp" "$target/rf_menu.hpp" "$target/test_astra_g03_actual_native_paint.cpp" "$target/test_astra_g03_ui_mock_counts.cpp")"
+          sha256sum -c <<'G04_HASHES'
+          f5880996f36c11825003eb8d24cda4c6e0cae9a3cbd089df84848d7ddf24a2cf  neptun_hackrf_sdk/a08_indicator/a08_target/ASTRA_G03_UI_PRE_CODE_PLAN.json
+          bba7ee1c7c4d106ab8b556276f4a60963e7c09df84ba0f4e148d7aa3681f9df5  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
+          751e971a90c1d756e89837bc4c8ebe7df60a078ab2620f0d027eab0709ccf8aa  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          af4e44dac0c6393425a58ad70628c3f8c0da1ccf7c7ffd75a98a26cf9d7ae9cb  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g03_actual_native_paint.cpp
+          72282876d76f552f6d9ed082e402576ba3f82d68c49fd5650507a7eb997b0db1  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g03_ui_mock_counts.cpp
+          G04_HASHES
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           python3 "$tool" plan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" --report /tmp/zero_ui_precode.json
@@ -700,6 +720,8 @@ jobs:
           python3 "$tool" scan "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" --report /tmp/astra_g02_compact_precode.json
           python3 "$tool" plan "$target/ASTRA_G02_REPEAT_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ASTRA_G02_REPEAT_PRE_CODE_PLAN.json" --report /tmp/astra_g03_repeat_precode.json
+          python3 "$tool" plan "$target/ASTRA_G03_UI_PRE_CODE_PLAN.json"
+          python3 "$tool" scan "$target/ASTRA_G03_UI_PRE_CODE_PLAN.json" --report /tmp/astra_g04_ui_precode.json
           for name in test_astra_g01 test_astra_g02_compact test_rx_cycle test_profile_wire_layout test_rx_mailbox test_audio_ack test_ipc_display test_scan_release test_native_storage; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
               g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_INDICATOR_WIRE_V1=1 -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a $flags "$target/$name.cpp" -o "/tmp/g02-$name"
@@ -716,6 +738,42 @@ jobs:
               g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_INDICATOR_WIRE_V1=1 -DNEPTUN_REPEAT_CANDIDATE=1 -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a $flags "$target/$name.cpp" -o "/tmp/g03-$name"
               "/tmp/g03-$name"
             done
+          done
+          # Independent mock LCD equivalence against the exact G03 header.
+          # Compile the unchanged native paint body, not a hand-rewritten copy.
+          g04_mock="$(mktemp -d)"
+          python3 - "$g03_snapshot" "$g04_mock" <<'PY'
+          import hashlib,sys
+          from pathlib import Path
+          rel=Path("neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp")
+          old=(Path(sys.argv[1])/rel).read_bytes()
+          now=rel.read_bytes()
+          assert now==old
+          a=now.index(b'#if !defined(NEPTUN_RF_CAL_ROLE)\n__attribute__((section(".rodata.ui.external_app.neptun_indicator.meter_colors")')
+          b=now.index(b'NativeView::NativeView(',a)
+          body=now[a:b]
+          assert hashlib.sha256(body).hexdigest()=="a372c17c0ae274f421e042235c9eddb58f2f85041bbade31d108fda0a4d6056c"
+          (Path(sys.argv[2])/"extracted_native_paint.inc").write_bytes(body)
+          PY
+          cp "$target/test_astra_g03_actual_native_paint.cpp" "$g04_mock/actual.cpp"
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a $flags "$target/test_astra_g03_ui_mock_counts.cpp" -o "$g04_mock/counts"
+            "$g04_mock/counts" | tee "$g04_mock/counts.log"
+            grep -Fxq "MOCK_UI_EXACT_VALID_PAIRS 27691682; MOCK_ORDERED_PIXEL_DECISIONS 21000000" "$g04_mock/counts.log"
+            grep -Fxq "1,count+peak,1/1,120/12,240/24,6/6,2/2" "$g04_mock/counts.log"
+            grep -Fxq "2,count+peak,2/2,240/24,480/48,12/12,4/4" "$g04_mock/counts.log"
+            grep -Fxq "4,count+peak,4/4,480/48,960/96,24/24,8/8" "$g04_mock/counts.log"
+            grep -Fxq "6,count+peak,6/6,720/72,1440/144,36/36,12/12" "$g04_mock/counts.log"
+            for variant in baseline candidate; do
+              mock_root="$PWD"
+              if [ "$variant" = baseline ]; then mock_root="$g03_snapshot"; fi
+              g++ -std=c++17 -Wall -Wextra -Werror -I"$mock_root/$target" -I/tmp/a08-core-pin -I"$mock_root/neptun_hackrf_sdk/p07a" $flags "$g04_mock/actual.cpp" -o "$g04_mock/actual-$variant"
+              "$g04_mock/actual-$variant" > "$g04_mock/paint-$variant.bin" 2> "$g04_mock/paint-$variant.log"
+              grep -Fxq "MOCK_NATIVE_PAINT_CALLS 18000 fills=326770 strings=20784" "$g04_mock/paint-$variant.log"
+              echo "1f5d435bd438066806206d553e13c318a42c53ae7fe97b3fc3a1d078528fc587  $g04_mock/paint-$variant.bin" | sha256sum -c
+            done
+            cmp "$g04_mock/paint-baseline.bin" "$g04_mock/paint-candidate.bin"
+            echo G04_EXACT_NATIVE_PAINT_MOCK_PASS "$flags"
           done
           NEPTUN_ZERO6_BENCH_RESERVE=468 python3 "$target/pro_p2_package.py" --selftest
           NEPTUN_ZERO6_BENCH_RESERVE=320 NEPTUN_BUILD_ROLE=indicator NEPTUN_G01_BENCH=1 python3 "$target/pro_p2_package.py" --selftest
@@ -736,12 +794,12 @@ jobs:
               /tmp/g01-controller
             done
           done
-          grep -Fq 'text=n==45?"dBFS / RAW":"G03";' "$target/rf_menu.hpp"
+          grep -Fq 'text=n==45?"dBFS / RAW":"G04";' "$target/rf_menu.hpp"
           ! grep -Fq 'A09 DEV' "$target/rf_menu.hpp"
-          echo G03_ASTRA_OPTIMIZATION_SOURCE_PASS
+          echo G04_ASTRA_UI_OPTIMIZATION_SOURCE_PASS
   native:
     needs: source
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g03'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g04'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:
@@ -751,7 +809,7 @@ jobs:
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
       # G01-only 320 B exception remains unavailable. Hard floor 468 B;
-      # final G03 evidence must match or improve the G02 actual 516 B.
+      # final G04 evidence must retain the G03 criterion of at least 516 B.
       NEPTUN_G01_BENCH: "0"
       NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '468' || '2048' }}"
     steps:
@@ -1364,7 +1422,7 @@ jobs:
           checks(sha(image)==p2["sha256"]==target["candidate_sha256"],"exact diagnostic SHA")
           b=image.read_bytes()
           checks(len(b)==target["candidate_bytes"] and p0["target_shared_reserve_bytes"]==468 and 65536-len(b)>=468 and sum(struct.unpack("<"+"I"*(len(b)//4),b))&0xffffffff==0,"size reserve checksum")
-          checks(65536-len(b)>=516 and p2["shared_reserve_bytes"]==65536-len(b),"G03 preserves G02 actual reserve")
+          checks(65536-len(b)>=516 and p2["shared_reserve_bytes"]==65536-len(b),"G04 preserves G03 required reserve floor")
           checks(p2["m0_bytes"]+p2["m4_bytes"]+4==len(b) and p2["m4_bytes"]==24340 and hashlib.sha256(b[p2["m0_bytes"]:-4]).hexdigest()==p0["m4_sha256"]=="f7372b90eedf6f84596c6990992b12915cde5ab04dc75e7b488c7c917ebc32eb","identical M4 extent/hash")
           m=mp.read_text()
           match=re.search(r"^\.external_app_neptun_indicator\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)",m,re.M)

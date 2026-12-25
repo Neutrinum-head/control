@@ -70,20 +70,19 @@ inline Span changed_span(uint32_t next,uint32_t prev,bool full){
     return a<b?Span{a,b}:Span{b,a};
 }
 inline Span peak_span(uint32_t next,uint32_t prev,bool full){
-    if(full)return {0,60};
     const uint32_t diff=next^prev;
-    if(diff>>8){
-        // Fast path for a changing retained peak alone. Same count,
-        // availability and marker; only the old/new two-cell peaks can differ.
-        if(!(diff&~0xff00u)){
-            const unsigned a=uint8_t(next>>8),b=uint8_t(prev>>8);
-            const unsigned lo=a<b?a:b,hi=a<b?b:a;
-            if(hi<=60)return {lo<2?0:lo-2,hi};
-        }
-        return {0,60};
-    }
+    if(full||(diff>>16))return {0,60};
     const unsigned a=uint8_t(next),b=uint8_t(prev);
-    return a<b?Span{a,b}:Span{b,a};
+    const unsigned lo=a<b?a:b,hi=a<b?b:a;
+    if(!(diff&0xff00u))return {lo,hi};
+    const unsigned p=uint8_t(next>>8),q=uint8_t(prev>>8);
+    const unsigned low=p<q?p:q,high=p<q?q:p;
+    if(high>60||hi>60)return {0,60};
+    const unsigned first=low<2?0:low-2;
+    // Identical static overlays: old/new fill interval and decorative peak
+    // intervals cover every possibly changed cell. Keep ascending draw order.
+    if(lo==hi)return {first,high};
+    return {lo<first?lo:first,hi>high?hi:high};
 }
 inline Span changed_span(const Frame& next,const Frame& prev,unsigned j,bool full){
     return changed_span(row_word(next,j),row_word(prev,j),full);
