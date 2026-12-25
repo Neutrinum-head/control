@@ -3,6 +3,7 @@
 #include "../a08_4c_f1/compact_numeric.hpp"
 #if !defined(NEPTUN_RF_CAL_ROLE)
 #include "profile_text.hpp"
+#include <cstring>
 #endif
 namespace neptun_indicator::local_format {
 namespace pv=neptun_indicator::presentation;
@@ -63,15 +64,31 @@ inline int16_t adc_db10_counts(uint32_t power,bool rms){
     const uint32_t scaled=rms?(power>>7)*25u+((power&127u)*25u>>7):power*400u;
     return int16_t((isqrt(scaled)+1u)/2u);
 }
-// Bytewise initialization prevents an anonymous aggregate constant template.
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Four non-finite presentation tokens; exact layout in the named app section.
+static_assert(pv::unavailable==-32768&&pv::zero_power==-32767&&pv::below_range==-32766&&
+    pv::above_range==32767&&pv::finite_min==-32765&&pv::finite_max==32766,"complete Db10 domain");
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.decimal_tokens"),used))
+static constexpr char decimal_tokens[4][5]={"----","ZERO","LOW","HIGH"};
+#endif
+// Preserve the final eight-byte, NUL-padded representation.
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
 inline void decimal(pv::Db10 code,char (&out)[8]){
+#if defined(NEPTUN_RF_CAL_ROLE)
     for(unsigned i=0;i<8;++i)static_cast<volatile char&>(out[i])=0;
+#else
+    std::memset(out,0,sizeof out);
+#endif
     if(!pv::finite(code)){
+#if defined(NEPTUN_RF_CAL_ROLE)
         const char* s=code==pv::zero_power?"ZERO":code==pv::below_range?"LOW":code==pv::above_range?"HIGH":"----";
         for(unsigned i=0;s[i];++i)out[i]=s[i];
+#else
+        const unsigned index=code==pv::above_range?3u:unsigned(int32_t(code)-pv::unavailable);
+        std::memcpy(out,decimal_tokens[index],5);
+#endif
         return;
     }
 #if defined(NEPTUN_RF_CAL_ROLE)

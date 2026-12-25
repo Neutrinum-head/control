@@ -643,7 +643,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: G05 exact cosmetic/config delta, preserved G04/G03/G02 ancestry and regression
+      - name: G05 exact cosmetic/config and compact text delta, preserved ancestry and regression
         run: |
           set -euo pipefail
           g03_base=40486d3b91e211cf497c425b86a10e18f4f9ebc6
@@ -654,7 +654,11 @@ jobs:
           g05_base=b278e462a23915fc7a51ba6eebc98345cbdaeec7
           test "$(git rev-parse "$g05_base^{tree}")" = a0f1f987082efe695b6e4ca020084bde026f658a
           test "$(git rev-parse "$g05_base^")" = "$g04_base"
-          test "$(git rev-parse HEAD^)" = "$g05_base"
+          g05_first=3dcf406e6b2dd2c2c9794238bd50b767d5d25215
+          test "$(git rev-parse "$g05_first^{tree}")" = febb3a2de9f35c7a35c5564f4d95ab8cd858ee5b
+          test "$(git rev-parse "$g05_first^")" = "$g05_base"
+          test "$(git rev-parse HEAD^)" = "$g05_first"
+          git merge-base --is-ancestor "$g05_first" HEAD
           git merge-base --is-ancestor "$g04_base" HEAD
           git merge-base --is-ancestor "$g05_base" HEAD
           # Historical G02, G03 and G04 exact deltas are checked at immutable commits.
@@ -726,8 +730,12 @@ jobs:
           72282876d76f552f6d9ed082e402576ba3f82d68c49fd5650507a7eb997b0db1  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g03_ui_mock_counts.cpp
           G04_HASHES
           )
-          git diff --check "$g05_base" HEAD
-          test "$(git diff --name-only "$g05_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G05_COSMETIC_PRE_CODE_PLAN.json" "$target/local_button.cpp" "$target/local_button.hpp" "$target/meter_render.hpp" "$target/native_storage.hpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/profile_editor.hpp" "$target/rf_menu.hpp" "$target/test_astra_g05_extract.py" "$target/test_astra_g05_settle_config.cpp" "$target/test_astra_g05_ui.cpp" "$target/widget_layout.hpp")"
+          git diff --check "$g05_base" "$g05_first"
+          test "$(git diff --name-only "$g05_base" "$g05_first")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G05_COSMETIC_PRE_CODE_PLAN.json" "$target/local_button.cpp" "$target/local_button.hpp" "$target/meter_render.hpp" "$target/native_storage.hpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/profile_editor.hpp" "$target/rf_menu.hpp" "$target/test_astra_g05_extract.py" "$target/test_astra_g05_settle_config.cpp" "$target/test_astra_g05_ui.cpp" "$target/widget_layout.hpp")"
+          g05_snapshot="$(mktemp -d)"
+          git archive "$g05_first" neptun_hackrf_sdk | tar -x -C "$g05_snapshot"
+          (
+          cd "$g05_snapshot"
           sha256sum -c <<'G05_HASHES'
           dc02eff06484d33c8f838119e37ff6f156c80a033f82fc0eb4c9ea1de30b679a  neptun_hackrf_sdk/a08_indicator/a08_target/ASTRA_G05_COSMETIC_PRE_CODE_PLAN.json
           014966971d71b0546d4693cf9d93526f6ad6e91cb1e3c70358521b052e70dc4c  neptun_hackrf_sdk/a08_indicator/a08_target/local_button.cpp
@@ -743,6 +751,15 @@ jobs:
           8604d49ea9cc25c4695d7db53ab296cc72894557d25d9eed27836764cacece31  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g05_ui.cpp
           5fca78281fb7d4d53e68cc841c7b004491e0b42b183e652cdd540ab6ab5f73ca  neptun_hackrf_sdk/a08_indicator/a08_target/widget_layout.hpp
           G05_HASHES
+          )
+          # The compact follow-up changes only a display text formatter and its tests/plan.
+          git diff --check "$g05_first" HEAD
+          test "$(git diff --name-only "$g05_first" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G05_UI_COMPACT_PRE_CODE_PLAN.json" "$target/local_format.hpp" "$target/test_astra_g05_compact_text.cpp")"
+          sha256sum -c <<'G05_COMPACT_HASHES'
+          5c017338b4d9f5803078f56162c92a60bbd157ac8faf51d4d3dffd5f1465d49a  neptun_hackrf_sdk/a08_indicator/a08_target/ASTRA_G05_UI_COMPACT_PRE_CODE_PLAN.json
+          7518ffa1caf5a59520c1a8a54dae3d1864f86e54390408bc773eef7b4e8162ba  neptun_hackrf_sdk/a08_indicator/a08_target/local_format.hpp
+          1b1ab21fecead3ce6c54bda096f2bae55d956c76cb57b4e4ec60e5a4c172696d  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g05_compact_text.cpp
+          G05_COMPACT_HASHES
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           python3 "$tool" plan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" --report /tmp/zero_ui_precode.json
@@ -756,6 +773,8 @@ jobs:
           python3 "$tool" scan "$target/ASTRA_G03_UI_PRE_CODE_PLAN.json" --report /tmp/astra_g04_ui_precode.json
           python3 "$tool" plan "$target/ASTRA_G05_COSMETIC_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ASTRA_G05_COSMETIC_PRE_CODE_PLAN.json" --report /tmp/astra_g05_cosmetic_precode.json
+          python3 "$tool" plan "$target/ASTRA_G05_UI_COMPACT_PRE_CODE_PLAN.json"
+          python3 "$tool" scan "$target/ASTRA_G05_UI_COMPACT_PRE_CODE_PLAN.json" --report /tmp/astra_g05_ui_compact_precode.json
           for name in test_astra_g01 test_astra_g02_compact test_rx_cycle test_profile_wire_layout test_rx_mailbox test_audio_ack test_ipc_display test_scan_release test_native_storage; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
               g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_INDICATOR_WIRE_V1=1 -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a $flags "$target/$name.cpp" -o "/tmp/g02-$name"
@@ -813,6 +832,7 @@ jobs:
           g05_mock="$(mktemp -d)"
           python3 "$target/test_astra_g05_extract.py" "$g05_mock"
           cp "$target/test_astra_g05_settle_config.cpp" "$g05_mock/legacy.cpp"
+          cp "$target/test_astra_g05_compact_text.cpp" "$g05_mock/compact_text.cpp"
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a -I"$g05_mock" $flags "$target/test_astra_g05_ui.cpp" -o "$g05_mock/ui"
             "$g05_mock/ui" | tee "$g05_mock/ui.log"
@@ -839,6 +859,14 @@ jobs:
             grep -Fxq "4,count+peak,4/4,480/48,960/96,24/24,8/8" "$g05_mock/counts.log"
             grep -Fxq "6,count+peak,6/6,720/72,1440/144,36/36,12/12" "$g05_mock/counts.log"
             echo G05_EXACT_COSMETIC_AND_CONFIG_PASS "$flags"
+            # Exhaustive exact display-only formatter test, original G05 and compact G05.
+            for variant in baseline candidate; do
+              text_root="$g05_snapshot"
+              if [ "$variant" = candidate ]; then text_root="$PWD"; fi
+              g++ -std=c++17 -Wall -Wextra -Werror -I"$text_root/$target" $flags "$g05_mock/compact_text.cpp" -o "$g05_mock/text-$variant"
+              "$g05_mock/text-$variant" | tee "$g05_mock/text-$variant.log"
+              grep -Fxq "G05_COMPACT_TEXT_EXACT_PASS 196608 poisoned inputs; all 8 bytes and canaries" "$g05_mock/text-$variant.log"
+            done
           done
           NEPTUN_ZERO6_BENCH_RESERVE=468 python3 "$target/pro_p2_package.py" --selftest
           NEPTUN_ZERO6_BENCH_RESERVE=320 NEPTUN_BUILD_ROLE=indicator NEPTUN_G01_BENCH=1 python3 "$target/pro_p2_package.py" --selftest
