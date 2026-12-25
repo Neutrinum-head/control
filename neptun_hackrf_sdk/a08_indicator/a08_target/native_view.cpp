@@ -178,7 +178,9 @@ void NativeView::dispatch(LocalButton& b){
     actions_.request(actions_.context,cmd,0);
 #endif
 }
+#if defined(NEPTUN_RF_CAL_ROLE)
 std::string NativeView::title() const{return app_title();}
+#endif
 void NativeView::focus(){run_button().focus();}
 void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
 #if defined(NEPTUN_RF_CAL_ROLE)

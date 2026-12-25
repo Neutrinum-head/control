@@ -43,9 +43,15 @@ private:
 };
 // One native placement path for both app-owned screens.
 class LocalRoot:public View {
+#if !defined(NEPTUN_RF_CAL_ROLE)
+public:
+    std::string title() const override;
+#endif
 protected:
     LocalRoot();
+#if defined(NEPTUN_RF_CAL_ROLE)
     static std::string app_title();
+#endif
     void place(Widget&,Rect,const Style&);
     void place_button(LocalButton&,Rect,int16_t,const Style&,void*,LocalButton::Select,LocalButton::Rotate=nullptr);
 };

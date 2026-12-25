@@ -193,9 +193,6 @@ public:
         refresh();
     }
     ~ConfigMenu(){if(!pause_preview(false))chDbgPanic("NEPTUN PREVIEW OWNER");}
-    std::string title() const override {
-        return app_title();
-    }
     void focus() override {finish_input();refresh();set_dirty();cancel_widget().focus();}
 private:
     NavigationView& nav_;pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
@@ -409,6 +406,9 @@ private:
             if(!b)return true;
             if(n==2)text=v?"ON":"OFF";
             else if(n==4)text=v==2?"OFFSET":"NORMAL";
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            else if(n==5&&v==1)text="0.5";
+#endif
             else {number(*b,n==3?20u>>v:n==10?1u<<v:v);return true;}
         }else if(n>=42&&n<=46){
             if(n==42){
@@ -423,7 +423,13 @@ private:
                 auto& v=general_.volume;
                 if(b)number(*b,v);else v=uint8_t(mr::bounded(v,delta,0,99));
                 return true;
-            }else{if(!b)return false;text=n==45?"dBFS / RAW":"G05";}
+            }else{if(!b)return false;
+#if defined(NEPTUN_RF_CAL_ROLE)
+                text=n==45?"dBFS / RAW":"G05";
+#else
+                text=n==45?"dBFS / RAW":"G06B";
+#endif
+            }
         }else{
             if(!((n>=12&&n<=17)||(n>=37&&n<=41)))return false;
             auto& e=item();auto& s=e.settings;
@@ -530,7 +536,7 @@ private:
                 const bool editable=mr::editable(code)&&available;
                 b.set_focusable(editable);
                 label_widget(i).set_style(editable?&value_style_:&normal_);
-                if(!overview)label_widget(i).set_text(n==mr::blank?"":label(n));
+                if(!overview)label_widget(i).set_text(label(n));
             }
             const char* text;
             if(n==mr::blank)text="";

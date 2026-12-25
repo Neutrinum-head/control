@@ -6,7 +6,11 @@
 #endif
 namespace ui::external_app::neptun_indicator {
 LocalRoot::LocalRoot():View(){}
+#if defined(NEPTUN_RF_CAL_ROLE)
 __attribute__((noipa)) std::string LocalRoot::app_title(){
+#else
+std::string LocalRoot::title() const{
+#endif
     std::string value;
 #if defined(NEPTUN_RF_CAL_ROLE)
     value.assign("n-RF-CAL",8);

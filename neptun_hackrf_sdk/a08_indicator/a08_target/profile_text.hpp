@@ -3,6 +3,9 @@
 #include <cstdint>
 #include <limits>
 #include <string_view>
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include <cstring>
+#endif
 namespace neptun_indicator::profiles {
 struct HzText {char data[20];};
 #if defined(__ARM_ARCH_6M__)
@@ -14,10 +17,9 @@ struct HzText {char data[20];};
 // Common exact uint32 decimal kernel. Caller supplies room for at most
 // ten digits; returns the next byte without writing a terminator.
 NEPTUN_TEXT_SHARED inline char* append_u32(char* out,uint32_t value){
-    char reverse[10];unsigned n=0;
-    do{const uint32_t q=value/10u;reverse[n++]=char('0'+value-q*10u);value=q;}while(value);
-    while(n)*out++=reverse[--n];
-    return out;
+    char reverse[10];char* p=reverse+10;
+    do{const uint32_t q=value/10u;*--p=char('0'+value-q*10u);value=q;}while(value);
+    const auto n=reverse+10-p;std::memcpy(out,p,n);return out+n;
 }
 #endif
 NEPTUN_TEXT_SHARED inline bool parse_hz(std::string_view text,int64_t& out){

@@ -42,7 +42,9 @@ private:
 class NativeView:public LocalRoot {
 public:
     explicit NativeView(Actions actions);
+#if defined(NEPTUN_RF_CAL_ROLE)
     std::string title() const override;
+#endif
     void focus() override;
     void set_profile(std::string_view name,bool running,unsigned bank=10);
 #if defined(NEPTUN_RF_CAL_ROLE)

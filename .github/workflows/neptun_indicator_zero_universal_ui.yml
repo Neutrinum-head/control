@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR G05 ASTRA cosmetic UI and config qualification
+name: NEPTUN INDICATOR G06B ASTRA half-ms bench and cleanup qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -9,7 +9,7 @@ permissions:
   actions: read
 jobs:
   source:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g05'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g06b'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -640,7 +640,7 @@ jobs:
           done
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: dcefdab365df4dfc0427e00feb4126e40cb72481
           fetch-depth: 0
           persist-credentials: false
       - name: G05 exact cosmetic/config and compact text delta, preserved ancestry and regression
@@ -890,9 +890,58 @@ jobs:
           grep -Fq 'text=n==45?"dBFS / RAW":"G05";' "$target/rf_menu.hpp"
           ! grep -Fq 'A09 DEV' "$target/rf_menu.hpp"
           echo G05_ASTRA_COSMETIC_CONFIG_SOURCE_PASS
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: G06B immutable source delta and hardware-independent tests
+        run: |
+          set -euo pipefail
+          base=dcefdab365df4dfc0427e00feb4126e40cb72481
+          target=neptun_hackrf_sdk/a08_indicator/a08_target
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --check "$base" HEAD
+          git diff --name-only "$base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/g06b-files"
+          cat > "$RUNNER_TEMP/g06b-expected" <<'G06B_FILES'
+          .github/workflows/neptun_indicator_zero_universal_ui.yml
+          neptun_hackrf_sdk/a08_indicator/a08_target/half_gate.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/local_button.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/local_button.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/profile_text.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g06b_host.sh
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g06b_storage.sh
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g06b_timing.py
+          G06B_FILES
+          diff -u "$RUNNER_TEMP/g06b-expected" "$RUNNER_TEMP/g06b-files"
+          sha256sum -c <<'G06B_HASHES'
+          5aedafdcc2e8f3726179188aa628239f4a3d400c5f54b13883509be6657e528e  neptun_hackrf_sdk/a08_indicator/a08_target/half_gate.hpp
+          1ac22046e4da9817e265e5d96366d81f5ae70ae570c8696bf65c1a2e2834ecf8  neptun_hackrf_sdk/a08_indicator/a08_target/local_button.cpp
+          13b89a2a5b66ba1864a0ffc81f92d418a32e2fbadd558919df2850b256267ba7  neptun_hackrf_sdk/a08_indicator/a08_target/local_button.hpp
+          93fe8023ff280350bf6b86992d378af4ab735d627b3676eacdec151ca5915c3b  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          e727cbfede19114083d2186f064f625c1ab7d0e31f3d4338ab1556527a75b9c8  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          a318556b71d887d3d199fa2615fbc0837ca669330de3d43a8dbdde20a3327a6f  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp
+          05947ff5b24455f742acba204bc070633921ec25635eccf4fafe1d2e4285906c  neptun_hackrf_sdk/a08_indicator/a08_target/profile_text.hpp
+          9f41900695df1d7921b75bc72cb38dde552b64c876f07de41f75cc5b1ae6e049  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          b3d0195a88b2b7b13d10aca6fe7a46776ffc81ca0a2e948c0816a0b66ff7ec5c  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
+          0b3885eb6899720c2fa300cc655daafd269365e814fc3374a1081601b30e03ed  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g06b_host.sh
+          94c760a4149c4531a69ae896032a2ac0b49e4f01d562071fcb9d4546f524d5f0  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g06b_storage.sh
+          af0891c955c0d9a189f520266b0c4b4d060ee706149f2671e4d6e9d3e5e5b492  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g06b_timing.py
+          G06B_HASHES
+          base_out=$(mktemp -d)
+          git archive "$base" neptun_hackrf_sdk | tar -x -C "$base_out"
+          python3 "$target/test_astra_g06b_timing.py" "$target"
+          bash "$target/test_astra_g06b_storage.sh" "$base_out" "$PWD" /tmp/a08-core-pin
+          bash "$target/test_astra_g06b_host.sh" "$PWD" /tmp/a08-core-pin
+          echo G06B_ACTUAL_SOURCE_HOST_UBSAN_WIRE_PASS
   native:
     needs: source
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g05'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g06b'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:
@@ -901,6 +950,7 @@ jobs:
         role: [indicator, rf_cal]
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
+      NEPTUN_G06B_BENCH: "${{ matrix.role == 'indicator' && '1' || '0' }}"
       # G01-only 320 B exception remains unavailable. Hard floor 468 B;
       # final G05 evidence must retain the established criterion of at least 516 B.
       NEPTUN_G01_BENCH: "0"
@@ -1005,7 +1055,7 @@ jobs:
           set -euo pipefail
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_root.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_m4.py
-          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_M0_SIZE_SWEEP=1 -e NEPTUN_A09_FOCUSED=1 -e NEPTUN_BUILD_ROLE -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
+          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_M0_SIZE_SWEEP=1 -e NEPTUN_A09_FOCUSED=1 -e NEPTUN_BUILD_ROLE -e NEPTUN_G06B_BENCH -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
       - name: PRO P0 independent NIN1 link and physical budget evidence
         run: |
@@ -1068,7 +1118,7 @@ jobs:
       - name: Select actual bounded M0 link footprint
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_ZERO6_BENCH_RESERVE -e NEPTUN_G01_BENCH -e NEPTUN_BUILD_ROLE -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
+          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_ZERO6_BENCH_RESERVE -e NEPTUN_G01_BENCH -e NEPTUN_BUILD_ROLE -e NEPTUN_G06B_BENCH -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
           python3 - <<'PY'
           import json
@@ -1082,6 +1132,12 @@ jobs:
               root=json.loads((ev/"root_preflight.json").read_text())
               assert root["status"]=="PRELINK_PASS" and report["limit"]==budget["max_m0_with_reserve_bytes"]
               assert root["raw_target_bytes"]==report["selected"]["raw"]
+              import os
+              selected_flags=tuple(report["selected"]["flags"])
+              if os.environ["NEPTUN_BUILD_ROLE"]=="indicator":
+                  assert os.environ["NEPTUN_G06B_BENCH"]=="1" and selected_flags==("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts","-fipa-sra","-fipa-cp","-finline-limit=512")
+              else:
+                  assert os.environ["NEPTUN_G06B_BENCH"]=="0" and "-finline-limit=512" not in selected_flags
               budget["current_raw_m0_bytes"]=root["raw_target_bytes"]
               budget["selected_linked_m0_bytes"]=report["selected"]["linked_bytes"]
               p.write_text(json.dumps(budget,indent=2)+"\n")

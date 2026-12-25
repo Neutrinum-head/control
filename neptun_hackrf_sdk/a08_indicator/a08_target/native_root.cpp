@@ -40,6 +40,7 @@ namespace ui::external_app::neptun_indicator {
 #include "/sdk/a08_indicator/a08_target/rf_lifecycle.hpp"
 #if !defined(NEPTUN_RF_CAL_ROLE)
 #include "/sdk/a08_indicator/a08_target/scan_release.hpp"
+#include "/sdk/a08_indicator/a08_target/half_gate.hpp"
 #endif
 #include "/core_pin/core_audio/audio_client.hpp"
 namespace ctl=neptun_indicator::controller_audio;
@@ -204,6 +205,15 @@ private:
     bool scan_prepared_{};
     uint64_t scan_center_{},scan_stop_{};
     systime_t scan_tick_{};
+    uint32_t tune_cycles_{};
+    // Same physical tuner for prime_next and speculative SCAN. Mark only after
+    // successful RF readback. No TIMER/RIT reconfiguration, locks, or M4 changes.
+    systime_t mark_tune(){tune_cycles_=halGetCounterValue();return chTimeNow();}
+    bool half_settled(uint32_t tick)const{
+        return half_gate(tick,session_.capture.settle_tick,tune_cycles_,
+            []{return halGetCounterValue();},[]{return chTimeNow();},
+            []{return LPC_RITIMER->COMPVAL;});
+    }
     rc::ReuseGroup reuse_{};
     rc::VisitRound visit_round_{};
     uint32_t requested_source_{};
@@ -510,6 +520,10 @@ private:
     // and again immediately pre-IPC with live readback and a fresh timestamp.
     __attribute__((noipa)) bool cached_visit(unsigned j,uint64_t now)const{
         const auto& e=rx_entry(j);
+        // A nominal 2-tick donor may have crossed a boundary on each core.
+        // Its old DMA block is not proven 500 us old at capture; waiting now
+        // cannot repair it. 1 is a fine-gated donor, >=3 has >=1 real ms.
+        if(e.settle_ms==1&&reuse_.settled_ticks==2)return false;
         if(reuse_.settled_ticks<MS2ST(e.settle_ms)||!reuse_.fresh(j,now,e.settings.max_age_us))return false;
         auto& rx=portapack::receiver_model;
         const auto& k=reuse_.key;
@@ -598,7 +612,7 @@ private:
         session_.capture.index=j;session_.tuned=true;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         session_.capture.whole_band=fast_visit;
-        if(changed){session_.capture.settle_tick=chTimeNow();reuse_.clear();}
+        if(changed){session_.capture.settle_tick=mark_tune();reuse_.clear();}
         return;
         }
 #else
@@ -654,7 +668,7 @@ private:
         // request identity remain immutable. Store only the new live center.
         session_.capture.center=center;
         if(!tuned_context_matches()){fail_live();return;}
-        scan_tick_=chTimeNow();scan_prepared_=true;
+        scan_tick_=mark_tune();scan_prepared_=true;
     }
 
 #endif
@@ -680,7 +694,15 @@ private:
 #endif
         if(!tuned_context_matches()||!clock_now(timing_.capture_begin)){fail_live();return;}
         const auto tick=chTimeNow();
+#if defined(NEPTUN_RF_CAL_ROLE)
         const auto required=MS2ST(e.settle_ms);
+#else
+        // Experimental B image only: persisted minimum slot 1 is displayed as
+        // 0.5 ms. All other slots and the stable A image keep their exact meaning.
+        const bool half=e.settle_ms==1;
+        if(half&&!half_settled(tick)){fail_live();return;}
+        const auto required=half?0:MS2ST(e.settle_ms);
+#endif
         const auto delay=rc::settle_remaining(tick,session_.capture.settle_tick,required);
 #if !defined(NEPTUN_RF_CAL_ROLE)
         const size_t j=session_.capture.index;
@@ -710,7 +732,7 @@ private:
             // Waiting after DMA cannot stabilize an earlier IQ block.
             if(share)reuse_.begin({cap.center,0,cap.rate,rx.baseband_bandwidth(),reuse_analog(j)},
                                   j,rc::capture_oldest(timing_.capture_begin,delay),
-                                  uint32_t(tick-cap.settle_tick)+delay);
+                                  half?1u:uint32_t(tick-cap.settle_tick)+delay);
         }
 #endif
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
