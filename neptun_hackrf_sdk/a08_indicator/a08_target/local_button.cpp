@@ -56,6 +56,17 @@ __attribute__((noipa)) void LocalButton::set_text(std::string_view s){
     label_[n]=0;length_=uint8_t(n);set_dirty();
 #endif
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.caption_inks"),used))
+static constexpr uint16_t caption_inks[]={0,::neptun::ui_common::dark::accent,::neptun::ui_common::dark::time,
+    ::neptun::ui_common::dark::success,::neptun::ui_common::dark::danger,::neptun::ui_common::dark::muted};
+__attribute__((noipa)) void LocalButton::set_tinted_text(const char* s,Tint ink){
+    // Different tint forces the existing serialized text setter to dirty;
+    // it replaces this impossible length before returning (cap is 47).
+    if(tint_!=ink){tint_=ink;length_=UINT8_MAX;}
+    set_text(s);
+}
+#endif
 void LocalButton::paint(Painter& p){
     const auto r=screen_rect();
     const bool selected=enabled_&&(has_focus()||armed_);
@@ -65,7 +76,8 @@ void LocalButton::paint(Painter& p){
     const Color fg=selected?Color::black():base.foreground;
 #else
     const auto ink=::neptun::ui_common::indicator_ink(enabled_,selected,id==22,base.foreground.v);
-    const Color bg{ink.bg},fg{ink.fg};
+    const uint16_t caption=caption_inks[tint_];
+    const Color bg{ink.bg},fg{caption?caption:ink.fg};
 #endif
     p.fill_rectangle(r,bg);
     const unsigned fit=unsigned(r.width())/5u;

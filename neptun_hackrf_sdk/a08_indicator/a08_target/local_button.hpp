@@ -17,6 +17,10 @@ public:
     void bind_action(void* owner,Select select,Rotate rotate=nullptr);
     void set_text(std::string_view s);
     void set_text(const char* s);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    enum Tint:uint8_t { Default,Cyan,Yellow,Green,Red,Gray };
+    void set_tinted_text(const char* s,Tint ink);
+#endif
     void paint(Painter& p) override;
     bool on_key(const KeyEvent key) override;
     bool on_keyboard(const KeyboardEvent key) override;
@@ -31,6 +35,9 @@ private:
     Select select_{};
     Rotate rotate_{};
     char label_[48]{};
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    Tint tint_{};
+#endif
     uint8_t length_{};
     bool tracking_{},armed_{},enabled_{true},label_only_{};
 };

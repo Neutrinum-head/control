@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR G04 ASTRA UI optimization qualification
+name: NEPTUN INDICATOR G05 ASTRA cosmetic UI and config qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -9,7 +9,7 @@ permissions:
   actions: read
 jobs:
   source:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g04'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g05'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -643,7 +643,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: G04 exact UI delta, preserved G03 and G02 ancestry and regression
+      - name: G05 exact cosmetic/config delta, preserved G04/G03/G02 ancestry and regression
         run: |
           set -euo pipefail
           g03_base=40486d3b91e211cf497c425b86a10e18f4f9ebc6
@@ -651,10 +651,14 @@ jobs:
           git merge-base --is-ancestor "$g03_base" HEAD
           g04_base=d434ac6b328c625ebb9faa81ef1480939de915b1
           test "$(git rev-parse "$g04_base^{tree}")" = b113d618370e2827a28bc4fee7d2182ec92ece08
-          test "$(git rev-parse HEAD^)" = "$g04_base"
+          g05_base=b278e462a23915fc7a51ba6eebc98345cbdaeec7
+          test "$(git rev-parse "$g05_base^{tree}")" = a0f1f987082efe695b6e4ca020084bde026f658a
+          test "$(git rev-parse "$g05_base^")" = "$g04_base"
+          test "$(git rev-parse HEAD^)" = "$g05_base"
           git merge-base --is-ancestor "$g04_base" HEAD
-          # Historical G02 and G03 exact deltas are checked at immutable commits.
-          # The additional G04 UI-only delta is independently admitted below.
+          git merge-base --is-ancestor "$g05_base" HEAD
+          # Historical G02, G03 and G04 exact deltas are checked at immutable commits.
+          # The additional G05 cosmetic/config delta is independently admitted below.
           base=5a1c1e21a972b7ebb5b11bdfc5c143514b947cae
           target=neptun_hackrf_sdk/a08_indicator/a08_target
           git diff --check "$base" "$g03_base"
@@ -700,10 +704,20 @@ jobs:
           g03=subprocess.check_output(["git","show","d434ac6b328c625ebb9faa81ef1480939de915b1:"+f])
           assert old.count(v)==1 and g03==old.replace(v,b'text=n==45?"dBFS / RAW":"G03";')
           v=b'text=n==45?"dBFS / RAW":"G03";'
-          assert g03.count(v)==1 and Path(f).read_bytes()==g03.replace(v,b'text=n==45?"dBFS / RAW":"G04";')
+          g04=subprocess.check_output(["git","show","b278e462a23915fc7a51ba6eebc98345cbdaeec7:"+f])
+          assert g03.count(v)==1 and g04==g03.replace(v,b'text=n==45?"dBFS / RAW":"G04";')
+          v=b'text=n==45?"dBFS / RAW":"G04";'
+          a=b'if(delta)v=uint16_t(5*mr::bounded(v/5,delta,1,40));'
+          b=b'if(delta)v=uint16_t(mr::bounded(v,delta,pe::settle_min,200));'
+          assert g04.count(v)==g04.count(a)==1
+          assert Path(f).read_bytes()==g04.replace(v,b'text=n==45?"dBFS / RAW":"G05";').replace(a,b)
           PY
-          git diff --check "$g04_base" HEAD
-          test "$(git diff --name-only "$g04_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G03_UI_PRE_CODE_PLAN.json" "$target/meter_render.hpp" "$target/rf_menu.hpp" "$target/test_astra_g03_actual_native_paint.cpp" "$target/test_astra_g03_ui_mock_counts.cpp")"
+          git diff --check "$g04_base" "$g05_base"
+          test "$(git diff --name-only "$g04_base" "$g05_base")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G03_UI_PRE_CODE_PLAN.json" "$target/meter_render.hpp" "$target/rf_menu.hpp" "$target/test_astra_g03_actual_native_paint.cpp" "$target/test_astra_g03_ui_mock_counts.cpp")"
+          g04_snapshot="$(mktemp -d)"
+          git archive "$g05_base" neptun_hackrf_sdk | tar -x -C "$g04_snapshot"
+          (
+          cd "$g04_snapshot"
           sha256sum -c <<'G04_HASHES'
           f5880996f36c11825003eb8d24cda4c6e0cae9a3cbd089df84848d7ddf24a2cf  neptun_hackrf_sdk/a08_indicator/a08_target/ASTRA_G03_UI_PRE_CODE_PLAN.json
           bba7ee1c7c4d106ab8b556276f4a60963e7c09df84ba0f4e148d7aa3681f9df5  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
@@ -711,6 +725,24 @@ jobs:
           af4e44dac0c6393425a58ad70628c3f8c0da1ccf7c7ffd75a98a26cf9d7ae9cb  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g03_actual_native_paint.cpp
           72282876d76f552f6d9ed082e402576ba3f82d68c49fd5650507a7eb997b0db1  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g03_ui_mock_counts.cpp
           G04_HASHES
+          )
+          git diff --check "$g05_base" HEAD
+          test "$(git diff --name-only "$g05_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G05_COSMETIC_PRE_CODE_PLAN.json" "$target/local_button.cpp" "$target/local_button.hpp" "$target/meter_render.hpp" "$target/native_storage.hpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/profile_editor.hpp" "$target/rf_menu.hpp" "$target/test_astra_g05_extract.py" "$target/test_astra_g05_settle_config.cpp" "$target/test_astra_g05_ui.cpp" "$target/widget_layout.hpp")"
+          sha256sum -c <<'G05_HASHES'
+          dc02eff06484d33c8f838119e37ff6f156c80a033f82fc0eb4c9ea1de30b679a  neptun_hackrf_sdk/a08_indicator/a08_target/ASTRA_G05_COSMETIC_PRE_CODE_PLAN.json
+          014966971d71b0546d4693cf9d93526f6ad6e91cb1e3c70358521b052e70dc4c  neptun_hackrf_sdk/a08_indicator/a08_target/local_button.cpp
+          ef48f5df77afffecda4964cd10be49288665db47588126b2fe461105660927a9  neptun_hackrf_sdk/a08_indicator/a08_target/local_button.hpp
+          b6d7c83ce91e32c2a1d3251fd764041c2dfc04512aeb4618f81b1fd830066f59  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
+          97273a8558fc6f6fe0e37b383c81e361d864559230dda2c66f2d5bbe7321c597  neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp
+          e48eef9095302cf45e56cc78dd44a12b5e31265de45c662c1ae9ef4da251e51a  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          310b1361a576e1efa60953dde336079c4a52e4c34136c11c01aa6149c3b7ea66  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp
+          a201588177438f8d26b93e17e1275fba30ad6e7bded638f1c026d66c8d71cd41  neptun_hackrf_sdk/a08_indicator/a08_target/profile_editor.hpp
+          c891211b3c4c30d86e65653204da6f5ea8cd70830bcde41d40bdba7b1f936350  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          d7b415e2b510f102cf115b5d240f43552b4d5d050b566f7f8072f4594028f449  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g05_extract.py
+          d9e847c307d473472c58bca63842ff2d27acd0d763626920873939c991a0825a  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g05_settle_config.cpp
+          8604d49ea9cc25c4695d7db53ab296cc72894557d25d9eed27836764cacece31  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g05_ui.cpp
+          5fca78281fb7d4d53e68cc841c7b004491e0b42b183e652cdd540ab6ab5f73ca  neptun_hackrf_sdk/a08_indicator/a08_target/widget_layout.hpp
+          G05_HASHES
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           python3 "$tool" plan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" --report /tmp/zero_ui_precode.json
@@ -722,6 +754,8 @@ jobs:
           python3 "$tool" scan "$target/ASTRA_G02_REPEAT_PRE_CODE_PLAN.json" --report /tmp/astra_g03_repeat_precode.json
           python3 "$tool" plan "$target/ASTRA_G03_UI_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ASTRA_G03_UI_PRE_CODE_PLAN.json" --report /tmp/astra_g04_ui_precode.json
+          python3 "$tool" plan "$target/ASTRA_G05_COSMETIC_PRE_CODE_PLAN.json"
+          python3 "$tool" scan "$target/ASTRA_G05_COSMETIC_PRE_CODE_PLAN.json" --report /tmp/astra_g05_cosmetic_precode.json
           for name in test_astra_g01 test_astra_g02_compact test_rx_cycle test_profile_wire_layout test_rx_mailbox test_audio_ack test_ipc_display test_scan_release test_native_storage; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
               g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_INDICATOR_WIRE_V1=1 -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a $flags "$target/$name.cpp" -o "/tmp/g02-$name"
@@ -739,25 +773,25 @@ jobs:
               "/tmp/g03-$name"
             done
           done
-          # Independent mock LCD equivalence against the exact G03 header.
-          # Compile the unchanged native paint body, not a hand-rewritten copy.
+          # Historical exact G04/G03 visual equivalence at their immutable trees.
+          # G05 intentionally changes text positioning; G04 mock is not weakened.
           g04_mock="$(mktemp -d)"
-          python3 - "$g03_snapshot" "$g04_mock" <<'PY'
+          python3 - "$g03_snapshot" "$g04_snapshot" "$g04_mock" <<'PY'
           import hashlib,sys
           from pathlib import Path
           rel=Path("neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp")
           old=(Path(sys.argv[1])/rel).read_bytes()
-          now=rel.read_bytes()
+          now=(Path(sys.argv[2])/rel).read_bytes()
           assert now==old
           a=now.index(b'#if !defined(NEPTUN_RF_CAL_ROLE)\n__attribute__((section(".rodata.ui.external_app.neptun_indicator.meter_colors")')
           b=now.index(b'NativeView::NativeView(',a)
           body=now[a:b]
           assert hashlib.sha256(body).hexdigest()=="a372c17c0ae274f421e042235c9eddb58f2f85041bbade31d108fda0a4d6056c"
-          (Path(sys.argv[2])/"extracted_native_paint.inc").write_bytes(body)
+          (Path(sys.argv[3])/"extracted_native_paint.inc").write_bytes(body)
           PY
-          cp "$target/test_astra_g03_actual_native_paint.cpp" "$g04_mock/actual.cpp"
+          cp "$g04_snapshot/$target/test_astra_g03_actual_native_paint.cpp" "$g04_mock/actual.cpp"
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
-            g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a $flags "$target/test_astra_g03_ui_mock_counts.cpp" -o "$g04_mock/counts"
+            g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -I"$g04_snapshot/neptun_hackrf_sdk/p07a" $flags "$g04_snapshot/$target/test_astra_g03_ui_mock_counts.cpp" -o "$g04_mock/counts"
             "$g04_mock/counts" | tee "$g04_mock/counts.log"
             grep -Fxq "MOCK_UI_EXACT_VALID_PAIRS 27691682; MOCK_ORDERED_PIXEL_DECISIONS 21000000" "$g04_mock/counts.log"
             grep -Fxq "1,count+peak,1/1,120/12,240/24,6/6,2/2" "$g04_mock/counts.log"
@@ -765,7 +799,7 @@ jobs:
             grep -Fxq "4,count+peak,4/4,480/48,960/96,24/24,8/8" "$g04_mock/counts.log"
             grep -Fxq "6,count+peak,6/6,720/72,1440/144,36/36,12/12" "$g04_mock/counts.log"
             for variant in baseline candidate; do
-              mock_root="$PWD"
+              mock_root="$g04_snapshot"
               if [ "$variant" = baseline ]; then mock_root="$g03_snapshot"; fi
               g++ -std=c++17 -Wall -Wextra -Werror -I"$mock_root/$target" -I/tmp/a08-core-pin -I"$mock_root/neptun_hackrf_sdk/p07a" $flags "$g04_mock/actual.cpp" -o "$g04_mock/actual-$variant"
               "$g04_mock/actual-$variant" > "$g04_mock/paint-$variant.bin" 2> "$g04_mock/paint-$variant.log"
@@ -774,6 +808,37 @@ jobs:
             done
             cmp "$g04_mock/paint-baseline.bin" "$g04_mock/paint-candidate.bin"
             echo G04_EXACT_NATIVE_PAINT_MOCK_PASS "$flags"
+          done
+          # New G05 actual entry bodies, mock palette/decimal/layout and configuration-only compatibility.
+          g05_mock="$(mktemp -d)"
+          python3 "$target/test_astra_g05_extract.py" "$g05_mock"
+          cp "$target/test_astra_g05_settle_config.cpp" "$g05_mock/legacy.cpp"
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a -I"$g05_mock" $flags "$target/test_astra_g05_ui.cpp" -o "$g05_mock/ui"
+            "$g05_mock/ui" | tee "$g05_mock/ui.log"
+            grep -Fxq "G05_DECIMAL_ALIGNMENT_PASS 524288 strings" "$g05_mock/ui.log"
+            grep -Fxq "G05_ACTUAL_METER_PAINT_PASS marker/fill unchanged; exact aligned text" "$g05_mock/ui.log"
+            grep -Fxq "G05_ACTUAL_METADATA_COLOR_PASS 96 states; dark backgrounds, full 22-glyph range" "$g05_mock/ui.log"
+            g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_INDICATOR_WIRE_V1=1 -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a -I"$g05_mock" $flags "$target/test_astra_g05_settle_config.cpp" -o "$g05_mock/config"
+            "$g05_mock/config" | tee "$g05_mock/config.log"
+            grep -Fxq "G05_CONFIG_WIRE_PASS 200 permitted integers; default20 and legacy bytes, invalid bounds rejected" "$g05_mock/config.log"
+            grep -Fxq "G05_EXACT_CONFIG_MENU_PASS 4400 field edits, global/channel isolation" "$g05_mock/config.log"
+            g++ -std=c++17 -Wall -Wextra -Werror -DG05_LEGACY=1 -DNEPTUN_INDICATOR_WIRE_V1=1 -I/tmp/a08-core-pin -I"$g04_snapshot/$target" -I"$g04_snapshot/neptun_hackrf_sdk/p07a" $flags "$g05_mock/legacy.cpp" -o "$g05_mock/legacy"
+            "$g05_mock/legacy" | tee "$g05_mock/legacy.log"
+            grep -Fxq "G05_CONFIG_WIRE_PASS 196 permitted integers; default20 and legacy bytes, invalid bounds rejected" "$g05_mock/legacy.log"
+            "$g05_mock/legacy" --wire > "$g05_mock/g04-wire.bin"
+            "$g05_mock/config" --wire > "$g05_mock/g05-wire.bin"
+            cmp "$g05_mock/g04-wire.bin" "$g05_mock/g05-wire.bin"
+            echo "8588406183fdc96a6b1fd5d91c1974e9082e2da6a8d7f472ca7c0effb53fbcd6  $g05_mock/g05-wire.bin" | sha256sum -c
+            # G05 still preserves the exact G04 cell and count/peak span behavior.
+            g++ -std=c++17 -Wall -Wextra -Werror -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a $flags "$target/test_astra_g03_ui_mock_counts.cpp" -o "$g05_mock/counts"
+            "$g05_mock/counts" | tee "$g05_mock/counts.log"
+            grep -Fxq "MOCK_UI_EXACT_VALID_PAIRS 27691682; MOCK_ORDERED_PIXEL_DECISIONS 21000000" "$g05_mock/counts.log"
+            grep -Fxq "1,count+peak,1/1,120/12,240/24,6/6,2/2" "$g05_mock/counts.log"
+            grep -Fxq "2,count+peak,2/2,240/24,480/48,12/12,4/4" "$g05_mock/counts.log"
+            grep -Fxq "4,count+peak,4/4,480/48,960/96,24/24,8/8" "$g05_mock/counts.log"
+            grep -Fxq "6,count+peak,6/6,720/72,1440/144,36/36,12/12" "$g05_mock/counts.log"
+            echo G05_EXACT_COSMETIC_AND_CONFIG_PASS "$flags"
           done
           NEPTUN_ZERO6_BENCH_RESERVE=468 python3 "$target/pro_p2_package.py" --selftest
           NEPTUN_ZERO6_BENCH_RESERVE=320 NEPTUN_BUILD_ROLE=indicator NEPTUN_G01_BENCH=1 python3 "$target/pro_p2_package.py" --selftest
@@ -794,12 +859,12 @@ jobs:
               /tmp/g01-controller
             done
           done
-          grep -Fq 'text=n==45?"dBFS / RAW":"G04";' "$target/rf_menu.hpp"
+          grep -Fq 'text=n==45?"dBFS / RAW":"G05";' "$target/rf_menu.hpp"
           ! grep -Fq 'A09 DEV' "$target/rf_menu.hpp"
-          echo G04_ASTRA_UI_OPTIMIZATION_SOURCE_PASS
+          echo G05_ASTRA_COSMETIC_CONFIG_SOURCE_PASS
   native:
     needs: source
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g04'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g05'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:
@@ -809,7 +874,7 @@ jobs:
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
       # G01-only 320 B exception remains unavailable. Hard floor 468 B;
-      # final G04 evidence must retain the G03 criterion of at least 516 B.
+      # final G05 evidence must retain the established criterion of at least 516 B.
       NEPTUN_G01_BENCH: "0"
       NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '468' || '2048' }}"
     steps:
@@ -1244,7 +1309,7 @@ jobs:
         if: steps.pro_link.outputs.qualified == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_A09_n_261211_STATIC_EVIDENCE_${{ matrix.role }}
+          name: NEPTUN_A09_n_261211_STATIC_EVIDENCE_${{ matrix.role }}-attempt-${{ github.run_attempt }}
           path: pro_static_candidate/
           if-no-files-found: error
       - name: Full link of PRELINK-qualified internal M0 root
@@ -1366,13 +1431,13 @@ jobs:
         if: steps.pro_link.outputs.qualified != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_ROLE_n_261211_STATIC_NOT_FOR_HW_${{ matrix.role }}
+          name: NEPTUN_ROLE_n_261211_STATIC_NOT_FOR_HW_${{ matrix.role }}-attempt-${{ github.run_attempt }}
           path: hardware_audit/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a08-n261211-native-component-evidence-${{ matrix.role }}
+          name: a08-n261211-native-component-evidence-${{ matrix.role }}-attempt-${{ github.run_attempt }}
           path: evidence/
           if-no-files-found: ignore
 
@@ -1380,17 +1445,58 @@ jobs:
     needs: [source, native]
     runs-on: ubuntu-latest
     steps:
+      - name: Select exact matching producer-attempt evidence IDs (retry-safe)
+        id: select_evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/g05-artifacts.json"
+          python3 - "$RUNNER_TEMP/g05-artifacts.json" <<'PY'
+          import json,os,re,sys
+          from pathlib import Path
+          pages=json.loads(Path(sys.argv[1]).read_text())
+          rows=[a for page in pages for a in page["artifacts"]]
+          prefixes={"native":"a08-n261211-native-component-evidence-indicator","static":"NEPTUN_A09_n_261211_STATIC_EVIDENCE_indicator"}
+          groups={}
+          for kind,prefix in prefixes.items():
+              matches={}
+              for artifact in rows:
+                  m=re.fullmatch(re.escape(prefix)+r"-attempt-([1-9][0-9]*)",artifact["name"])
+                  if not m: continue
+                  attempt=int(m[1])
+                  assert attempt<=int(os.environ["GITHUB_RUN_ATTEMPT"]),"future producer attempt"
+                  assert attempt not in matches,(kind,attempt,"duplicate artifact")
+                  matches[attempt]=artifact
+              assert matches,kind+" missing"
+              groups[kind]=matches
+          attempt=max(groups["native"])
+          assert attempt==max(groups["static"]),"partial/mismatched producer attempt; do not fall back silently"
+          chosen={k:v[attempt] for k,v in groups.items()}
+          assert all(not a["expired"] for a in chosen.values()),"producer evidence expired"
+          assert len({a["id"] for a in chosen.values()})==2,"distinct artifact IDs required"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              for kind,a in chosen.items():
+                  out.write(f"{kind}={a['id']}\n")
+              out.write(f"producer_attempt={attempt}\n")
+          print("G05_EXACT_PRODUCER_ARTIFACT_IDS",attempt,{k:a["id"] for k,a in chosen.items()})
+          PY
       - uses: actions/download-artifact@v4
         with:
-          name: a08-n261211-native-component-evidence-indicator
+          artifact-ids: ${{ steps.select_evidence.outputs.native }}
+          merge-multiple: true
           path: native_evidence
       - uses: actions/download-artifact@v4
         with:
-          name: NEPTUN_A09_n_261211_STATIC_EVIDENCE_indicator
+          artifact-ids: ${{ steps.select_evidence.outputs.static }}
+          merge-multiple: true
           path: static_evidence
       - name: Reconcile exact ZERO/UI linked evidence
         env:
           CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          NATIVE_ARTIFACT_ID: ${{ steps.select_evidence.outputs.native }}
+          STATIC_ARTIFACT_ID: ${{ steps.select_evidence.outputs.static }}
+          PRODUCER_ATTEMPT: ${{ steps.select_evidence.outputs.producer_attempt }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -1422,7 +1528,7 @@ jobs:
           checks(sha(image)==p2["sha256"]==target["candidate_sha256"],"exact diagnostic SHA")
           b=image.read_bytes()
           checks(len(b)==target["candidate_bytes"] and p0["target_shared_reserve_bytes"]==468 and 65536-len(b)>=468 and sum(struct.unpack("<"+"I"*(len(b)//4),b))&0xffffffff==0,"size reserve checksum")
-          checks(65536-len(b)>=516 and p2["shared_reserve_bytes"]==65536-len(b),"G04 preserves G03 required reserve floor")
+          checks(65536-len(b)>=516 and p2["shared_reserve_bytes"]==65536-len(b),"G05 preserves G03/G04 required reserve floor")
           checks(p2["m0_bytes"]+p2["m4_bytes"]+4==len(b) and p2["m4_bytes"]==24340 and hashlib.sha256(b[p2["m0_bytes"]:-4]).hexdigest()==p0["m4_sha256"]=="f7372b90eedf6f84596c6990992b12915cde5ab04dc75e7b488c7c917ebc32eb","identical M4 extent/hash")
           m=mp.read_text()
           match=re.search(r"^\.external_app_neptun_indicator\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)",m,re.M)
@@ -1432,11 +1538,11 @@ jobs:
               return int(re.search(r"^([0-9a-f]{8})\s+\w\s+"+re.escape(n)+r"$",startup,re.M)[1],16)
           checks(sym("_textend")==24340 and sym("__fini_array_start")==sym("__fini_array_end"),"M4 runtime extent and zero finalizers")
           out=Path("review");out.mkdir()
-          (out/"ZERO_UI_review.json").write_text(json.dumps({"scope":"pre-hardware evidence review, not a release or device permission","source":target["candidate_commit"],"run_id":os.environ["GITHUB_RUN_ID"],"status":"ZERO_UI_RETAINED_ELF_EVIDENCE_PASS","diagnostic_sha256":sha(image),"extended_application_elf_sha256":sha(elf),"baseband_elf_sha256":sha(m4elf),"map_sha256":sha(mp),"hardware":"NOT_TESTED","release_allowed":False},indent=2)+"\n")
+          (out/"ZERO_UI_review.json").write_text(json.dumps({"scope":"pre-hardware evidence review, not a release or device permission","source":target["candidate_commit"],"run_id":os.environ["GITHUB_RUN_ID"],"native_artifact_id":int(os.environ["NATIVE_ARTIFACT_ID"]),"static_artifact_id":int(os.environ["STATIC_ARTIFACT_ID"]),"producer_attempt":int(os.environ["PRODUCER_ATTEMPT"]),"status":"ZERO_UI_RETAINED_ELF_EVIDENCE_PASS","diagnostic_sha256":sha(image),"extended_application_elf_sha256":sha(elf),"baseband_elf_sha256":sha(m4elf),"map_sha256":sha(mp),"hardware":"NOT_TESTED","release_allowed":False},indent=2)+"\n")
           PY
       - name: Upload pre-hardware review evidence
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_ZERO_UI_RETAINED_ELF_REVIEW
+          name: NEPTUN_ZERO_UI_RETAINED_ELF_REVIEW-attempt-${{ github.run_attempt }}
           path: review/
           if-no-files-found: error

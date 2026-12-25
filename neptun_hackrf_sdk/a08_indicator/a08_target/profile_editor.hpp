@@ -195,7 +195,12 @@ NEPTUN_EDIT_SHARED inline void copy_entries(Entry* dst,const Entry* src,size_t c
     if(count)std::memmove(dst,src,count*sizeof(Entry));
 #endif
 }
-NEPTUN_EDIT_SHARED inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&e.settle_ms>=5&&e.settle_ms<=200&&band_plan::valid(e.rf);}
+#if defined(NEPTUN_RF_CAL_ROLE)
+inline constexpr uint16_t settle_min=5;
+#else
+inline constexpr uint16_t settle_min=1;
+#endif
+NEPTUN_EDIT_SHARED inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&e.settle_ms>=settle_min&&e.settle_ms<=200&&band_plan::valid(e.rf);}
 struct Profile {
     Name name{};
     uint64_t generation{},revision{};

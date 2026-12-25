@@ -23,6 +23,23 @@ constexpr bool valid(const Control* p,unsigned n){
     return true;
 }
 static_assert(valid(footer,3)&&valid(menu,5),"native control layout");
+// Header-only geometry for INDICATOR. Preserve 15 displayed name glyphs,
+// allow the exact 22-character range (marker, 2 ten-digit values, delimiter).
+constexpr layout::Region channel_name(unsigned i){return layout::part(i,4,0,75,14);}
+constexpr layout::Region channel_range(unsigned i){return layout::part(i,80,0,110,14);}
+constexpr layout::Region channel_audio(unsigned i){return layout::part(i,191,0,23,14);}
+constexpr layout::Region channel_enable(unsigned i){return layout::part(i,215,0,23,14);}
+constexpr bool header_fits(){
+    for(unsigned i=0;i<layout::visible_rows;++i){
+        const layout::Region r[]={channel_name(i),channel_range(i),channel_audio(i),channel_enable(i)};
+        for(unsigned a=0;a<4;++a) {
+            if(!layout::fits(r[a]))return false;
+            for(unsigned b=0;b<a;++b)if(!layout::disjoint(r[a],r[b]))return false;
+        }
+    }
+    return true;
+}
+static_assert(header_fits(),"channel metadata geometry");
 // Both editor modes use one geometry definition; no runtime tables.
 constexpr unsigned editor_y(bool preview,unsigned i){return preview?56+26*i:26+34*i;}
 constexpr unsigned editor_h(bool preview){return preview?24:30;}

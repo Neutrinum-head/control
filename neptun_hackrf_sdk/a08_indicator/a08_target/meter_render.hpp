@@ -98,6 +98,9 @@ inline unsigned pixel(const Frame& f,unsigned j,unsigned k){return pixel_word(ro
 inline bool text_changed(const Frame& a,const Frame& b,unsigned j){
     return a.rails!=b.rails||a.available!=b.available||a.db[j]!=b.db[j];
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+template<bool Align=false>
+#endif
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
@@ -125,8 +128,18 @@ inline void text(const Frame& f,unsigned j,char (&out)[8]){
 #endif
     // Opaque glyph backgrounds overwrite previous longer text. Never erase
     // the number field before writing it. Keep exactly seven glyph cells.
-    bool end=false;
-    for(unsigned i=0;i<7;++i){end=end||!out[i];if(end)out[i]=' ';}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if constexpr(Align){
+        const unsigned n=unsigned(std::strlen(out));
+        const unsigned pad=7-n;
+        std::memmove(out+pad,out,n);
+        std::memset(out,' ',pad);
+    }else
+#endif
+    {
+        bool end=false;
+        for(unsigned i=0;i<7;++i){end=end||!out[i];if(end)out[i]=' ';}
+    }
     out[7]=0;
 }
 }

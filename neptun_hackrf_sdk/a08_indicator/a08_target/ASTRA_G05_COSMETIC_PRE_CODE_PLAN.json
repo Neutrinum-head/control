@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "component": "G05 cosmetic UI and integer SETTLE configuration field compatibility only; no change to runtime RF operation",
+  "baseline": "b278e462a23915fc7a51ba6eebc98345cbdaeec7",
+  "sdk_toolchain": "Use retained G04 indicator exact command and registered_root from verified native run 51766970676 and retained review 51780813928. GCC 9.2.1 official archive SHA bcd840f839d5bf49279638e9f67890b2ef3a7c9c7a9b25271e83ec4ff41d177a; Mayhem 5a2d755e and HackRF 3088846e; pinned headers, flags unchanged.",
+  "api_evidence": "Only G05 cosmetic button text tint using existing NEPTUN DARK constants, retain dark normal/focus background and marker semantics; channel names cyan, ON/SND and active statuses green, OFF muted palette red, MUT muted gray, footer text yellow. Fixed right-padded-width seven glyph numeric field with decimal alignment, preserve old unaligned formatter for regression. Widen metadata range to 22 glyphs while preserving prior 15 name glyphs and 3 glyph status labels, bounded explicit elision for names. SETTLE configuration integer field 1..200 only in menu and persisted config validators, default 20 and existing 5..200 stored representations unchanged, exact same formats/checksums/layouts; RF-CAL retains old limits. No RF acquisition/scan/DSP/calibration/detection/threshold/M4 or hardware interface changes or timing claims.",
+  "memory_lifecycle": "Explicit initialized app-local Tint enum uses existing LocalButton storage padding; no new allocation or callback. A tint-only update transiently invalidates the length inside the serialized text setter (UINT8_MAX cannot be legal, existing setter immediately restores length <=47 and dirties). Compact clear calls shared present_metadata with initialized=false and does not activate an empty row; focusability, full redraw and empty-meter reset retained. Existing 22-character ASCII range is used directly; bounded sanitization of names preserved. Wire layouts unchanged; G04 rollback cannot read newly saved 1..4 values, preserve old backups; no automatic migration/clamping.",
+  "placement_review": "G04 exact M0 registered root reproduced: raw 39033, linked 40656, combined 65000, actual reserve536. Complete measured O trial raw39055 (+22), 12-byte named RGB565 caption table, no new imports, outside allocated bytes unchanged. 514-byte nominal estimate if linker overhead identical is 2 below strict 516; do not weaken actual final gate. Compare exact RF-CAL object and all scoped tests, report blocker if no feasible link.",
+  "test_plan": "Source extraction script compiles actual UI paint/metadata and SETTLE conditional with stub widgets/records only. Exhaustive aligned text and actual UI event checks; host configuration wire fixtures 1..200, legacy 5..200 exact old/new stream, default20, invalid0/>200, old rollback rejects 1..4; no RF test. Preserve all historical gates, including original unaligned formatter API and G04 pixel span/pixel semantics.",
+  "rollback": "G04 tree a0f1f987082efe695b6e4ca020084bde026f658a, PPMA sha c031d103695941c6a8bc7d479188584a894919bf20b5f49e9dfdfbce01767bbe. G04 branch/files unchanged.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/local_button.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/local_button.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/local_button.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/local_button.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/widget_layout.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/widget_layout.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/profile_editor.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/profile_editor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g05_ui.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g05_settle_config.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g05_extract.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

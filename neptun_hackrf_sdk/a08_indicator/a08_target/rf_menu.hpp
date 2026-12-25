@@ -241,7 +241,7 @@ private:
         }
         if(n==5){
             auto& v=settings_?general_.settle_ms:item().settle_ms;
-            if(delta)v=uint16_t(5*mr::bounded(v/5,delta,1,40));
+            if(delta)v=uint16_t(mr::bounded(v,delta,pe::settle_min,200));
             return v;
         }
         const unsigned k=n==10?5:n;
@@ -423,7 +423,7 @@ private:
                 auto& v=general_.volume;
                 if(b)number(*b,v);else v=uint8_t(mr::bounded(v,delta,0,99));
                 return true;
-            }else{if(!b)return false;text=n==45?"dBFS / RAW":"G04";}
+            }else{if(!b)return false;text=n==45?"dBFS / RAW":"G05";}
         }else{
             if(!((n>=12&&n<=17)||(n>=37&&n<=41)))return false;
             auto& e=item();auto& s=e.settings;
