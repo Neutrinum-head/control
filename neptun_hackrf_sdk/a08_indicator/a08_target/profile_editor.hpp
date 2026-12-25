@@ -187,7 +187,13 @@ private:
 };
 // One forward assignment loop; the caller retains all validation.
 NEPTUN_EDIT_SHARED inline void copy_entries(Entry* dst,const Entry* src,size_t count){
+#if defined(NEPTUN_RF_CAL_ROLE)
     for(size_t i=0;i<count;++i)dst[i]=src[i];
+#else
+    static_assert(std::is_trivially_copyable<Entry>::value,"exact entry representation copy");
+    // All production call sites use validated bounded, disjoint or same entry banks.
+    if(count)std::memmove(dst,src,count*sizeof(Entry));
+#endif
 }
 NEPTUN_EDIT_SHARED inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&e.settle_ms>=5&&e.settle_ms<=200&&band_plan::valid(e.rf);}
 struct Profile {

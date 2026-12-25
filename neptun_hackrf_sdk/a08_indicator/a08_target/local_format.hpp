@@ -7,6 +7,10 @@
 namespace neptun_indicator::local_format {
 namespace pv=neptun_indicator::presentation;
 #if !defined(NEPTUN_RF_CAL_ROLE)
+// Exact unsigned division by ten for every 16-bit value.
+constexpr uint32_t div10_u16(uint32_t n){return (n*52429u)>>19;}
+#endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
 // Caller provides 22 bytes, or proves both values <=9999 for a 10-byte buffer.
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
@@ -81,7 +85,7 @@ inline void decimal(pv::Db10 code,char (&out)[8]){
 #else
     int32_t n=code;char* end=out;
     if(n<0){*end++='-';n=-n;}
-    const uint32_t u=uint32_t(n),whole=u/10u;
+    const uint32_t u=uint32_t(n),whole=div10_u16(u);
     end=profiles::append_u32(end,whole);
     *end++='.';*end=char('0'+u-whole*10u);
 #endif

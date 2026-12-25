@@ -20,24 +20,60 @@ __attribute__((noipa))
 inline bool read_name(const uint8_t* src,pe::Name& n){
     std::memcpy(&n,src,33);return n.valid();
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+template<size_t N>
+#endif
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
 inline bool header(uint8_t (&b)[header_bytes],const pe::Profile& p){
+#else
+inline bool header(uint8_t (&b)[N],const pe::Profile& p){
+    static_assert(N>=header_bytes,"header scratch extent");
+#endif
     if(p.count>UINT32_MAX||!pe::valid(p,lo,hi))return false;
-    std::memset(b,0,sizeof b);
+    std::memset(b,0,header_bytes);
+#if defined(NEPTUN_RF_CAL_ROLE)
     b[0]='N';b[1]='I';b[2]='P';b[3]=1;
-    private_codec::put32(b+4,uint32_t(p.count));private_codec::put64(b+8,p.generation);private_codec::put64(b+16,p.revision);
+#else
+    private_codec::put32(b,0x0150494eu);
+#endif
+    private_codec::put32(b+4,uint32_t(p.count));
+#if !defined(NEPTUN_RF_CAL_ROLE) && defined(__BYTE_ORDER__) && __BYTE_ORDER__==__ORDER_LITTLE_ENDIAN__
+    static_assert(std::is_standard_layout<pe::Profile>::value&&offsetof(pe::Profile,revision)==offsetof(pe::Profile,generation)+8,"exact NIP generation/revision bytes");
+    std::memcpy(b+8,reinterpret_cast<const uint8_t*>(&p)+offsetof(pe::Profile,generation),16);
+#else
+    private_codec::put64(b+8,p.generation);private_codec::put64(b+16,p.revision);
+#endif
     write_name(b+24,p.name);
     private_codec::put32(b+60,private_codec::checksum(b,60));return true;
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+template<size_t N>
+#endif
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
 inline bool read_header(const uint8_t (&b)[header_bytes],pe::Profile& p){
-    if(b[0]!='N'||b[1]!='I'||b[2]!='P'||b[3]!=1||b[57]||b[58]||b[59]||
+#else
+inline bool read_header(const uint8_t (&b)[N],pe::Profile& p){
+    static_assert(N>=header_bytes,"header scratch extent");
+#endif
+#if defined(NEPTUN_RF_CAL_ROLE)
+    const bool bad_magic=b[0]!='N'||b[1]!='I'||b[2]!='P'||b[3]!=1;
+#else
+    const bool bad_magic=private_codec::get32(b)!=0x0150494eu;
+#endif
+    if(bad_magic||b[57]||b[58]||b[59]||
        private_codec::get32(b+60)!=private_codec::checksum(b,60)||private_codec::get32(b+4)>p.capacity)return false;
-    p.count=private_codec::get32(b+4);p.generation=private_codec::get64(b+8);p.revision=private_codec::get64(b+16);
+    p.count=private_codec::get32(b+4);
+#if !defined(NEPTUN_RF_CAL_ROLE) && defined(__BYTE_ORDER__) && __BYTE_ORDER__==__ORDER_LITTLE_ENDIAN__
+    std::memcpy(reinterpret_cast<uint8_t*>(&p)+offsetof(pe::Profile,generation),b+8,16);
+#else
+    p.generation=private_codec::get64(b+8);p.revision=private_codec::get64(b+16);
+#endif
     return read_name(b+24,p.name)&&pe::metadata_valid(p,lo,hi);
 }
 #if defined(__ARM_ARCH_6M__)
@@ -79,9 +115,13 @@ using Read=bool(*)(void*,uint8_t*,size_t);
 using Write=bool(*)(void*,const uint8_t*,size_t);
 inline uint32_t combine(uint32_t a,uint32_t b){return (a^b)*16777619u;}
 inline bool encode(const pe::Profile& p,void* ctx,Write write,uint32_t& digest){
+#if defined(NEPTUN_RF_CAL_ROLE)
     uint8_t h[header_bytes],b[entry_bytes];
-    if(!header(h,p)||!write(ctx,h,sizeof h))return false;
-    digest=private_codec::checksum(h,sizeof h);
+#else
+    uint8_t b[entry_bytes];auto& h=b;
+#endif
+    if(!header(h,p)||!write(ctx,h,header_bytes))return false;
+    digest=private_codec::checksum(h,header_bytes);
     for(size_t j=0;j<p.count;++j){
         if(!entry(b,p,j)||!write(ctx,b,sizeof b))return false;
         digest=combine(digest,private_codec::get32(b+296));
@@ -90,10 +130,14 @@ inline bool encode(const pe::Profile& p,void* ctx,Write write,uint32_t& digest){
 }
 // Caller supplies scratch entries. Never decode into the active profile.
 inline bool decode(pe::Profile& p,uint64_t size,void* ctx,Read read,uint32_t& digest){
+#if defined(NEPTUN_RF_CAL_ROLE)
     uint8_t h[header_bytes],b[entry_bytes];
-    if(size<header_bytes||!read(ctx,h,sizeof h)||!read_header(h,p)||
+#else
+    uint8_t b[entry_bytes];auto& h=b;
+#endif
+    if(size<header_bytes||!read(ctx,h,header_bytes)||!read_header(h,p)||
        size!=header_bytes+uint64_t(p.count)*entry_bytes)return false;
-    digest=private_codec::checksum(h,sizeof h);
+    digest=private_codec::checksum(h,header_bytes);
     for(size_t j=0;j<p.count;++j){
         if(!read(ctx,b,sizeof b)||!read_entry(b,p,j))return false;
         digest=combine(digest,private_codec::get32(b+296));

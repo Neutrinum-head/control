@@ -19,6 +19,9 @@ static void label(char* out,size_t cap,std::string_view s){
 }
 namespace met=neptun_indicator::meter_render;
 void Meter::present(const cr::Record& v,uint16_t rails,MeterPeaks peaks,uint8_t guard){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    const auto next=met::display_frame(v.row,v.quality()==model::c::Quality::Fresh,rails,peaks,guard);
+#else
     const auto& r=v.row;
     met::Frame next;
     next.available=v.quality()==model::c::Quality::Fresh&&(r.flags&pv::Fresh)&&!rails;
@@ -36,6 +39,7 @@ void Meter::present(const cr::Record& v,uint16_t rails,MeterPeaks peaks,uint8_t 
     next.db[0]=next.available?r.primary:pv::unavailable;
     next.db[1]=next.available?r.secondary:pv::unavailable;
     next.rails=rails;next.peaks=uint16_t(peaks);next.guard=guard;
+#endif
     if(met::equal(next,desired_))return;
     desired_=next;set_dirty();
 }
@@ -64,7 +68,7 @@ void Meter::paint(Painter& p){
 #else
         static_assert(geom::segments==60,"same geometry as changed_span()");
         const auto next=met::row_word(desired_,j),prev=met::row_word(painted_,j);
-        const auto span=met::changed_span(next,prev,full);
+        const auto span=met::peak_span(next,prev,full);
         for(unsigned k=span.first;k<span.last;++k){
 #endif
 #if defined(NEPTUN_RF_CAL_ROLE)

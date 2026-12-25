@@ -13,6 +13,23 @@ struct Frame {
     bool available;
     uint8_t guard{};
 };
+
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Exact display-frame construction; no acquisition or measurement state is changed.
+inline Frame display_frame(const presentation::Row& r,bool fresh_quality,uint16_t rails,uint32_t peaks,uint8_t guard){
+    Frame f{{presentation::unavailable,presentation::unavailable},rails,uint16_t(peaks),{0,0},false,guard};
+    if(fresh_quality&&(r.flags&presentation::Fresh)&&!rails){
+        const unsigned a=(r.flags&presentation::PrimaryBar)?r.primary_count:0u;
+        unsigned b=(r.flags&presentation::SecondaryBar)?r.secondary_count:0u;
+        if(b<=60&&(peaks&0x01000000u)&&(r.flags&presentation::SecondaryBar))b=(peaks>>16)&255u;
+        if(a<=60&&b<=60){
+            f.available=true;f.count[0]=uint8_t(a);f.count[1]=uint8_t(b);
+            f.db[0]=r.primary;f.db[1]=r.secondary;
+        }
+    }
+    return f;
+}
+#endif
 inline bool equal(const Frame& a,const Frame& b){
 #if !defined(NEPTUN_RF_CAL_ROLE)
     // No padding or alternative representations: compare the initialized frame once.
@@ -52,6 +69,22 @@ inline Span changed_span(uint32_t next,uint32_t prev,bool full){
     const unsigned a=uint8_t(next),b=uint8_t(prev);
     return a<b?Span{a,b}:Span{b,a};
 }
+inline Span peak_span(uint32_t next,uint32_t prev,bool full){
+    if(full)return {0,60};
+    const uint32_t diff=next^prev;
+    if(diff>>8){
+        // Fast path for a changing retained peak alone. Same count,
+        // availability and marker; only the old/new two-cell peaks can differ.
+        if(!(diff&~0xff00u)){
+            const unsigned a=uint8_t(next>>8),b=uint8_t(prev>>8);
+            const unsigned lo=a<b?a:b,hi=a<b?b:a;
+            if(hi<=60)return {lo<2?0:lo-2,hi};
+        }
+        return {0,60};
+    }
+    const unsigned a=uint8_t(next),b=uint8_t(prev);
+    return a<b?Span{a,b}:Span{b,a};
+}
 inline Span changed_span(const Frame& next,const Frame& prev,unsigned j,bool full){
     return changed_span(row_word(next,j),row_word(prev,j),full);
 }
@@ -70,15 +103,27 @@ inline bool text_changed(const Frame& a,const Frame& b,unsigned j){
 __attribute__((noipa))
 #endif
 inline void text(const Frame& f,unsigned j,char (&out)[8]){
+#if defined(NEPTUN_RF_CAL_ROLE)
     local_format::decimal(f.available?f.db[j]:presentation::unavailable,out);
+#endif
     if(f.rails){
         if(!j){out[0]='O';out[1]='V';out[2]='L';out[3]=0;}
         else{
             unsigned n=f.rails;
-            for(unsigned i=4;i;){out[--i]=char('0'+n%10);n/=10;}
+            for(unsigned i=4;i;){
+#if defined(NEPTUN_RF_CAL_ROLE)
+                out[--i]=char('0'+n%10);n/=10;
+#else
+                const auto q=local_format::div10_u16(n);
+                out[--i]=char('0'+n-q*10u);n=q;
+#endif
+            }
             out[4]=0;
         }
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    else local_format::decimal(f.available?f.db[j]:presentation::unavailable,out);
+#endif
     // Opaque glyph backgrounds overwrite previous longer text. Never erase
     // the number field before writing it. Keep exactly seven glyph cells.
     bool end=false;

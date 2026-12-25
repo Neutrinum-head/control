@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR G02 ASTRA AUDIT optimization qualification
+name: NEPTUN INDICATOR G03 ASTRA AUDIT optimization qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -9,7 +9,7 @@ permissions:
   actions: read
 jobs:
   source:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g02'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g03'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -643,28 +643,54 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: G02 ASTRA exact delta and regression
+      - name: G03 exact delta, preserved G02 ancestry and regression
         run: |
           set -euo pipefail
+          g03_base=40486d3b91e211cf497c425b86a10e18f4f9ebc6
+          test "$(git rev-parse "$g03_base^{tree}")" = 533601efc3ceca8024ae264f2f8651aee844b628
+          git merge-base --is-ancestor "$g03_base" HEAD
+          # The existing historical gates continue to verify exact G02;
+          # only the separately enumerated G03 delta is admitted after it.
           base=5a1c1e21a972b7ebb5b11bdfc5c143514b947cae
           target=neptun_hackrf_sdk/a08_indicator/a08_target
-          git diff --check "$base" HEAD
-          test "$(git diff --name-only "$base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G01_PRE_CODE_PLAN.json" "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/private_codec.hpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/rx_cycle.hpp" "$target/scale_calibration.hpp" "$target/test_astra_g01.cpp" "$target/test_astra_g02_compact.cpp" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp" "$target/test_neptun_dark.cpp" "$target/test_zero_universal.cpp" 'neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp')"
+          git diff --check "$base" "$g03_base"
+          test "$(git diff --name-only "$base" "$g03_base")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G01_PRE_CODE_PLAN.json" "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/private_codec.hpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/rx_cycle.hpp" "$target/scale_calibration.hpp" "$target/test_astra_g01.cpp" "$target/test_astra_g02_compact.cpp" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp" "$target/test_neptun_dark.cpp" "$target/test_zero_universal.cpp" 'neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp')"
           dark_base=a16beaffe233cfceffaa6429ffc171fab79c4749
-          git diff --check "$dark_base" HEAD
-          test "$(git diff --name-only "$dark_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G01_PRE_CODE_PLAN.json" "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/private_codec.hpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/rx_cycle.hpp" "$target/test_astra_g01.cpp" "$target/test_astra_g02_compact.cpp" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp" "$target/test_neptun_dark.cpp" 'neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp')"
+          git diff --check "$dark_base" "$g03_base"
+          test "$(git diff --name-only "$dark_base" "$g03_base")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G01_PRE_CODE_PLAN.json" "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/indicator_dark_ink.hpp" "$target/local_button.cpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/native_view.hpp" "$target/private_codec.hpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/rx_cycle.hpp" "$target/test_astra_g01.cpp" "$target/test_astra_g02_compact.cpp" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp" "$target/test_neptun_dark.cpp" 'neptun_hackrf_sdk/ui_common/neptun_dark_palette.hpp')"
           g01_base=ecb3ed805c79b923ec221e8e4592b1cea8769ec4
           test "$(git rev-parse "$g01_base^{tree}")" = 88b6fe6f1f8a5e6763f1e3f72a1d8b3b7e5ddb71
-          git diff --check "$g01_base" HEAD
-          test "$(git diff --name-only "$g01_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G01_PRE_CODE_PLAN.json" "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/private_codec.hpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/rx_cycle.hpp" "$target/test_astra_g01.cpp" "$target/test_astra_g02_compact.cpp" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp")"
+          git diff --check "$g01_base" "$g03_base"
+          test "$(git diff --name-only "$g01_base" "$g03_base")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G01_PRE_CODE_PLAN.json" "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" "$target/controller_audio.hpp" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/private_codec.hpp" "$target/pro_p2_package.py" "$target/rf_menu.hpp" "$target/root_preflight.py" "$target/rx_cycle.hpp" "$target/test_astra_g01.cpp" "$target/test_astra_g02_compact.cpp" "$target/test_controller_audio.cpp" "$target/test_local_format.cpp")"
           g02_base=37ac00fafa6275c462871ed113b26b68f2eaeced
           test "$(git rev-parse "$g02_base^{tree}")" = 297708c876eaa18bc5cbdf9fbeeb74a5ec378751
-          git diff --check "$g02_base" HEAD
-          test "$(git diff --name-only "$g02_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G01_PRE_CODE_PLAN.json" "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/private_codec.hpp" "$target/rf_menu.hpp" "$target/rx_cycle.hpp" "$target/test_astra_g01.cpp" "$target/test_astra_g02_compact.cpp")"
+          git diff --check "$g02_base" "$g03_base"
+          test "$(git diff --name-only "$g02_base" "$g03_base")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G01_PRE_CODE_PLAN.json" "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/private_codec.hpp" "$target/rf_menu.hpp" "$target/rx_cycle.hpp" "$target/test_astra_g01.cpp" "$target/test_astra_g02_compact.cpp")"
           compact_base=1835c93497c0a20aba9bfb3cebda0674307e04a7
           test "$(git rev-parse "$compact_base^{tree}")" = f5b11a60986c55bd5a806acc5cb0ced50956d46a
-          git diff --check "$compact_base" HEAD
-          test "$(git diff --name-only "$compact_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/rf_menu.hpp" "$target/test_astra_g02_compact.cpp")"
+          git diff --check "$compact_base" "$g03_base"
+          test "$(git diff --name-only "$compact_base" "$g03_base")" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" "$target/meter_render.hpp" "$target/native_root.cpp" "$target/native_view.cpp" "$target/rf_menu.hpp" "$target/test_astra_g02_compact.cpp")"
+          git diff --check "$g03_base" HEAD
+          test "$(git diff --name-only "$g03_base" HEAD)" = "$(printf '%s\n' '.github/workflows/neptun_indicator_zero_universal_ui.yml' "$target/ASTRA_G02_REPEAT_PRE_CODE_PLAN.json" "$target/local_format.hpp" "$target/meter_render.hpp" "$target/native_view.cpp" "$target/profile_editor.hpp" "$target/profile_storage.hpp" "$target/rf_menu.hpp" "$target/test_astra_g02_repeat_storage.cpp" "$target/test_astra_g02_repeat_ui.cpp")"
+          # Exact audited patch source inputs remain pinned; the read-only
+          # version field is the sole additional application-source edit.
+          sha256sum -c <<'EOF'
+          d215685d1cbc6ee532807ebdc8a8029484db21f7b274bffbdaf2e731f28dcd19  neptun_hackrf_sdk/a08_indicator/a08_target/local_format.hpp
+          e5c485293adabad0245cb71cad922e768b87846b9fe0ca71759eb0453d12de7f  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
+          155351aee53074e797bfa30982ae9d297ef9350169eb1b3949da9db189247767  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          dd634dddca67897ba9450e03eaddc2ef69c762238a2f2ae07421fa644582601e  neptun_hackrf_sdk/a08_indicator/a08_target/profile_editor.hpp
+          eeda183b9d2ce36f9983545d266ab32756eba6661037f8f32e14b7ac4e22ef8a  neptun_hackrf_sdk/a08_indicator/a08_target/profile_storage.hpp
+          488e72ad33fbffe4abcb5023b0e67b2106f1bad549722542180d8734bf00fb82  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g02_repeat_storage.cpp
+          8296835d563755b827dba778defaadfd51626eab5487578d03046ba32fa403c0  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g02_repeat_ui.cpp
+          EOF
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          f="neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+          old=subprocess.check_output(["git","show","40486d3b91e211cf497c425b86a10e18f4f9ebc6:"+f])
+          v=b'text=n==45?"dBFS / RAW":"G02";'
+          assert old.count(v)==1 and Path(f).read_bytes()==old.replace(v,b'text=n==45?"dBFS / RAW":"G03";')
+          PY
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           python3 "$tool" plan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ZERO_UNIVERSAL_UI_PRE_CODE_PLAN.json" --report /tmp/zero_ui_precode.json
@@ -672,10 +698,23 @@ jobs:
           python3 "$tool" scan "$target/ASTRA_G01_PRE_CODE_PLAN.json" --report /tmp/astra_g02_precode.json
           python3 "$tool" plan "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json"
           python3 "$tool" scan "$target/ASTRA_G02_COMPACT_PRE_CODE_PLAN.json" --report /tmp/astra_g02_compact_precode.json
+          python3 "$tool" plan "$target/ASTRA_G02_REPEAT_PRE_CODE_PLAN.json"
+          python3 "$tool" scan "$target/ASTRA_G02_REPEAT_PRE_CODE_PLAN.json" --report /tmp/astra_g03_repeat_precode.json
           for name in test_astra_g01 test_astra_g02_compact test_rx_cycle test_profile_wire_layout test_rx_mailbox test_audio_ack test_ipc_display test_scan_release test_native_storage; do
             for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
               g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_INDICATOR_WIRE_V1=1 -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a $flags "$target/$name.cpp" -o "/tmp/g02-$name"
-              "/tmp/g02-$name"
+              if [ "$name" = test_profile_wire_layout ]; then
+                "/tmp/g02-$name" > /tmp/g03-profile-wire.bin
+                echo "59ff7573a40dfabc119f277160db0b766170f25784b05fb66362df2fd09ca22e  /tmp/g03-profile-wire.bin" | sha256sum -c
+              else
+                "/tmp/g02-$name"
+              fi
+            done
+          done
+          for name in test_astra_g02_repeat_ui test_astra_g02_repeat_storage; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror -DNEPTUN_INDICATOR_WIRE_V1=1 -DNEPTUN_REPEAT_CANDIDATE=1 -I/tmp/a08-core-pin -Ineptun_hackrf_sdk/p07a $flags "$target/$name.cpp" -o "/tmp/g03-$name"
+              "/tmp/g03-$name"
             done
           done
           NEPTUN_ZERO6_BENCH_RESERVE=468 python3 "$target/pro_p2_package.py" --selftest
@@ -697,12 +736,12 @@ jobs:
               /tmp/g01-controller
             done
           done
-          grep -Fq 'text=n==45?"dBFS / RAW":"G02";' "$target/rf_menu.hpp"
+          grep -Fq 'text=n==45?"dBFS / RAW":"G03";' "$target/rf_menu.hpp"
           ! grep -Fq 'A09 DEV' "$target/rf_menu.hpp"
-          echo G02_ASTRA_OPTIMIZATION_SOURCE_PASS
+          echo G03_ASTRA_OPTIMIZATION_SOURCE_PASS
   native:
     needs: source
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g02'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g03'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:
@@ -711,7 +750,8 @@ jobs:
         role: [indicator, rf_cal]
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
-      # G01-only 320 B exception is not extended to G02; recover at least 468 B.
+      # G01-only 320 B exception remains unavailable. Hard floor 468 B;
+      # final G03 evidence must match or improve the G02 actual 516 B.
       NEPTUN_G01_BENCH: "0"
       NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '468' || '2048' }}"
     steps:
@@ -1324,6 +1364,7 @@ jobs:
           checks(sha(image)==p2["sha256"]==target["candidate_sha256"],"exact diagnostic SHA")
           b=image.read_bytes()
           checks(len(b)==target["candidate_bytes"] and p0["target_shared_reserve_bytes"]==468 and 65536-len(b)>=468 and sum(struct.unpack("<"+"I"*(len(b)//4),b))&0xffffffff==0,"size reserve checksum")
+          checks(65536-len(b)>=516 and p2["shared_reserve_bytes"]==65536-len(b),"G03 preserves G02 actual reserve")
           checks(p2["m0_bytes"]+p2["m4_bytes"]+4==len(b) and p2["m4_bytes"]==24340 and hashlib.sha256(b[p2["m0_bytes"]:-4]).hexdigest()==p0["m4_sha256"]=="f7372b90eedf6f84596c6990992b12915cde5ab04dc75e7b488c7c917ebc32eb","identical M4 extent/hash")
           m=mp.read_text()
           match=re.search(r"^\.external_app_neptun_indicator\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)",m,re.M)
