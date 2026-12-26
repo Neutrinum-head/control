@@ -1,0 +1,190 @@
+name: NEPTUN INDICATOR G11 ASTRA AUDIT laboratory candidate packaging
+on:
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths: ['.github/workflows/neptun_indicator_g11_audit_package.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g11-package'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6291e384e0d367fe3a4dfe6443c3ede5045185db
+          persist-credentials: false
+      - name: Bind exact successful pre-hardware run and original evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6291e384e0d367fe3a4dfe6443c3ede5045185db
+          mkdir -p input
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51934874500" > input/run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51934874500/jobs" > input/jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17907178461/zip" > input/native.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17908060781/zip" > input/static.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17907578450/zip" > input/review.zip
+          (
+            cd input
+            sha256sum -c <<'SUM'
+          c779f1a2bacce0ec40b1fcd84086c032dc2fae4af108fe3978b2507e7db0184a  native.zip
+          330fef25fc4c9f882548be4400a2d6f56a03e34407dfa33f8e13a7288303a31b  static.zip
+          0b8b7fb8e349f2f5a4a2a7f4064ed0871927e720133499273b7ca388b0609246  review.zip
+          SUM
+            unzip -q native.zip -d native
+            unzip -q static.zip -d static
+            unzip -q review.zip -d review
+          )
+      - name: Require exact P0/P1/P2/P3 and retained ELF review
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,struct
+          from pathlib import Path
+          def j(p): return json.loads(Path(p).read_text())
+          def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+          def need(ok,msg):
+              if not ok: raise SystemExit(msg)
+              print("PASS",msg)
+          n=Path("input/native")
+          run=j("input/run.json")
+          jobs=j("input/jobs.json")
+          need(run["id"]==51934874500 and run["status"]=="completed" and run["conclusion"]=="success" and run["head_sha"]=="6291e384e0d367fe3a4dfe6443c3ede5045185db","pinned successful upstream workflow")
+          need({v["name"]:v["conclusion"] for v in jobs["jobs"]}==dict.fromkeys(("source","native (indicator)","native (rf_cal)","retained_elf_review"),"success"),"all upstream jobs")
+          p0,p1,p2,p3=[j(n/i) for i in ("pro_p0_budget.json","pro_p1_extended_link.json","pro_p2_package.json","pro_p3_static.json")]
+          review=j("input/review/ZERO_UI_review.json")
+          target=j("input/static/TARGET.json")
+          static=j("input/static/PRO_STATIC_REPORT.json")
+          need(review["status"]=="ZERO_UI_RETAINED_ELF_EVIDENCE_PASS" and review["run_id"]=="51934874500" and review["source"]==target["candidate_commit"]=="6291e384e0d367fe3a4dfe6443c3ede5045185db","exact pre-hardware review")
+          need(review["native_artifact_id"]==17907178461 and review["static_artifact_id"]==17908060781 and review["producer_attempt"]==1,"exact producer attempt and artifact IDs")
+          need(target["sdk"]=="n_261211" and target["board"]=="PRALINE" and target["commit"]=="5a2d755e436bfb364c1058334e7387ba322cc96a" and target["gcc"]=="9.2.1","target and compiler pin")
+          need(p0["status"]=="PRO_P0_BUDGET_MEASURED" and p1["status"]==p3["status"]=="PRO_P3_STATIC_PASS" and p2["status"]=="PRO_P2_DIAGNOSTIC_PASS","all original static gates")
+          need(p1["linker_restore"]=="PASS" and static["stock_link_negative"]=="PASS" and "overflowed by 8396 bytes" in (n/"pro_stock_negative.log").read_text(),"stock negative control and restored linker")
+          need(p3["stock_firmware"]=="PASS" and p3["root_object"]=="PASS" and p3["regression_apps"]==5 and p3["main"]["normalized_main_sections"]=="PASS","stock/role regressions")
+          need(p3["abi"]["entries"]==p3["candidate_tu_abi"]==393 and p3["abi"]["shared_size"]==6728 and p3["abi"]["negative_fixtures_prior_run"]==12,"ABI")
+          need(p2["negative_fixtures"]==10 and p3["negative_fixtures"]==12 and p3["loader"]["loader_model"]=="PASS","negative tests and loader model")
+          need(not target["hardware_audit_allowed"] and not p2["release_allowed"] and not p3["release_allowed"] and not review["release_allowed"] and review["hardware"]==p3["hardware"]=="NOT_TESTED","original diagnostic status preserved")
+          need(sha(n/"ZERO_UI_exact_extended_application.elf")==p1["elf_sha256"]==review["extended_application_elf_sha256"]=="a297154d9bc3fca2331e6ba750a5811308ef7b361fe544d78fc9e0a82bc75424","exact M0 ELF")
+          need(sha(n/"ZERO_UI_exact_baseband.elf")==review["baseband_elf_sha256"]=="cd2ce0946c2494c20bdeff15dbe7e00af047742aeaa3ec5f4640768e2dea5915","exact M4 ELF")
+          need(sha(n/"pro_p1_application.map")==review["map_sha256"]=="c0a8ef38a7bd05622a890f753d4f3e224394bfa700e7d0bbda1eeab73972d7fe","final MAP")
+          need(sha(n/"pro_p2_candidate.ppma.unqualified")==review["diagnostic_sha256"]==p2["sha256"]==target["candidate_sha256"]=="f75defc82edde5c83c566bfd89e2a22d61e8b40991893493bb86b323a220ab88","qualified diagnostic comparison only")
+          need(p0["target_shared_reserve_bytes"]==24 and p0["max_m0_with_reserve_bytes"]==41168 and p2["m0_bytes"]==41164 and p2["m4_bytes"]==24340 and p2["ppma_bytes"]==target["candidate_bytes"]==65508 and p2["shared_reserve_bytes"]==28 and p2["shared_reserve_bytes"]>=24,"approved physical geometry")
+          PY
+      - uses: actions/cache/restore@v4
+        id: image_cache
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Restore exact qualified ARM toolchain
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$CACHE_HIT" = true
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          test "$(docker image inspect --format '{{.Id}}' neptun-toolchain:infra01)" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker run --rm --network none --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1'
+      - uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 5a2d755e436bfb364c1058334e7387ba322cc96a
+          path: mayhem
+          persist-credentials: false
+      - name: Reconstruct M4 from exact ELF and run pinned exporter afresh
+        run: |
+          set -euo pipefail
+          test "$(git -C mayhem rev-parse HEAD)" = 5a2d755e436bfb364c1058334e7387ba322cc96a
+          mkdir -p stage/tools stage/firmware/application/external stage/firmware/baseband
+          cp mayhem/firmware/tools/{elf_info,external_app_info,export_external_apps}.py stage/tools
+          (
+            cd stage/tools
+            sha256sum -c <<'SUM'
+          87dbe36d4635d53b82b4675fae1f9ec8bb6432e46e8566e95c89e9357ee0393d  elf_info.py
+          a95bcce3256d68fb3856d9eb80c421ba6adaafa19dd9c79aedf1e9277a607897  export_external_apps.py
+          08c50e534fd5c49f50de7bf97cfcaf2ac2cea0d1090414a596c30a6c85d23050  external_app_info.py
+          SUM
+          )
+          cp input/native/ZERO_UI_exact_extended_application.elf stage/firmware/application/application.elf
+          cp input/native/ZERO_UI_exact_baseband.elf stage/firmware/baseband/baseband_neptun_indicator.elf
+          cp input/native/pro_p1_linker_after.ld stage/firmware/application/external/external.ld
+          PYTHONPATH=neptun_hackrf_sdk/p06e4a python3 - <<'PY'
+          import hashlib,json,re
+          from pathlib import Path
+          from validate_m4_baseline import inspect_elf
+          p=Path("input/native")
+          b,loads=inspect_elf((p/"ZERO_UI_exact_baseband.elf").read_bytes())
+          assert len(b)==24340
+          assert hashlib.sha256(b).hexdigest()=="f7372b90eedf6f84596c6990992b12915cde5ab04dc75e7b488c7c917ebc32eb"
+          (Path("stage/firmware/baseband")/"NIN1.bin").write_bytes(b)
+          limit=65536-len(b)-4-24
+          assert limit==41168
+          original=(p/"pro_p1_linker_before.ld").read_text()
+          extended=(p/"pro_p1_linker_after.ld").read_text()
+          pattern=r"(^\s*ram_external_app_neptun_indicator\s+\(rwx\)\s*:\s*org\s*=\s*0x[0-9a-fA-F]+,\s*len\s*=\s*)32k([ \t]*$)"
+          expected,count=re.subn(pattern,lambda m:m[1]+str(limit)+m[2],original,flags=re.M)
+          assert count==1 and extended==expected
+          info=Path("stage/tools/external_app_info.py")
+          s=info.read_text()
+          assert s.count("maximum_application_size = 32*1024")==1
+          info.write_text(s.replace("maximum_application_size = 32*1024","maximum_application_size = "+str(limit)))
+          PY
+          test ! -e stage/firmware/application/neptun_indicator.ppma
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD/stage":/pack --entrypoint /bin/sh neptun-toolchain:infra01 -ec '
+            arm-none-eabi-objcopy -O binary /pack/firmware/baseband/baseband_neptun_indicator.elf /pack/firmware/baseband/arm_reconstructed.bin
+            cmp /pack/firmware/baseband/NIN1.bin /pack/firmware/baseband/arm_reconstructed.bin
+            python3 /pack/tools/export_external_apps.py /pack/firmware/application arm-none-eabi-objcopy arm-none-eabi-readelf 65536 neptun_indicator
+          ' | tee stage/repack.log
+          ! grep -q 'WARNING:' stage/repack.log
+          test -s stage/firmware/application/neptun_indicator.ppma
+          git -C mayhem diff --exit-code
+      - name: Verify freshly exported package, manifest and candidate status
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,struct
+          from pathlib import Path
+          source=Path("stage/firmware/application/neptun_indicator.ppma")
+          b=source.read_bytes()
+          sha=hashlib.sha256(b).hexdigest()
+          verified=Path("input/native/pro_p2_candidate.ppma.unqualified").read_bytes()
+          assert b==verified and sha=="f75defc82edde5c83c566bfd89e2a22d61e8b40991893493bb86b323a220ab88"
+          assert len(b)==65508 and 65536-len(b)==28 and sum(x[0] for x in struct.iter_unpack("<I",b))&0xffffffff==0
+          base,entry,version,md5=struct.unpack_from("<4I",b,0)
+          assert base==0x10085f14 and entry&1 and base<=entry&~1<base+41164
+          assert version==3 and md5==0xf30eccf7 and b[76:80]==b"NIN1" and struct.unpack_from("<I",b,80)[0]==41164
+          assert b[41164:-4]==Path("stage/firmware/baseband/NIN1.bin").read_bytes()
+          out=Path("candidate");out.mkdir()
+          name="n-INDICATOR.ppma"
+          (out/name).write_bytes(b)
+          assert hashlib.sha256((out/name).read_bytes()).hexdigest()==sha
+          report={"status":"HARDWARE AUDIT CANDIDATE","hardware":"NOT_TESTED","release_allowed":False,
+                  "scope":"Controlled laboratory audit on PRALINE Mayhem n_261211 only; owner-authorized G11 indicator-only 24 B static/final minimum, actual 28 B reserve; not a stock 32 KiB link or production release.",
+                  "source":"6291e384e0d367fe3a4dfe6443c3ede5045185db","sdk":"5a2d755e436bfb364c1058334e7387ba322cc96a",
+                  "board":"PRALINE","firmware":"n_261211","gcc":"9.2.1","pre_hw_run":51934874500,
+                  "pre_hw_review_artifact":17907578450,"pre_hw_native_artifact":17907178461,
+                  "pre_hw_static_artifact":17908060781,"package_run":os.environ["GITHUB_RUN_ID"],
+                  "package_workflow_commit":os.environ["GITHUB_SHA"],"repack":"BYTE_IDENTICAL",
+                  "bytes":len(b),"m0_bytes":41164,"m4_bytes":24340,"checksum_bytes":4,"reserve_bytes":28,
+                  "file":name,"sha256":sha,"rollback":"G05, CI 51805143242, owner confirmed hardware operation and SETTLE 1 ms",
+                  "rollback_sha256":"97275c0f91a22979af5cae21d1065f966034d11638d2cf6e93a7c30993c2c59c"}
+          (out/"TARGET.json").write_text(json.dumps(report,indent=2)+"\n")
+          (out/"SHA256SUMS.txt").write_text(sha+"  "+name+"\n")
+          (out/"READ_ME.txt").write_text("G11 ASTRA AUDIT: HARDWARE AUDIT CANDIDATE / HARDWARE NOT TESTED.\nPRALINE / Mayhem n_261211 only. Production release not approved.\nAudit scope: separate 0.5/1 ms TIMER3 settings, integer readouts, range label without tilde, AVG/ACT display HI expands from +3 to +30 dB (not physical ADC range). Temporary ZERO replaces G08 LED-offset REL: selected enabled MANUAL channel in START uses current valid AVG/ACT to rebase both displayed scales, keeps HI, zero reference divisions, and red peak history restarts in the temporary scale. The second Select restores standard display; STOP/profile change cancels the reference; invalid/stale readings suspend presentation without cancelling R; incompatible gain context suspends comparisons until explicit off/on. This behavior is not hardware-qualified. Numerical dB remains absolute; no change to RF or profile storage. Slot 0 explicitly represents 0.5 ms, slot 1 again means 1 ms. Legacy G06B slot 1 maps to 1 ms; reselect 0.5 if desired. Back up profiles before testing; older G05/G06B reject slot 0. Physical RF adequacy at 0.5 ms is NOT TESTED; no performance claim.\nPrior diagnostic artifacts retain their original status. The PPMA here is freshly exported from the exact retained ELF pair and byte-matched against that evidence.\n")
+          (out/"ZERO_UI_review.json").write_bytes(Path("input/review/ZERO_UI_review.json").read_bytes())
+          print("G11_CANDIDATE_PACKAGE_PASS",len(b),sha)
+          PY
+          cd candidate
+          sha256sum -c SHA256SUMS.txt
+      - name: Upload exact laboratory candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_INDICATOR_G11_HARDWARE_AUDIT_CANDIDATE
+          path: candidate/
+          if-no-files-found: error
+
