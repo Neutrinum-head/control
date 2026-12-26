@@ -4,7 +4,7 @@
 #include "ui_painter.hpp"
 #include "theme.hpp"
 #include "ui_navigation.hpp"
-#include "ui_textentry.hpp"
+#include "ui_receiver.hpp"
 #include "external_app.hpp"
 #include "event_m0.hpp"
 #include "baseband_api.hpp"
@@ -91,18 +91,29 @@ static F10E_STORAGE_ATTR bool write_exact(FIL* file,const void* data,unsigned si
     UINT written=0;
     return f_write(file,data,size,&written)==FR_OK&&written==size;
 }
-// Only formatted CSV uses the staging buffer.
+// FatFs may bypass its aligned sector cache for writes of at least one
+// complete sector, after consuming a short prefix from the caller's buffer.
+// The pinned SDK does not bounce an unaligned direct write. Keep every
+// formatted-file write below one sector, regardless of file offset.
 struct FileSink {
     FIL* file;
     char* buffer;
     unsigned used{0};
+    static constexpr unsigned limit=511;
+    F10E_STORAGE_ATTR bool write(const char* data,unsigned size){
+        while(size>limit){
+            if(!write_exact(file,data,limit))return false;
+            data+=limit;size-=limit;
+        }
+        return !size||write_exact(file,data,size);
+    }
     F10E_STORAGE_ATTR bool flush(){
         if(!used)return true;
-        const bool ok=write_exact(file,buffer,used);used=0;return ok;
+        const bool ok=write(buffer,used);used=0;return ok;
     }
     F10E_STORAGE_ATTR bool operator()(const char* data,unsigned size){
-        if(size>1024u)return flush()&&write_exact(file,data,size);
-        if(size>1024u-used&&!flush())return false;
+        if(size>limit)return flush()&&write(data,size);
+        if(size>limit-used&&!flush())return false;
         std::memcpy(buffer+used,data,size);used+=size;return true;
     }
 };
@@ -153,6 +164,8 @@ public:
     __attribute__((noipa)) void keypad_begin(){keypad_=true;keypad_action_=0;keypad_value_=-1;}
     __attribute__((noipa)) void keypad_result(unsigned action,int32_t value){keypad_action_=action;keypad_value_=value;}
     __attribute__((noipa)) void keypad_end(){keypad_=false;keypad_action_=0;invalidate();}
+    unsigned display_depth() const{return display_depth_;}
+    F10E_UI_ATTR void set_depth(unsigned value){if(value!=display_depth_){display_depth_=value;spectrum_dirty_=true;set_dirty();}}
     bool keypad_active() const{return keypad_;}
     unsigned keypad_action() const{return keypad_action_;}
     int32_t keypad_hz() const{return keypad_value_;}
@@ -214,23 +227,16 @@ public:
     }
     __attribute__((noipa)) void fail_wait(){if(waiting_)clear();}
     struct HeaderPaint {Painter& painter;int x;bool full;};
-    F10E_UI_ATTR void cached_line(const HeaderPaint& hp,unsigned slot,int y,std::string_view value,bool green=false){
-        const Style st{style().font,pal::bg,green?pal::success:pal::primary};
-        auto& p=hp.painter;const int x=hp.x;const bool full=hp.full;
+    enum Ink:uint8_t { Info,Marker,Error };
+    F10E_UI_ATTR void cached_line(const HeaderPaint& hp,unsigned slot,int y,std::string_view value,Ink ink=Info){
+        const Style st{style().font,pal::bg,ink==Marker?pal::time:ink==Error?pal::danger:pal::muted};
         const unsigned fw=st.font.char_width();
         unsigned n=231u/fw;if(n>29)n=29;
-        const unsigned bit=1u<<slot;
+        const unsigned shift=slot*2u,mask=3u<<shift;
         char* line=render_.text_cache[slot];
-        if(!neptun_a05::cache_line(line,n,value.data(),unsigned(value.size()),full||green!=bool(text_green_&bit)))return;
-        if(green)text_green_|=bit;else text_green_&=~bit;
-        p.draw_string(Point{x,y},st,std::string_view{line,n});
-        if(slot==6){
-            const Style unit{st.font,st.background,pal::accent};
-            for(unsigned i=2;i<n;++i){
-                const char c=line[i];
-                if(c=='G'||c=='M'||c=='k'||c=='H'||c=='z'||c=='d'||c=='B')p.draw_string(Point{x+int(i*fw),y},unit,std::string_view{line+i,1});
-            }
-        }
+        if(!neptun_a05::cache_line(line,n,value.data(),unsigned(value.size()),hp.full||unsigned(ink)!=((text_ink_&mask)>>shift)))return;
+        text_ink_=(text_ink_&~mask)|(unsigned(ink)<<shift);
+        hp.painter.draw_string(Point{hp.x,y},st,std::string_view{line,n});
     }
     F10E_UI_ATTR void cursor_delta(neptun_export::Line& l){
         const int d=int(neptun_khz::cursor_100hz(channel_,markers_,1))-int(neptun_khz::cursor_100hz(channel_,markers_,0));
@@ -240,7 +246,7 @@ public:
     F10E_UI_ATTR void quick_text(Painter& p,int x,int y,unsigned ordinal,bool full){
         const unsigned id=neptun_a05::visible_quick_field(ordinal,markers_);
         const bool cursor=id==17||id==18;
-        const int32_t hz=cursor?int32_t(neptun_khz::cursor_100hz(channel_,markers_,id-17)):neptun_a05::quick_value(channel_,markers_,id);
+        const int32_t hz=id==7?int32_t(display_depth_*neptun_khz::keypad_scale):cursor?int32_t(neptun_khz::cursor_100hz(channel_,markers_,id-17)):neptun_a05::quick_value(channel_,markers_,id);
         const unsigned mask=1u<<ordinal;
         const bool selected=ordinal==quick_index_&&has_focus();
         if(!full&&render_.quick_cache[ordinal]==hz&&selected==bool(quick_selected_&mask))return;
@@ -292,39 +298,24 @@ public:
         last_top_=top;last_x_=x;last_h_=h;last_depth_=depth;render_valid_=true;
     }
 #endif
-#if defined(NEPTUN_F17_DETAIL_OUTLINE)
-    __attribute__((noipa)) void paint_details(const HeaderPaint& hp,int oy,bool have_first,bool have_second,const neptun_khz::Peak& first,const neptun_khz::Peak& second){
-        unsigned detail_y=oy+64;
-        if((markers_.mode&6)==6){
-            neptun_export::Line l;
-            cursor_delta(l);
-            if(have_first&&have_second&&first.sample.generation==second.sample.generation&&first.sample.level&&first.sample.level<80&&second.sample.level&&second.sample.level<80){
-                l.s32(int(second.sample.level)-int(first.sample.level));l.str("dB");
-            }else l.str("--dB");
-            cached_line(hp,6,detail_y,std::string_view{l.data,l.len});
-            detail_y+=16;
-        }
-        if((markers_.mode&24)==24){
-            neptun_export::Line l;l.str("H1 ");l.s32(markers_.level);l.str(" H2 ");l.s32(markers_.level2);l.str("dBFS D ");l.s32(int(markers_.level2)-markers_.level);l.str("dB");
-            cached_line(hp,7,detail_y,std::string_view{l.data,l.len});
-        }
-    }
-#endif
     void paint_live(Painter& p,const Rect& r){
         const int ox=r.left(),oy=r.top();
         const bool rx_fault=neptun_a05::rx_fault_message(render_.messages[0]);
         const unsigned diagnostics=1u+neptun_a05::plot_message_rows(render_.messages[0],render_.messages[1]);
-        const unsigned delta_rows=((markers_.mode&6)==6)+((markers_.mode&24)==24);
+        const bool m_delta=(markers_.mode&6)==6,h_delta=(markers_.mode&24)==24;
+        const unsigned delta_rows=unsigned(m_delta)+unsigned(h_delta);
         const int x=ox+1,top=oy+50+int(delta_rows+diagnostics)*16,h=r.height()-(top-oy)-66;
         if(r.width()!=232||h<16||h>int(neptun_a05::plot_max_height))return;
-        const unsigned depth=channel_.depth;
+        const unsigned depth=display_depth_;
         const bool layout_changed=!render_valid_||last_top_!=top||last_x_!=x||last_h_!=h;
         const bool full=layout_changed||last_depth_!=depth||(parent()&&parent()->dirty());
         if(layout_changed)p.fill_rectangle(r,pal::bg);
         const HeaderPaint hp{p,ox+1,full};
         if(waiting_&&!full&&!rx_fault){
             cached_line(hp,5,oy+32,"OLD TRACE / WAIT");
-            cached_line(hp,4,oy+48,local_view(render_.messages[1][0]?render_.messages[1]:render_.messages[0]));
+            if(m_delta)cached_line(hp,6,oy+48,"D --");
+            const char* note=render_.messages[1][0]?render_.messages[1]:render_.messages[0];
+            cached_line(hp,4,oy+48+int(delta_rows)*16,local_view(note),rx_fault?Error:Info);
             return;
         }
         if(full)waiting_=false;
@@ -364,35 +355,31 @@ public:
             if(saved)pk[2]='R';else if(!view_rate_&&neptun_config::wide(channel_)&&!trace_.complete())pk[2]='*';
             headline=pk;
         }
-        cached_line(hp,5,oy+32,local_view(headline));
+        const bool header_message=rx_fault||(render_.messages[0][0]&&render_.messages[1][0]);
+        cached_line(hp,5,oy+32,local_view(headline),header_message?(rx_fault?Error:Info):headline_available?Marker:Info);
         if(full)p.draw_rectangle(Rect{x-1,top-1,int(neptun_a05::screen_width+2u),h+2},pal::divider);
         const unsigned ap=have_ap?peaks[0].column:neptun_a05::no_row;
         const unsigned m1=(mode&2)?marker_cols[0]:neptun_a05::no_row;
         const unsigned m2=(mode&4)?marker_cols[1]:neptun_a05::no_row;
-        const unsigned horizontal=(markers_.mode&8)?neptun_a05::plot_y(unsigned(80+markers_.level),depth,unsigned(h)):neptun_a05::no_row;
-        const unsigned horizontal2=(markers_.mode&16)?neptun_a05::plot_y(unsigned(80+markers_.level2),depth,unsigned(h)):neptun_a05::no_row;
+        const unsigned horizontal=(markers_.mode&8)&&markers_.level>=-int(depth)?neptun_a05::plot_y(unsigned(80+markers_.level),depth,unsigned(h)):neptun_a05::no_row;
+        const unsigned horizontal2=(markers_.mode&16)&&markers_.level2>=-int(depth)?neptun_a05::plot_y(unsigned(80+markers_.level2),depth,unsigned(h)):neptun_a05::no_row;
         const char* status=render_.messages[1][0]?render_.messages[1]:render_.messages[0][0]&&!rx_fault?render_.messages[0]:nullptr;
         char ref_label[]="REF K8_0000.csv RF DIFF";
         if(ref_trace_){neptun_mk::fixed_decimal(ref_label+7,4,ref_number_);if(ref_trace_->same_rf(channel_,rate))ref_label[15]=0;}
-        cached_line(hp,4,oy+48,local_view(status?status:ref_trace_?ref_label:render_.messages[2][0]?render_.messages[2]:"SWT -- RATE --"),!rx_fault&&!status);
-#if defined(NEPTUN_F17_DETAIL_OUTLINE)
-        paint_details(hp,oy,have_first,have_second,first,second);
-#else
-        unsigned detail_y=oy+64;
-        if((markers_.mode&6)==6){
+        const char* info=status?status:ref_trace_?ref_label:render_.messages[2][0]?render_.messages[2]:"SWT -- RATE --";
+        cached_line(hp,4,oy+48+int(delta_rows)*16,local_view(info),rx_fault?Error:Info);
+        if(m_delta){
             neptun_export::Line l;
             cursor_delta(l);
-            if(have_first&&have_second&&first.sample.generation==second.sample.generation&&first.sample.level&&first.sample.level<80&&second.sample.level&&second.sample.level<80){
+            if(!rx_fault&&have_first&&have_second&&first.sample.generation==second.sample.generation&&first.sample.level&&first.sample.level<80&&second.sample.level&&second.sample.level<80){
                 l.s32(int(second.sample.level)-int(first.sample.level));l.str("dB");
             }else l.str("--dB");
-            cached_line(hp,6,detail_y,std::string_view{l.data,l.len});
-            detail_y+=16;
+            cached_line(hp,6,oy+48,std::string_view{l.data,l.len},Marker);
         }
-        if((markers_.mode&24)==24){
-            neptun_export::Line l;l.str("H1 ");l.s32(markers_.level);l.str(" H2 ");l.s32(markers_.level2);l.str("dBFS D ");l.s32(int(markers_.level2)-markers_.level);l.str("dB");
-            cached_line(hp,7,detail_y,std::string_view{l.data,l.len});
+        if(h_delta){
+            neptun_export::Line l;l.str("H D ");l.s32(int(markers_.level2)-markers_.level);l.str("dB");
+            cached_line(hp,7,oy+48+int(m_delta)*16,std::string_view{l.data,l.len},Marker);
         }
-#endif
         if(full||spectrum_dirty_){neptun_a05::raster_columns(trace_.geometry(),render_.columns,render_.next_runs,depth,unsigned(h),lo,hi);spectrum_dirty_=false;}
         const bool redraw_graph=full;
         if(full||reference_dirty_){
@@ -406,7 +393,7 @@ public:
         const GraphPaint g{x,top,h,depth,ap,m1,m2,horizontal,horizontal2,peak_col,peak_top,redraw_graph};
         draw_graph(g);
 #else
-        static const Color ink[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.plot_ink")))={pal::bg,pal::divider,pal::muted,pal::accent,pal::time,
+        static const Color ink[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.plot_ink")))={pal::bg,pal::divider,pal::divider,pal::accent,pal::time,
             pal::success,pal::danger,pal::warning,pal::primary};
         for(unsigned col=0;col<live_width;++col){
             const unsigned vertical=col==m2?2u:col==m1?1u:col==ap?3u:0u;
@@ -444,7 +431,7 @@ private:
     int32_t keypad_value_{-1};unsigned keypad_action_{0};
     unsigned quick_index_{0},quick_touch_{12};
     int quick_delta_{0};bool keypad_{false},quick_edit_{false},quick_armed_{false};
-    uint32_t view_rate_{0};
+    uint32_t view_rate_{0};unsigned display_depth_{80};
     unsigned quick_column_{255};
     const neptun_a05::SavedTrace* ref_trace_{nullptr};
     unsigned ref_number_{0};
@@ -459,7 +446,7 @@ private:
     } render_{};
     neptun_khz::Peak cached_peak_{};
     uint8_t peak_state_{0};bool spectrum_dirty_{true},reference_dirty_{false};
-    unsigned quick_selected_{0},text_green_{0};
+    unsigned quick_selected_{0},text_ink_{0};
     unsigned last_ap_{255},last_horizontal2_{255},last_m1_{255},last_m2_{255},last_peak_col_{255},last_peak_top_{255},last_horizontal_{255},last_depth_{0};
     int last_top_{0},last_x_{0},last_h_{0};bool render_valid_{false},waiting_{false};
     uint32_t paint_ticks_{0};
@@ -627,7 +614,6 @@ private:
     void setup_close();
     void archive_menu(bool open);
     void archive_command();
-    void archive_step(int d);
     void accept_csv();
     void cancel_csv();
     void edit_setup(int d,bool select,int32_t number=-1);
@@ -667,7 +653,6 @@ private:
         else if(v.gen==neptun_config_wire::bulk_generation)finish_live();
     }};
     NavigationView& nav_;
-    std::string number_text_{};
     void open_keypad(int32_t value);
     bool settings_pending_{false},resume_quick_{false};
     uint32_t settings_changed_{0};
@@ -691,7 +676,7 @@ M4LabView::M4LabView(NavigationView& nav):nav_{nav}{
     bind_button(setup_save);
     bind_button(start_button);
     bind_button(exit_button);
-    load_settings();
+    load_settings();plot.set_depth(channel_.depth);
     neptun_a05::keep_markers_visible(channel_,markers_);
     plot.set_channel(channel_);plot.set_markers(markers_);
     if(const auto* why=live_block_reason())set_status(why);
@@ -708,37 +693,24 @@ __attribute__((noipa)) void M4LabView::accept_csv(){
     if(!csv_pending_.active()){csv_status("CHOOSE CSV");return;}
     if(open_csv(csv_pending_.number))cancel_csv();
 }
-__attribute__((noipa)) void M4LabView::archive_step(int d){
-    static constexpr char actions[7][6] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.csv_menu"),used))={"SAVE","OPEN","PREV","NEXT","OFF","FULL","BACK"};
-    int index=int(setup_cursor_.index)+d;
-    while(index<0)index+=7;while(index>=7)index-=7;
-    const unsigned i=unsigned(index);setup_cursor_.index=i;
-    setup_save.set_text(i==1&&live_running_?"REF":actions[i]);
-    if(!csv_pending_.active())set_note(i==4?"REF OFF":"CSV ACTION");
-}
+// One visible control layer: SAVE / OPEN (REF) / NEXT / BACK.
+// The file selector is the same CSV control, encoder can go both ways.
+// No implicit OPEN when the operator pauses while browsing.
 __attribute__((noipa)) void M4LabView::archive_menu(bool open){
-    archive_menu_=open;setup_delta_=0;setup_cursor_.index=0;plot.clear_quick();
-    setup_save.direction(open?&setup_delta_:&csv_direction_);
-    setup_button.set_text(open?"<":"SET");exit_button.set_text(open?">":"FULL");
-    if(open){archive_step(0);setup_save.focus();}
-    else{setup_save.set_text("CSV");start_button.focus();}
+    archive_menu_=open;plot.clear_quick();setup_delta_=0;
+    if(open){
+        cancel_csv();csv_direction_=-1;
+        start_button.set_text("SAVE");setup_button.set_text(live_running_?"REF":"OPEN");
+        setup_save.set_text("NEXT");exit_button.set_text("BACK");setup_save.focus();
+    }else{
+        run_label_=UINT32_MAX;sync_run_button();
+        setup_button.set_text("SET");setup_save.set_text("CSV");exit_button.set_text("FULL");
+        start_button.focus();
+    }
 }
 __attribute__((noipa)) void M4LabView::archive_command(){
-    const unsigned id=setup_cursor_.index;
-    if(id==1){ // explicit OPEN/REF only
-        if(!csv_pending_.active())csv_direction_=1;
-        csv_auto_=2;return;
-    }
-    if(id==2||id==3){accumulate_delta(csv_direction_,id==2?-1:1);return;}
-    cancel_csv();archive_menu(false);
-    if(id==0){
-        if(record_open_){csv_status("CSV BUSY");return;}
-        resume_after_storage_=live_running_;
-        if(live_running_)stop_live();
-        save_measurement();
-        if(!live_running_&&storage_job_==StorageJob::Idle)resume_after_storage_=false;
-    }else if(id==4)open_csv(neptun_a05::csv_off);
-    else if(id==5)full_snapshot();
+    if(!csv_pending_.active()||csv_direction_){csv_status("CHOOSE CSV");return;}
+    archive_menu(false);csv_auto_=2;
 }
 __attribute__((noipa)) void M4LabView::button_selected(Button& b){
     if(storage_job_!=StorageJob::Idle){
@@ -747,14 +719,21 @@ __attribute__((noipa)) void M4LabView::button_selected(Button& b){
         cancel_csv();plot.clear_quick();setup_delta_=0;setup_select_=false;
         return;
     }
-    if(archive_menu_&&&b!=&start_button){
-        if(&b==&setup_button||&b==&exit_button)archive_step(&b==&setup_button?-1:1);
-        else if(&b==&setup_save)archive_command();
+    if(archive_menu_){
+        if(&b==&exit_button){cancel_csv();archive_menu(false);}
+        else if(&b==&setup_button)archive_command();
+        else if(&b==&setup_save)accumulate_delta(csv_direction_,1);
+        else if(&b==&start_button){
+            cancel_csv();archive_menu(false);
+            resume_after_storage_=live_running_;
+            if(live_running_)stop_live();
+            save_measurement();
+            if(!live_running_&&storage_job_==StorageJob::Idle)resume_after_storage_=false;
+        }
         return;
     }
     if(&b==&setup_save&&!setup_){
         if(record_open_){set_note("CSV BUSY");return;}
-        if(csv_pending_.active()||csv_direction_){csv_auto_=2;return;}
         archive_menu(true);return;
     }
     cancel_csv();
@@ -864,6 +843,7 @@ const char* M4LabView::live_block_reason() const {
     return nullptr;
 }
 void M4LabView::sync_run_button(){
+    if(archive_menu_)return;
     const unsigned mode=storage_job_!=StorageJob::Idle?2u:unsigned(live_running_);
     if(run_label_!=mode){
         run_label_=mode;
@@ -1140,25 +1120,34 @@ void M4LabView::stop_live(bool focus_run){
     if(focus_run)start_button.focus();
 }
 
-// The stock editor owns touch, encoder, focus and key rendering. The parent
-// retains its backing string until the child is popped. Apply only on a later
-// display event, never from a child callback while NavigationView is popping.
+// Same stock FrequencyKeypadView and push_view ownership as G11.
+// Frequency fields use the native GHz/MHz/kHz keypad. Convert the displayed
+// Hz back to the existing exact half-kHz domain without changing validation.
+// Shared stock ownership transfer avoids duplicate template destructors.
+static __attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
+    nav.push_view(std::unique_ptr<View>(v));
+}
 __attribute__((noipa)) void M4LabView::open_keypad(int32_t value){
-    char digits[11];const unsigned n=format_number(value,digits);
-    if(!n){set_note("INVALID NUMBER");return;}
-    number_text_.assign(digits,n);
     plot.keypad_begin();
-    text_prompt(nav_,number_text_,9,ENTER_KEYBOARD_MODE_DIGITS,[this](std::string& s){
-        const auto hz=neptun_a05::parse_native_number(s.data(),unsigned(s.size()));
-        plot.keypad_result(1,hz);
+    auto* keypad=new FrequencyKeypadView(nav_,rf::Frequency(uint64_t(uint32_t(value)*125u)<<2u));
+    // The pinned constructor creates an empty callback. Construct the owned
+    // closure directly to avoid an unrelated std::_Any_data swap COMDAT.
+    using Callback=decltype(keypad->on_changed);
+    keypad->on_changed.~Callback();
+    new(static_cast<void*>(&keypad->on_changed)) Callback([this](rf::Frequency hz){
+        int32_t result=-1;
+        if(hz>=0&&hz<=10000000000LL){
+            unsigned high=0;
+            while(hz>=4000000000LL){hz-=4000000000LL;high+=8000000u;}
+            const unsigned v=unsigned(hz),q=v/500u;
+            if(q*500u==v)result=int32_t(high+q);
+        }
+        plot.keypad_result(1,result);
     });
+    show_owned(nav_,keypad);
     if(!nav_.set_on_pop([this](){if(!plot.keypad_action())plot.keypad_result(2,-1);})){
-        // Fail closed: no edit and no RF restart while the editor is active.
         resume_quick_=false;
-        nav_.pop();
-        plot.keypad_end();
-        visibility();
-        set_note("EDITOR NAV ERROR");
+        nav_.pop();plot.keypad_end();visibility();set_note("EDITOR NAV ERROR");
     }
 }
 // One lightweight grid owns SET rendering and input; all edits remain
@@ -1212,7 +1201,7 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
     const Style active{font,pal::selection,pal::time};
     p.fill_rectangle(r,pal::bg);
     neptun_export::Line l;
-    l.str("F17.8c SET RBW ");l.u32((neptun_config::enbw_millihz(o.hold_?o.captured_config_:c)+500u)/1000u);l.str(" Hz");
+    l.str("F17.8d SET RBW ");l.u32((neptun_config::enbw_millihz(o.hold_?o.captured_config_:c)+500u)/1000u);l.str(" Hz");
     p.draw_string(Point{x,y},label,std::string_view{l.data,l.len});
     for(unsigned i=0;i<C::count;++i){
         const unsigned id=C::field_at(i);
@@ -1237,7 +1226,7 @@ void M4LabView::setup_queue(int d){
     if(!setup_||plot.keypad_active())return;
     accumulate_delta(setup_delta_,d);
 }
-static F10E_STORAGE_ATTR unsigned csv_neighbor(unsigned anchor,int direction,bool include);
+static F10E_STORAGE_ATTR unsigned csv_neighbor(unsigned anchor,int direction,bool include,uint16_t& date);
 void M4LabView::setup_open(){
     if(state_==LabState::Error)return;
     stop_live();if(!storage_idle())return;
@@ -1365,33 +1354,52 @@ __attribute__((noipa)) bool M4LabView::csv_rpc(neptun_csv_wire::Packet& p,unsign
     return live_quiet_&&p.data[0]==1;
 }
 // Search filenames only, not payloads. Directory order and gaps are irrelevant.
-static F10E_STORAGE_ATTR unsigned csv_neighbor(unsigned anchor,int direction,bool include){
+static F10E_STORAGE_ATTR unsigned csv_neighbor(unsigned anchor,int direction,bool include,uint16_t& date){
     DIR dir{};FILINFO info{};
     if(f_opendir(&dir,reinterpret_cast<const TCHAR*>(u"/NEPTUN/MEASUREMENTS"))!=FR_OK)return neptun_a05::csv_off+1u;
     neptun_a05::CsvChoice choice{anchor,direction,include};
     FRESULT rc;
-    while((rc=f_readdir(&dir,&info))==FR_OK&&info.fname[0])
-        if(!(info.fattrib&AM_DIR))choice.add(neptun_a05::csv_index(info.fname));
+    while((rc=f_readdir(&dir,&info))==FR_OK&&info.fname[0]){
+        if(!(info.fattrib&AM_DIR)){
+            const auto before=choice.result();choice.add(neptun_a05::csv_index(info.fname));
+            if(choice.result()!=before)date=info.fdate;
+        }
+    }
     const auto closed=f_closedir(&dir);
     return rc==FR_OK&&closed==FR_OK?choice.result():neptun_a05::csv_off+1u;
 }
 void M4LabView::browse_csv(int direction){
     using namespace neptun_a05;
+    if(!archive_menu_){archive_menu(true);csv_direction_=direction;return;}
     if(record_open_||state_==LabState::Error||storage_job_!=StorageJob::Idle){csv_status("CSV BUSY");return;}
     if(live_running_&&(pending_||!live_quiet_))return;
-    unsigned n=csv_pending_.active()?csv_pending_.number:saved_trace_.valid?csv_loaded_no_:csv_off;
+    unsigned n=csv_pending_.active()?csv_pending_.number:csv_off;
+    uint16_t date=0;csv_auto_=0;
     // Each actual encoder step advances the choice; faults are not REF OFF.
     for(int steps=direction;steps;steps+=steps>0?-1:1){
         const auto anchor=n;
-        const auto nearest=csv_neighbor(anchor<csv_none?anchor:direction<0?9999u:0u,direction,anchor>=csv_none);
-        if(nearest>=csv_none){csv_auto_=0;csv_status(nearest>csv_off?"SD DIR ERR":"NO CSV FILES");return;}
-        n=nearest;
+        const auto nearest=csv_neighbor(anchor<csv_none?anchor:direction<0?9999u:0u,direction,anchor>=csv_none,date);
+        if(nearest>=csv_none){
+            // Listing failure is not a REF OFF action. Keep the old reference;
+            // offer only a clearly labelled OFF command until listing recovers.
+            csv_pending_.number=saved_trace_.valid?csv_off:csv_none;
+            if(saved_trace_.valid)setup_button.set_text("OFF");
+            csv_status(nearest>csv_off?"SD DIR ERR":"NO CSV FILES");return;
+        }
+        n=csv_with_off(anchor,direction,nearest);
     }
-    csv_pending_.select(n,chTimeNow());if(csv_auto_!=2)csv_auto_=1;
-    char label[]="SELECT K8_0000.csv";
-    if(n<csv_none){neptun_mk::fixed_decimal(label+10,4,n);csv_status(label);}
-    else csv_status("SELECT NONE");
-    if(!setup_&&!archive_menu_&&state_!=LabState::Error)setup_save.focus();
+    csv_pending_.number=n;
+    if(n<csv_none){
+        char label[]="K8_0000.csv ----/--/--";
+        neptun_mk::fixed_decimal(label+3,4,n);
+        if(date){
+            neptun_mk::fixed_decimal(label+12,4,1980u+(date>>9));
+            neptun_mk::fixed_decimal(label+17,2,(date>>5)&15u);
+            neptun_mk::fixed_decimal(label+20,2,date&31u);
+        }
+        csv_status(label);
+    }else csv_status("REF OFF");
+    setup_button.set_text(n==csv_off?"OFF":live_running_?"REF":"OPEN");
 }
 __attribute__((noipa)) void M4LabView::stage_view(const neptun_config::Channel& c,const neptun_a05::Markers& m){
     copy_view(target_view_,target_markers_,c,m);
@@ -1472,7 +1480,7 @@ F10E_STORAGE_ATTR bool M4LabView::project_cached(const neptun_config::Channel& c
 }
 F10E_STORAGE_ATTR void M4LabView::project_reference(const neptun_config::Channel& c,const neptun_a05::Markers& m,bool resume){
     if(!archive_ready_||storage_job_!=StorageJob::Idle||record_open_||state_==LabState::Error){set_note("REF NOT READY");return;}
-    if(!archive_parser_ready_){csv_pending_.select(csv_loaded_no_,chTimeNow());csv_auto_=false;set_note("REOPEN REF");return;}
+    if(!archive_parser_ready_){csv_pending_.number=csv_loaded_no_;csv_auto_=false;set_note("REOPEN REF");return;}
     if(hold_&&(c.start_khz<captured_config_.start_khz||c.stop_khz>captured_config_.stop_khz)){set_note("HOLD OUTSIDE CAPTURE");return;}
     if(!retire_for_archive(resume)){set_note("REF BUSY");return;}
     stage_view(c,m);staged_ref_.valid=false;
@@ -1661,7 +1669,7 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok,const char* reason){
         }
         if(!ok){
             archive_parser_ready_=false;
-            if(reading){csv_pending_.select(csv_open_no_,chTimeNow());csv_auto_=false;}
+            if(reading){csv_pending_.number=csv_open_no_;csv_auto_=false;}
             discard_candidate();
         }
         // Read-stage object is trivially destructible. Array assignment
@@ -1840,6 +1848,15 @@ F10E_UI_ATTR void M4LabView::quick_apply(const neptun_config::Channel& c,const n
 }
 // One exact entry for direct and keypad edits; common bounds and state.
 __attribute__((noipa)) bool M4LabView::quick_edit(unsigned id,int d,unsigned col,bool numeric,bool resume){
+    if(id==7){
+        constexpr int scale=neptun_khz::keypad_scale;
+        if(numeric&&(d<40*scale||d>80*scale||d%scale))return false;
+        const unsigned n=unsigned(neptun_a05::bound_view(numeric?d/scale:int(plot.display_depth())+d,40,80));
+        plot.set_depth(n);
+        if(n!=40&&n!=60&&n!=80){plot.focus();return true;}
+        // Existing discrete-depth persistence route, old file/wire schema.
+        d=int(n)*scale;numeric=true;
+    }
     auto c=channel_;auto m=markers_;
     const auto* bounds=numeric&&resume?nullptr:view_bounds();
     const unsigned lo=bounds?bounds->start_khz:0,hi=bounds?bounds->stop_khz:neptun_config::max_khz,mn=bounds?1u:neptun_config::min_live_span_khz;
@@ -1879,7 +1896,6 @@ void M4LabView::sample(){
         if(!plot.keypad_active())flush_due();
         return;
     }
-    if(archive_menu_&&setup_delta_){const int d=setup_delta_;setup_delta_=0;archive_step(d);}
     if(!setup_){
         if(csv_direction_&&(!live_running_||(!pending_&&live_quiet_))){const int direction=csv_direction_;csv_direction_=0;browse_csv(direction);return;}
         if(archive_menu_)plot.clear_quick();
@@ -1889,8 +1905,13 @@ void M4LabView::sample(){
             if(csv_pending_.active()){cancel_csv();set_note("");}
             if(record_open_)set_note("STOP CSV FIRST");
             else if(edit){
+                // Integer controls already have native encoder edits and
+                // bounded increments; do not open a frequency-labelled or
+                // alphanumeric keypad for nonfrequency values.
+                const unsigned id=plot.quick_id();
+                if(neptun_khz::quick_db(id)||id==19||id==24){set_note("ENC: ADJUST VALUE");return;}
                 resume_quick_=live_running_;
-                if(live_running_&&(neptun_a05::range_field(plot.quick_id())||plot.quick_id()==2||plot.quick_id()==3)){
+                if(live_running_&&neptun_a05::range_field(id)){
                     stop_live(false);if(live_running_)return;
                 }
                 open_keypad(neptun_a05::quick_value(channel_,markers_,plot.quick_id()));return;
@@ -1899,13 +1920,13 @@ void M4LabView::sample(){
             }
         }
         }
-        if(!csv_direction_&&(csv_auto_==2||(csv_auto_&&csv_pending_.due(chTimeNow(),MS2ST(2000))))){accept_csv();return;}
+        if(!csv_direction_&&csv_auto_==2){accept_csv();return;}
         if(!live_running_)flush_due();
     }
     // Normal progress is completion-driven; this only recovers a lost wakeup.
     if(live_running_&&pending_)finish_live();
 }
-void initialize_app(NavigationView& nav){nav.push<M4LabView>();}
+void initialize_app(NavigationView& nav){show_owned(nav,new M4LabView(nav));}
 }
 extern "C" {
 __attribute__((section(".external_app.app_neptun_ui_lab.application_information"),used))
