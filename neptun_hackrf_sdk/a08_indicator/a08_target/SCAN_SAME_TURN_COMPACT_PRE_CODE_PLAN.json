@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "INDICATOR SCAN SAME TURN COMPACT source qualification for own controlled lab",
+  "baseline": "26b0c81d274f24026f99f905d8517ebe7ae3e301",
+  "sdk_toolchain": "PRALINE n_261211 Mayhem 5a2d755e436bfb364c1058334e7387ba322cc96a, GCC 9.2.1, exact CI 51057900224 qualified stock and CORE pin 8ef295ce422ba1d7eed1572024042e575396b7f6 with local-copy header.",
+  "api_evidence": "Preserve exact same-turn selection. Consolidate live membership and gain invalidation after the existing serialized drain; membership change restarts ordinary nomination at the changed slot. No new stock calls; M4 unchanged.",
+  "memory_lifecycle": "No new state or allocations. Existing reset_pending and invalidate_rx path re-primes live membership or gain changes, never carries prepared partial capture across a membership change. Existing drain, DMA, identity, freshness, and settle checks preserved.",
+  "placement_review": "GCC 9.2.1 with pinned SDK reproduces failed object section sizes exactly. Dispatch request -44 B and invalidate_rx -12 B; total -56 B. Imports identical to be verified. Predicted 40508 B M0, 24260 B M4, 64772 B PPMA and 764 B reserve, subject to actual full link. Retain 740 B hard bench reserve and all checks.",
+  "test_plan": "Keep all preceding same-turn cases. Add 384 modeled membership changes in HOST and UBSan, test all original source suites, exact ARM/ABI/STOCK/RF-CAL CI and later bench separately.",
+  "rollback": "IPC LOCAL COPY 64356 B reserve 1180 B SHA256 d045573517282a6914f2dd27a7f21c942759221b80ebd23d16b21c026358000c; SCAN SND COMPACT 64772 B reserve 764 B SHA256 0146718e70b26117da4af6af918e6a7397d1d6e51b2db9aa8a88f83df9d09d97 (multi-channel visual regression).",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp"
+    }
+  ],
+  "reviews": {}
+}
