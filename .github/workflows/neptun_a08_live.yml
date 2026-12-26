@@ -1,0 +1,34 @@
+name: NEPTUN A08 LIVE bridge host qualification
+on:
+  push:
+    branches: [work/neptun-indicator-a08-live]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_live/**', 'neptun_hackrf_sdk/a08_indicator/a08_3/block_moments.hpp', '.github/workflows/neptun_a08_live.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan and immutable scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code 9b0a7b41d24883fff060c5f477ed46e00e2c553d -- . ':!neptun_hackrf_sdk/a08_indicator/a08_live/**' ':!neptun_hackrf_sdk/a08_indicator/a08_3/block_moments.hpp' ':!.github/workflows/neptun_a08_live.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_live/PRE_CODE_PLAN.json
+          if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_live/lab_capture.hpp ]; then git diff --exit-code 9b0a7b41d24883fff060c5f477ed46e00e2c553d -- neptun_hackrf_sdk/a08_indicator/a08_3/block_moments.hpp; echo PLAN_ONLY; exit 0; fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_live/PRE_CODE_PLAN.json
+      - name: Reference and typed sample regression
+        run: |
+          set -euo pipefail
+          r=neptun_hackrf_sdk/a08_indicator
+          if [ ! -f neptun_hackrf_sdk/a08_indicator/a08_live/lab_capture.hpp ]; then exit 0; fi
+          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp" "$r/a08_5/test_presentation_adapter.cpp" "$r/a08_live/test_native_samples.cpp"; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror $flags "$src" -o /tmp/a08_live
+              /tmp/a08_live
+            done
+          done
+          echo NATIVE_BRIDGE_SOURCE_ONLY_NO_TARGET_LINK_NO_PPMA
