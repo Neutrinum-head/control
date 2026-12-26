@@ -49,8 +49,8 @@ inline NumberResult apply_number(Channel& c,uint32_t& ref,Markers& m,unsigned fi
     if((middle-half)&1u)return NumberResult::Grid;
     c.start_khz=(middle-half)/2u;c.stop_khz=(middle+half)/2u;return NumberResult::Ok;
 }
-// Cursor X is independent of the selected tuning step. Stored kHz remains
-// the backwards-compatible fallback after restart or an exact keypad entry.
+// Cursor X is held across viewport edits; STEP/keypad use exact kHz.
+// Touch retains its sub-kHz display coordinate until another frequency edit.
 inline unsigned screen_marker(const Channel& c,const Markers& m,unsigned slot){
     return m.screen[slot]<columns?m.screen[slot]:
            marker_column(c.start_khz,c.stop_khz,slot?m.b_khz:m.a_khz);
@@ -102,13 +102,20 @@ inline int32_t quick_value(const Channel& c,const Markers& m,unsigned id){
 }
 inline bool quick_db(unsigned id){return id==2||id==3||id==7;}
 inline bool quick_field(unsigned id){return id<=3||id==7||id==8||id==9||id==15||id==17||id==18||id==19||id==24;}
-inline NumberResult apply_quick_number(Channel& c,Markers& m,unsigned id,int32_t value){
+template<bool Legacy=true> inline NumberResult apply_quick_number(Channel& c,Markers& m,unsigned id,int32_t value){
     if(!quick_field(id)||value<0)return NumberResult::Invalid;
-    auto next=c;auto mark=m;uint32_t ref=0;const uint32_t v=uint32_t(value);
+    auto next=c;auto mark=m;const uint32_t v=uint32_t(value);
     if(id==19||id==24){if(v>uint32_t(c.depth)*keypad_scale||v%keypad_scale)return NumberResult::Invalid;(id==19?mark.level:mark.level2)=int8_t(-int(v/keypad_scale));}
     else if(quick_db(id)){if(v>80u*keypad_scale||v%keypad_scale)return NumberResult::Invalid;const auto x=uint8_t(v/keypad_scale);if(id==2)next.lna=x;else if(id==3)next.vga=x;else next.depth=x;}
     else if(id==9){if(v>2000000u)return NumberResult::Invalid;if(v&1u)return NumberResult::Grid;next.step_khz=v/2u;}
-    else{const auto result=apply_number(next,ref,mark,id,value);if(result!=NumberResult::Ok)return result;}
+    else{
+        if constexpr(Legacy){uint32_t ref=0;const auto result=apply_number(next,ref,mark,id,value);if(result!=NumberResult::Ok)return result;}
+        else{
+            if((id!=17&&id!=18)||v>max_khz*2u)return NumberResult::Invalid;
+            if(v&1u)return NumberResult::Grid;
+            (id==17?mark.a_khz:mark.b_khz)=v/2u;
+        }
+    }
     if(!neptun_config::valid_request(next)||(id==17&&!marker_in_range(next,mark.a_khz))||(id==18&&!marker_in_range(next,mark.b_khz)))return NumberResult::Invalid;
     keep_markers_visible(next,mark);c=next;m=mark;return NumberResult::Ok;
 }

@@ -26,14 +26,14 @@ struct M4LabView {
   Button start_button,exit_button,setup_button,setup_save;
   struct Pending{bool active(){return false;}void cancel(){}}csv_pending_;
   int csv_direction_=0;bool setup_=false,record_open_=false,resume_after_storage_=false,live_running_=true,hold_=false,captured_valid_=true,hold_capture_=false;
-  LabState state_=LabState::Live;neptun_config::Channel channel_{},captured_config_{};
+  LabState state_=LabState::Live;neptun_config::Channel channel_{},captured_config_{};bool fail_capture=false;
   unsigned hold_raw_no_=32,save_count=0,start_count=0,stop_count=0,close_count=0;std::string note;
   void set_note(const char* n){note=n;}void setup_close(){++close_count;setup_=false;}void setup_open(){setup_=true;}
   void finish_storage(bool){storage_job_=StorageJob::Idle;}void flush_settings(){}
   bool storage_idle(){return storage_job_==StorageJob::Idle;}
   void stop_live(){if(record_open_){record_open_=false;captured_valid_=false;hold_capture_=false;}live_running_=false;state_=LabState::Stopped;++stop_count;}
   void start(){++start_count;live_running_=true;}
-  void save_measurement(){++save_count;if(hold_capture_){assert(!hold_);live_running_=true;}}
+  void save_measurement(){++save_count;if(hold_capture_){assert(!hold_);if(!fail_capture){record_open_=true;live_running_=true;}}}
   void set_messages(const char* a,const char* b){note=std::string(a)+b;}
   void button_selected(Button& b);void stop();void full_snapshot();
 };
@@ -61,16 +61,25 @@ static unsigned batches(){
 int main(){
   M4LabView v;v.channel_.start_khz=100000;v.channel_.stop_khz=140000;
   v.button_selected(v.start_button);
-  assert(v.stop_count==1&&v.save_count==0&&v.hold_&&!v.captured_valid_&&!v.live_running_);
-  v.button_selected(v.exit_button);
-  assert(v.save_count==1&&!v.hold_&&v.hold_capture_&&v.live_running_);
+  assert(v.stop_count==1&&v.save_count==1&&!v.hold_&&!v.captured_valid_&&v.live_running_&&v.record_open_&&v.hold_capture_);
+  // FULL while a confirmed HOLD capture is active cannot duplicate it.
+  v.button_selected(v.exit_button);assert(v.save_count==1&&v.record_open_);
   v.setup_=true;v.button_selected(v.exit_button);assert(!v.setup_&&v.close_count==1&&v.save_count==1);
-  v.record_open_=true;v.button_selected(v.exit_button);assert(v.save_count==1);
-  v.button_selected(v.start_button);assert(!v.record_open_&&!v.hold_);
+  v.button_selected(v.start_button);assert(!v.record_open_&&!v.hold_&&!v.live_running_&&!v.hold_capture_&&v.save_count==1);
+  v.button_selected(v.exit_button);assert(v.save_count==2&&v.live_running_&&v.hold_capture_&&v.record_open_);
+  // Model completion publication: only now is full-bin HOLD valid.
+  v.record_open_=v.hold_capture_=v.live_running_=false;v.hold_=v.captured_valid_=true;v.hold_raw_no_=42;
+  unsigned stopped=v.stop_count;v.button_selected(v.exit_button);
+  assert(v.note=="HOLD READY / CSV"&&v.save_count==2&&v.stop_count==stopped);
+  v.channel_.stop_khz=v.channel_.start_khz+1000;
+  v.button_selected(v.exit_button);assert(v.save_count==2&&v.hold_raw_no_==42&&v.hold_);
+  M4LabView fail;fail.channel_.start_khz=100000;fail.channel_.stop_khz=140000;fail.fail_capture=true;
+  fail.button_selected(fail.start_button);
+  assert(fail.save_count==1&&!fail.hold_&&!fail.captured_valid_&&!fail.live_running_&&!fail.hold_capture_&&!fail.record_open_);
   M4LabView narrow;narrow.channel_.start_khz=100000;narrow.channel_.stop_khz=101000;
   narrow.button_selected(narrow.start_button);assert(narrow.hold_&&narrow.captured_valid_&&narrow.save_count==0);
   narrow.button_selected(narrow.exit_button);assert(narrow.save_count==0);
-  printf("F178 STORAGE: UI STOP/FULL/BACK + recording guards PASS; byte exact CSV; short-write/error rejected; 1024-byte staging write calls %u\n",batches());
+  printf("F178B STORAGE: UI STOP/FULL/BACK + recording guards PASS; byte exact CSV; short-write/error rejected; 1024-byte staging write calls %u\n",batches());
 }
 '''
 with tempfile.TemporaryDirectory() as t:

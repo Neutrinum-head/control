@@ -69,11 +69,13 @@ F10E_MATH_ATTR inline bool adjust_view(neptun_config::Channel& c,unsigned id,int
     if(c.start_khz==uint32_t(a)&&c.stop_khz==uint32_t(b))return false;
     c.start_khz=uint32_t(a);c.stop_khz=uint32_t(b);return true;
 }
-F10E_MATH_ATTR inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int delta,uint32_t lo=0,uint32_t hi=neptun_config::max_khz,uint32_t minimum=neptun_config::min_span){
+template<bool Legacy=true> F10E_MATH_ATTR inline bool adjust_quick(neptun_config::Channel& c,Markers& m,unsigned id,int delta,uint32_t lo=0,uint32_t hi=neptun_config::max_khz,uint32_t minimum=neptun_config::min_span){
     if(id>=field_count||!neptun_khz::quick_field(id)||!neptun_config::valid_request(c)||!delta)return false;
     if(delta>32)delta=32;else if(delta< -32)delta=-32;
-    if(id==0||id==1||id==8||id==15){if(!adjust_view(c,id,delta,lo,hi,minimum))return false;keep_markers_visible(c,m);return true;}
-    if(id==17||id==18){if(!neptun_khz::adjust_marker(c,m,id,delta))return false;keep_markers_visible(c,m);return true;}
+    if constexpr(Legacy){
+        if(id==0||id==1||id==8||id==15){if(!adjust_view(c,id,delta,lo,hi,minimum))return false;keep_markers_visible(c,m);return true;}
+        if(id==17||id==18){if(!neptun_khz::adjust_marker(c,m,id,delta))return false;keep_markers_visible(c,m);return true;}
+    }else{(void)lo;(void)hi;(void)minimum;}
     const int sign=delta>0?1:-1;auto next=c;auto mark=m;
     for(unsigned n=0;n<unsigned(delta>0?delta:-delta);++n){
         if(id==19||id==24){auto& level=id==19?mark.level:mark.level2;const int v=int(level)+sign;if(v<=0&&v>=-int(next.depth))level=int8_t(v);}
@@ -97,8 +99,11 @@ F10E_MATH_ATTR inline bool set_view_value(neptun_config::Channel& c,unsigned id,
 }
 inline bool range_field(unsigned id){return id==0||id==1||id==8||id==15;}
 F10E_MATH_ATTR inline bool edit_quick_view(neptun_config::Channel& c,Markers& m,unsigned id,int d,uint32_t lo,uint32_t hi,uint32_t mn){
-    if(id==17||id==18)return neptun_khz::adjust_screen_marker(c,m,id-17,d);
-    if(!range_field(id))return adjust_quick(c,m,id,d,lo,hi,mn);
+    if(id==17||id==18){
+        if(!neptun_khz::adjust_marker(c,m,id,d))return false;
+        m.screen[id-17]=255;return true;
+    }
+    if(!range_field(id))return adjust_quick<false>(c,m,id,d);
     const auto old=c;
     if(!set_view_value(c,id,quick_value(c,m,id)+2*d*int32_t(c.step_khz),lo,hi,mn))return false;
     if(old.start_khz==c.start_khz&&old.stop_khz==c.stop_khz)return false;
@@ -106,7 +111,7 @@ F10E_MATH_ATTR inline bool edit_quick_view(neptun_config::Channel& c,Markers& m,
 }
 F10E_MATH_ATTR inline NumberResult edit_quick_number(neptun_config::Channel& c,Markers& m,unsigned id,int32_t value,uint32_t lo,uint32_t hi,uint32_t mn){
     if(!range_field(id)){
-        const auto r=apply_quick_number(c,m,id,value);
+        const auto r=apply_quick_number<false>(c,m,id,value);
         if(r==NumberResult::Ok&&(id==17||id==18))m.screen[id-17]=255;
         return r;
     }
@@ -160,12 +165,15 @@ inline unsigned plot_message_rows(const char*,const char*){return 0u;}
 F10E_MATH_ATTR inline bool cache_line(char* cache,unsigned n,const char* data,unsigned len,bool changed){
     for(unsigned i=0;i<n;++i){const char c=i<len?data[i]:' ';if(!changed&&cache[i]!=c)changed=true;cache[i]=c;}return changed;
 }
+__attribute__((noipa)) inline void dirty_runs(ColumnRun& d,const ColumnRun& old,const ColumnRun& next){
+    if(!old.same(next)){if(old.lo!=no_row)d.add(old.lo,old.hi);if(next.lo!=no_row)d.add(next.lo,next.hi);}
+}
 #if defined(NEPTUN_F10F_DIRTY_OUTLINE)
 __attribute__((noipa))
 #endif
 inline ColumnRun dirty_rows(const ColumnRun& old,const ColumnRun& next,unsigned h,bool full,unsigned old_v,unsigned new_v,unsigned old_h,unsigned new_h,unsigned old_tick,unsigned new_tick){
     ColumnRun d;d.reset();if(full||old_v!=new_v){d.add(0,h-1);return d;}
-    if(!old.same(next)){if(old.lo!=no_row)d.add(old.lo,old.hi);if(next.lo!=no_row)d.add(next.lo,next.hi);}
+    dirty_runs(d,old,next);
     if(old_h!=new_h){if(old_h<h)d.add(old_h,old_h);if(new_h<h)d.add(new_h,new_h);}
     if(old_tick!=new_tick){if(old_tick<h)d.add(old_tick,old_tick+5<h?old_tick+5:h-1);if(new_tick<h)d.add(new_tick,new_tick+5<h?new_tick+5:h-1);}return d;
 }

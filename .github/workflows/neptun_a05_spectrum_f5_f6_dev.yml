@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ui-lab:
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'work/neptun-spectrum' || github.head_ref == 'work/neptun-spectrum-f178-qualification') }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'work/neptun-spectrum' || github.head_ref == 'work/neptun-spectrum-f178-qualification' || github.head_ref == 'work/neptun-spectrum-f178b-qualification') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -30,9 +30,12 @@ jobs:
           {
             test "$(git rev-parse --is-shallow-repository)" = false
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178-qualification ]; then
+            if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178b-qualification ]; then
               head="$(python3 -c 'import json,os; print(json.load(open(os.environ["GITHUB_EVENT_PATH"]))["pull_request"]["head"]["sha"])')"
               git merge-base --is-ancestor 160166e53dd35422d9dfbde8ff1d0cbc2d8320a3 "$head"
+              if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178b-qualification ]; then
+                git merge-base --is-ancestor 73d2f252c4af713bc088c1717935634f1f8f0aaa "$head"
+              fi
               git diff --exit-code "$head" HEAD
             fi
             git cat-file -e 'b97664eea6dbded5831ebd759e70f50a95be84b3^{commit}'
@@ -688,6 +691,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_7A.json --report evidence/F17_7A_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8.json --report evidence/F17_8_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8B.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8B.json --report evidence/F17_8B_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -751,6 +756,7 @@ jobs:
           done
           python3 neptun_hackrf_sdk/a05_spectrum_f6/test_f178_ui.py | tee evidence/F178_ui_route.log
           python3 neptun_hackrf_sdk/a05_spectrum_f6/test_f178_storage.py | tee evidence/F178_storage_ui.log
+          python3 neptun_hackrf_sdk/a05_spectrum_f6/test_f178b_display.py | tee evidence/F178b_display.log
           python3 neptun_hackrf_sdk/a05_spectrum_f6/test_waterfall_ui.py | tee evidence/F178_waterfall_ui.log
           python3 neptun_hackrf_sdk/a05_spectrum_f6/prepare.py
           python3 neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py test | tee evidence/F10H_amb_test.log
@@ -1076,8 +1082,9 @@ jobs:
               h=source.split("bool M4LabView::publish_hold(){",1)[1].split("void M4LabView::project_hold(",1)[0]
               return ("reference_dirty_=true;set_dirty();" in a and "invalidate()" not in a
                   and "invalidate()" not in p and "if(layout_changed)p.fill_rectangle(r,pal::bg);" in source
-                  and "const bool redraw_graph=full||reference_dirty_;" in source
-                  and "if(redraw_graph&&ref_trace_)neptun_a05::saved_runs(" in source
+                  and "const bool redraw_graph=full;" in source
+                  and source.count("neptun_a05::dirty_runs(dirty,before,after);before=after;")==2
+                  and "if(full||reference_dirty_)" in source and "if(ref_trace_)neptun_a05::saved_runs(" in source
                   and "peak_col,peak_top,redraw_graph};" in source
                   and "unsigned(h),redraw_graph," in source
                   and source.count("neptun_a05::dirty_h2(dirty,unsigned(h),last_horizontal2_,horizontal2);")==2
@@ -1089,7 +1096,7 @@ jobs:
                   and "else if(!reading&&!projecting)start_button.focus();" in f and "setup_save.focus()" not in f
                   and ".focus()" not in h
                   and "if(focus_run)start_button.focus();" in source
-                  and "captured_valid_=false;if(!retain)plot.clear();" in source
+                  and "captured_valid_=false;if(!retain)plot.clear(true);" in source
                   and "return retain?plot.trace().begin_pass():plot.configure_trace(grid_);" in source
                   and "else if(!plot.has_reference())attach_saved_reference();" in source)
           assert f161_ui(m)
@@ -1098,7 +1105,8 @@ jobs:
           assert not f161_ui(m.replace("neptun_a05::dirty_h2(dirty,unsigned(h),last_horizontal2_,horizontal2);",""))
           assert not f161_ui(m.replace("if(live_running_)stop_live(false);","if(live_running_)stop_live();"))
           assert not f161_ui(m.replace("else if(!reading&&!projecting)start_button.focus();","else setup_save.focus();"))
-          assert not f161_ui(m.replace("captured_valid_=false;if(!retain)plot.clear();","captured_valid_=false;plot.clear();"))
+          assert not f161_ui(m.replace("captured_valid_=false;if(!retain)plot.clear(true);","captured_valid_=false;plot.clear();"))
+          assert not f161_ui(m.replace("neptun_a05::dirty_runs(dirty,before,after);before=after;","before=after;"))
           assert not f161_ui(m.replace("else if(!plot.has_reference())attach_saved_reference();",""))
           print("F16.1 GRAPH INVALIDATION / INTERNAL FOCUS SOURCE PASS")
           def f17_cache(source):
@@ -1154,7 +1162,7 @@ jobs:
                   and "adopt_target_view();plot.set_markers(markers_);" in source
                   and "adopt_target_view();invalidate_measurement(channel_);plot.set_markers(markers_);" in source
                   and "saved_trace_=staged_ref_;staged_ref_.valid=false;attach_saved_reference();" in source
-                  and "if(reading)csv_loaded_no_=csv_open_no_;\n                attach_saved_reference();" in source
+                  and "if(reading)csv_loaded_no_=csv_open_no_;\n                if(!reading||resume_after_storage_||saved_trace_.view_matches(saved_trace_.config))attach_saved_reference();" in source
                   and "if(was_hold&&live_running_){mark_settings_dirty();}" in source)
           assert f176_helpers(m)
           assert not f176_helpers(m.replace("stage_view(c,m);staged_ref_.valid=false;","staged_ref_.valid=false;"))
@@ -1332,7 +1340,7 @@ jobs:
           stat -c '%s bytes' mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_package_size.txt
           sha256sum mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_internal_package_sha256.txt
       - name: F17.8 exact CI103 M4 image identity
-        if: ${{ success() && github.head_ref == 'work/neptun-spectrum-f178-qualification' }}
+        if: ${{ success() && (github.head_ref == 'work/neptun-spectrum-f178-qualification' || github.head_ref == 'work/neptun-spectrum-f178b-qualification') }}
         run: |
           set -euo pipefail
           echo "8e2cfe34b3fb668f923510d0f100757c6e83895191bbc43010e6cf33e1f49b2e  mayhem/build/firmware/baseband/NME2.bin" | sha256sum -c | tee evidence/F178_M4_exact.log
@@ -1372,12 +1380,14 @@ jobs:
           target.update(spectrum_head_commit=event["head"]["sha"],spectrum_base_commit=event["base"]["sha"],
                         spectrum_head_branch=event["head"]["ref"],spectrum_run_id=int(os.environ["GITHUB_RUN_ID"]),
                         spectrum_run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          if event["head"]["ref"]=="work/neptun-spectrum-f178b-qualification":
+              target["spectrum_version"]="F17.8b"
           (release/"TARGET.json").write_text(json.dumps(target,indent=2)+"\n")
           PY
       - name: Upload F6 PPMA for hardware audit
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_A05F5F6_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS
+          name: ${{ github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || 'NEPTUN_A05F5F6_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' }}
           path: release/
           if-no-files-found: error
       - name: Compare stock-link regression after failed QA (read-only)
@@ -1398,6 +1408,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEPTUN_A05F5F6_DEV_EVIDENCE
+          name: ${{ github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_DEV_EVIDENCE' || 'NEPTUN_A05F5F6_DEV_EVIDENCE' }}
           path: evidence/
           if-no-files-found: warn

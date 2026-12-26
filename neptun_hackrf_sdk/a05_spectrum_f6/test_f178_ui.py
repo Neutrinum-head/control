@@ -66,17 +66,18 @@ int main(){
  v.plot.action=1;v.plot.hz=40*2000;v.sample();
  assert(v.channel_.depth==40&&v.stopped==0&&v.started==0&&v.invalidated==0);
  v.plot.id=17;v.plot.col=101;v.sample();assert(v.markers_.screen[0]==101&&v.stopped==0);
- v.plot.delta=1;v.sample();assert(v.markers_.screen[0]==102&&v.stopped==0);
+ const auto prior=v.markers_.a_khz;v.plot.delta=1;v.sample();assert(v.markers_.a_khz==prior+v.channel_.step_khz&&v.markers_.screen[0]==255&&v.stopped==0);
  v.plot.id=24;v.plot.delta=1;v.sample();assert(v.stopped==0);
  // RF edits still go through exactly the pre-existing stop/start boundary.
+ const auto anchor=neptun_khz::screen_marker(v.channel_,v.markers_,0);
  v.plot.id=0;v.plot.delta=1;v.sample();assert(v.stopped==1&&v.started==1&&v.invalidated==1);
  v.live_running_=false;v.captured_valid_=false;v.saved_trace_.valid=true;
  v.saved_trace_.config=v.channel_;v.plot.id=15;v.plot.delta=-1;v.sample();
- assert(v.projects==1&&v.stopped==1&&v.started==1&&v.markers_.screen[0]==102);
+ assert(v.projects==1&&v.stopped==1&&v.started==1&&v.markers_.screen[0]==anchor);
  v.saved_trace_.valid=false;v.hold_=true;v.captured_config_=v.channel_;
  v.plot.id=0;v.plot.delta=1;v.sample();assert(v.hold_projects==0&&v.notes>0);
  v.captured_valid_=true;v.plot.delta=1;v.sample();assert(v.hold_projects==1);
- puts("F17.8 ACTUAL UI ROUTE PASS: depth/markers/metadata keypad, existing acquisition boundary, archive viewport, screen-only HOLD guard");
+ puts("F17.8b ACTUAL UI ROUTE PASS: depth/markers/metadata keypad, existing acquisition boundary, archive viewport, unavailable HOLD cache guard");
 }
 '''
 with tempfile.TemporaryDirectory() as t:
