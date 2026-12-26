@@ -79,6 +79,7 @@
     }
   ],
   "reviews": {
-    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified."
+    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified.",
+    "cd4481eca2260cbe319e10e7c1bf5c716bf038dcf40d45d7daa918ded2c34f7f": "F17.8c extension, current source review only (not historical requalification): The existing stock View::focus override retains its original slot and adds only an explicit CSV menu focus owner. No new virtual method, inheritance shape or ABI change; exact M0 import and outside-section checks confirmed. Runtime focus calls tested with a mock focus owner; real SDK/device still requires acceptance."
   }
 }

@@ -20,10 +20,11 @@ inline unsigned format_native_number(int32_t value,char* out,bool cursor=false){
     const unsigned scale=cursor?10000u:keypad_scale;
     if(!out||value<0||uint32_t(value)>=10000u*scale)return 0;
     const uint32_t v=uint32_t(value),whole=v/scale,rem=v-whole*scale;
-    char d[4];uint32_t m=whole;unsigned n=0;do{const unsigned q=m/10u;d[n++]=char('0'+m-q*10u);m=q;}while(m);
-    unsigned p=0;while(n)out[p++]=d[--n];
-    if(rem){out[p++]='.';uint32_t f=cursor?rem:rem*5u;char frac[4];for(unsigned i=4;i;){const unsigned q=f/10u;frac[--i]=char('0'+f-q*10u);f=q;}
-        unsigned end=4;while(end&&frac[end-1]=='0')--end;for(unsigned i=0;i<end;++i)out[p++]=frac[i];}
+    char d[4];neptun_mk::fixed_decimal(d,4,whole);
+    unsigned first=0;while(first<3&&d[first]=='0')++first;
+    unsigned p=4-first;for(unsigned i=0;i<p;++i)out[i]=d[first+i];
+    if(rem){out[p++]='.';neptun_mk::fixed_decimal(d,4,cursor?rem:rem*5u);
+        unsigned end=4;while(end&&d[end-1]=='0')--end;for(unsigned i=0;i<end;++i)out[p++]=d[i];}
     return p;
 }
 enum class NumberResult {Ok,Grid,Invalid};

@@ -38,5 +38,7 @@
       "reference": null
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "cd4481eca2260cbe319e10e7c1bf5c716bf038dcf40d45d7daa918ded2c34f7f": "F17.8c extension, current source review only (not historical requalification): The existing stock View::focus override retains its original slot and adds only an explicit CSV menu focus owner. No new virtual method, inheritance shape or ABI change; exact M0 import and outside-section checks confirmed. Runtime focus calls tested with a mock focus owner; real SDK/device still requires acceptance."
+  }
 }

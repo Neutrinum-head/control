@@ -103,7 +103,22 @@ F10E_MATH_ATTR inline bool edit_quick_view(neptun_config::Channel& c,Markers& m,
         if(!neptun_khz::adjust_marker(c,m,id,d))return false;
         m.screen[id-17]=255;return true;
     }
-    if(!range_field(id))return adjust_quick<false>(c,m,id,d);
+    if(!range_field(id)){
+        if(!d||!neptun_config::valid_request(c))return false;
+        if(d>32)d=32;else if(d< -32)d=-32;
+        if(id==19||id==24){
+            auto& level=id==19?m.level:m.level2;
+            // Preserve old step-by-step behavior even for a persisted level
+            // outside the current display depth (before keep_markers_visible).
+            const int sign=d>0?1:-1;
+            for(int n=d;n;n-=sign){const int v=int(level)+sign;if(v<=0&&v>=-int(c.depth))level=int8_t(v);}
+        }else{
+            if(id!=2&&id!=3&&id!=7&&id!=9)return false;
+            // The permitted SDK editor already clamps each discrete control.
+            for(int n=d;n;n+=d>0?-1:1)neptun_config::edit_controls(c,id,d>0?1:-1);
+        }
+        keep_markers_visible(c,m);return true;
+    }
     const auto old=c;
     if(!set_view_value(c,id,quick_value(c,m,id)+2*d*int32_t(c.step_khz),lo,hi,mn))return false;
     if(old.start_khz==c.start_khz&&old.stop_khz==c.stop_khz)return false;
@@ -156,8 +171,8 @@ F10E_MATH_ATTR inline bool edit_setup_value(neptun_config::Channel& c,neptun_cal
     if(!settings_valid(nc,r,nm))return false;
     keep_markers_visible(nc,nm);c=nc;m=nm;return true;
 }
-__attribute__((noipa)) inline void make_record_path(char16_t* out,unsigned slot,unsigned kind){
-    const char16_t* src=kind==1?u"/NEPTUN/NCK1_0.CFG":u"/NEPTUN/NSK1_0.CFG";
+template<bool Legacy=true> __attribute__((noipa)) inline void make_record_path(char16_t* out,unsigned slot,unsigned kind){
+    const char16_t* src=Legacy&&kind==1?u"/NEPTUN/NCK1_0.CFG":u"/NEPTUN/NSK1_0.CFG";
     constexpr unsigned length=19;__builtin_memcpy(out,src,length*sizeof(char16_t));out[length-6u]=slot?u'1':u'0';
 }
 inline bool rx_fault_message(const char* status){return status[0]=='R'&&status[1]=='X'&&status[2]==' ';}
@@ -200,12 +215,8 @@ template<class Line> inline void grouped_delta(Line& out,int32_t khz){
 }
 }
 namespace neptun_export {
-struct Line {
-    char data[96];unsigned len{0};bool ok{true};
-    void ch(char c){if(len<sizeof data)data[len++]=c;else ok=false;}
-    void str(const char* s){while(*s)ch(*s++);}
-    __attribute__((noipa)) void u32(uint32_t v){char digits[10];unsigned n=0;do{const uint32_t q=v/10u;digits[n++]=char('0'+v-q*10u);v=q;}while(v);while(n)ch(digits[--n]);}
-    void s32(int32_t v){if(v<0)ch('-');u32(v<0?0u-uint32_t(v):uint32_t(v));}
+struct Line : neptun_khz::CsvLine {
+    void str(const char* s){text(s);}
 };
 // Only the new RAW cache uses this schema; old test files are untouched.
 struct CacheHeader {

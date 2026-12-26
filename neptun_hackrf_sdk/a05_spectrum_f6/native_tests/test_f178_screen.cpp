@@ -53,6 +53,21 @@ int main(){
     assert(apply_quick_number(a,x,qid,v)==apply_quick_number<false>(b,y,qid,v)&&x.a_khz==y.a_khz&&x.b_khz==y.b_khz);
     ++runtime_checks;
   }
+  // Candidate runtime scalar editor is a specialization of the historical
+  // route; compare signed delta, depth/STEP extremes and out-of-depth levels.
+  unsigned scalar_checks=0;
+  for(unsigned j=0;j<150000;++j){
+    Channel a;a.depth=40+20*(rng()%3);a.step_khz=1;
+    for(unsigned n=rng()%7;n;--n)a.step_khz*=10;
+    a.lna=uint8_t(8*(rng()%6));a.vga=uint8_t(2*(rng()%32));
+    Markers x;x.level=-int8_t(rng()%81);x.level2=-int8_t(rng()%81);
+    auto b=a;auto y=x;
+    const unsigned ids[]={2,3,7,9,19,24};const auto id=ids[j%6];const int d=int(rng()%65)-32;
+    assert(adjust_quick(a,x,id,d)==edit_quick_view(b,y,id,d,0,neptun_config::max_khz,neptun_config::min_span));
+    assert(same_settings(a,b)&&a.step_khz==b.step_khz&&x.a_khz==y.a_khz&&x.b_khz==y.b_khz&&x.level==y.level&&x.level2==y.level2);
+    ++scalar_checks;
+  }
+  printf("F17.8c actual scalar editor equivalence %u PASS\n",scalar_checks);
   // Same logical column reads either displayed record or live, never another source or hidden adjacent bin.
   Grid g;assert(g.configure(90000,110000,20000000,2048,20000000));
   neptun_a05::SavedTrace saved{};saved.clear_levels();saved.grid=g;saved.set_view(90000,110000);saved.valid=true;

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace neptun_a05 {
-static constexpr uint8_t setup_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_fields"),used))={4,5,6,10,16,20,21,22,23,11,12};
-static constexpr uint8_t setup_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_geometry"),used))={0,1,2,3,4,21,53,22,54,7,8};
+static constexpr uint8_t setup_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_fields"),used))={4,5,6,10,16,20,21,22,23,11};
+static constexpr uint8_t setup_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_geometry"),used))={0,1,2,3,4,21,53,22,54,7};
 struct SetupCursor {
-    static constexpr unsigned count=11, rows=9, width=232, height=rows*16;
+    static constexpr unsigned count=10, rows=8, width=232, height=rows*16;
     unsigned index{0};
     static constexpr unsigned field_at(unsigned i){return i<count?setup_fields[i]:30u;}
     unsigned field()const{return field_at(index);}
@@ -17,8 +17,8 @@ struct SetupCursor {
     unsigned next(int d)const{return d<0?(index?index-1:count-1):(index+1==count?0:index+1);}
     unsigned vertical(int d)const{return hit(right(index)?int(width/2):0,(int(row(index))+d)*16);}
 };
-static constexpr char setup_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_labels"),used))="RF AMP\0" "WINDOW\0" "AVERAGE\0" "FFT SIZE\0" "AUTO PEAK\0" "M1\0" "M2\0" "H1\0" "H2\0" "MAN CAL dB\0" "WATERFALL\0";
-static constexpr uint8_t setup_label_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_label_offsets"),used))={0,7,14,22,31,41,44,47,50,53,64};
+static constexpr char setup_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_labels"),used))="RF AMP\0" "WINDOW\0" "AVERAGE\0" "FFT SIZE\0" "AUTO PEAK\0" "M1\0" "M2\0" "H1\0" "H2\0" "MAN CAL dB\0";
+static constexpr uint8_t setup_label_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.setup_label_offsets"),used))={0,7,14,22,31,41,44,47,50,53};
 inline const char* setup_label(unsigned index){return setup_labels+setup_label_offsets[index<SetupCursor::count?index:0];}
 constexpr unsigned csv_none=10000,csv_off=10001;
 struct CsvDeferred {uint32_t changed{0};unsigned number{csv_none};bool active()const{return number!=csv_none;}void cancel(){number=csv_none;}void select(unsigned n,uint32_t now){number=n;changed=now;}bool due(uint32_t now,uint32_t delay)const{return active()&&uint32_t(now-changed)>=delay;}};
