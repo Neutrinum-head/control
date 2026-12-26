@@ -99,7 +99,7 @@ inline bool text_changed(const Frame& a,const Frame& b,unsigned j){
     return a.rails!=b.rails||a.available!=b.available||a.db[j]!=b.db[j];
 }
 #if !defined(NEPTUN_RF_CAL_ROLE)
-template<bool Align=false>
+template<bool Align=false,bool Integer=false>
 #endif
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
@@ -124,7 +124,16 @@ inline void text(const Frame& f,unsigned j,char (&out)[8]){
         }
     }
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    else local_format::decimal(f.available?f.db[j]:presentation::unavailable,out);
+    else {
+        const auto db=f.available?f.db[j]:presentation::unavailable;
+        if(Integer&&presentation::finite(db)){
+            const int32_t n=db;
+            const uint32_t whole=local_format::div10_u16(uint32_t(n<0?-n:n)+5u);
+            char* end=out;
+            if(n<0&&whole)*end++='-';
+            *profiles::append_u32(end,whole)=0;
+        }else local_format::decimal(db,out);
+    }
 #endif
     // Opaque glyph backgrounds overwrite previous longer text. Never erase
     // the number field before writing it. Keep exactly seven glyph cells.

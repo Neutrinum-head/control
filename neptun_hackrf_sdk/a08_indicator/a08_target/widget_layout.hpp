@@ -24,7 +24,7 @@ constexpr bool valid(const Control* p,unsigned n){
 }
 static_assert(valid(footer,3)&&valid(menu,5),"native control layout");
 // Header-only geometry for INDICATOR. Preserve 15 displayed name glyphs,
-// allow the exact 22-character range (marker, 2 ten-digit values, delimiter).
+// allow the exact 21-character range (2 ten-digit values, delimiter).
 constexpr layout::Region channel_name(unsigned i){return layout::part(i,4,0,75,14);}
 constexpr layout::Region channel_range(unsigned i){return layout::part(i,80,0,110,14);}
 constexpr layout::Region channel_audio(unsigned i){return layout::part(i,191,0,23,14);}

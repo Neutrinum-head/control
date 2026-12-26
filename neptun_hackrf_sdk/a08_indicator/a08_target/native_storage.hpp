@@ -88,7 +88,7 @@ __attribute__((noipa))
 #endif
 inline bool valid_general(const General& g){
     return g.lna<=40&&g.lna%8==0&&g.vga<=62&&g.vga%2==0&&g.amp<=1&&
-        g.rate<=2&&g.dc<=2&&g.average<=3&&g.settle_ms>=pe::settle_min&&g.settle_ms<=200&&
+        g.rate<=2&&g.dc<=2&&g.average<=3&&pe::valid_settle(g.settle_ms)&&
         g.external_att_tenths<=1000&&g.reference<=1&&g.bank<10&&g.volume<=99;
 }
 constexpr unsigned channel_slots=6;

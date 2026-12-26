@@ -91,7 +91,7 @@ void Meter::paint(Painter& p){
 #if defined(NEPTUN_RF_CAL_ROLE)
             met::text(desired_,j,text);
 #else
-            met::text<true>(desired_,j,text);
+            met::text<true,true>(desired_,j,text);
 #endif
             const Style s{font::fixed_5x8,Color::black(),desired_.rails?Color::red():desired_.available?lit:Color::grey()};
             p.draw_string(Point{Coord(r.left()+186),Coord(r.top()+4+13*j)},s,std::string_view{text,7});
@@ -203,7 +203,7 @@ void NativeView::present_metadata(unsigned slot,std::string_view name,std::strin
     auto& row=rows_[slot];char nm[16];
     if(initialized){label(nm,sizeof nm,name);row.name.set_text(nm);}
     else row.name.set_tinted_text("---",LocalButton::Cyan);
-    // Exact range is already ASCII and at most 22 glyphs.
+    // Exact range is already ASCII and at most 21 glyphs.
     row.frequency.set_text(range);
     row.enable.set_tinted_text(enabled?(automatic?"AR":"ON"):"OFF",enabled?LocalButton::Green:LocalButton::Red);
     row.audio.set_tinted_text(audio?(guard?"ALM":"SND"):initialized?"MUT":"---",audio?LocalButton::Green:LocalButton::Gray);

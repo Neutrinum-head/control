@@ -198,9 +198,18 @@ NEPTUN_EDIT_SHARED inline void copy_entries(Entry* dst,const Entry* src,size_t c
 #if defined(NEPTUN_RF_CAL_ROLE)
 inline constexpr uint16_t settle_min=5;
 #else
-inline constexpr uint16_t settle_min=1;
+// Wire slot 0 is the explicit 0.5-ms bench setting. Existing integer
+// encodings 1..200 and factory 20 retain the stable G05 interpretation.
+inline constexpr uint16_t settle_min=0;
 #endif
-NEPTUN_EDIT_SHARED inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&e.settle_ms>=settle_min&&e.settle_ms<=200&&band_plan::valid(e.rf);}
+constexpr bool valid_settle(uint16_t v){
+#if defined(NEPTUN_RF_CAL_ROLE)
+    return v>=settle_min&&v<=200;
+#else
+    return v<=200;
+#endif
+}
+NEPTUN_EDIT_SHARED inline bool valid_gain(const Entry& e){return e.lna<=40&&e.lna%8==0&&e.vga<=62&&e.vga%2==0&&valid_settle(e.settle_ms)&&band_plan::valid(e.rf);}
 struct Profile {
     Name name{};
     uint64_t generation{},revision{};

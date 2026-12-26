@@ -209,8 +209,8 @@ private:
     // Same physical tuner for prime_next and speculative SCAN. Mark only after
     // successful RF readback. No TIMER/RIT reconfiguration, locks, or M4 changes.
     systime_t mark_tune(){tune_cycles_=halGetCounterValue();return chTimeNow();}
-    bool half_settled(uint32_t tick)const{
-        return half_gate(tick,session_.capture.settle_tick,tune_cycles_,
+    bool fine_settled(uint32_t tick,bool full)const{
+        return half_gate(tick,session_.capture.settle_tick,tune_cycles_,full,
             []{return halGetCounterValue();},[]{return chTimeNow();},
             []{return LPC_RITIMER->COMPVAL;});
     }
@@ -520,11 +520,14 @@ private:
     // and again immediately pre-IPC with live readback and a fresh timestamp.
     __attribute__((noipa)) bool cached_visit(unsigned j,uint64_t now)const{
         const auto& e=rx_entry(j);
-        // A nominal 2-tick donor may have crossed a boundary on each core.
-        // Its old DMA block is not proven 500 us old at capture; waiting now
-        // cannot repair it. 1 is a fine-gated donor, >=3 has >=1 real ms.
-        if(e.settle_ms==1&&reuse_.settled_ticks==2)return false;
-        if(reuse_.settled_ticks<MS2ST(e.settle_ms)||!reuse_.fresh(j,now,e.settings.max_age_us))return false;
+        // Credits 0/1 are fine-proven 0.5/1 ms respectively. A nominal
+        // 2-tick donor can lose a boundary on each core; a later wait
+        // cannot stabilize its earlier DMA data. >=3 proves both settings.
+        if(e.settle_ms<=1&&reuse_.settled_ticks==2)return false;
+        static_assert(CH_FREQUENCY==1000,"SETTLE credits require 1-kHz OS clock");
+        // Do not pass wire slot 0 to ChibiOS MS2ST: its ceiling macro
+        // subtracts 1UL and wraps when given zero.
+        if(reuse_.settled_ticks<e.settle_ms||!reuse_.fresh(j,now,e.settings.max_age_us))return false;
         auto& rx=portapack::receiver_model;
         const auto& k=reuse_.key;
         return !k.hi&&k.lo==uint64_t(rx.target_frequency())&&k.rate==rx.sampling_rate()&&
@@ -697,11 +700,11 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
         const auto required=MS2ST(e.settle_ms);
 #else
-        // Experimental B image only: persisted minimum slot 1 is displayed as
-        // 0.5 ms. All other slots and the stable A image keep their exact meaning.
-        const bool half=e.settle_ms==1;
-        if(half&&!half_settled(tick)){fail_live();return;}
-        const auto required=half?0:MS2ST(e.settle_ms);
+        // Both small settings use the same fine timer. A single OS-tick
+        // boundary alone does not prove a full millisecond has elapsed.
+        const bool fine=e.settle_ms<=1;
+        if(fine&&!fine_settled(tick,e.settle_ms!=0)){fail_live();return;}
+        const uint32_t required=fine?0u:uint32_t(e.settle_ms);
 #endif
         const auto delay=rc::settle_remaining(tick,session_.capture.settle_tick,required);
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -732,7 +735,7 @@ private:
             // Waiting after DMA cannot stabilize an earlier IQ block.
             if(share)reuse_.begin({cap.center,0,cap.rate,rx.baseband_bandwidth(),reuse_analog(j)},
                                   j,rc::capture_oldest(timing_.capture_begin,delay),
-                                  half?1u:uint32_t(tick-cap.settle_tick)+delay);
+                                  fine?e.settle_ms:uint32_t(tick-cap.settle_tick)+delay);
         }
 #endif
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
@@ -1193,9 +1196,9 @@ private:
     __attribute__((noipa)) void refresh_metadata(unsigned i,size_t j){
         const auto& e=banks_.active()[j];
         // Write the final range once, without two padded temporary strings.
-        // Marker + ten digits + delimiter + ten digits fits in 42 bytes.
-        char range[42];char* end=range;
-        if(uint64_t(e.settings.range.stop-e.settings.range.start)>bp::max_width(e.rf))*end++='~';
+        // Two exact Hz endpoints (up to ten digits each) + delimiter.
+        // SCAN status remains on the RF/DSP page, not in the frequency field.
+        char range[21];char* end=range;
         end=pe::append_rf_hz(end,e.settings.range.start);
         *end++='-';
         end=pe::append_rf_hz(end,e.settings.range.stop);

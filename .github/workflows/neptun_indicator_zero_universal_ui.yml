@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR G06B ASTRA half-ms bench and cleanup qualification
+name: NEPTUN INDICATOR G07 ASTRA 0.5/1-ms choices and integer readout qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -9,7 +9,7 @@ permissions:
   actions: read
 jobs:
   source:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g06b'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g07'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -892,7 +892,7 @@ jobs:
           echo G05_ASTRA_COSMETIC_CONFIG_SOURCE_PASS
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: 93bda3613c6638ea3222db3fdd80e8c1ab92726c
           fetch-depth: 0
           persist-credentials: false
       - name: G06B immutable source delta and hardware-independent tests
@@ -939,9 +939,58 @@ jobs:
           bash "$target/test_astra_g06b_storage.sh" "$base_out" "$PWD" /tmp/a08-core-pin
           bash "$target/test_astra_g06b_host.sh" "$PWD" /tmp/a08-core-pin
           echo G06B_ACTUAL_SOURCE_HOST_UBSAN_WIRE_PASS
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: G07 exact source delta, integer display, 201 SETTLE settings and compatibility
+        run: |
+          set -euo pipefail
+          base=93bda3613c6638ea3222db3fdd80e8c1ab92726c
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --check "$base" HEAD
+          target=neptun_hackrf_sdk/a08_indicator/a08_target
+          git diff --name-only "$base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/g07-files"
+          cat > "$RUNNER_TEMP/g07-expected" <<'G07_FILES'
+          .github/workflows/neptun_indicator_zero_universal_ui.yml
+          neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/half_gate.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/profile_editor.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_config.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_host.sh
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_ui.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/widget_layout.hpp
+          G07_FILES
+          diff -u "$RUNNER_TEMP/g07-expected" "$RUNNER_TEMP/g07-files"
+          sha256sum -c <<'G07_HASHES'
+          07219bbd1560de773da9f2014897a3073e1e39f0511787bc13fcfc09afd9699d  neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
+          80def72fec7bf085155a7361750ae703b056e4c1e6f09c0d969c58ab446bab15  neptun_hackrf_sdk/a08_indicator/a08_target/half_gate.hpp
+          396f0f0fa9a218f7bbe1fb72ec4a718ba0074cfb3a78ea71e8bdde179751e30b  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
+          61069f5575c3b39058480e62e301c7803959651528021c97e44ce8ae46bb0d5b  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          0af768e0df4ce73cacfcf6e8ea9a72a333faf7b06955cb19d8c46b2576e307a9  neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp
+          35ddab2347dcc9dda41fa60bf6c2f944a09494b6c8303ce415532678228dbfb8  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          270cfc41d6b113042e50ac3b1d258a77a914e509a66f2279d46c4c843bcd08d9  neptun_hackrf_sdk/a08_indicator/a08_target/profile_editor.hpp
+          86e1773db91acee1fe9215664987ebc03b0b64c1b26be484b1874256b92ba9ad  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          93e0c285c17e6510ff873e6b471cd4d5372c666471cccc0f6671ba2046351f4a  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_config.cpp
+          1387f5872ff038dca50bf9a8345bdf0456cf1e773e792d8880172b5df4869608  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_host.sh
+          4217578069ff976c91c003d87876dd14a9c3ad806e962e3140e65a736653bb85  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py
+          65d2de648fb6c0626b208b23f3804d2cd084d061a6ac6ac2bd1e848c51cbf416  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_ui.cpp
+          96fee38d923a9628525ab370776b5bf099674c3e964cf445fa3ea0f23d450dc3  neptun_hackrf_sdk/a08_indicator/a08_target/widget_layout.hpp
+          G07_HASHES
+          base_out=$(mktemp -d)
+          git archive "$base" neptun_hackrf_sdk | tar -x -C "$base_out"
+          bash "$target/test_astra_g07_host.sh" "$PWD" /tmp/a08-core-pin "$base_out"
+          echo G07_SOURCE_HOST_UBSAN_PASS
   native:
     needs: source
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g06b'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g07'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:

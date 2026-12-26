@@ -21,6 +21,11 @@ inline bool fast_visit(bool manual,uint64_t lo,uint64_t hi,uint64_t start,uint64
 }
 inline unsigned visit_blocks(Config c,bool fast){return fast?1u:blocks(c);}
 constexpr uint32_t centered_full_rate_width=15000000u;
+// Keep the shared width table in one M0 function after dropping the
+// duplicate main-screen range-marker query. No change to RF arithmetic.
+#if defined(__ARM_ARCH_6M__) && !defined(NEPTUN_RF_CAL_ROLE)
+__attribute__((noinline))
+#endif
 inline uint32_t max_width(Config c){
 #if !defined(NEPTUN_RF_CAL_ROLE)
     if(!c.rate&&c.dc!=2)return centered_full_rate_width;

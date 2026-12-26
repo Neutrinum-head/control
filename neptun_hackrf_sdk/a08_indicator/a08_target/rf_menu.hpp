@@ -407,7 +407,7 @@ private:
             if(n==2)text=v?"ON":"OFF";
             else if(n==4)text=v==2?"OFFSET":"NORMAL";
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            else if(n==5&&v==1)text="0.5";
+            else if(n==5&&!v)text="0.5";
 #endif
             else {number(*b,n==3?20u>>v:n==10?1u<<v:v);return true;}
         }else if(n>=42&&n<=46){
@@ -427,7 +427,7 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
                 text=n==45?"dBFS / RAW":"G05";
 #else
-                text=n==45?"dBFS / RAW":"G06B";
+                text=n==45?"dBFS / RAW":"G07";
 #endif
             }
         }else{
