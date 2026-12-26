@@ -1,3 +1,4 @@
+#if !defined(NEPTUN_INDICATOR_VIEW_METHODS)
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_view.hpp"
 #include "portapack.hpp"
@@ -21,10 +22,7 @@ namespace met=neptun_indicator::meter_render;
 void Meter::present(const cr::Record& v,uint16_t rails,MeterPeaks peaks,uint8_t guard){
 #if !defined(NEPTUN_RF_CAL_ROLE)
     auto next=met::display_frame(v.row,v.quality()==model::c::Quality::Fresh,rails,peaks,guard);
-    if(reference_[0]!=255&&!next.guard){
-        next.guard=255;next.peaks=0;
-        for(unsigned j=0;j<2;++j)next.count[j]=next.count[j]>reference_[j]?next.count[j]-reference_[j]:0;
-    }
+    if((next.guard==255)!=(desired_.guard==255))paint_valid_=false;
 #else
     const auto& r=v.row;
     met::Frame next;
@@ -51,17 +49,6 @@ void Meter::present(const cr::Record& v,uint16_t rails,MeterPeaks peaks,uint8_t 
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.meter_colors"),used))
 static constexpr Color meter_colors[2][5]={{Color::dark_grey(),Color::RGB(0x193826),Color::green(),Color::red(),Color::red()},
                                       {Color::dark_grey(),Color::RGB(0x39331b),Color::yellow(),Color::red(),Color::red()}};
-#endif
-#if !defined(NEPTUN_RF_CAL_ROLE)
-__attribute__((noipa)) void Meter::reference(bool valid,bool invalidate){
-    if(reference_[0]!=255)reference_[0]=255;
-    else {
-        if(invalidate||!valid||!desired_.available||!pv::finite(desired_.db[0])||!pv::finite(desired_.db[1]))return;
-        reference_[0]=desired_.count[0];reference_[1]=desired_.count[1];
-    }
-    paint_valid_=false;
-    set_dirty();
-}
 #endif
 void Meter::paint(Painter& p){
     const auto r=screen_rect();
@@ -114,7 +101,16 @@ void Meter::paint(Painter& p){
     }
     painted_=desired_;paint_valid_=true;
 }
+}
+#endif
+#if defined(NEPTUN_RF_CAL_ROLE) || defined(NEPTUN_INDICATOR_VIEW_METHODS)
+namespace ui::external_app::neptun_indicator {
+#if defined(NEPTUN_RF_CAL_ROLE)
 NativeView::NativeView(Actions actions):actions_{actions}{
+#else
+#define NativeView ControllerView
+void ControllerView::init_view(Actions actions){actions_=actions;
+#endif
     set_style(&small_);
 #if defined(NEPTUN_RF_CAL_ROLE)
     profile_.as_label();place(profile_,{4,4,232,24},heading_);
@@ -134,7 +130,7 @@ NativeView::NativeView(Actions actions):actions_{actions}{
     for(unsigned i=0;i<geom::visible_rows;++i){
         auto& row=rows_[i];
         bind(row.name,wl::channel_name(i),int16_t(i*3));
-        row.frequency.as_label();place(row.frequency,rect(wl::channel_range(i)),small_);
+        row.frequency.as_label();place(*this,row.frequency,rect(wl::channel_range(i)),small_);
         bind(row.audio,wl::channel_audio(i),int16_t(i*3+1),bank_rotated);
         bind(row.enable,wl::channel_enable(i),int16_t(i*3+2),bank_rotated);
         const auto area=geom::row(i);
@@ -152,7 +148,7 @@ NativeView::NativeView(Actions actions):actions_{actions}{
 }
 #if !defined(NEPTUN_RF_CAL_ROLE)
 __attribute__((noipa)) void NativeView::bind(LocalButton& button,geom::Region r,int16_t id,LocalButton::Rotate rotate){
-    place_button(button,rect(r),id,small_,this,selected,rotate);
+    place_button(*this,button,rect(r),id,small_,this,selected,rotate);
 }
 #endif
 void NativeView::selected(void* owner,LocalButton& b){static_cast<NativeView*>(owner)->dispatch(b);}
@@ -196,7 +192,11 @@ void NativeView::dispatch(LocalButton& b){
 #if defined(NEPTUN_RF_CAL_ROLE)
 std::string NativeView::title() const{return app_title();}
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
 void NativeView::focus(){run_button().focus();}
+#else
+void NativeView::focus_view(){run_button().focus();}
+#endif
 void NativeView::set_profile(std::string_view name,bool running,unsigned bank){
 #if defined(NEPTUN_RF_CAL_ROLE)
     (void)bank;profile_.set_text(name);
@@ -231,3 +231,7 @@ void NativeView::clear(unsigned slot){
 }
 #endif
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#undef NativeView
+#endif
+#endif

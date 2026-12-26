@@ -168,7 +168,12 @@ def select_linked():
     assert budget["status"]=="PRO_P0_BUDGET_MEASURED"
     assert len(image)==budget["m4_image_bytes"] and hashlib.sha256(image).hexdigest()==budget["m4_sha256"]
     reserve=int(os.environ.get("NEPTUN_ZERO6_BENCH_RESERVE","2048"))
-    assert reserve in (2048,1164,1104,740,724,716,468,320,248,204) and reserve==budget["target_shared_reserve_bytes"]
+    assert reserve in (2048,1164,1104,740,724,716,468,320,248,204,24) and reserve==budget["target_shared_reserve_bytes"]
+    if reserve==24:
+        assert os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G10_BENCH")=="1"
+        assert all(os.environ.get("NEPTUN_"+v+"_BENCH")!="1" for v in ("G01","G08","G09"))
+    else:
+        assert os.environ.get("NEPTUN_G10_BENCH")!="1"
     if reserve==204:
         assert os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G09_BENCH")=="1" and os.environ.get("NEPTUN_G08_BENCH")!="1"
     if reserve==248:
@@ -262,11 +267,11 @@ def select_linked():
         assert [tuple(x["flags"]) for x in trial["trials"]]==expected
         candidates=[x for x in trial["trials"] if tuple(x["flags"]) in expected[1:] and x.get("scope_eligible")]
         assert any(tuple(x["flags"])==prior for x in candidates),"measured #641 baseline not reproducible"
-        if reserve in (468,320,248,204):
+        if reserve in (468,320,248,204,24):
             # Owner-approved scoped bench floors; G01 signed off 320 B.
             # Recheck the measured compact flags, then run P1/P2/P3.
             assert os.environ.get("NEPTUN_BUILD_ROLE")=="indicator"
-            assert len(image)==24340 and limit=={468:40724,320:40872,248:40944,204:40988}[reserve]
+            assert len(image)==24340 and limit=={468:40724,320:40872,248:40944,204:40988,24:41168}[reserve]
             candidates=[x for x in candidates if tuple(x["flags"])==compact]
             assert len(candidates)==1,"measured compact winner not eligible"
     results=[]

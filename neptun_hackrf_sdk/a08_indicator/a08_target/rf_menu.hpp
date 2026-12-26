@@ -12,6 +12,9 @@ namespace bp=neptun_indicator::band_plan;
 namespace rd=neptun_indicator::rf_diag;
 namespace ns=neptun_indicator::native_storage;
 namespace mr=neptun_indicator::menu_routes;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#include "relative_zero.hpp"
+#endif
 // All live state for one channel. One index calculation per capture, not
 // one per independent array; editor sees the same stopped diagnostics.
 struct ChannelRuntime {
@@ -37,6 +40,7 @@ struct ChannelRuntime {
     rd::Stats diag{};
     neptun_indicator::auto_range::State range{};
     neptun_indicator::visual_peak::Pair peaks{};
+    neptun_indicator::relative_zero::State relative{};
 #endif
     __attribute__((noipa)) ChannelRuntime():record(empty_record()){}
 };
@@ -164,7 +168,7 @@ static_assert(label_offsets_match(),"all 64 RF label routes preserved");
 #pragma GCC optimize ("no-inline-small-functions", "no-inline-functions-called-once")
 #endif
 #endif
-class ConfigMenu final:public LocalRoot {
+class ConfigMenu final:public View {
 public:
     ConfigMenu(NavigationView& nav,pe::Editor& editor,pe::Profile& active,ProfileActions actions,size_t index,
            const ChannelRuntime* runtime,bool settings,bool overview,
@@ -177,7 +181,7 @@ public:
         for(unsigned i=0;i<6;++i){
             const Coord y=Coord(neptun_indicator::widget_layout::editor_y(false,i));
             const Dim h=Dim(neptun_indicator::widget_layout::editor_h(false));
-            auto& l=label_widget(i);l.as_label();place(l,{4,y,116,h},normal_);
+            auto& l=label_widget(i);l.as_label();place(*this,l,{4,y,116,h},normal_);
             bind(value_widget(i),{122,y,114,h},int16_t(i),true);
         }
         for(unsigned i=0;i<5;++i){
@@ -193,6 +197,7 @@ public:
         refresh();
     }
     ~ConfigMenu(){if(!pause_preview(false))chDbgPanic("NEPTUN PREVIEW OWNER");}
+    std::string title() const override {return title_value();}
     void focus() override {finish_input();refresh();set_dirty();cancel_widget().focus();}
 private:
     NavigationView& nav_;pe::Editor& editor_;pe::Profile& active_;ProfileActions actions_;
@@ -213,7 +218,7 @@ private:
     LocalButton& value_widget(unsigned i){return widgets_[11+i];}
     LocalButton& cancel_widget(){return widgets_[17];}
     void bind(LocalButton& b,Rect r,int16_t id,bool value){
-        place_button(b,r,id,normal_,this,select,value?rotate:nullptr);
+        place_button(*this,b,r,id,normal_,this,select,value?rotate:nullptr);
     }
     static void select(void* p,LocalButton& b){static_cast<ConfigMenu*>(p)->action(b.id,1);}
     static void rotate(void* p,LocalButton& b,int32_t delta){
@@ -427,7 +432,7 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
                 text=n==45?"dBFS / RAW":"G05";
 #else
-                text=n==45?"dBFS / RAW":"G09";
+                text=n==45?"dBFS / RAW":"G10";
 #endif
             }
         }else{

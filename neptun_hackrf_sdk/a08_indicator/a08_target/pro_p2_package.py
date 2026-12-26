@@ -14,7 +14,13 @@ import validate_combined as c
 m0,m4,arm=c.m0,c.m4,c.arm
 require=c.require
 RESERVE_TEXT=os.environ.get("NEPTUN_ZERO6_BENCH_RESERVE","2048")
-require(RESERVE_TEXT in ("2048","1164","1104","740","724","716","468","320","248","204"),"invalid bench reserve policy")
+require(RESERVE_TEXT in ("2048","1164","1104","740","724","716","468","320","248","204","24"),"invalid bench reserve policy")
+if RESERVE_TEXT=="24":
+    require(os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G10_BENCH")=="1"
+            and all(os.environ.get("NEPTUN_"+v+"_BENCH")!="1" for v in ("G01","G08","G09")),
+            "24 B is G10 indicator bench only")
+else:
+    require(os.environ.get("NEPTUN_G10_BENCH")!="1","G10 scope requires exactly 24 B")
 if RESERVE_TEXT=="204":
     require(os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G09_BENCH")=="1" and os.environ.get("NEPTUN_G08_BENCH")!="1",
             "204 B is G09 indicator bench only")

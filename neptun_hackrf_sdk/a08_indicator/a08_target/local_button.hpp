@@ -42,6 +42,7 @@ private:
     bool tracking_{},armed_{},enabled_{true},label_only_{};
 };
 // One native placement path for both app-owned screens.
+#if defined(NEPTUN_RF_CAL_ROLE)
 class LocalRoot:public View {
 #if !defined(NEPTUN_RF_CAL_ROLE)
 public:
@@ -55,4 +56,9 @@ protected:
     void place(Widget&,Rect,const Style&);
     void place_button(LocalButton&,Rect,int16_t,const Style&,void*,LocalButton::Select,LocalButton::Rotate=nullptr);
 };
+#else
+std::string title_value();
+void place(View&,Widget&,Rect,const Style&);
+void place_button(View&,LocalButton&,Rect,int16_t,const Style&,void*,LocalButton::Select,LocalButton::Rotate=nullptr);
+#endif
 }

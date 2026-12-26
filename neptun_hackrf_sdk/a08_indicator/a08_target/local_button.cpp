@@ -5,11 +5,11 @@
 #include "indicator_dark_ink.hpp"
 #endif
 namespace ui::external_app::neptun_indicator {
-LocalRoot::LocalRoot():View(){}
 #if defined(NEPTUN_RF_CAL_ROLE)
+LocalRoot::LocalRoot():View(){}
 __attribute__((noipa)) std::string LocalRoot::app_title(){
 #else
-std::string LocalRoot::title() const{
+__attribute__((noipa)) std::string title_value(){
 #endif
     std::string value;
 #if defined(NEPTUN_RF_CAL_ROLE)
@@ -22,12 +22,21 @@ std::string LocalRoot::title() const{
 __attribute__((noipa)) LocalButton::LocalButton():Widget(Rect{0,0,0,0}){
     set_focusable(true);
 }
+#if defined(NEPTUN_RF_CAL_ROLE)
 __attribute__((noipa)) void LocalRoot::place(Widget& w,Rect r,const Style& s){
     w.set_parent_rect(r);w.set_style(&s);add_child(&w);
 }
 __attribute__((noipa)) void LocalRoot::place_button(LocalButton& b,Rect r,int16_t id,const Style& s,void* owner,LocalButton::Select select,LocalButton::Rotate rotate){
     b.id=id;b.bind_action(owner,select,rotate);place(b,r,s);
 }
+#else
+__attribute__((noipa)) void place(View& owner,Widget& w,Rect r,const Style& s){
+    w.set_parent_rect(r);w.set_style(&s);owner.add_child(&w);
+}
+__attribute__((noipa)) void place_button(View& self,LocalButton& b,Rect r,int16_t id,const Style& s,void* owner,LocalButton::Select select,LocalButton::Rotate rotate){
+    b.id=id;b.bind_action(owner,select,rotate);place(self,b,r,s);
+}
+#endif
 __attribute__((noipa)) void LocalButton::set_focusable(bool enabled){
     enabled_=enabled;Widget::set_focusable(enabled);if(!enabled)tracking_=armed_=false;
 }

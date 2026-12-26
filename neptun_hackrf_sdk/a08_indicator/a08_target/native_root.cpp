@@ -61,12 +61,65 @@ __attribute__((noipa)) void show_owned(NavigationView& nav,View* v){
 }
 #include "/sdk/a08_indicator/a08_target/rf_menu.hpp"
 namespace ui::external_app::neptun_indicator {
+#if defined(NEPTUN_RF_CAL_ROLE)
 class ControllerView final:public NativeView {
+#else
+class ControllerView final:public View {
+
+public:
+    void init_view(Actions actions);
+    std::string title() const override {return title_value();}
+    void focus_view();
+    void set_profile(std::string_view name,bool running,unsigned bank=10);
+#if defined(NEPTUN_RF_CAL_ROLE)
+    Meter& cal_meter(){return rows_[0].meter;}
+    LocalButton& cal_control(){return footer_[0];}
+    LocalButton& cal_status(){return profile_;}
+    void cal_context(std::string_view text){rows_[0].name.set_text(text);}
+#endif
+#if defined(NEPTUN_RF_CAL_ROLE)
+    void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false,uint8_t guard=0);
+#else
+    void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false,uint8_t guard=0,bool initialized=true);
+#endif
+    void clear(unsigned slot);
+    void update_meter(unsigned slot,const cr::Record& record,uint16_t rails,MeterPeaks peaks,uint8_t guard=0){
+        rows_[slot].meter.present(record,rails,peaks,guard);
+    }
+private:
+    struct Row {
+        Row() {}
+        LocalButton name,audio,enable,frequency;
+        void set_initialized(bool value);
+        Meter meter{};
+        bool initialized{};
+    };
+    void bind(LocalButton& button,geom::Region r,int16_t id,LocalButton::Rotate rotate=nullptr);
+    void dispatch(LocalButton& button);
+    static void selected(void* owner,LocalButton& button);
+    static void bank_rotated(void*,LocalButton&,int32_t);
+    Actions actions_{};
+#if defined(NEPTUN_RF_CAL_ROLE)
+    Style small_{font::fixed_5x8,Color::black(),Color::white()};
+    Style heading_{font::fixed_5x8,Color::black(),Color::cyan()};
+#else
+    Style small_{font::fixed_5x8,Color{::neptun::ui_common::dark::background},Color{::neptun::ui_common::dark::primary}};
+#endif
+    LocalButton profile_;
+    Row rows_[geom::visible_rows];
+    LocalButton footer_[3];
+    LocalButton& run_button(){return footer_[0];}
+    bool running_{};
+    uint8_t bank_{};
+#endif
 public:
     __attribute__((noipa)) explicit ControllerView(NavigationView& nav)
-        :NativeView(Actions{this,request}),nav_(nav)
 #if defined(NEPTUN_RF_CAL_ROLE)
-        ,storage_(true)
+        :NativeView(Actions{this,request}),nav_(nav),storage_(true)
+#else
+        // All UI members above are already constructed. Place them before
+        // controller members initialize, exactly as the former base ctor.
+        :nav_((init_view(Actions{this,request}),nav))
 #endif
         {
 #if defined(NEPTUN_RF_CAL_ROLE)
@@ -94,7 +147,11 @@ public:
         editor_.cancel();
         refresh();
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
         NativeView::focus();
+#else
+        focus_view();
+#endif
     }
 private:
     // Internal integration storage bound only. Product capacity and heap
@@ -799,22 +856,24 @@ private:
         if(state.rails)state.record.end_us=timing_.capture_begin;
         state.band=fresh?state.record.row.absolute:neptun_indicator::presentation::unavailable;
         if(!image_idle()){fail_live();return false;}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        // state.record is a display-only copy after CORE/ALARM collection.
+        // Remap just the two LED counters; the raw dB and all measurements
+        // remain absolute. Reuse the original visual history and Painter.
+        if(state.relative.active()&&(!fresh||!state.relative.update(state.record.row))){
+            state.relative.reset();state.peaks.reset();
+        }
+#endif
         const auto& row=state.record.row;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(fresh&&(row.flags&neptun_indicator::presentation::Fresh))observe_visual(state,row,chTimeNow());
+        else state.peaks.flash.reset();
+#else
         if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
             const uint32_t tick=chTimeNow();
             if(row.flags&neptun_indicator::presentation::PrimaryBar)state.peaks.avg.observe(row.primary_count,tick);
-            if(row.flags&neptun_indicator::presentation::SecondaryBar){
-                state.peaks.act.observe(row.secondary_count,tick);
-#if !defined(NEPTUN_RF_CAL_ROLE)
-                state.peaks.flash.observe(row.secondary_count,tick);
-#endif
-            }
-#if !defined(NEPTUN_RF_CAL_ROLE)
-            else state.peaks.flash.reset();
-#endif
+            if(row.flags&neptun_indicator::presentation::SecondaryBar)state.peaks.act.observe(row.secondary_count,tick);
         }
-#if !defined(NEPTUN_RF_CAL_ROLE)
-        else state.peaks.flash.reset();
 #endif
 #if defined(NEPTUN_RF_CAL_ROLE)
         const bool whole_band=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop);
@@ -956,14 +1015,22 @@ private:
         static_cast<ControllerView*>(p)->dispatch_request(c,slot);
     }
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->session_.owned;}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // The one existing visual-history owner follows whichever UI scale
+    // is currently displayed. No measurement/IPC/ALARM state is changed.
+    static __attribute__((noipa)) void observe_visual(ChannelRuntime& state,const pv::Row& row,uint32_t tick){
+        if(row.flags&pv::PrimaryBar)state.peaks.avg.observe(row.primary_count,tick);
+        if(row.flags&pv::SecondaryBar){
+            state.peaks.act.observe(row.secondary_count,tick);state.peaks.flash.observe(row.secondary_count,tick);
+        }else state.peaks.flash.reset();
+    }
+#endif
     __attribute__((noipa)) void clear_reading(size_t j,bool peak=false){
         auto& state=rx_state(j);state.record=empty_record();state.rails=0;
-        if(peak){
-            state.peaks.reset();
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            reference(j,false,true);
+        if(state.relative.active()){state.relative.reset();peak=true;}
 #endif
-        }
+        if(peak)state.peaks.reset();
 #if !defined(NEPTUN_RF_CAL_ROLE)
         else state.peaks.flash.reset();
         state.guard.active=false;
@@ -1195,7 +1262,7 @@ private:
             const auto& e=banks_.active()[j];const auto& state=runtime_[j];
             if(metadata)refresh_metadata(i,j);
             update_meter(i,e.enabled?state.record:empty_record(),
-                e.enabled?state.rails:0,e.enabled?state.peaks.display(tick):0,state.guard.level);
+                e.enabled?state.rails:0,e.enabled?state.peaks.display(tick):0,state.relative.active()?255:state.guard.level);
         }
     }
     __attribute__((noipa)) void refresh_metadata(unsigned i,size_t j){
@@ -1258,8 +1325,13 @@ private:
             if(!e.enabled||state.guard.level)return;
             sample();
             if(session_.running){
-                const auto& r=state.record;
-                reference(slot,(r.row.flags&7)==7);
+                auto& r=state.record;
+                if(state.relative.active())state.relative.restore(r.row);
+                else if(state.rails||r.quality()!=model::c::Quality::Fresh||!state.relative.start(e.settings,r.row))return;
+                // Discard only incompatible visual peak history at the
+                // scale transition, then seed both indicators immediately.
+                state.peaks.reset();
+                if(r.quality()==model::c::Quality::Fresh)observe_visual(state,r.row,chTimeNow());
                 refresh_rows(false);
             }
             return;
@@ -1317,6 +1389,13 @@ private:
     }
 #endif
 };
+}
+#if !defined(NEPTUN_RF_CAL_ROLE)
+#define NEPTUN_INDICATOR_VIEW_METHODS
+#include "native_view.cpp"
+#undef NEPTUN_INDICATOR_VIEW_METHODS
+#endif
+namespace ui::external_app::neptun_indicator {
 void initialize_app(NavigationView& nav){show_owned(nav,new ControllerView(nav));}
 }
 extern "C" {
