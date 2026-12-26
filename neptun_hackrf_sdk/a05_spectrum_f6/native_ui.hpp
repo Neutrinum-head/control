@@ -44,12 +44,17 @@ using neptun_khz::raster_columns;
 using neptun_khz::saved_runs;
 constexpr unsigned plot_width=neptun_khz::columns,plot_max_height=208;
 constexpr uint8_t no_row=255;
-static constexpr uint8_t quick_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_fields"),used))={0,1,8,15,9,2,3,7,17,18,19,24};
+static constexpr uint8_t quick_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_fields"),used))={0,1,9,8,15,7,3,2,17,18,19,24};
 constexpr unsigned quick_count=12,field_count=25;
 constexpr unsigned visible_quick_field(unsigned ordinal,const Markers&){return ordinal<quick_count?quick_fields[ordinal]:field_count;}
-constexpr unsigned quick_hit(int x,int y){return x<0||x>=232||y<0?12u:y<32?unsigned(y/16*2+x/116):y>=212&&y<276?unsigned(4+(y-212)/16*2+x/116):12u;}
-static constexpr char quick_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_labels"),used))="Start:\0" "End:\0" "Ctr:\0" "Span:\0" "Step:\0" "LNA:\0" "VGA:\0" "YdBFS:\0" "M1:\0" "M2:\0" "H1:-\0" "H2:-\0";
-static constexpr uint8_t quick_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_offsets"),used))={0,7,12,17,23,29,34,39,46,50,54,59};
+struct QuickGeometry {uint8_t x,y4,width;};
+static constexpr QuickGeometry quick_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_geometry"),used))={{0,0,77},{77,0,77},{154,0,78},{0,4,77},{77,4,77},{154,4,78},{0,57,116},{116,57,116},{0,61,116},{116,61,116},{0,65,116},{116,65,116}};
+constexpr unsigned quick_x(unsigned i){return quick_geometry[i].x;}
+constexpr unsigned quick_y(unsigned i){return unsigned(quick_geometry[i].y4)*4u;}
+constexpr unsigned quick_width(unsigned i){return quick_geometry[i].width;}
+constexpr unsigned quick_hit(int x,int y){return x<0||x>=232||y<0?12u:y<32?unsigned(y/16*3+(x>=154?2:x>=77?1:0)):y>=228&&y<276?unsigned(6+(y-228)/16*2+x/116):12u;}
+static constexpr char quick_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_labels"),used))="START:\0" "END:\0" "STEP:\0" "CTR:\0" "SPAN:\0" "YdBFS:\0" "VGA:\0" "LNA:\0" "M1:\0" "M2:\0" "H1:-\0" "H2:-\0";
+static constexpr uint8_t quick_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_offsets"),used))={0,7,12,18,23,29,36,41,46,50,54,59};
 inline const char* quick_label(unsigned ordinal){return quick_labels+quick_offsets[ordinal<quick_count?ordinal:quick_count-1];}
 constexpr unsigned marker_bit(unsigned id){return id==16?1u:id>=20&&id<=23?2u<<(id-20):0u;}
 inline int32_t bound_view(int32_t v,int32_t lo,int32_t hi){return v<lo?lo:v>hi?hi:v;}

@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace neptun_a05 {
-// Display-only history: 16 completed pre-projected plot frames; 4 bits per
+// Display-only history: 32 completed pre-projected plot frames; 4 bits per
 // cell. Code zero is missing data; codes 1..15 span existing -80..0 dBFS.
 // No interpolation, acquisition, FFT, timing, or file-format changes.
 class WaterfallHistory {
 public:
-    static constexpr unsigned rows=16, width=neptun_khz::columns, stride=(width+1)/2;
-    static constexpr unsigned row_height=2, legend_height=16, panel_height=rows*row_height+legend_height+1;
+    static constexpr unsigned rows=32,combined_rows=16, width=neptun_khz::columns, stride=(width+1)/2;
+    static constexpr unsigned row_height=2, legend_height=16, panel_height=combined_rows*row_height+legend_height+1;
     WaterfallHistory(){} // Only valid rows are read; no need to initialize pixels.
     unsigned mode()const{return mode_;}
     bool dirty()const{return dirty_;}
+    bool classic()const{return classic_;}
+    void repaint(){dirty_=true;}
+    void toggle_palette(){classic_=!classic_;repaint();}
     void painted(){dirty_=false;}
     void next_view(){mode_=mode_==2?0:mode_+1;dirty_=true;}
     void new_epoch(){generation_=0;}
@@ -33,7 +36,7 @@ public:
 private:
     uint32_t generation_{0};
     uint8_t head_{0},count_{0};
-    uint8_t mode_{0};bool dirty_{false};
+    uint8_t mode_{0};bool dirty_{false},classic_{true};
     uint8_t history_[rows][stride];
 };
 }
