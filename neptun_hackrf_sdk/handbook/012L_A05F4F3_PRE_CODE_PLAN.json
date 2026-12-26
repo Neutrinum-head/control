@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "A05-F4-F3 remove constructor-time focus before view attachment",
+  "baseline": "a931447db71501cdd5e9d52dfdace4d6ee4c6211",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427 GCC9.2.1 existing qualified cache. F4-F1 CI47314693124 and F4-F2 CI47316754061 STATIC PASS. Operator F4-F1 immediate startup HW FAIL; DFU dump diagnostic CI47318654960. No new dependencies.",
+  "api_evidence": "Pinned firmware/application/ui_navigation.hpp NavigationView::push constructs new T before push_view. ui_navigation.cpp update_view attaches top_view via add_child then calls focus; NavigationView::focus dispatches to view()->focus(). firmware/common/ui_widget.cpp Widget::focus invokes context().focus_manager(); Widget::context asserts parent_ then recursively calls parent()->context(). F4-F2 constructor calls visibility();start_button.focus(); before root attachment, violating this precondition. Remove only constructor focus call, retain existing M4LabView::focus override, and update SET build label F4-F3. Confirm fault hypothesis on hardware; exact panic PC/LR not captured.",
+  "memory_lifecycle": "No new widgets or allocation, no RF/DSP/IPC/CORE/M4/callback changes. Constructor visibility retained, RF OFF retained. NavigationView performs initial focus after attaching root. All subsequent focus calls and existing shutdown unchanged.",
+  "placement_review": "Keep exact qualified toolchain flags and all import, placement, stock, ABI, budget and combined gates. Replace previous source guard requiring premature focus with a regression asserting no focus call in constructor; preserve historical guards via exact cumulative delta and immutable old workflows. New workflow independent concurrency.",
+  "test_plan": "Pre-edit plan CI, exact two source replacements from F4-F2, existing host/UBSan, source and ARM gates. Regression checks constructor has no focus call and existing root focus override and nav.push entry unchanged. Hardware: cold boot, open directly, RF OFF, focus START, SET/EXIT before RX, repeated cycles, then full measurement regression. No HW PASS until actual operator test.",
+  "rollback": "F7-F3 HW18/18 artifact15747063809 remains known hardware rollback. F4-F1 HW FAIL, F4-F2 STATIC only not runtime fix. Draft PR1 work/neptun-spectrum, no merge or flash.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/main.cpp"
+    }
+  ],
+  "reviews": {}
+}

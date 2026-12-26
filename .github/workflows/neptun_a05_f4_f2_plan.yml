@@ -1,0 +1,19 @@
+name: NEPTUN A05-F4-F2 PRE-CODE plan
+on:
+  push:
+    branches: [work/neptun-spectrum]
+    paths: ['.github/workflows/neptun_a05_f4_f2_plan.yml', 'neptun_hackrf_sdk/handbook/012J_A05F4F2_PRE_CODE_PLAN.json']
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          git diff --exit-code 18fe6f4da96715d5c3036e5e7c8f32e6695c5d9e -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module .github/workflows/neptun_a05_spectrum_f4_f1.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/handbook/012J_A05F4F2_PRE_CODE_PLAN.json

@@ -1,0 +1,64 @@
+name: NEPTUN A05-F4 placement diagnosis
+on:
+  push:
+    branches: [work/neptun-spectrum]
+    paths: ['.github/workflows/neptun_a05_f4_placement_diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_A05F3_SPECTRUM_EVIDENCE
+          run-id: 47303243584
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f3
+      - uses: actions/download-artifact@v4
+        with:
+          name: NEPTUN_A05F4_SPECTRUM_EVIDENCE
+          run-id: 47309985099
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: f4
+      - name: Identify actual outside-section relocations, no rebuild
+        run: |
+          set -euo pipefail
+          echo "b5c8fc5aee469b34e56194ad536ea5ff274dd8a80fdd0fb9196777c5d37bd778  f3/import_audit/candidate.o" | sha256sum -c
+          echo "16fd0cf0a36be77d93bcc26a4e65037d58fa6c8e60a931f3cf7baed473e0d66a  f4/import_audit/candidate.o" | sha256sum -c
+          command -v readelf
+          command -v c++filt
+          mkdir -p evidence
+          for version in f3 f4; do
+            readelf -Wr "$version/import_audit/candidate.o" > "evidence/${version}_relocations.txt"
+            readelf -WSs "$version/import_audit/candidate.o" > "evidence/${version}_sections_symbols.txt"
+          done
+          python3 - <<'PY' | tee evidence/placement_callers.txt
+          import pathlib,re,subprocess
+          needle="_ZSt4swapISt9_Any_data"
+          def demangle(name):
+              return subprocess.check_output(["c++filt",name],text=True).strip()
+          for v in ("f3","f4"):
+              print("OBJECT",v)
+              group=""
+              hits=0
+              for line in pathlib.Path(f"evidence/{v}_relocations.txt").read_text().splitlines():
+                  m=re.search(r"Relocation section '([^']+)'",line)
+                  if m:
+                      group=m.group(1)
+                  if needle in line and not m:
+                      hits+=1
+                      print("RELOCATION_GROUP",group)
+                      print("DEMANGLED_GROUP",demangle(group.removeprefix(".rel").removeprefix("a").removeprefix(".text.")))
+                      print(line)
+              print("SWAP_RELOCATION_HITS",hits)
+              for line in pathlib.Path(f"evidence/{v}_sections_symbols.txt").read_text().splitlines():
+                  if needle in line:
+                      print("SYMBOL_OR_SECTION",line)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_A05F4_PLACEMENT_DIAGNOSTIC
+          path: evidence/
+          if-no-files-found: error

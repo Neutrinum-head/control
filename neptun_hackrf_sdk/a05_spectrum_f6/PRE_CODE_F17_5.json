@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "component": "F17.5 common checked RAW read and HOLD cleanup",
+  "baseline": "c61f9ab42ddab3e8119cfb9b8835680bdfe62053",
+  "sdk_toolchain": "CI84 n_261211 PRALINE GCC9.2.1 unchanged",
+  "api_evidence": "CI84 ELF/MAP .external_app 0xa78c=42892 B, NME2.bin20652 B, combined63548 incl checksum, reserve1988, deficit60 to2048; artifact16853815951 SHA256 3c395b17f313efc1c26f9cde9367c2d2388acde9de5ca5360194bb2c5e19ecde CRC verified. M0 storage_step976 B, project_hold624 B; shared RAW read and cleanup source duplication.",
+  "memory_lifecycle": "Single checked RAW tile reader called on HOLD projection and wide SAVE except already buffered partial tile. Original header size, payload size, index, hash and sequence checks retained. Common HOLD error cleanup resets staging and activates output scratch; no changed ownership or archive transaction. Value-initialized trace clears levels only before immediate assignment of grid/rate/config. Export count hoisted, valid configured grid bounded. Common add_key outlined with identical max and tie policy; no DSP arithmetic changes.",
+  "placement_review": "Physical65536, reserve>=2048, virtual43008 unchanged. Actual ELF/MAP gate; no presumed savings.",
+  "test_plan": "Preserve all prior HOST/UBSan and negative gates, add negative shared RAW call site checks. Check exact source diff and qualified hardware after PPMA. Local pinned ARM compiler unavailable.",
+  "rollback": "CI79 usable image; CI84 source baseline",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    }
+  ],
+  "reviews": {
+    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified."
+  }
+}
