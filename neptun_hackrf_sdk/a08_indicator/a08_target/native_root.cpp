@@ -873,13 +873,14 @@ private:
         // state.record is a display-only copy after CORE/ALARM collection.
         // Remap just the two LED counters; the raw dB and all measurements
         // remain absolute. Reuse the original visual history and Painter.
+        bool visible=fresh;
         if(state.relative.active()&&(!fresh||!state.relative.update(state.record.row))){
-            state.relative.reset();state.peaks.reset();
+            visible=false;state.relative.suspend();state.peaks.reset();
         }
 #endif
         const auto& row=state.record.row;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(fresh&&(row.flags&neptun_indicator::presentation::Fresh))observe_visual(state,row,chTimeNow());
+        if(visible&&(row.flags&neptun_indicator::presentation::Fresh))observe_visual(state,row,chTimeNow());
         else state.peaks.flash.reset();
 #else
         if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
@@ -1041,7 +1042,7 @@ private:
     __attribute__((noipa)) void clear_reading(size_t j,bool peak=false){
         auto& state=rx_state(j);state.record=empty_record();state.rails=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(state.relative.active()){state.relative.reset();peak=true;}
+        if(state.relative.active()){state.relative.suspend();peak=true;}
 #endif
         if(peak)state.peaks.reset();
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -1051,6 +1052,9 @@ private:
     }
     __attribute__((noipa)) void clear_channel(size_t j){
         auto& state=rx_state(j);state.diag.rate=0;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        state.relative.scale[0].gain=0; // incompatible gain context: no implicit re-reference
+#endif
         clear_reading(j,true);state.band=neptun_indicator::presentation::unavailable;
     }
     // Keep last stopped diagnostics, clear all observations for a new
@@ -1062,6 +1066,9 @@ private:
 #endif
         for(size_t j=0;j<(preview_?rx_count():capacity);++j){
             auto& state=rx_state(j);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            state.relative.reset();
+#endif
             if(mode==Reset::Stop){clear_reading(j,true);continue;}
             clear_channel(j);state.timing_valid=false;
             if(mode==Reset::Start){state.cursor=0;state.range.reset_run();
@@ -1274,7 +1281,7 @@ private:
             if(j>=active_.count){if(metadata)clear(i);else break;continue;}
             const auto& e=banks_.active()[j];const auto& state=runtime_[j];
             if(metadata)refresh_metadata(i,j);
-            update_meter(i,e.enabled?state.record:empty_record(),
+            update_meter(i,e.enabled&&!state.relative.suspended()?state.record:empty_record(),
                 e.enabled?state.rails:0,e.enabled?state.peaks.display(tick):0,state.relative.active()?255:state.guard.level);
         }
     }
@@ -1335,7 +1342,7 @@ private:
         auto& e=banks_.active()[j];auto& state=runtime_[j];
         if(c==Command::Select){
             if(!session_.running){edit(j);return;}
-            if(!e.enabled||state.guard.level)return;
+            if((!e.enabled||state.guard.level)&&!state.relative.active())return;
             sample();
             if(session_.running){
                 auto& r=state.record;

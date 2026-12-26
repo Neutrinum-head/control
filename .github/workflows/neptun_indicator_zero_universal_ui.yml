@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR G10B ASTRA temporary display zero placement qualification
+name: NEPTUN INDICATOR G11 ASTRA manual display reference qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -9,7 +9,7 @@ permissions:
   actions: read
 jobs:
   source:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g10b'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g11'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -1175,7 +1175,7 @@ jobs:
           echo G10_SOURCE_HOST_UBSAN_AND_SCOPE_PASS
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: a5fc2823a8ecdebfd9154c1a46d346b5b4e55258
           fetch-depth: 0
           persist-credentials: false
       - name: G10B exact delta, application-owned constructor and current UI regressions
@@ -1238,9 +1238,60 @@ jobs:
             grep -Fq "G10 scope requires exactly 24 B" "$RUNNER_TEMP/g10-reserve-negative.log"
           done
           echo G10B_SOURCE_HOST_UBSAN_AND_SCOPE_PASS
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: G11 exact manual display reference corrections and regression
+        run: |
+          set -euo pipefail
+          base=a5fc2823a8ecdebfd9154c1a46d346b5b4e55258
+          test "$(git rev-parse HEAD^)" = "$base"
+          git diff --check "$base" HEAD
+          git diff --name-only "$base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/g11-files"
+          cat > "$RUNNER_TEMP/g11-expected" <<'G11_FILES'
+          .github/workflows/neptun_indicator_zero_universal_ui.yml
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/relative_zero.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_routes.py
+          G11_FILES
+          diff -u "$RUNNER_TEMP/g11-expected" "$RUNNER_TEMP/g11-files"
+          sha256sum -c <<'G11_HASHES'
+          2d4c689e338c5324f6393c23cd33ab46b85e79f36d190ad9800e0f4db682c8a3  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          4c1d69ec64bf8281904bafe43d5afa0e9ce491bcded11a74c44d6c663c20445e  neptun_hackrf_sdk/a08_indicator/a08_target/relative_zero.hpp
+          7e14839497608eaf6f3f31f1ac913b457f15f44d5f86c281d49402a2340e0569  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          47510d0b5e39d4c89149936994a8e91abd012aef41d00e65ec5495c27f072401  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
+          602288c08e6aa3b1f3f85866644e374b6ada8940852921f439c1d16cde3fad3c  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp
+          66c6a540a4ac1fd11cda2a50804bd2c4dec930bd2d32f33bc42140f12079f4bd  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_routes.py
+          G11_HASHES
+          target=neptun_hackrf_sdk/a08_indicator/a08_target
+          g06b_out=$(mktemp -d)
+          git archive 93bda3613c6638ea3222db3fdd80e8c1ab92726c neptun_hackrf_sdk | tar -x -C "$g06b_out"
+          g08_out=$(mktemp -d)
+          git archive b3d736deb7e4153572af5bdedfb0c419bb279f2c neptun_hackrf_sdk | tar -x -C "$g08_out"
+          g09_out=$(mktemp -d)
+          git archive 944a0e474a554615e01f2bed3051e740764b396b neptun_hackrf_sdk | tar -x -C "$g09_out"
+          bash "$target/test_astra_g07_host.sh" "$PWD" /tmp/a08-core-pin "$g06b_out"
+          python3 "$target/test_astra_g09_hi.py" /tmp/a08-core-pin "$g08_out"
+          python3 "$target/test_astra_g10_lifecycle.py" "$g09_out"
+          python3 "$target/test_astra_g10_routes.py"
+          for mode in HOST UBSan; do
+            flags=(-O2)
+            if [ "$mode" = UBSan ]; then flags=(-O1 -fsanitize=undefined -fno-sanitize-recover=all); fi
+            g++ -std=c++17 -Wall -Wextra -Werror "${flags[@]}" "$target/test_astra_g10_projection.cpp" -o "$RUNNER_TEMP/g11-projection"
+            "$RUNNER_TEMP/g11-projection"
+            g++ -std=c++17 -Wall -Wextra -Werror "${flags[@]}" "$target/test_local_format.cpp" -o "$RUNNER_TEMP/g11-local-format"
+            "$RUNNER_TEMP/g11-local-format"
+          done
+          NEPTUN_ZERO6_BENCH_RESERVE=24 NEPTUN_BUILD_ROLE=indicator NEPTUN_G10_BENCH=1 NEPTUN_G09_BENCH=0 NEPTUN_G08_BENCH=0 NEPTUN_G01_BENCH=0 python3 "$target/pro_p2_package.py" --selftest
+          echo G11_SOURCE_HOST_UBSAN_AND_SCOPE_PASS
   native:
     needs: source
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g10b'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g11'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:
