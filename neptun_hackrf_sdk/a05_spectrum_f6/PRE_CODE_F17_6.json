@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "component": "F17.6 shared viewport/reference/settings side effects",
+  "baseline": "19c03d6aa733dd0c728b7caaf4cffc341f5d30f0",
+  "sdk_toolchain": "CI85 n_261211 PRALINE GCC9.2.1 unchanged",
+  "api_evidence": "CI85 artifact16853514666 ZIP SHA256 287b557440c5b5c502ee16528de96f4be996cddc60b528f33efff3aaf683548c CRC verified, ELF section42840 B, NME2.bin20652 B, reserve2040, deficit8. Selected f17_detail object and disassembly show repeated object-field address calculations and assignment sequences in storage and UI paths.",
+  "memory_lifecycle": "Outline four existing side-effect sequences with exact call order, no new state, no new allocation, no changed capture, parser, storage, reference publication or settings format. Stage view/markers twice, adopt twice, attach validated reference three times, mark settings dirty four times. Preserve aliasing and sequencing by identical assignments and call order. Additional function calls restricted to UI/storage transitions; actual stack and placement subject to existing qualification.",
+  "placement_review": "Physical65536, mandatory reserve2048, checksum4, virtual43008 unchanged; do not assume source-level savings. Use actual linked ELF/MAP and existing measured variant selection.",
+  "test_plan": "Exact reverse expansion of four helpers restores baseline source, unchanged PRE-CODE regex match inventory, positive and four negative helper source guards. Preserve all prior HOST/UBSan and CI gates, adapting only exact reference attachment spellings and strengthening helper checks. Pinned ARM compiler unavailable locally; full CI and hardware acceptance mandatory.",
+  "rollback": "CI79 qualified PPMA; CI85 source baseline",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    }
+  ],
+  "reviews": {
+    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified.",
+    "cd4481eca2260cbe319e10e7c1bf5c716bf038dcf40d45d7daa918ded2c34f7f": "F17.8c extension, current source review only (not historical requalification): The existing stock View::focus override retains its original slot and adds only an explicit CSV menu focus owner. No new virtual method, inheritance shape or ABI change; exact M0 import and outside-section checks confirmed. Runtime focus calls tested with a mock focus owner; real SDK/device still requires acceptance."
+  }
+}

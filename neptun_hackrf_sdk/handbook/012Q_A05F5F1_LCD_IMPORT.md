@@ -1,0 +1,2 @@
+# A05-F5-F1 LCD import correction
+F5 fef3e821413d5e8e4fd41e5b358860be59d89eff, CI47332541347: SOURCE/HOST/UBSan/ARM compile-only PASS, IMPORT FAIL sole draw_pixels missing. Read-only pre-edit P01 diagnostic CI47337468846 SUCCESS, SHA256 verified, exact start_pixels and stream_pixels defined, draw_pixels absent. Pinned driver implements equivalent two operations. Replace single call with two and SET label A05-F5-F1; exact delta guard, original F5 and historic workflows unchanged. Same cache, all gates. No CORE/M4/RF or raster changes. Full link and HW pending.

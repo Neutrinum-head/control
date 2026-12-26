@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "F17.9 three ordinary display modes and private UI layout consolidation",
+  "baseline": "49d5199bc02534177a2b1bdbb829463164f98dfd",
+  "sdk_toolchain": "Exact pinned GCC ARM 9.2.1, Mayhem n_261211 PRALINE, previous CI51976523240; actual M0 <=43008 and combined reserve >=2048 unchanged.",
+  "api_evidence": "No new undefined imports, 11/11 allocated outside-target sections identical to D. Existing start_pixels/stream_pixels and already-produced display frame publication only; no hardware scroll or additional collection. Exact stock keypad and frozen writer unchanged.",
+  "memory_lifecycle": "Three views independent of 16 completed packed history rows; only geometry changes clear incompatible old history, synthetic static CSV never appends. Five existing-style controls, same FULL and CSV; privately reordered UI metadata and cached graphics without narrowing or changing any working-buffer shape. All UI widgets and saved data objects constructed before event registration; destructor performs shutdown before members are destroyed.",
+  "placement_review": "Exact pinned GCC ARM 9.2.1 control GNU text41697,data84, candidate41665,data84; isolated target link delta -32B; projected actual M0 42892 <=43008, PPMA63116, reserve2420 >=2048. Full stock link mandatory. No M4/DSP/receiver/SDK/ABI/loader changes.",
+  "test_plan": "Historical C and D exact tests retained; F179 actual full framebuffer synthetic history, independent color oracle all panel heights, VIEW Select/touch and busy no side effects, retained D archive parser/rollback/FULL/STOP/keypad/CSV writer checks. No actual RF data. New source negative fixtures preserve history and display-only publication.",
+  "rollback": "Separate F17.9 draft qualification, retain F17.8d working tree and artifact. No publishing or flashing before exact CI. Hardware acceptance and live heap/display timing remain separate.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179_display.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179_nav.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
