@@ -427,7 +427,7 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
                 text=n==45?"dBFS / RAW":"G05";
 #else
-                text=n==45?"dBFS / RAW":"G08";
+                text=n==45?"dBFS / RAW":"G09";
 #endif
             }
         }else{

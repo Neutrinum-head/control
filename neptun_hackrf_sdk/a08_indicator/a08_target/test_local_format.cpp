@@ -139,12 +139,17 @@ int main(){
         const int x=v+d;return x<lo?lo:x>hi?hi:x;
     };
     unsigned scale_checks=0;
+#if defined(NEPTUN_RF_CAL_ROLE)
+    constexpr int ui_high_limit=3;
+#else
+    constexpr int ui_high_limit=30;
+#endif
     for(int a=-1200;a<=20;a+=7)for(int span=10;span<=1230;span+=31)
         for(int delta:{INT_MIN,-100,-1,0,1,100,INT_MAX})for(unsigned upper=0;upper<2;++upper){
             neptun_indicator::Scale x{},y{};
             x.low=double(a)/10;x.step=double(span)/600;x.segments=60;y=x;
             const double high=cal::high(x),low=x.low;
-            const bool expected=upper?cal::bounds(x,low,old_bound(int(std::round(high)),delta,-119,3)):
+            const bool expected=upper?cal::bounds(x,low,old_bound(int(std::round(high)),delta,-119,ui_high_limit)):
                                       cal::bounds(x,old_bound(int(std::round(low)),delta,-120,2),high);
             if(cal::edit_endpoint(y,upper!=0,delta)!=expected||x.low!=y.low||x.step!=y.step)return EXIT_FAILURE;
             int16_t v;

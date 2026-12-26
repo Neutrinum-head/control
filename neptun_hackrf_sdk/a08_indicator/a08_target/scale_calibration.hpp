@@ -6,21 +6,48 @@
 namespace neptun_indicator::scale_calibration {
 namespace pv=neptun_indicator::presentation;
 constexpr uint8_t required=32;
+#if defined(NEPTUN_RF_CAL_ROLE)
+constexpr int ui_hi_max=3;
+#else
+constexpr int ui_hi_max=30;
+#endif
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
-inline double high(const Scale& s){return s.low+s.step*s.segments;}
+inline double high(const Scale& s){
+    const double hi=s.low+s.step*s.segments;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // LO + (HI-LO)/60*60 can reconstruct 30 a few binary64 ulps above
+    // its exact legal endpoint. Canonicalize only that rounding residue;
+    // direct bounds() input >30 still rejects.
+    const uint64_t u=settings_validation::bits(hi);
+    if(uint32_t(u>>32)==0x403e0000u&&uint32_t(u)<=8)return 30;
+#endif
+    return hi;
+}
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
 inline bool bounds(Scale& s,double lo,double hi){
 #if defined(NEPTUN_A09_M0_NUMERIC)
+#if defined(NEPTUN_RF_CAL_ROLE)
     if(!settings_validation::finite(lo)||!settings_validation::finite(hi)||
        settings_validation::ordered_less(lo,-120)||settings_validation::ordered_less(3,hi)||s.segments!=60)return false;
+#else
+    // Both signed binary64 bit ranges reject infinities/NaNs in addition
+    // to illegal endpoints. HI>=-119 is implied by LO>=-120 and span>=1.
+    // Preserve LO's old effective maximum (+2), even after raising HI.
+    const uint64_t l=settings_validation::bits(lo),h=settings_validation::bits(hi);
+    if(l>(l>>63?settings_validation::bits(-120):settings_validation::bits(2))||
+       h>(h>>63?settings_validation::bits(-119):settings_validation::bits(ui_hi_max))||s.segments!=60)return false;
+#endif
     const double span=hi-lo;
     if(settings_validation::ordered_less(span,1))return false;
 #else
-    if(!std::isfinite(lo)||!std::isfinite(hi)||lo<-120||hi>3||s.segments!=60)return false;
+    if(!std::isfinite(lo)||!std::isfinite(hi)||lo<-120||hi>ui_hi_max||s.segments!=60)return false;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if(lo>2)return false;
+#endif
     const double span=hi-lo;
     if(span<1)return false;
 #endif
@@ -96,7 +123,7 @@ inline bool edit_endpoint(Scale& s,bool upper,int delta){
     const double rounded=std::round(upper?hi:lo);
     int v;if(!checked_trunc(rounded,v))return false;
 #endif
-    const int next=menu_routes::bounded(v,delta,upper?-119:-120,upper?3:2);
+    const int next=menu_routes::bounded(v,delta,upper?-119:-120,upper?ui_hi_max:2);
     return upper?bounds(s,lo,next):bounds(s,next,hi);
 }
 #if defined(__ARM_ARCH_6M__)
