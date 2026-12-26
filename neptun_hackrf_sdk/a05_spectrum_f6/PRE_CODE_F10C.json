@@ -22,5 +22,7 @@
       "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_span_painter.cpp"
     }
   ],
-  "reviews": {}
+  "reviews": {
+    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified."
+  }
 }

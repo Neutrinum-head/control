@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ui-lab:
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/neptun-spectrum' }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'work/neptun-spectrum' || github.head_ref == 'work/neptun-spectrum-f178-qualification') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -30,6 +30,11 @@ jobs:
           {
             test "$(git rev-parse --is-shallow-repository)" = false
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178-qualification ]; then
+              head="$(python3 -c 'import json,os; print(json.load(open(os.environ["GITHUB_EVENT_PATH"]))["pull_request"]["head"]["sha"])')"
+              git merge-base --is-ancestor 160166e53dd35422d9dfbde8ff1d0cbc2d8320a3 "$head"
+              git diff --exit-code "$head" HEAD
+            fi
             git cat-file -e 'b97664eea6dbded5831ebd759e70f50a95be84b3^{commit}'
             git merge-base --is-ancestor 'b97664eea6dbded5831ebd759e70f50a95be84b3' HEAD
             git diff --exit-code 'b97664eea6dbded5831ebd759e70f50a95be84b3' -- neptun_hackrf_sdk/p04 neptun_hackrf_sdk/p06e4a neptun_hackrf_sdk/p06e4b neptun_hackrf_sdk/p05 neptun_hackrf_sdk/p06a_f3
@@ -681,6 +686,8 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_6.json --report evidence/F17_6_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_7A.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_7A.json --report evidence/F17_7A_source_audit.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8.json --report evidence/F17_8_source_audit.json
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
             g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags neptun_hackrf_sdk/a05_spectrum_f6/test_scan_session_f5_f3.cpp -o /tmp/f5f3_session
@@ -742,6 +749,9 @@ jobs:
               /tmp/f177a_test | tee -a "evidence/F17_7A_$name.log"
             done
           done
+          python3 neptun_hackrf_sdk/a05_spectrum_f6/test_f178_ui.py | tee evidence/F178_ui_route.log
+          python3 neptun_hackrf_sdk/a05_spectrum_f6/test_f178_storage.py | tee evidence/F178_storage_ui.log
+          python3 neptun_hackrf_sdk/a05_spectrum_f6/test_waterfall_ui.py | tee evidence/F178_waterfall_ui.log
           python3 neptun_hackrf_sdk/a05_spectrum_f6/prepare.py
           python3 neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py test | tee evidence/F10H_amb_test.log
           python3 migration_sdk/a05_spectrum_f6/virtual_layout.py prepare
@@ -1065,11 +1075,12 @@ jobs:
               f=source.split("void M4LabView::finish_storage(bool ok){",1)[1].split("void M4LabView::save_measurement()",1)[0]
               h=source.split("bool M4LabView::publish_hold(){",1)[1].split("void M4LabView::project_hold(",1)[0]
               return ("reference_dirty_=true;set_dirty();" in a and "invalidate()" not in a
-                  and "invalidate()" not in p and "if(layout_changed)p.fill_rectangle(r,Color::black());" in source
+                  and "invalidate()" not in p and "if(layout_changed)p.fill_rectangle(r,pal::bg);" in source
                   and "const bool redraw_graph=full||reference_dirty_;" in source
                   and "if(redraw_graph&&ref_trace_)neptun_a05::saved_runs(" in source
                   and "peak_col,peak_top,redraw_graph};" in source
-                  and "unsigned(h),redraw_graph||last_horizontal2_!=horizontal2" in source
+                  and "unsigned(h),redraw_graph," in source
+                  and source.count("neptun_a05::dirty_h2(dirty,unsigned(h),last_horizontal2_,horizontal2);")==2
                   and "if(!retire_for_archive(false))return;" in o and "if(!retire_for_archive(resume))return;" in o
                   and "if(live_running_)stop_live(false);\n    if(storage_idle())return true;" in source
                   and "if(setup_){setup_=false;visibility();}else sync_run_button();" in b
@@ -1084,6 +1095,7 @@ jobs:
           assert f161_ui(m)
           assert not f161_ui(m.replace("reference_dirty_=true;set_dirty();","invalidate();"))
           assert not f161_ui(m.replace("if(layout_changed)p.fill_rectangle","if(full)p.fill_rectangle"))
+          assert not f161_ui(m.replace("neptun_a05::dirty_h2(dirty,unsigned(h),last_horizontal2_,horizontal2);",""))
           assert not f161_ui(m.replace("if(live_running_)stop_live(false);","if(live_running_)stop_live();"))
           assert not f161_ui(m.replace("else if(!reading&&!projecting)start_button.focus();","else setup_save.focus();"))
           assert not f161_ui(m.replace("captured_valid_=false;if(!retain)plot.clear();","captured_valid_=false;plot.clear();"))
@@ -1265,7 +1277,7 @@ jobs:
           for n in keypad_entry.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
-          for n in khz_geometry.hpp native_consumers.hpp native_records.hpp native_csv.hpp native_csv_service.hpp native_controls.hpp native_raster.hpp native_ui.hpp native_setup_cursor.hpp; do
+          for n in khz_geometry.hpp native_consumers.hpp native_records.hpp native_csv.hpp native_csv_service.hpp native_controls.hpp native_raster.hpp native_ui.hpp native_setup_cursor.hpp manual_cal.hpp waterfall_history.hpp; do
             cmp neptun_hackrf_sdk/a05_spectrum_f6/$n mayhem/firmware/application/external/neptun_ui_lab/$n
           done
           for n in khz_geometry.hpp native_consumers.hpp native_records.hpp native_csv.hpp native_csv_service.hpp; do
@@ -1319,11 +1331,16 @@ jobs:
           set -euo pipefail
           stat -c '%s bytes' mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_package_size.txt
           sha256sum mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_internal_package_sha256.txt
+      - name: F17.8 exact CI103 M4 image identity
+        if: ${{ success() && github.head_ref == 'work/neptun-spectrum-f178-qualification' }}
+        run: |
+          set -euo pipefail
+          echo "8e2cfe34b3fb668f923510d0f100757c6e83895191bbc43010e6cf33e1f49b2e  mayhem/build/firmware/baseband/NME2.bin" | sha256sum -c | tee evidence/F178_M4_exact.log
       - name: Preserve static-qualified F6 hardware audit candidate
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, pathlib, struct, hashlib, sys
+          import json, pathlib, struct, hashlib, sys, os
           sys.path.insert(0,"neptun_hackrf_sdk/a05_spectrum_f6")
           from adaptive_budget import VIRTUAL,PHYSICAL,RESERVE,evaluate
           root=pathlib.Path("evidence")
@@ -1336,6 +1353,7 @@ jobs:
           assert report['minimum_combined_reserve']==RESERVE
           budget=evaluate(report['combined']['m0_bytes'],report['combined']['m4_bytes'])
           assert report['adaptive_budget']==budget and budget['ppma_bytes']==len(b)
+          assert report["combined"]["sha256"]==hashlib.sha256(b).hexdigest()
           assert budget['combined_reserve']>=RESERVE
           linked=json.loads((root/"F10H_adaptive_budget.json").read_text())
           assert linked["status"]=="AMB_LINKED_BUDGET_PASS" and all(linked[k]==value for k,value in budget.items())
@@ -1350,6 +1368,10 @@ jobs:
           (release/"MEMORY_BUDGET.json").write_text(json.dumps(budget,indent=2)+"\n")
           target=json.loads(pathlib.Path("reference/TARGET.json").read_text())
           target.update(spectrum_ppma_sha256=hashlib.sha256(b).hexdigest(),spectrum_ppma_bytes=len(b),spectrum_commit=__import__("subprocess").check_output(["git","rev-parse","HEAD"],text=True).strip(),spectrum_reference_run=48821879707,spectrum_reference_artifact=16544292155)
+          event=json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+          target.update(spectrum_head_commit=event["head"]["sha"],spectrum_base_commit=event["base"]["sha"],
+                        spectrum_head_branch=event["head"]["ref"],spectrum_run_id=int(os.environ["GITHUB_RUN_ID"]),
+                        spectrum_run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
           (release/"TARGET.json").write_text(json.dumps(target,indent=2)+"\n")
           PY
       - name: Upload F6 PPMA for hardware audit

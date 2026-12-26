@@ -48,8 +48,8 @@ static constexpr uint8_t quick_fields[] __attribute__((section(".rodata.ui.exter
 constexpr unsigned quick_count=12,field_count=25;
 constexpr unsigned visible_quick_field(unsigned ordinal,const Markers&){return ordinal<quick_count?quick_fields[ordinal]:field_count;}
 constexpr unsigned quick_hit(int x,int y){return x<0||x>=232||y<0?12u:y<32?unsigned(y/16*2+x/116):y>=212&&y<276?unsigned(4+(y-212)/16*2+x/116):12u;}
-static constexpr char quick_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_labels"),used))="Start:\0" "End:\0" "Move:\0" "Span:\0" "Step:\0" "LNA:\0" "VGA:\0" "Scale:\0" "M1:\0" "M2:\0" "H1:-\0" "H2:-\0";
-static constexpr uint8_t quick_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_offsets"),used))={0,7,12,18,24,30,35,40,47,51,55,60};
+static constexpr char quick_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_labels"),used))="Start:\0" "End:\0" "Ctr:\0" "Span:\0" "Step:\0" "LNA:\0" "VGA:\0" "YdBFS:\0" "M1:\0" "M2:\0" "H1:-\0" "H2:-\0";
+static constexpr uint8_t quick_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_offsets"),used))={0,7,12,17,23,29,34,39,46,50,54,59};
 inline const char* quick_label(unsigned ordinal){return quick_labels+quick_offsets[ordinal<quick_count?ordinal:quick_count-1];}
 constexpr unsigned marker_bit(unsigned id){return id==16?1u:id>=20&&id<=23?2u<<(id-20):0u;}
 inline int32_t bound_view(int32_t v,int32_t lo,int32_t hi){return v<lo?lo:v>hi?hi:v;}
@@ -80,6 +80,62 @@ F10E_MATH_ATTR inline bool adjust_quick(neptun_config::Channel& c,Markers& m,uns
         else{auto candidate=next;neptun_config::edit_draft(candidate,id,sign);if(!neptun_config::valid_request(candidate))break;next=candidate;}
     }
     keep_markers_visible(next,mark);c=next;m=mark;return true;
+}
+// Runtime range editing for all four mutually dependent fields. Keep the
+// untouched edge unless the minimum span would be violated; move it then.
+F10E_MATH_ATTR inline bool set_view_value(neptun_config::Channel& c,unsigned id,int32_t value2,uint32_t low,uint32_t high,uint32_t minimum){
+    if(high<=low||high>neptun_config::max_khz||!minimum||high-low<minimum)return false;
+    const int32_t lo=int32_t(low),hi=int32_t(high),mn=int32_t(minimum);
+    const int32_t width=bound_view(int32_t(c.stop_khz-c.start_khz),mn,hi-lo);
+    int32_t a=bound_view(int32_t(c.start_khz),lo,hi-width),b=a+width;
+    if(id==0){a=bound_view(value2/2,lo,hi-mn);if(b<a+mn)b=a+mn;}
+    else if(id==1){b=bound_view(value2/2,lo+mn,hi);if(a>b-mn)a=b-mn;}
+    else if(id==8){a=bound_view((value2-width)/2,lo,hi-width);b=a+width;}
+    else if(id==15){const int32_t w=bound_view(value2/2,mn,hi-lo);a=bound_view((a+b-w)/2,lo,hi-w);b=a+w;}
+    else return false;
+    c.start_khz=uint32_t(a);c.stop_khz=uint32_t(b);return true;
+}
+inline bool range_field(unsigned id){return id==0||id==1||id==8||id==15;}
+F10E_MATH_ATTR inline bool edit_quick_view(neptun_config::Channel& c,Markers& m,unsigned id,int d,uint32_t lo,uint32_t hi,uint32_t mn){
+    if(id==17||id==18)return neptun_khz::adjust_screen_marker(c,m,id-17,d);
+    if(!range_field(id))return adjust_quick(c,m,id,d,lo,hi,mn);
+    const auto old=c;
+    if(!set_view_value(c,id,quick_value(c,m,id)+2*d*int32_t(c.step_khz),lo,hi,mn))return false;
+    if(old.start_khz==c.start_khz&&old.stop_khz==c.stop_khz)return false;
+    neptun_khz::preserve_screen_markers(old,c,m);return true;
+}
+F10E_MATH_ATTR inline NumberResult edit_quick_number(neptun_config::Channel& c,Markers& m,unsigned id,int32_t value,uint32_t lo,uint32_t hi,uint32_t mn){
+    if(!range_field(id)){
+        const auto r=apply_quick_number(c,m,id,value);
+        if(r==NumberResult::Ok&&(id==17||id==18))m.screen[id-17]=255;
+        return r;
+    }
+    if(value<0||uint32_t(value)>2u*neptun_config::max_khz)return NumberResult::Invalid;
+    if(id!=8&&(value&1))return NumberResult::Grid;
+    const auto old=c;
+    if(!set_view_value(c,id,value,lo,hi,mn))return NumberResult::Invalid;
+    neptun_khz::preserve_screen_markers(old,c,m);return NumberResult::Ok;
+}
+// Horizontal screen raster is wider than the original 205 data columns;
+// keep the stored geometry, IPC extent and old CSV projection unchanged.
+constexpr unsigned screen_width=230;
+inline unsigned screen_begin(unsigned col){return col*screen_width/neptun_khz::columns;}
+inline unsigned data_column(unsigned x){return x<screen_width?((x+1u)*neptun_khz::columns-1u)/screen_width:255u;}
+inline bool screen_read(const neptun_khz::Column* live,const SavedTrace* saved,unsigned x,neptun_khz::Peak& out){
+    if(x>=neptun_khz::columns)return false;
+    neptun_khz::Column c{};
+    if(saved){if(!saved->valid||!neptun_khz::read_saved_column(saved,x,c))return false;}
+    else if(!live||!neptun_khz::read_live_column(live,x,c))return false;
+    if(!c.generation||c.level>80)return false;
+    out={c,x};return true;
+}
+inline bool saved_peak(const SavedTrace& saved,neptun_khz::Peak& p){
+    bool found=false;
+    for(unsigned x=0;x<neptun_khz::columns;++x){neptun_khz::Peak q{};if(screen_read(nullptr,&saved,x,q)&&(!found||q.sample.level>p.sample.level)){p=q;found=true;}}
+    return found;
+}
+inline bool same_view_acquisition(const neptun_config::Channel& a,const neptun_config::Channel& b){
+    return a.start_khz==b.start_khz&&a.stop_khz==b.stop_khz&&neptun_config::same_acquisition(a,b);
 }
 // The current F17.6 SPECTRUM delegates RF calibration to n-RF-CAL.
 // Preserve this lane's actual SET fields; no dormant local-CAL UI code.
@@ -112,6 +168,9 @@ inline ColumnRun dirty_rows(const ColumnRun& old,const ColumnRun& next,unsigned 
     if(!old.same(next)){if(old.lo!=no_row)d.add(old.lo,old.hi);if(next.lo!=no_row)d.add(next.lo,next.hi);}
     if(old_h!=new_h){if(old_h<h)d.add(old_h,old_h);if(new_h<h)d.add(new_h,new_h);}
     if(old_tick!=new_tick){if(old_tick<h)d.add(old_tick,old_tick+5<h?old_tick+5:h-1);if(new_tick<h)d.add(new_tick,new_tick+5<h?new_tick+5:h-1);}return d;
+}
+inline void dirty_h2(ColumnRun& d,unsigned h,unsigned old_h,unsigned new_h){
+    if(old_h!=new_h){if(old_h<h)d.add(old_h,old_h);if(new_h<h)d.add(new_h,new_h);}
 }
 enum PlotInk:unsigned { Background,GridInk,ReferenceInk,LiveInk,PeakInk,H1Ink,M2Ink,M1Ink,H2Ink };
 template<class Pixel> __attribute__((noipa)) void fill_span(Pixel* out,const Pixel& value,unsigned lo,unsigned hi,const ColumnRun& dirty){if(lo<dirty.lo)lo=dirty.lo;if(hi>dirty.hi)hi=dirty.hi;for(unsigned y=lo;y<=hi;++y)out[y]=value;}

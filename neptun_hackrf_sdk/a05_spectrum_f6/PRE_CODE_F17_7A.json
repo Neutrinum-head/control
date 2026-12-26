@@ -92,6 +92,7 @@
   ],
   "reviews": {
     "f4db8b939be84a9f5c56bf2f5b68fd4e1db361586083c42f67198c13bc28df9a": "Fourteen bounded automatic token pointers into the parser-owned character array, not a static pointer table. Validate token count before dispatch; existing linked placement gate remains mandatory.",
-    "974a2d5ec22d580edc393fedad2d5c5f6df60db70027332669452df8eff116ca": "Same eight existing bounded serialized CSV operations, only selected after the immutable physical retirement guard. No new RF operation or external dispatch; verify actual compiler placement."
+    "974a2d5ec22d580edc393fedad2d5c5f6df60db70027332669452df8eff116ca": "Same eight existing bounded serialized CSV operations, only selected after the immutable physical retirement guard. No new RF operation or external dispatch; verify actual compiler placement.",
+    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified."
   }
 }

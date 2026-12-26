@@ -41,6 +41,15 @@ asm(
 );
 static_assert(CH_DBG_ENABLED,"fail-stop must not compile out");
 namespace ui::external_app::neptun_ui_lab {
+// NEPTUN DARK palette, exact colors synchronized from HLOG common blob
+// 46a4cb88ccf00538915d415bf4dc9994e381b030; local copy avoids cross-lane dependencies.
+namespace pal {
+constexpr Color bg=Color::RGB(0x000000), panel=Color::RGB(0x18212B),
+                primary=Color::RGB(0xF0F0F0), muted=Color::RGB(0xA0A8B0),
+                accent=Color::RGB(0x55D6ED), time=Color::RGB(0xFFD54F),
+                success=Color::RGB(0x65DC85), selection=Color::RGB(0x23466A),
+                warning=Color::RGB(0xFFAB40), danger=Color::RGB(0xF05252), divider=Color::RGB(0x344352);
+}
 #include "spectrum_wire.hpp"
 #include "rx_result.hpp"
 #include "channel_config.hpp"
@@ -49,6 +58,8 @@ namespace ui::external_app::neptun_ui_lab {
 #include "csv_wire.hpp"
 #include "native_ui.hpp"
 #include "native_setup_cursor.hpp"
+#include "manual_cal.hpp"
+#include "waterfall_history.hpp"
 
 // Candidate-local interprocedural optimization probes. The default retains
 // the historically qualified noipa barriers. All variants retain noinline
@@ -91,30 +102,31 @@ struct FileSink {
         const bool ok=write_exact(file,buffer,used);used=0;return ok;
     }
     F10E_STORAGE_ATTR bool operator()(const char* data,unsigned size){
-        if(size>512u)return flush()&&write_exact(file,data,size);
-        if(size>512u-used&&!flush())return false;
+        if(size>1024u)return flush()&&write_exact(file,data,size);
+        if(size>1024u-used&&!flush())return false;
         std::memcpy(buffer+used,data,size);used+=size;return true;
     }
 };
 // The stock SDK retains absolute Hz. All owned RF geometry is native kHz.
 static int64_t sdk_hz(const neptun_khz::Tile& t){return int64_t(t.center2)*500;}
-static F10E_UI_ATTR unsigned format_number(int32_t value,char* out){return neptun_a05::format_native_number(value,out);}
+static F10E_UI_ATTR unsigned format_number(int32_t value,char* out,bool cursor=false){return neptun_a05::format_native_number(value,out,cursor);}
 class SpectrumPlot final:public Widget {
 public:
     __attribute__((noipa)) SpectrumPlot(){set_parent_rect({4,0,232,276});set_focusable(true);}
     __attribute__((noipa)) void set_channel(const neptun_config::Channel& c){channel_=c;view_rate_=0;if(ref_trace_&&!ref_trace_->view_matches(c))reference_trace(nullptr);clear();}
     void reference_trace(const neptun_a05::SavedTrace* p,unsigned n=0){if(!p&&!ref_trace_)return;ref_trace_=p;ref_number_=n;reference_dirty_=true;set_dirty();}
     bool has_reference()const{return ref_trace_!=nullptr;}
+    neptun_a05::ManualCal manual_cal{};
     bool restore_hold(const neptun_a05::SavedTrace& saved,const neptun_config::Channel& view){
         if(!saved.valid||!trace_.configure(saved.grid,render_.columns))return false;
-        channel_=view;view_rate_=saved.rate;
+        waterfall_.clear();channel_=view;view_rate_=saved.rate;
         for(unsigned i=0;i<live_width;++i){if(saved.level[i]!=255){render_.columns[i].key=saved.key[i];render_.columns[i].generation=1;render_.columns[i].level=saved.level[i];render_.columns[i].valid=true;}}
         live_changed();return true;
     }
-    static constexpr unsigned live_width=205; // 232px module, 26px axis, 1px border
+    static constexpr unsigned live_width=neptun_khz::columns; // logical data columns
     neptun_khz::Trace& trace(){return trace_;}
     bool configure_trace(const neptun_khz::Grid& g){
-        live_changed();return trace_.configure(g,render_.columns)&&trace_.begin_pass();
+        waterfall_.clear();live_changed();return trace_.configure(g,render_.columns)&&trace_.begin_pass();
     }
     void live_changed(){spectrum_dirty_=true;peak_state_=0;set_dirty();}
     __attribute__((noipa)) bool spectrum_peak(neptun_khz::Peak& p){
@@ -142,10 +154,11 @@ public:
     unsigned keypad_action() const{return keypad_action_;}
     int32_t keypad_hz() const{return keypad_value_;}
     unsigned quick_id() const{return neptun_a05::visible_quick_field(quick_index_,markers_);}
+    unsigned take_column(){const unsigned v=quick_column_;quick_column_=255;return v;}
     int take_delta(){const int d=quick_delta_;quick_delta_=0;return d;}
     bool take_edit(){const bool v=quick_edit_;quick_edit_=false;return v;}
-    void clear_quick(){quick_delta_=0;quick_edit_=false;}
-    F10E_UI_ATTR void set_quick_channel(const neptun_config::Channel& c){channel_=c;set_dirty();}
+    void clear_quick(){quick_delta_=0;quick_edit_=false;quick_column_=255;}
+    F10E_UI_ATTR void set_quick_channel(const neptun_config::Channel& c){if(channel_.depth!=c.depth)spectrum_dirty_=true;channel_=c;set_dirty();}
     bool on_touch(const TouchEvent e) override {
         if(keypad_)return false;
         {
@@ -156,6 +169,10 @@ public:
                 if(quick_touch_<12)return true;
                 quick_touch_=hit;quick_armed_=hit<12;
                 if(quick_armed_){clear_quick();quick_index_=hit;focus();set_dirty();return true;}
+                const auto id=quick_id();
+                if((id==17||id==18)&&render_valid_&&e.point.y()>=last_top_&&e.point.y()<last_top_+last_h_&&x>0&&x<231){
+                    clear_quick();quick_column_=neptun_a05::data_column(unsigned(x-1));focus();return true;
+                }
                 return false;
             }
             if(e.type==TouchEvent::Type::Move&&quick_touch_<12)quick_armed_=hit==quick_touch_;
@@ -185,13 +202,39 @@ public:
     }
     F10E_UI_ATTR void set_markers(const neptun_a05::Markers& v){if(markers_.mode!=v.mode)render_valid_=false;markers_=v;set_dirty();}
     F10E_UI_ATTR void clear(){
-        trace_.freeze();
+        trace_.freeze();waterfall_.clear();
         for(auto& c:render_.columns)c.valid=false;
         live_changed();
     }
+    bool waterfall_enabled()const{return waterfall_.enabled();}
+    void waterfall_toggle(){waterfall_.toggle();invalidate();}
+    // This is called by the existing completed-frame display publication,
+    // before the reusable graph columns advance to the next generation.
+    __attribute__((noipa)) void waterfall_frame(){if(trace_.complete())waterfall_.push(render_.columns,trace_.generation());}
+    __attribute__((noipa)) void paint_waterfall(Painter& p,int x,int top,bool full){
+        using W=neptun_a05::WaterfallHistory;
+        if(!full&&!waterfall_.dirty())return;
+        static const Color colors[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.waterfall_colors"))) = {
+            pal::bg,Color::RGB(0x101B29),Color::RGB(0x16263A),Color::RGB(0x1C3049),Color::RGB(0x23405D),
+            pal::selection,Color::RGB(0x285B7E),Color::RGB(0x326D91),Color::RGB(0x377EA3),Color::RGB(0x4295B7),
+            Color::RGB(0x48ADC7),Color::RGB(0x50BED7),pal::accent,Color::RGB(0x92DEEB),
+            Color::RGB(0xBEE8ED),pal::primary
+        };
+        if(full){
+            const Style st{style().font,pal::bg,pal::muted};
+            draw_literal(p,Point{x,top},st,"WF -80..0 dBFS | NEW ^");
+        }
+        portapack::display.start_pixels(Rect{x,top+int(W::legend_height),int(neptun_a05::screen_width),int(W::rows*W::row_height)});
+        for(unsigned age=0;age<W::rows;++age){
+            const auto* line=waterfall_.line(age);
+            for(unsigned x=0;x<neptun_a05::screen_width;++x)render_.column_buf[x]=colors[W::sample(line,neptun_a05::data_column(x))];
+            for(unsigned r=0;r<W::row_height;++r)portapack::display.stream_pixels(render_.column_buf,neptun_a05::screen_width);
+        }
+        waterfall_.painted();
+    }
     struct HeaderPaint {Painter& painter;int x;bool full;};
     F10E_UI_ATTR void cached_line(const HeaderPaint& hp,unsigned slot,int y,std::string_view value,bool green=false){
-        const Style st{style().font,Color::black(),green?Color::green():Color::yellow()};
+        const Style st{style().font,pal::bg,green?pal::success:pal::primary};
         auto& p=hp.painter;const int x=hp.x;const bool full=hp.full;
         const unsigned fw=st.font.char_width();
         unsigned n=231u/fw;if(n>29)n=29;
@@ -201,30 +244,36 @@ public:
         if(green)text_green_|=bit;else text_green_&=~bit;
         p.draw_string(Point{x,y},st,std::string_view{line,n});
         if(slot==6){
-            const Style unit{st.font,st.background,Color::cyan()};
+            const Style unit{st.font,st.background,pal::accent};
             for(unsigned i=2;i<n;++i){
                 const char c=line[i];
                 if(c=='G'||c=='M'||c=='k'||c=='H'||c=='z'||c=='d'||c=='B')p.draw_string(Point{x+int(i*fw),y},unit,std::string_view{line+i,1});
             }
         }
     }
+    F10E_UI_ATTR void cursor_delta(neptun_export::Line& l){
+        const int d=int(neptun_khz::cursor_100hz(channel_,markers_,1))-int(neptun_khz::cursor_100hz(channel_,markers_,0));
+        const unsigned mag=unsigned(d<0?-d:d);
+        l.str("D ");if(d<0)l.ch('-');l.u32(mag/10u);if(mag%10u){l.ch('.');l.ch(char('0'+mag%10u));}l.str("kHz ");
+    }
     F10E_UI_ATTR void quick_text(Painter& p,int x,int y,unsigned ordinal,bool full){
         const unsigned id=neptun_a05::visible_quick_field(ordinal,markers_);
-        const int32_t hz=neptun_a05::quick_value(channel_,markers_,id);
+        const bool cursor=id==17||id==18;
+        const int32_t hz=cursor?int32_t(neptun_khz::cursor_100hz(channel_,markers_,id-17)):neptun_a05::quick_value(channel_,markers_,id);
         const unsigned mask=1u<<ordinal;
         const bool selected=ordinal==quick_index_&&has_focus();
         if(!full&&render_.quick_cache[ordinal]==hz&&selected==bool(quick_selected_&mask))return;
         render_.quick_cache[ordinal]=hz;
         if(selected)quick_selected_|=mask;else quick_selected_&=~mask;
         const char* name=neptun_a05::quick_label(ordinal);
-        const Color bg=selected?Color::dark_cyan():Color::black();
+        const Color bg=selected?pal::selection:pal::bg;
         const auto& font=style().font;
-        const Style label{font,bg,selected?Color::white():Color::cyan()};
-        const Style value{font,bg,Color::yellow()};
+        const Style label{font,bg,pal::accent};
+        const Style value{font,bg,selected?pal::time:pal::primary};
         p.fill_rectangle(Rect{x,y,116,16},bg);
         const auto title=local_view(name);p.draw_string(Point{x,y},label,title);
         const int end=x+int(title.size())*font.char_width();
-        char digits[11];const unsigned n=format_number(hz,digits);
+        char digits[11];const unsigned n=format_number(hz,digits,cursor);
         p.draw_string(Point{end,y},value,std::string_view{digits,n});
     }
 #if defined(NEPTUN_F10F_GRAPH_CONTEXT)
@@ -234,21 +283,24 @@ public:
         const unsigned depth=g.depth,ap=g.ap,m1=g.m1,m2=g.m2,horizontal=g.horizontal,horizontal2=g.horizontal2;
         const unsigned peak_col=g.peak_col,peak_top=g.peak_top;
         const bool full=g.full;
-        static const Color ink[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.plot_ink")))={Color::black(),Color::grey(),Color::white(),Color::cyan(),Color::yellow(),
-            Color::green(),Color::magenta(),Color::dark_orange(),Color::white()};
+        static const Color ink[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.plot_ink")))={pal::bg,pal::divider,pal::muted,pal::accent,pal::time,
+            pal::success,pal::danger,pal::warning,pal::primary};
         for(unsigned col=0;col<live_width;++col){
             const unsigned vertical=col==m2?2u:col==m1?1u:col==ap?3u:0u;
             const unsigned prior_vertical=col==last_m2_?2u:col==last_m1_?1u:col==last_ap_?3u:0u;
             const unsigned tick=col==peak_col?peak_top:neptun_a05::no_row;
             const unsigned prior_tick=col==last_peak_col_?last_peak_top_:neptun_a05::no_row;
-            const auto dirty=neptun_a05::dirty_rows(render_.old_runs[col],render_.next_runs[col],unsigned(h),full||last_horizontal2_!=horizontal2,
+            auto dirty=neptun_a05::dirty_rows(render_.old_runs[col],render_.next_runs[col],unsigned(h),full,
                 prior_vertical,vertical,last_horizontal_,horizontal,prior_tick,tick);
+            neptun_a05::dirty_h2(dirty,unsigned(h),last_horizontal2_,horizontal2);
             if(dirty.lo==neptun_a05::no_row)continue;
             neptun_a05::paint_column(render_.column_buf,ink,dirty,render_.next_runs[col],ref_trace_?&render_.ref_runs[col]:nullptr,
                 unsigned(h),col==51||col==102||col==153,vertical,horizontal,horizontal2,tick,false,(col&1u)!=0);
             const unsigned count=unsigned(dirty.hi)-dirty.lo+1u;
-            portapack::display.start_pixels(Rect{x+int(col),top+int(dirty.lo),1,int(count)});
-            portapack::display.stream_pixels(render_.column_buf+dirty.lo,count);
+            for(unsigned px=neptun_a05::screen_begin(col);px<neptun_a05::screen_begin(col+1);++px){
+                portapack::display.start_pixels(Rect{x+int(px),top+int(dirty.lo),1,int(count)});
+                portapack::display.stream_pixels(render_.column_buf+dirty.lo,count);
+            }
             render_.old_runs[col]=render_.next_runs[col];
         }
         last_ap_=ap;last_horizontal2_=horizontal2;last_m1_=m1;last_m2_=m2;last_peak_col_=peak_col;last_peak_top_=peak_top;last_horizontal_=horizontal;
@@ -259,18 +311,16 @@ public:
     __attribute__((noipa)) void paint_details(const HeaderPaint& hp,int oy,bool have_first,bool have_second,const neptun_khz::Peak& first,const neptun_khz::Peak& second){
         unsigned detail_y=oy+64;
         if((markers_.mode&6)==6){
-            if(have_first&&have_second){
-                neptun_export::Line l;
-                l.str("D ");neptun_a05::grouped_delta(l,neptun_khz::delta_khz(trace_.geometry(),first.sample.key,second.sample.key));l.ch(' ');
+            neptun_export::Line l;
+            cursor_delta(l);
+            if(have_first&&have_second&&first.sample.generation==second.sample.generation&&first.sample.level&&first.sample.level<80&&second.sample.level&&second.sample.level<80){
                 l.s32(int(second.sample.level)-int(first.sample.level));l.str("dB");
-                if(first.sample.generation!=second.sample.generation)l.ch('*');
-                if(!first.sample.level||first.sample.level==80||!second.sample.level||second.sample.level==80)l.ch('~');
-                cached_line(hp,6,detail_y,std::string_view{l.data,l.len});
-            }else cached_line(hp,6,detail_y,"DELTA NO DATA");
+            }else l.str("--dB");
+            cached_line(hp,6,detail_y,std::string_view{l.data,l.len});
             detail_y+=16;
         }
         if((markers_.mode&24)==24){
-            neptun_export::Line l;l.str("H1 ");l.s32(markers_.level);l.str(" H2 ");l.s32(markers_.level2);l.str(" D ");l.s32(int(markers_.level2)-markers_.level);l.str("dB");
+            neptun_export::Line l;l.str("H1 ");l.s32(markers_.level);l.str(" H2 ");l.s32(markers_.level2);l.str("dBFS D ");l.s32(int(markers_.level2)-markers_.level);l.str("dB");
             cached_line(hp,7,detail_y,std::string_view{l.data,l.len});
         }
     }
@@ -280,13 +330,12 @@ public:
         const bool rx_fault=neptun_a05::rx_fault_message(render_.messages[0]);
         const unsigned diagnostics=1u+neptun_a05::plot_message_rows(render_.messages[0],render_.messages[1]);
         const unsigned delta_rows=((markers_.mode&6)==6)+((markers_.mode&24)==24);
-        const int x=ox+26,top=oy+50+int(delta_rows+diagnostics)*16,h=r.height()-(top-oy)-66;
+        const int x=ox+1,top=oy+50+int(delta_rows+diagnostics)*16,h=r.height()-(top-oy)-66-(waterfall_.enabled()?int(neptun_a05::WaterfallHistory::panel_height):0);
         if(r.width()!=232||h<16||h>int(neptun_a05::plot_max_height))return;
         const unsigned depth=channel_.depth;
         const bool layout_changed=!render_valid_||last_top_!=top||last_x_!=x||last_h_!=h;
         const bool full=layout_changed||last_depth_!=depth||(parent()&&parent()->dirty());
-        if(layout_changed)p.fill_rectangle(r,Color::black());
-        const Style grey{style().font,Color::black(),Color::grey()};
+        if(layout_changed)p.fill_rectangle(r,pal::bg);
         const HeaderPaint hp{p,ox+1,full};
         for(unsigned i=0;i<12;++i)quick_text(p,ox+int(i%2)*116,oy+int(i/2)*16+(i>=4?180:0),i,full);
         neptun_khz::Peak peaks[3]{};
@@ -294,37 +343,38 @@ public:
         const uint32_t lo=channel_.start_khz,hi=channel_.stop_khz;
         const uint32_t rate=view_rate_?view_rate_:neptun_config::sample_rate(channel_);
         const unsigned mode=markers_.mode;
-        const bool have_ap=(mode&1)&&spectrum_peak(peaks[0]);
+        const bool live_data=spectrum_peak(peaks[0]);
+        // Use one source for both cursor levels; never subtract a saved point
+        // from a live one just because a live column is absent.
+        const auto* saved=!live_data&&ref_trace_?ref_trace_:nullptr;
+        const bool have_ap=(mode&1)&&(live_data||(saved&&neptun_a05::saved_peak(*saved,peaks[0])));
         unsigned marker_cols[2],have=0;
         for(unsigned i=0;i<2;++i){
-            const uint32_t hz=i?markers_.b_khz:markers_.a_khz;
-            marker_cols[i]=neptun_a05::marker_column(lo,hi,hz);
-            if((mode&(2u<<i))&&neptun_a05::marker_sample(trace_.geometry(),render_.columns,lo,hi,hz,peaks[i+1]))have|=1u<<i;
+            marker_cols[i]=neptun_khz::screen_marker(channel_,markers_,i);
+            if((mode&(2u<<i))&&neptun_a05::screen_read(render_.columns,saved,marker_cols[i],peaks[i+1]))have|=1u<<i;
         }
         const bool have_first=have&1u,have_second=have&2u;
-        const bool found=have_ap||have;
-        const auto& peak=peaks[have_ap?0u:have_first?1u:have_second?2u:0u];
+        const unsigned selected=quick_id();
+        const unsigned show=(selected==18&&(mode&4))?2u:(selected==17&&(mode&2))?1u:have_ap?0u:mode&2?1u:mode&4?2u:0u;
+        const auto& peak=peaks[show];
+        const bool headline_available=show==0?have_ap:show==1?have_first:have_second;
         char pk[]="PK 0000.000M -00dBFS";
         const char* headline="NO MARKER DATA";
         if(rx_fault||(render_.messages[0][0]&&render_.messages[1][0]))headline=render_.messages[0];
-        else if(found){
-            neptun_measure::format_full_peak(uint32_t(neptun_khz::label_khz(trace_.geometry(),peak.sample.key)),peak.sample.level,pk);
-            if(have_ap){pk[0]='A';pk[1]='P';}else{pk[0]='M';pk[1]=have_first?'1':'2';}
-            if(!view_rate_&&neptun_config::wide(channel_)&&!trace_.complete())pk[2]='*';
+        else if(headline_available||show){
+            // Manual cursor headline is its frequency, not the peak bin.
+            const uint32_t khz=show?(show==1?markers_.a_khz:markers_.b_khz):
+                 uint32_t(neptun_khz::label_khz(saved?saved->grid:trace_.geometry(),peak.sample.key));
+            neptun_measure::format_full_peak(khz,peak.sample.level,pk);
+            if(headline_available)manual_cal.peak_label(pk+12,peak.sample.level);
+            else std::memcpy(pk+12," NO DATA",8);
+            pk[0]=show?'M':'A';pk[1]=show?char('0'+show):'P';
+            if(saved)pk[2]='R';else if(!view_rate_&&neptun_config::wide(channel_)&&!trace_.complete())pk[2]='*';
             headline=pk;
         }
         cached_line(hp,5,oy+32,local_view(headline));
-
-        if(full){
-        p.draw_rectangle(Rect{x-1,top-1,207,h+2},Color::grey());
-        for(unsigned j=0;j<=4;++j){
-            const unsigned db=j*depth/4u;
-            char tick[4];tick[0]=j?'-':' ';tick[1]=char('0'+db/10u);tick[2]=char('0'+db%10u);tick[3]=0;
-            const int gy=top+int(j*unsigned(h-1)/4u);
-            int ty=gy-7;if(ty<top)ty=top;if(ty>top+h-16)ty=top+h-16;
-            draw_literal(p,Point{ox,ty},grey,tick);
-        }}
-        const unsigned ap=have_ap?unsigned(peak.column):neptun_a05::no_row;
+        if(full)p.draw_rectangle(Rect{x-1,top-1,int(neptun_a05::screen_width+2u),h+2},pal::divider);
+        const unsigned ap=have_ap?peaks[0].column:neptun_a05::no_row;
         const unsigned m1=(mode&2)?marker_cols[0]:neptun_a05::no_row;
         const unsigned m2=(mode&4)?marker_cols[1]:neptun_a05::no_row;
         const unsigned horizontal=(markers_.mode&8)?neptun_a05::plot_y(unsigned(80+markers_.level),depth,unsigned(h)):neptun_a05::no_row;
@@ -338,18 +388,16 @@ public:
 #else
         unsigned detail_y=oy+64;
         if((markers_.mode&6)==6){
-            if(have_first&&have_second){
-                neptun_export::Line l;
-                l.str("D ");neptun_a05::grouped_delta(l,neptun_khz::delta_khz(trace_.geometry(),first.sample.key,second.sample.key));l.ch(' ');
+            neptun_export::Line l;
+            cursor_delta(l);
+            if(have_first&&have_second&&first.sample.generation==second.sample.generation&&first.sample.level&&first.sample.level<80&&second.sample.level&&second.sample.level<80){
                 l.s32(int(second.sample.level)-int(first.sample.level));l.str("dB");
-                if(first.sample.generation!=second.sample.generation)l.ch('*');
-                if(!first.sample.level||first.sample.level==80||!second.sample.level||second.sample.level==80)l.ch('~');
-                cached_line(hp,6,detail_y,std::string_view{l.data,l.len});
-            }else cached_line(hp,6,detail_y,"DELTA NO DATA");
+            }else l.str("--dB");
+            cached_line(hp,6,detail_y,std::string_view{l.data,l.len});
             detail_y+=16;
         }
         if((markers_.mode&24)==24){
-            neptun_export::Line l;l.str("H1 ");l.s32(markers_.level);l.str(" H2 ");l.s32(markers_.level2);l.str(" D ");l.s32(int(markers_.level2)-markers_.level);l.str("dB");
+            neptun_export::Line l;l.str("H1 ");l.s32(markers_.level);l.str(" H2 ");l.s32(markers_.level2);l.str("dBFS D ");l.s32(int(markers_.level2)-markers_.level);l.str("dB");
             cached_line(hp,7,detail_y,std::string_view{l.data,l.len});
         }
 #endif
@@ -357,33 +405,37 @@ public:
         const bool redraw_graph=full||reference_dirty_;
         if(redraw_graph&&ref_trace_)neptun_a05::saved_runs(*ref_trace_,render_.ref_runs,depth,unsigned(h));
         reference_dirty_=false;
-        const unsigned peak_col=found?unsigned(peak.column):neptun_a05::no_row;
-        const unsigned py=found?neptun_a05::plot_y(peak.sample.level,depth,unsigned(h)):0;
+        const unsigned peak_col=headline_available?unsigned(peak.column):neptun_a05::no_row;
+        const unsigned py=headline_available?neptun_a05::plot_y(peak.sample.level,depth,unsigned(h)):0;
         const unsigned peak_top=py>6?py-6:0;
 #if defined(NEPTUN_F10F_GRAPH_CONTEXT)
         const GraphPaint g{x,top,h,depth,ap,m1,m2,horizontal,horizontal2,peak_col,peak_top,redraw_graph};
         draw_graph(g);
 #else
-        static const Color ink[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.plot_ink")))={Color::black(),Color::grey(),Color::white(),Color::cyan(),Color::yellow(),
-            Color::green(),Color::magenta(),Color::dark_orange(),Color::white()};
+        static const Color ink[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.plot_ink")))={pal::bg,pal::divider,pal::muted,pal::accent,pal::time,
+            pal::success,pal::danger,pal::warning,pal::primary};
         for(unsigned col=0;col<live_width;++col){
             const unsigned vertical=col==m2?2u:col==m1?1u:col==ap?3u:0u;
             const unsigned prior_vertical=col==last_m2_?2u:col==last_m1_?1u:col==last_ap_?3u:0u;
             const unsigned tick=col==peak_col?peak_top:neptun_a05::no_row;
             const unsigned prior_tick=col==last_peak_col_?last_peak_top_:neptun_a05::no_row;
-            const auto dirty=neptun_a05::dirty_rows(render_.old_runs[col],render_.next_runs[col],unsigned(h),redraw_graph||last_horizontal2_!=horizontal2,
+            auto dirty=neptun_a05::dirty_rows(render_.old_runs[col],render_.next_runs[col],unsigned(h),redraw_graph,
                 prior_vertical,vertical,last_horizontal_,horizontal,prior_tick,tick);
+            neptun_a05::dirty_h2(dirty,unsigned(h),last_horizontal2_,horizontal2);
             if(dirty.lo==neptun_a05::no_row)continue;
             neptun_a05::paint_column(render_.column_buf,ink,dirty,render_.next_runs[col],ref_trace_?&render_.ref_runs[col]:nullptr,
                 unsigned(h),col==51||col==102||col==153,vertical,horizontal,horizontal2,tick,false,(col&1u)!=0);
             const unsigned count=unsigned(dirty.hi)-dirty.lo+1u;
-            portapack::display.start_pixels(Rect{x+int(col),top+int(dirty.lo),1,int(count)});
-            portapack::display.stream_pixels(render_.column_buf+dirty.lo,count);
+            for(unsigned px=neptun_a05::screen_begin(col);px<neptun_a05::screen_begin(col+1);++px){
+                portapack::display.start_pixels(Rect{x+int(px),top+int(dirty.lo),1,int(count)});
+                portapack::display.stream_pixels(render_.column_buf+dirty.lo,count);
+            }
             render_.old_runs[col]=render_.next_runs[col];
         }
         last_ap_=ap;last_horizontal2_=horizontal2;last_m1_=m1;last_m2_=m2;last_peak_col_=peak_col;last_peak_top_=peak_top;last_horizontal_=horizontal;
         last_top_=top;last_x_=x;last_h_=h;last_depth_=depth;render_valid_=true;
 #endif
+        if(waterfall_.enabled())paint_waterfall(p,x,top+h+1,full);
     }
     uint32_t take_paint_ticks(){const auto v=paint_ticks_;paint_ticks_=0;return v;}
     void paint(Painter& p) override {const auto start=chTimeNow();paint_live(p,screen_rect());paint_ticks_+=chTimeNow()-start;}
@@ -395,6 +447,7 @@ private:
     unsigned quick_index_{0},quick_touch_{12};
     int quick_delta_{0};bool keypad_{false},quick_edit_{false},quick_armed_{false};
     uint32_t view_rate_{0};
+    unsigned quick_column_{255};
     const neptun_a05::SavedTrace* ref_trace_{nullptr};
     unsigned ref_number_{0};
     // Group value-initialized rendering buffers. No changed array extent,
@@ -403,10 +456,11 @@ private:
         neptun_a05::ColumnRun ref_runs[live_width];
         neptun_khz::Column columns[live_width];
         neptun_a05::ColumnRun old_runs[live_width],next_runs[live_width];
-        Color column_buf[neptun_a05::plot_max_height];
+        Color column_buf[neptun_a05::screen_width];
         int32_t quick_cache[12];
         char messages[3][30],text_cache[8][29];
     } render_{};
+    neptun_a05::WaterfallHistory waterfall_{};
     neptun_khz::Peak cached_peak_{};
     uint8_t peak_state_{0};bool spectrum_dirty_{true},reference_dirty_{false};
     unsigned quick_selected_{0},text_green_{0};
@@ -417,8 +471,16 @@ private:
 // Single button implementation; only CSV handles encoder events.
 class CompactButton final:public Button {
 public:
-    __attribute__((noipa)) CompactButton(Rect r,const char* title,int* direction=nullptr):Button{r,title,false},direction_{direction}{}
+    __attribute__((noipa)) CompactButton(Rect r,const char* title,int* direction=nullptr):Button{r,title,false},direction_{direction},label_{title}{}
     __attribute__((noipa)) ~CompactButton() override {}
+    void set_text(const char* value){label_=value;Button::set_text(value);}
+    __attribute__((noipa)) void paint(Painter& p) override {
+        const auto r=screen_rect();const auto& font=style().font;
+        const Style paint_style{font,has_focus()||highlighted()?pal::selection:pal::panel,pal::time};
+        p.fill_rectangle(r,paint_style.background);
+        const auto text=local_view(label_);
+        p.draw_string(Point{r.left()+(r.width()-int(text.size())*font.char_width())/2,r.top()+(r.height()-16)/2},paint_style,text);
+    }
     bool on_encoder(const EncoderEvent e) override {
         if(!direction_)return false;
         if(e)*direction_=e>0?1:-1;
@@ -426,6 +488,7 @@ public:
     }
 private:
     int* direction_;
+    const char* label_;
 };
 class M4LabView;
 class SetupGrid final:public Widget {
@@ -498,10 +561,11 @@ private:
         neptun_a05::ArchiveBlock archive_block;
         uint8_t captured_bins[2048];
         union Scratch {
-            char output[512];
+            char output[1024];
             neptun_a05::SavedTrace incoming;
             Scratch():output{}{}
         } scratch;
+        static_assert(sizeof(Scratch)==sizeof(neptun_a05::SavedTrace),"No additional CSV scratch RAM");
         static_assert(std::is_trivially_destructible<neptun_a05::SavedTrace>::value,"CSV scratch lifetime");
     } buffers_{};
     bool open_hold_raw();
@@ -583,11 +647,12 @@ private:
     void show_frame(uint32_t fft_ticks);
     void start();
     void stop();
+    void full_snapshot();
     void sample();
     void shutdown_owned();
     CompactButton start_button{{4,278,55,26},"START"};
     unsigned run_label_{0};
-    CompactButton exit_button{{181,278,55,26},"EXIT"};
+    CompactButton exit_button{{181,278,55,26},"FULL"};
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){sample();}};
     MessageHandlerRegistration capture_handler{Message::ID::SpecAnCaptured,[this](const Message* const p){
         const auto& v=*static_cast<const SpecAnCapturedMessage*>(p);
@@ -600,6 +665,7 @@ private:
     void open_keypad(int32_t value);
     bool settings_pending_{false},resume_quick_{false};
     uint32_t settings_changed_{0};
+    const neptun_config::Channel* view_bounds()const;
     void quick_apply(const neptun_config::Channel& c,const neptun_a05::Markers& m,bool resume);
     void flush_settings();
     void flush_due();
@@ -631,7 +697,7 @@ __attribute__((noipa)) void M4LabView::button_selected(Button& b){
     if(storage_job_!=StorageJob::Idle){if(&b==&start_button)finish_storage(false);return;}
     if(csv_pending_.active()){csv_pending_.cancel();csv_direction_=0;set_note("");}
     if(&b==&setup_button){if(!setup_)setup_open();}
-    else if(&b==&exit_button){if(setup_)setup_close();else if(state_!=LabState::Error)nav_.pop();}
+    else if(&b==&exit_button){if(setup_)setup_close();else full_snapshot();}
     else if(&b==&setup_save){
         if(setup_)return;
         if(record_open_){set_note("CSV BUSY");return;}
@@ -651,7 +717,7 @@ void M4LabView::visibility(){
     plot.hidden(show_setup||keypad);
     sync_run_button();start_button.hidden(setup_||keypad);
     exit_button.set_parent_rect(show_setup?Rect{4,288,232,16}:Rect{181,278,55,26});
-    exit_button.set_text(show_setup?"BACK":"EXIT");
+    exit_button.set_text(show_setup?"BACK":"FULL");
     exit_button.hidden(keypad);
     setup_button.hidden(setup_||keypad);
     setup_save.hidden(setup_||keypad);
@@ -710,7 +776,7 @@ F10E_STORAGE_ATTR void M4LabView::load_settings(){
         neptun_config::Channel c;neptun_cal::Reference ref;neptun_a05::Markers m;
         if(!neptun_a05::decode_settings(candidate,c,ref,m)){bad=true;continue;}
         if(!found||neptun_a05::newer_generation(neptun_a05::get32(candidate.bytes+4),neptun_a05::get32(saved_settings_.bytes+4))){
-            found=true;settings_slot_=slot;saved_settings_=candidate;channel_=c;reference_=ref;reference_.enabled=false;markers_=m;
+            found=true;settings_slot_=slot;saved_settings_=candidate;channel_=c;reference_=ref;reference_.enabled=false;markers_=m;neptun_a05::keep_markers_visible(c,markers_);
         }
     }
     if(!found&&bad)set_status("SETTINGS DEFAULT / RF OFF");
@@ -1077,12 +1143,12 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
     const auto r=screen_rect();const int x=r.left(),y=r.top();
     const auto& o=owner_;const auto& c=o.channel_;
     const auto& font=style().font;
-    const Style label{font,Color::black(),Color::cyan()};
-    const Style value{font,Color::black(),Color::yellow()};
-    const Style active{font,Color::yellow(),Color::black()};
-    p.fill_rectangle(r,Color::black());
+    const Style label{font,pal::bg,pal::accent};
+    const Style value{font,pal::bg,pal::time};
+    const Style active{font,pal::selection,pal::time};
+    p.fill_rectangle(r,pal::bg);
     neptun_export::Line l;
-    l.str("SET RF OFF RBW ");l.u32((neptun_config::enbw_millihz(o.hold_?o.captured_config_:c)+500u)/1000u);l.str(" Hz");
+    l.str("F17.8 SET RBW ");l.u32((neptun_config::enbw_millihz(o.hold_?o.captured_config_:c)+500u)/1000u);l.str(" Hz");
     p.draw_string(Point{x,y},label,std::string_view{l.data,l.len});
     for(unsigned i=0;i<C::count;++i){
         const unsigned id=C::field_at(i);
@@ -1095,11 +1161,12 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
         if(id==4||bit)literal=(id==4?c.amp:bool(o.markers_.mode&bit))?"ON":"OFF";
         else if(id==5)literal=c.hann==0?"RECT":c.hann==1?"HANN":"FLAT TOP";
         else if(id==6||id==10)l.u32(id==6?c.average:neptun_config::fft_size(c));
-        else if(id==11)literal="UNCAL";
+        else if(id==11){if(o.plot.manual_cal.enabled())l.s32(o.plot.manual_cal.offset);else literal="OFF";}
+        else if(id==12)literal=o.plot.waterfall_enabled()?"ON":"OFF";
         else literal="--";
         if(literal)l.str(literal);
         const bool selected=i==o.setup_cursor_.index&&has_focus();
-        if(selected)p.fill_rectangle(Rect{vx,top,vw,16},Color::yellow());
+        if(selected)p.fill_rectangle(Rect{vx,top,vw,16},pal::selection);
         p.draw_string(Point{vx,top},selected?active:value,std::string_view{l.data,l.len});
     }
 }
@@ -1142,7 +1209,13 @@ void M4LabView::setup_close(){
 F10E_UI_ATTR void M4LabView::edit_setup(int d,bool select,int32_t number){
     if(!setup_||live_running_||record_open_||state_==LabState::Error)return;
     const unsigned id=setup_cursor_.field();
-    if(id==11){if(select)text_literal(setup_result,"RF CAL / USE n-RF-CAL");return;}
+    if(id==12){if(select||d)plot.waterfall_toggle();setup_grid.set_dirty();return;}
+    if(id==11){
+        auto& cal=plot.manual_cal;
+        if(cal.edit(d,select))plot.invalidate();
+        text_literal(setup_result,cal.enabled()?"dBm~ MANUAL / SESSION":"RAW dBFS / SELECT ON");
+        setup_grid.set_dirty();return;
+    }
     if(hold_&&!neptun_a05::marker_bit(id)){text_literal(setup_result,"START LIVE TO EDIT RF");return;}
     auto c=channel_;auto ref=reference_;auto m=markers_;
     if(!neptun_a05::edit_setup_value(c,ref,m,id,d,select,number)){text_literal(setup_result,"INVALID / REF RANGE");return;}
@@ -1397,6 +1470,7 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
     const bool reading=job==StorageJob::ReadCompare;
     const unsigned export_count=grid_.count;
     const auto started=chTimeNow();
+    FileSink sink{&buffers_.record_file,buffers_.scratch.output};
     for(unsigned pass=0;pass<64u;++pass){
         if(job==StorageJob::ProjectHold){
             const unsigned n=grid_.fft;auto& tile=buffers_.export_tile;
@@ -1419,7 +1493,6 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
             if(!n){finish_storage(true);return;}
             if(!csv_rpc(packet,neptun_csv_wire::Feed,packet.data,n)||!cache_rows(packet.data+1,packet.n-1u)){finish_storage(false);return;}
         }else{
-            FileSink sink{&buffers_.record_file,buffers_.scratch.output};
             const unsigned n=grid_.fft;
             bool ok=true;
             if(job==StorageJob::Wide){
@@ -1429,14 +1502,15 @@ F10E_STORAGE_ATTR void M4LabView::storage_step(){
                 job==StorageJob::Wide?buffers_.export_tile.seq:captured_.seq,
                 job==StorageJob::Wide?buffers_.export_tile.tick:captured_.tick,64);
             if(ok&&!recording_.partial())++export_index_;
-            if(!ok||!sink.flush()){finish_storage(false);return;}
+            if(!ok){finish_storage(false);return;}
             if(export_index_>=export_count){
-                finish_storage(true);return;
+                finish_storage(sink.flush());return;
             }
         }
         if(chTimeNow()-started>=MS2ST(8))break;
     }
     if(job==StorageJob::ProjectHold||job==StorageJob::ProjectRef)return;
+    if(!reading&&!sink.flush()){finish_storage(false);return;}
     const unsigned pct=reading?unsigned(f_tell(&buffers_.cache_input))/(unsigned(f_size(&buffers_.cache_input))/100u+1u):
         (job==StorageJob::Narrow?recording_.partial_rows()*100u/grid_.fft:export_index_*100u/export_count);
     neptun_export::Line l;l.str("CSV ");l.u32(pct);l.ch('%');plot.message(1,std::string_view{l.data,l.len});
@@ -1484,6 +1558,9 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
                     mark_settings_dirty();
                 }
                 saved_trace_=incoming;
+                if(reading&&!resume_after_storage_){
+                    hold_=false;captured_valid_=false;hold_raw_no_=neptun_a05::csv_none;plot.clear();
+                }
                 if(reading)csv_loaded_no_=csv_open_no_;
                 attach_saved_reference();
             }else{ok=false;discard_archive();}
@@ -1501,6 +1578,10 @@ F10E_STORAGE_ATTR void M4LabView::finish_storage(bool ok){
     storage_job_=StorageJob::Idle;
     if(!reading&&!projecting){plot.clear_quick();csv_direction_=0;}sync_run_button();
     const bool resume=resume_after_storage_;resume_after_storage_=false;
+    if(ok&&reading&&!resume&&(channel_.start_khz!=saved_trace_.config.start_khz||channel_.stop_khz!=saved_trace_.config.stop_khz)){
+        auto c=channel_;auto m=markers_;c.start_khz=saved_trace_.config.start_khz;c.stop_khz=saved_trace_.config.stop_khz;
+        neptun_khz::preserve_screen_markers(channel_,c,m);project_reference(c,m,false);return;
+    }
     if(resume&&ok)measure_live(!reading&&!projecting,reading);
     else if(resume&&!ok&&(reading||projecting)&&state_!=LabState::Error)measure_live(false,true);
     if(!ok)set_messages(reading||projecting?"CSV READ STOP / INVALID":"CSV INCOMPLETE","");
@@ -1516,7 +1597,7 @@ F10E_STORAGE_ATTR void M4LabView::save_measurement(){
         csv_status("NO CURRENT FRAME");return;
     }
     if(wide&&hold_){
-        if(!captured_valid_||hold_raw_no_>=neptun_a05::csv_none){csv_status("HOLD NO CACHE");return;}
+        if(!captured_valid_||hold_raw_no_>=neptun_a05::csv_none){csv_status("SCREEN HOLD / USE FULL");return;}
         csv_file_no_=hold_raw_no_;
         if(!export_cache())csv_status("HOLD SAVE ERROR");
         return;
@@ -1573,6 +1654,7 @@ F10E_UI_ATTR void M4LabView::show_speed(){
     plot.message(2,std::string_view{l.data,l.len});
 }
 F10E_UI_ATTR void M4LabView::show_frame(uint32_t fft_ticks){
+    plot.waterfall_frame();
     if(seq_!=UINT32_MAX)++seq_;
     char label[]="F000000 D000000 G000000 P0000";
     six_digits(label+1,seq_);six_digits(label+9,fft_ticks);six_digits(label+17,gaps_);
@@ -1600,9 +1682,18 @@ void M4LabView::stop(){
     const bool recording=record_open_,wide=neptun_config::wide(channel_);
     stop_live();flush_settings();
     if(recording||!storage_idle())return;
-    if(wide){hold_capture_=true;save_measurement();if(!live_running_)hold_capture_=false;}
-    else if(captured_valid_){hold_=true;set_messages("HOLD / RF OFF","");}
+    if(wide&&state_!=LabState::Error){
+        hold_=true;captured_valid_=false;captured_config_=channel_;hold_raw_no_=neptun_a05::csv_none;
+        set_messages("SCREEN HOLD / FULL=RAW","");
+    }else if(captured_valid_){hold_=true;set_messages("HOLD / RF OFF","");}
     else set_note("HOLD NO FRAME");
+}
+void M4LabView::full_snapshot(){
+    if(setup_||state_==LabState::Error||record_open_||!storage_idle())return;
+    if(!neptun_config::wide(channel_)){set_note("STOP / CSV FOR FRAME");return;}
+    stop_live();if(state_==LabState::Error)return;
+    hold_=false;captured_valid_=false;hold_raw_no_=neptun_a05::csv_none;
+    hold_capture_=true;save_measurement();if(!live_running_)hold_capture_=false;
 }
 __attribute__((noipa)) void M4LabView::flush_due(){
     if(settings_pending_&&chTimeNow()-settings_changed_>=MS2ST(1000)){
@@ -1614,18 +1705,22 @@ void M4LabView::flush_settings(){
     if(save_settings())settings_pending_=false;
     else set_note("SETTINGS SAVE ERROR");
 }
+const neptun_config::Channel* M4LabView::view_bounds()const{
+    return hold_?&captured_config_:!live_running_&&!captured_valid_&&saved_trace_.valid?&saved_trace_.config:nullptr;
+}
 F10E_UI_ATTR void M4LabView::quick_apply(const neptun_config::Channel& c,const neptun_a05::Markers& m,bool resume){
     if(state_==LabState::Error||record_open_)return;
     if(hold_){
         if(!neptun_config::same_acquisition(c,captured_config_)){set_note("START LIVE TO EDIT RF");return;}
         if(c.start_khz!=channel_.start_khz||c.stop_khz!=channel_.stop_khz){
+            if(!captured_valid_){set_note("SCREEN HOLD / USE FULL");return;}
             if(saved_trace_.valid){if(archive_ready_)project_reference(c,m,false);else set_note("RESELECT CSV");}
             else project_hold(c,m);
             return;
         }
         channel_=c;markers_=m;plot.set_quick_channel(c);plot.set_markers(m);plot.focus();return;
     }
-    if(!neptun_config::valid_live_request(c)){
+    if((resume||live_running_||!saved_trace_.valid)&&!neptun_config::valid_live_request(c)){
         if(resume&&!live_running_)measure_live(false);
         set_note("MIN SPAN 10 kHz");plot.focus();return;
     }
@@ -1636,7 +1731,7 @@ F10E_UI_ATTR void M4LabView::quick_apply(const neptun_config::Channel& c,const n
         if(resume&&!live_running_)measure_live(false);
         plot.focus();return;
     }
-    const bool changed=!neptun_config::same_settings(channel_,c);
+    const bool changed=!neptun_a05::same_view_acquisition(channel_,c);
     if(saved_trace_.valid&&(c.start_khz!=channel_.start_khz||c.stop_khz!=channel_.stop_khz)){
         if(archive_ready_)project_reference(c,m,resume);else set_note("RESELECT CSV");return;
     }
@@ -1658,9 +1753,11 @@ void M4LabView::sample(){
             else{
                 visibility();
                 auto c=channel_;auto m=markers_;
-                const bool valid=action!=1||neptun_a05::apply_quick_number(c,m,plot.quick_id(),hz)==neptun_a05::NumberResult::Ok;
+                const auto* bounds=resume_quick_?nullptr:view_bounds();
+                const bool valid=action!=1||neptun_a05::edit_quick_number(c,m,plot.quick_id(),hz,bounds?bounds->start_khz:0,
+                    bounds?bounds->stop_khz:neptun_config::max_khz,bounds?1u:neptun_config::min_live_span_khz)==neptun_a05::NumberResult::Ok;
                 if(action==1&&valid)quick_apply(c,m,resume_quick_);
-                else{if(resume_quick_)measure_live(false);if(!valid)set_note("INVALID / EXACT GRID");plot.focus();}
+                else{if(resume_quick_&&!live_running_)measure_live(false);if(!valid)set_note("INVALID / EXACT GRID");plot.focus();}
                 resume_quick_=false;
             }
         }
@@ -1675,21 +1772,24 @@ void M4LabView::sample(){
     }
     if(!setup_){
         if(csv_direction_&&(!live_running_||(!pending_&&live_quiet_))){const int direction=csv_direction_;csv_direction_=0;browse_csv(direction);return;}
-        const int d=plot.take_delta();const bool edit=plot.take_edit();
-        if((d||edit)&&state_!=LabState::Error){
+        const int d=plot.take_delta();const bool edit=plot.take_edit();const unsigned col=plot.take_column();
+        if((d||edit||col<neptun_khz::columns)&&state_!=LabState::Error){
             if(csv_pending_.active()){csv_pending_.cancel();set_note("");}
             if(record_open_)set_note("STOP CSV FIRST");
             else if(edit){
                 resume_quick_=live_running_;
-                if(live_running_){stop_live(false);if(live_running_)return;}
+                if(live_running_&&(neptun_a05::range_field(plot.quick_id())||plot.quick_id()==2||plot.quick_id()==3)){
+                    stop_live(false);if(live_running_)return;
+                }
                 open_keypad(neptun_a05::quick_value(channel_,markers_,plot.quick_id()));return;
             }else{
                 auto c=channel_;auto m=markers_;
-                const auto* bounds=hold_?&captured_config_:
-                    !live_running_&&!captured_valid_&&saved_trace_.valid&&
-                    saved_trace_.config.stop_khz-saved_trace_.config.start_khz>=neptun_config::min_live_span_khz?&saved_trace_.config:nullptr;
-                if(neptun_a05::adjust_quick(c,m,plot.quick_id(),d,bounds?bounds->start_khz:0,
-                    bounds?bounds->stop_khz:neptun_config::max_khz,hold_?1u:neptun_config::min_live_span_khz))quick_apply(c,m,live_running_);
+                const auto* bounds=view_bounds();const unsigned id=plot.quick_id();
+                bool applied=false;
+                if(col<neptun_khz::columns&&(id==17||id==18)){neptun_khz::set_screen_marker(c,m,id-17,col);applied=true;}
+                else applied=neptun_a05::edit_quick_view(c,m,id,d,bounds?bounds->start_khz:0,
+                    bounds?bounds->stop_khz:neptun_config::max_khz,bounds?1u:neptun_config::min_live_span_khz);
+                if(applied)quick_apply(c,m,live_running_);
                 else if(saved_trace_.valid)refresh_reference();
             }
         }

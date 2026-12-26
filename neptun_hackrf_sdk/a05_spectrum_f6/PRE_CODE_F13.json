@@ -58,7 +58,9 @@
       "reference": null
     }
   ],
-  "reviews": {},
+  "reviews": {
+    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified."
+  },
   "retired_reviews": {
     "b09a172d3e3c1f9e94f27d7775c5ec3a1c04572987e70cb4a4790c4dff478734": {
       "original": "Explicit C linkage to verified pinned newlib hard-float IEEE log10f implementation; positive normal guard, original rounding and independent linked gate.",

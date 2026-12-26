@@ -22,6 +22,6 @@ native_shared=("khz_geometry.hpp","native_consumers.hpp","native_records.hpp","n
 for n in native_shared:
     for target in (m0,m4):
         shutil.copyfile(sdk/n,target/n)
-for n in ("native_controls.hpp","native_raster.hpp","native_ui.hpp","native_setup_cursor.hpp"):
+for n in ("native_controls.hpp","native_raster.hpp","native_ui.hpp","native_setup_cursor.hpp","manual_cal.hpp","waterfall_history.hpp"):
     shutil.copyfile(sdk/n,m0/n)
 print("F6 DEV overlay installed")

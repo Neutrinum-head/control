@@ -16,12 +16,13 @@ inline int32_t parse_native_number(const char* s,unsigned n){
     if(frac%5u)return -1;
     return int32_t(whole*keypad_scale+frac/5u);
 }
-inline unsigned format_native_number(int32_t value,char* out){
-    if(!out||value<0||value>19999999)return 0;
-    const uint32_t v=uint32_t(value),whole=v/keypad_scale,rem=v-whole*keypad_scale;
+inline unsigned format_native_number(int32_t value,char* out,bool cursor=false){
+    const unsigned scale=cursor?10000u:keypad_scale;
+    if(!out||value<0||uint32_t(value)>=10000u*scale)return 0;
+    const uint32_t v=uint32_t(value),whole=v/scale,rem=v-whole*scale;
     char d[4];uint32_t m=whole;unsigned n=0;do{const unsigned q=m/10u;d[n++]=char('0'+m-q*10u);m=q;}while(m);
     unsigned p=0;while(n)out[p++]=d[--n];
-    if(rem){out[p++]='.';uint32_t f=rem*5u;char frac[4];for(unsigned i=4;i;){const unsigned q=f/10u;frac[--i]=char('0'+f-q*10u);f=q;}
+    if(rem){out[p++]='.';uint32_t f=cursor?rem:rem*5u;char frac[4];for(unsigned i=4;i;){const unsigned q=f/10u;frac[--i]=char('0'+f-q*10u);f=q;}
         unsigned end=4;while(end&&frac[end-1]=='0')--end;for(unsigned i=0;i<end;++i)out[p++]=frac[i];}
     return p;
 }
@@ -47,6 +48,46 @@ inline NumberResult apply_number(Channel& c,uint32_t& ref,Markers& m,unsigned fi
     if(middle<half||middle+half>2u*max_khz)return NumberResult::Invalid;
     if((middle-half)&1u)return NumberResult::Grid;
     c.start_khz=(middle-half)/2u;c.stop_khz=(middle+half)/2u;return NumberResult::Ok;
+}
+// Cursor X is independent of the selected tuning step. Stored kHz remains
+// the backwards-compatible fallback after restart or an exact keypad entry.
+inline unsigned screen_marker(const Channel& c,const Markers& m,unsigned slot){
+    return m.screen[slot]<columns?m.screen[slot]:
+           marker_column(c.start_khz,c.stop_khz,slot?m.b_khz:m.a_khz);
+}
+// Display frequency in 100-Hz units; this is a cursor coordinate, not
+// a claim of RF measurement precision. Local product and total fit uint32.
+inline uint32_t cursor_100hz(const Channel& c,const Markers& m,unsigned slot){
+    const unsigned x=m.screen[slot];
+    if(x>=columns)return 10u*(slot?m.b_khz:m.a_khz);
+    const uint32_t p=(c.stop_khz-c.start_khz)*x,q=p/columns,r=p-q*columns;
+    const uint32_t v=(c.start_khz+q)*10u+(r*10u+columns/2u)/columns;
+    return v<c.stop_khz*10u?v:c.stop_khz*10u-1u;
+}
+inline uint32_t screen_khz(const Channel& c,unsigned x){
+    // The column denotes its left frequency edge; keep the right edge exclusive.
+    return c.start_khz+((c.stop_khz-c.start_khz)*x+columns/2u)/columns;
+}
+inline void set_screen_marker(const Channel& c,Markers& m,unsigned slot,unsigned x){
+    if(x>=columns)x=columns-1;
+    m.screen[slot]=uint8_t(x);
+    const uint32_t k=screen_khz(c,x);
+    (slot?m.b_khz:m.a_khz)=k<c.stop_khz?k:c.stop_khz-1;
+}
+inline void preserve_screen_markers(const Channel& old,const Channel& next,Markers& m){
+    for(unsigned slot=0;slot<2;++slot){
+        unsigned x=screen_marker(old,m,slot);
+        if(x>=columns)x=(slot+1u)*columns/3u;
+        set_screen_marker(next,m,slot,x);
+    }
+}
+inline bool adjust_screen_marker(const Channel& c,Markers& m,unsigned slot,int d){
+    unsigned x=screen_marker(c,m,slot);
+    if(x>=columns)x=(slot+1u)*columns/3u;
+    const int q=int(x)+d;
+    const unsigned next=q<0?0u:q>=int(columns)?columns-1u:unsigned(q);
+    set_screen_marker(c,m,slot,next);
+    return x!=next;
 }
 inline int32_t quick_value(const Channel& c,const Markers& m,unsigned id){
     if(id==0)return int32_t(c.start_khz*2u);

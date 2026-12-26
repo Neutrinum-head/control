@@ -8,15 +8,17 @@ using neptun_config::Channel;
 // not in an anonymous compiler-generated .rodata aggregate (PPMA placement).
 struct Markers {
     uint32_t a_khz,b_khz;int8_t level,level2;uint8_t mode;
-    __attribute__((noipa)) Markers(){volatile Markers* self=this;self->a_khz=99000;self->b_khz=100000;self->level=-40;self->level2=-60;self->mode=1;}
-    Markers(uint32_t a,uint32_t b,int8_t l,int8_t l2,uint8_t m):a_khz(a),b_khz(b),level(l),level2(l2),mode(m){}
+    // Session-only screen anchor; legacy NSK1 retains rounded kHz positions.
+    uint8_t screen[2];
+    __attribute__((noipa)) Markers(){volatile Markers* self=this;self->a_khz=99000;self->b_khz=100000;self->level=-40;self->level2=-60;self->mode=1;self->screen[0]=255;self->screen[1]=255;}
+    Markers(uint32_t a,uint32_t b,int8_t l,int8_t l2,uint8_t m):a_khz(a),b_khz(b),level(l),level2(l2),mode(m){screen[0]=255;screen[1]=255;}
 };
 struct Reference {
     uint32_t khz;int16_t input_dbm;bool enabled;
     __attribute__((noipa)) Reference(){volatile Reference* self=this;self->khz=100000;self->input_dbm=-60;self->enabled=false;}
     Reference(uint32_t f,int16_t dbm,bool on):khz(f),input_dbm(dbm),enabled(on){}
 };
-static_assert(sizeof(Markers)==12&&sizeof(Reference)==8,"native settings layout");
+static_assert(sizeof(Markers)==16&&sizeof(Reference)==8,"native settings layout");
 inline bool valid_ref(const Reference& r,const Channel& c){return r.khz>=c.start_khz&&r.khz<c.stop_khz&&r.input_dbm>=-120&&r.input_dbm<=-20;}
 struct Diagnostic {Reference ref{};uint32_t seq{},rate{},peak_key{};int16_t dbfs{};bool model_ok{},peak_valid{};};
 struct CalPoint {uint32_t seq{},ref_khz{},key{};int16_t raw_dbfs{},input_dbm{};
