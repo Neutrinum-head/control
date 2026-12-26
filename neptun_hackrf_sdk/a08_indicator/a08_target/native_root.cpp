@@ -958,7 +958,12 @@ private:
     static bool stopped(void* p){return !static_cast<ControllerView*>(p)->session_.owned;}
     __attribute__((noipa)) void clear_reading(size_t j,bool peak=false){
         auto& state=rx_state(j);state.record=empty_record();state.rails=0;
-        if(peak)state.peaks.reset();
+        if(peak){
+            state.peaks.reset();
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            reference(j,false,true);
+#endif
+        }
 #if !defined(NEPTUN_RF_CAL_ROLE)
         else state.peaks.flash.reset();
         state.guard.active=false;
@@ -1247,8 +1252,18 @@ private:
         if(c==Command::Profiles){edit(0,false,true);return;}
         if(c==Command::Settings){edit(enabled_from(session_.page),true);return;}
         if(active_.count!=neptun_indicator::native_storage::channel_slots||j>=active_.count)return;
-        if(c==Command::Select){edit(j);return;}
         auto& e=banks_.active()[j];auto& state=runtime_[j];
+        if(c==Command::Select){
+            if(!session_.running){edit(j);return;}
+            if(!e.enabled||state.guard.level)return;
+            sample();
+            if(session_.running){
+                const auto& r=state.record;
+                reference(slot,(r.row.flags&7)==7);
+                refresh_rows(false);
+            }
+            return;
+        }
         if(c==Command::GuardUp||c==Command::GuardDown){
             auto& level=state.guard.level;
             if(!level||active_.revision==UINT64_MAX)return;

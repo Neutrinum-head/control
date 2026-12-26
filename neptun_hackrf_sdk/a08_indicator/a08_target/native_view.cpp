@@ -20,7 +20,11 @@ static void label(char* out,size_t cap,std::string_view s){
 namespace met=neptun_indicator::meter_render;
 void Meter::present(const cr::Record& v,uint16_t rails,MeterPeaks peaks,uint8_t guard){
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    const auto next=met::display_frame(v.row,v.quality()==model::c::Quality::Fresh,rails,peaks,guard);
+    auto next=met::display_frame(v.row,v.quality()==model::c::Quality::Fresh,rails,peaks,guard);
+    if(reference_[0]!=255&&!next.guard){
+        next.guard=255;next.peaks=0;
+        for(unsigned j=0;j<2;++j)next.count[j]=next.count[j]>reference_[j]?next.count[j]-reference_[j]:0;
+    }
 #else
     const auto& r=v.row;
     met::Frame next;
@@ -47,6 +51,17 @@ void Meter::present(const cr::Record& v,uint16_t rails,MeterPeaks peaks,uint8_t 
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.meter_colors"),used))
 static constexpr Color meter_colors[2][5]={{Color::dark_grey(),Color::RGB(0x193826),Color::green(),Color::red(),Color::red()},
                                       {Color::dark_grey(),Color::RGB(0x39331b),Color::yellow(),Color::red(),Color::red()}};
+#endif
+#if !defined(NEPTUN_RF_CAL_ROLE)
+__attribute__((noipa)) void Meter::reference(bool valid,bool invalidate){
+    if(reference_[0]!=255)reference_[0]=255;
+    else {
+        if(invalidate||!valid||!desired_.available||!pv::finite(desired_.db[0])||!pv::finite(desired_.db[1]))return;
+        reference_[0]=desired_.count[0];reference_[1]=desired_.count[1];
+    }
+    paint_valid_=false;
+    set_dirty();
+}
 #endif
 void Meter::paint(Painter& p){
     const auto r=screen_rect();

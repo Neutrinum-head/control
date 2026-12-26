@@ -34,9 +34,15 @@ public:
     Meter():Widget(Rect{0,0,0,0}){}
     void present(const cr::Record& v,uint16_t rails=0,MeterPeaks peaks=0,uint8_t guard=0);
     void paint(Painter& p) override;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    void reference(bool valid,bool invalidate);
+#endif
 private:
     neptun_indicator::meter_render::Frame desired_{},painted_{};
     bool paint_valid_{};
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    uint8_t reference_[2]{255,0}; // 255 means absolute view
+#endif
     void on_show() override {paint_valid_=false;}
 };
 class NativeView:public LocalRoot {
@@ -59,6 +65,11 @@ public:
     void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false,uint8_t guard=0,bool initialized=true);
 #endif
     void clear(unsigned slot);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((noipa)) void reference(unsigned slot,bool valid,bool invalidate=false){
+        if(slot<geom::visible_rows)rows_[slot].meter.reference(valid,invalidate);
+    }
+#endif
     void update_meter(unsigned slot,const cr::Record& record,uint16_t rails,MeterPeaks peaks,uint8_t guard=0){
         rows_[slot].meter.present(record,rails,peaks,guard);
     }

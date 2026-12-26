@@ -12,6 +12,7 @@
 #include <vector>
 #include <initializer_list>
 namespace met=neptun_indicator::meter_render;
+namespace pv=neptun_indicator::presentation;
 namespace geom=neptun_indicator::layout;
 namespace wl=neptun_indicator::widget_layout;
 namespace pal=neptun::ui_common::dark;
@@ -66,6 +67,12 @@ struct Parent{bool dirty()const{return false;}};
 struct Meter{
     met::Frame desired_{},painted_{};
     bool paint_valid_{};
+    // G08 adds a reference method inside the existing extracted meter span.
+    // Retain all original rendering assertions and mock its new local fields.
+    uint8_t reference_[2]{255,0};
+    unsigned dirties{};
+    void set_dirty(){++dirties;}
+    void reference(bool,bool);
     unsigned resets{};
     Rect screen_rect()const{return {0,0,240,30};}
     Parent* parent()const{return nullptr;}

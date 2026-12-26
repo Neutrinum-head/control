@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR G07 ASTRA 0.5/1-ms choices and integer readout qualification
+name: NEPTUN INDICATOR G08 ASTRA session-only REL display qualification
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -9,7 +9,7 @@ permissions:
   actions: read
 jobs:
   source:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g07'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g08'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -941,7 +941,7 @@ jobs:
           echo G06B_ACTUAL_SOURCE_HOST_UBSAN_WIRE_PASS
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: 4011031887f8b755440ea4cf7af1f92b425840c9
           fetch-depth: 0
           persist-credentials: false
       - name: G07 exact source delta, integer display, 201 SETTLE settings and compatibility
@@ -988,9 +988,62 @@ jobs:
           git archive "$base" neptun_hackrf_sdk | tar -x -C "$base_out"
           bash "$target/test_astra_g07_host.sh" "$PWD" /tmp/a08-core-pin "$base_out"
           echo G07_SOURCE_HOST_UBSAN_PASS
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: G08 exact source delta, selected-channel REL UI and scoped packaging policy
+        run: |
+          set -euo pipefail
+          base=4011031887f8b755440ea4cf7af1f92b425840c9
+          test "$(git rev-parse HEAD^)" = "$base"
+          git diff --check "$base" HEAD
+          target=neptun_hackrf_sdk/a08_indicator/a08_target
+          git diff --name-only "$base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/g08-files"
+          cat > "$RUNNER_TEMP/g08-expected" <<'G08_FILES'
+          .github/workflows/neptun_indicator_zero_universal_ui.yml
+          neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py
+          neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_ui.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g08_relative.py
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g08_routes.py
+          G08_FILES
+          diff -u "$RUNNER_TEMP/g08-expected" "$RUNNER_TEMP/g08-files"
+          sha256sum -c <<'G08_HASHES'
+          7aaf80427e8ec5e2e14e2275b118bc2cfb7cf2529819543030caf18fd8b4b7f2  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
+          72a78243a866aabc4f260ec50f164cc668f37b2e3afd7685f7ec98b01163c75b  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          fe2ea383ad5f8fc84abbd522d26f5d6a92d47ed2802306f31a810ff8cfdee6d7  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          823a00f083c75ad85d76cc837400284acc9bb47d30ea7563b1876538ad595aee  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp
+          f9ba90d557f54cc8a844ac722450ddd83e450e77054e5e3cac547219c5e3abe2  neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py
+          0d8e82e5cff87d5cee3668f7478d173648683c0775854a72526632ae86e04ba1  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          2dac175575c7fc123154e1c6ea67564d2d2e03a68c720708a9d4a1225834e6bc  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
+          8fa3797558cc14c7c39b01744e4b696e5eddb4574c2d59f4de78fcbbfe8a38ce  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_ui.cpp
+          7d683164e433a832585db4c8980fa69c73d2da9e17f0df0f0a8b368263caa49a  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g08_relative.py
+          d1be11fa14d22854372ed12e55c22d072a25cb645fe4ff2c5978d9f2fdc521e6  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g08_routes.py
+          G08_HASHES
+          # Repeat every G07 host and byte-compatibility check on G08 source.
+          g06b_out=$(mktemp -d)
+          git archive 93bda3613c6638ea3222db3fdd80e8c1ab92726c neptun_hackrf_sdk | tar -x -C "$g06b_out"
+          bash "$target/test_astra_g07_host.sh" "$PWD" /tmp/a08-core-pin "$g06b_out"
+          python3 "$target/test_astra_g08_relative.py"
+          python3 "$target/test_astra_g08_routes.py"
+          # G08 exception is not available to RF-CAL or another candidate.
+          NEPTUN_ZERO6_BENCH_RESERVE=248 NEPTUN_BUILD_ROLE=indicator NEPTUN_G08_BENCH=1 python3 "$target/pro_p2_package.py" --selftest
+          for role_selector in "rf_cal 1" "indicator 0"; do
+            read -r role selector <<< "$role_selector"
+            if env NEPTUN_ZERO6_BENCH_RESERVE=248 NEPTUN_BUILD_ROLE="$role" NEPTUN_G08_BENCH="$selector" python3 "$target/pro_p2_package.py" --selftest >"$RUNNER_TEMP/g08-reserve-negative.log" 2>&1; then exit 1; fi
+            grep -Fq "248 B is G08 indicator bench only" "$RUNNER_TEMP/g08-reserve-negative.log"
+          done
+          echo G08_SOURCE_HOST_UBSAN_REL_AND_SCOPE_PASS
   native:
     needs: source
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g07'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/neptun-indicator-astra-g08'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     strategy:
@@ -1000,10 +1053,11 @@ jobs:
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
       NEPTUN_G06B_BENCH: "${{ matrix.role == 'indicator' && '1' || '0' }}"
-      # G01-only 320 B exception remains unavailable. Hard floor 468 B;
-      # final G05 evidence must retain the established criterion of at least 516 B.
+      # Owner-approved 248 B floor is exclusive to this G08 INDICATOR audit.
+      # RF-CAL keeps 2048 B; physical 65536 B limit and every other gate unchanged.
       NEPTUN_G01_BENCH: "0"
-      NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '468' || '2048' }}"
+      NEPTUN_G08_BENCH: "${{ matrix.role == 'indicator' && '1' || '0' }}"
+      NEPTUN_ZERO6_BENCH_RESERVE: "${{ matrix.role == 'indicator' && '248' || '2048' }}"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1127,7 +1181,8 @@ jobs:
           physical=65536
           import os
           reserve=int(os.environ["NEPTUN_ZERO6_BENCH_RESERVE"])
-          assert reserve==(468 if os.environ["NEPTUN_BUILD_ROLE"]=="indicator" else 2048)
+          assert reserve==(248 if os.environ["NEPTUN_BUILD_ROLE"]=="indicator" else 2048)
+          assert os.environ["NEPTUN_G08_BENCH"]==("1" if os.environ["NEPTUN_BUILD_ROLE"]=="indicator" else "0")
           if os.environ["NEPTUN_BUILD_ROLE"]=="indicator":
               # SCAN15 intentionally changes M4. Preserve independent image audit,
               # actual digest equality, ABI/stock/P0-P3 and resource verification.
@@ -1167,7 +1222,7 @@ jobs:
       - name: Select actual bounded M0 link footprint
         run: |
           set -euo pipefail
-          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_ZERO6_BENCH_RESERVE -e NEPTUN_G01_BENCH -e NEPTUN_BUILD_ROLE -e NEPTUN_G06B_BENCH -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
+          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_ZERO6_BENCH_RESERVE -e NEPTUN_G01_BENCH -e NEPTUN_G08_BENCH -e NEPTUN_BUILD_ROLE -e NEPTUN_G06B_BENCH -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
           python3 - <<'PY'
           import json
@@ -1648,7 +1703,7 @@ jobs:
           m4elf=ev/"ZERO_UI_exact_baseband.elf"
           mp=ev/"pro_p1_application.map"
           checks(target["candidate_commit"]==os.environ["CANDIDATE_SHA"],"exact candidate source")
-          checks(target["candidate_bytes"]<=65068 and target["sdk"]=="n_261211" and target["board"]=="PRALINE" and target["commit"]=="5a2d755e436bfb364c1058334e7387ba322cc96a","target pin")
+          checks(target["candidate_bytes"]<=65288 and target["sdk"]=="n_261211" and target["board"]=="PRALINE" and target["commit"]=="5a2d755e436bfb364c1058334e7387ba322cc96a","target pin")
           checks(p1["status"]==p3["status"]=="PRO_P3_STATIC_PASS" and p2["status"]=="PRO_P2_DIAGNOSTIC_PASS","P1 P2 P3")
           checks(elf.read_bytes()[:6]==b"\x7fELF\x01\x01" and sha(elf)==p1["elf_sha256"],"retained exact extended ELF")
           checks(m4elf.read_bytes()[:6]==b"\x7fELF\x01\x01","retained M4 ELF")
@@ -1660,8 +1715,8 @@ jobs:
           image=ev/"pro_p2_candidate.ppma.unqualified"
           checks(sha(image)==p2["sha256"]==target["candidate_sha256"],"exact diagnostic SHA")
           b=image.read_bytes()
-          checks(len(b)==target["candidate_bytes"] and p0["target_shared_reserve_bytes"]==468 and 65536-len(b)>=468 and sum(struct.unpack("<"+"I"*(len(b)//4),b))&0xffffffff==0,"size reserve checksum")
-          checks(65536-len(b)>=516 and p2["shared_reserve_bytes"]==65536-len(b),"G05 preserves G03/G04 required reserve floor")
+          checks(len(b)==target["candidate_bytes"] and p0["target_shared_reserve_bytes"]==248 and 65536-len(b)>=248 and sum(struct.unpack("<"+"I"*(len(b)//4),b))&0xffffffff==0,"size reserve checksum")
+          checks(65536-len(b)>=248 and p2["shared_reserve_bytes"]==65536-len(b),"G08 owner-approved indicator-only reserve floor")
           checks(p2["m0_bytes"]+p2["m4_bytes"]+4==len(b) and p2["m4_bytes"]==24340 and hashlib.sha256(b[p2["m0_bytes"]:-4]).hexdigest()==p0["m4_sha256"]=="f7372b90eedf6f84596c6990992b12915cde5ab04dc75e7b488c7c917ebc32eb","identical M4 extent/hash")
           m=mp.read_text()
           match=re.search(r"^\.external_app_neptun_indicator\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)",m,re.M)

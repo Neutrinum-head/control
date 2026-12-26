@@ -149,6 +149,9 @@ inline void text(const Frame& f,unsigned j,char (&out)[8]){
         bool end=false;
         for(unsigned i=0;i<7;++i){end=end||!out[i];if(end)out[i]=' ';}
     }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if constexpr(Integer){if(f.guard==255)out[0]='R';}
+#endif
     out[7]=0;
 }
 }
