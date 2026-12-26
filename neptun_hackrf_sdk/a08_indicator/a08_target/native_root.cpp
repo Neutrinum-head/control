@@ -1,7 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Combined RC1 integration candidate; no deployment until all target gates and features pass.
 #include "ui.hpp"
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// The pinned SDK defines View() and View(Rect) inline. With two flat
+// app screens GCC otherwise emits a weak SDK constructor in an unowned
+// .text section. Force its actual body into the app-owned call sites.
+// This source-local attribute changes neither SDK files nor the ABI.
+#if defined(__UI_WIDGET_H__) || defined(View)
+#error "INDICATOR View constructor annotation must guard the first SDK include"
+#endif
+#define View(...) __attribute__((always_inline)) View(__VA_ARGS__)
 #include "ui_widget.hpp"
+#undef View
+#else
+#include "ui_widget.hpp"
+#endif
 #include "ui_navigation.hpp"
 #include "external_app.hpp"
 #include "event_m0.hpp"

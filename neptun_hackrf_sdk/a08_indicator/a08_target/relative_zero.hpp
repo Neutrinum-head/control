@@ -16,6 +16,9 @@ struct Projection {
         if(!cal::checked_trunc(409.6/tmp.step+0.5,q)||q<=0||q>24576)return false;
         floor=level;gain=uint16_t(q);return true;
     }
+#if defined(__ARM_ARCH_6M__)
+    __attribute__((noipa))
+#endif
     uint8_t count(int16_t level)const{
         // |level-floor| <= 65533; gain<=24576. All intermediates fit int32.
         const int32_t x=10240+(int32_t(level)-floor)*gain;
@@ -42,7 +45,10 @@ struct State {
     __attribute__((noipa))
 #endif
     bool start(const channel::Settings& s,pv::Row& row){
-        if(!valid(row)||!scale[0].prepare(s.avg_scale,row.primary)||!scale[1].prepare(s.act_scale,row.secondary))return false;
+        // prepare() calls the original zero_two() which independently
+        // rejects each non-finite code. Do not repeat those two tests.
+        // A failed preparation does not arm the display or alter row.
+        if((row.flags&7)!=7||row.primary_count>60||row.secondary_count>60||!scale[0].prepare(s.avg_scale,row.primary)||!scale[1].prepare(s.act_scale,row.secondary))return false;
         remember(row);row.primary_count=row.secondary_count=2;return true;
     }
 #if defined(__ARM_ARCH_6M__)

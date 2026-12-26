@@ -51,5 +51,31 @@ int main(){
  invalid=row(-800,-850,61,0);assert(!z.start(s,invalid)&&!z.active());
  r=row(-400,-300,20,30);assert(z.start(s,r)&&r.primary_count==2&&r.secondary_count==2);
  z.restore(r);assert(r.primary_count==20&&r.secondary_count==30&&r.primary==-400&&r.secondary==-300);
+ // The shared count routine and single validation of each start level
+ // must not change the accepted domain or partially publish a projection.
+ unsigned checked=0;
+ for(int n=INT16_MIN;n<=INT16_MAX;++n)for(unsigned side=0;side<2;++side){
+  auto x=side?row(-800,n,3,5):row(n,-850,3,5);
+  const auto before=x;rz::State probe;
+  rz::Projection a{},b{};
+  const bool expected=pv::finite(x.primary)&&pv::finite(x.secondary)&&
+      a.prepare(s.avg_scale,x.primary)&&b.prepare(s.act_scale,x.secondary);
+  assert(probe.start(s,x)==expected&&probe.active()==expected);
+  if(expected){assert(x.primary_count==2&&x.secondary_count==2);probe.restore(x);}
+  assert(!probe.active()&&x.primary==before.primary&&x.secondary==before.secondary&&
+      x.primary_count==before.primary_count&&x.secondary_count==before.secondary_count&&x.flags==before.flags);
+  ++checked;
+ }
+ for(auto bad:{pv::unavailable,pv::zero_power,pv::below_range,pv::above_range})for(unsigned side=0;side<2;++side){
+  // Rejection after the first valid prepare remains inactive, and the
+  // next valid click must reinitialize both projections.
+  rz::State probe;auto x=side?row(-800,bad,3,5):row(bad,-850,3,5);
+  assert(!probe.start(s,x)&&!probe.active());
+  x=row(-800,-850,7,9);assert(probe.start(s,x)&&probe.active());
+  auto y=side?row(-800,bad,3,5):row(bad,-850,3,5);
+  assert(!probe.update(y)&&y.primary_count==3&&y.secondary_count==5);
+  probe.restore(x);assert(!probe.active()&&x.primary_count==7&&x.secondary_count==9);
+ }
+ std::printf("G10B_START_REJECT_AND_NEXT_VALID_PASS %u level positions\n",checked);
  std::printf("G10_TEMP_ZERO_PROJECTION_PASS %llu scales %llu projected cases max LED error %u; zero and nonzero absolute baseline, nominal floor two\n",scales,cases,worst);
 }
