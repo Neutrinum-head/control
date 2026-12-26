@@ -1,0 +1,48 @@
+name: NEPTUN A05-F5 stage 2 settings
+on:
+  push:
+    branches: [work/neptun-spectrum]
+    paths: ['.github/workflows/neptun_a05_f5_stage2.yml', 'neptun_hackrf_sdk/a05_spectrum/**']
+permissions:
+  contents: read
+concurrency:
+  group: neptun-spectrum-f5-stage2
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Source review and protected paths
+        run: |
+          set -euo pipefail
+          git diff --exit-code a3f55b518e2141739f941a43f6d2a901a7931555 -- neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module neptun_hackrf_sdk/a05_spectrum/measurement_export.hpp neptun_hackrf_sdk/a05_spectrum/stream_export.hpp .github/workflows/neptun_a05_spectrum_f4_f3.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum/PRE_CODE_F5_STAGE2.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum/PRE_CODE_F5_STAGE2.json
+          python3 - <<'PY'
+          import pathlib,subprocess
+          p="neptun_hackrf_sdk/a05_spectrum/main.cpp"
+          a=subprocess.check_output(["git","show","a3f55b518e2141739f941a43f6d2a901a7931555:"+p],text=True)
+          b=pathlib.Path(p).read_text()
+          def part(s,x,y):
+              i=s.index(x)
+              return s[i:s.index(y,i+len(x))]
+          for x,y in [("    void paint_live(","    void paint(Painter&"),("void M4LabView::measure_live(){","void M4LabView::setup_open(){"),("void M4LabView::save_measurement(){","void initialize_app(")]:
+              assert part(a,x,y)==part(b,x,y),x
+          ctor=part(b,"M4LabView::M4LabView(NavigationView& nav){","__attribute__((noipa,flatten)) void M4LabView::bind_button")
+          assert ".focus(" not in ctor and "->focus(" not in ctor
+          assert "load_settings();" in ctor and "measure_live(" not in ctor
+          print("F5_STAGE2_PROTECTED_MEASUREMENT_SOURCE_PASS")
+          PY
+      - name: Host / UBSan all F5 controls and settings
+        run: |
+          set -euo pipefail
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            for t in test_controls test_f5_keypad test_f5_settings; do
+              g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/a04_f7_f3 -Ineptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a05_spectrum/$t.cpp -o /tmp/f5_$t
+              /tmp/f5_$t
+            done
+          done

@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "target": {
+    "version": "n_261211",
+    "mayhem": "5a2d755e436bfb364c1058334e7387ba322cc96a",
+    "hackrf": "3088846ec851347982610c6255da45f237a17b83",
+    "board": "PRALINE",
+    "version_md5": "0xf30eccf7",
+    "header": 3
+  },
+  "toolchain": {
+    "gcc": "9.2.1",
+    "cache_key": "neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34",
+    "archive_sha256": "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b",
+    "image_id": "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+  },
+  "rollback": {
+    "commit": "169cba8a4a3baea0db51f7149d12f6006b6d51fa",
+    "firmware": "n_261104",
+    "run": 48783400026,
+    "artifact": 16522354324,
+    "archive_sha256": "b5762a4ee0a221f223c444f5461652ed45cbad6e9cba2a28690024f6535afa5d",
+    "qualification": "STATIC PASS; operator reports working, full hardware matrix incomplete"
+  },
+  "official": {
+    "tag": "nightly-tag-2026-12-11",
+    "firmware": {
+      "name": "FIRMWARE_mayhem_nightly_n_261211.zip",
+      "sha256": "54fba2ef2cb4c1fdf7c5fbc57e8b38b55841c8b787009c9c6045548b8223cc06"
+    },
+    "sd": {
+      "name": "COPY_TO_SDCARD_hpro_mayhem_nightly_n_261211-no-world-map.zip",
+      "sha256": "970b70875d95a83c325a2d15d831030a689560df2409e1aefa3a5488f544c6ab"
+    }
+  },
+  "budget": {
+    "physical": 65536,
+    "virtual_m0": 41984,
+    "minimum_reserve": 2048,
+    "checksum": 4
+  }
+}

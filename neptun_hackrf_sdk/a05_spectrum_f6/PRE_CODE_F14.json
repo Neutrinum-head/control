@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "component": "F14 deferred CSV selection (2000 ms retriggerable)",
+  "baseline": "cf67d8bbe5fdf555a6967834037f17ce176ed381",
+  "sdk_toolchain": "Unchanged CI72 n_261211 PRALINE GCC9.2.1",
+  "api_evidence": "Reuse existing FatFs open/close/directory and chTimeNow/MS2ST, DisplayFrameSync; no new SDK API.",
+  "memory_lifecycle": "Separate selection index/tick; filename metadata only; payload starts after quiet time or explicit CSV confirmation; no heap or DSP change; pending selection cancelled on other button/quick edits; transactional publication and parser unchanged.",
+  "placement_review": "Keep current combined reserve, virtual linker, ABI and immutable source gates. Existing F12 immediate-start source gate adapted to deferred ownership and negative fixtures, focus/parser checks retained.",
+  "test_plan": "All CI72 gates plus timer before/at deadline, retrigger, cancel, rollover, F14 source negatives, HW fast rotate, gaps/wrap, explicit confirm, cancel on START/SET/EXIT, invalid file keeps previous trace.",
+  "rollback": "CI72 cf67d8b / n_261211. No SDK, firmware, gateware or common files changed.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/setup_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/setup_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_setup_cursor.cpp"
+    }
+  ],
+  "reviews": {
+    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified."
+  }
+}

@@ -6,13 +6,13 @@ namespace neptun_export {
 struct Line {
     char data[96];unsigned len{0};bool ok{true};
     void ch(char c){if(len<sizeof data)data[len++]=c;else ok=false;}
-    void str(const char* s){while(*s)ch(*s++);}
-    void u32(uint32_t v){
+    __attribute__((noipa)) void str(const char* s){while(*s)ch(*s++);}
+    __attribute__((noipa)) void u32(uint32_t v){
         char digits[10];unsigned n=0;
         do{digits[n++]=char('0'+v%10u);v/=10u;}while(v);
         while(n)ch(digits[--n]);
     }
-    void s64(int64_t v){
+    __attribute__((noipa)) void s64(int64_t v){
         if(v<0){ch('-');v=-v;}
         // Bounded RF domain <=7.11GHz, decimal shift/add avoids 64-bit divide.
         uint8_t digits[10]{};
@@ -30,9 +30,9 @@ struct Line {
     void end(){ch('\r');ch('\n');}
 };
 template<class Sink>
-bool kv(Sink& sink,const char* key,int64_t v){Line l;l.str(key);l.ch(',');l.s64(v);l.end();return l.ok&&sink(l.data,l.len);}
+__attribute__((noipa)) bool kv(Sink& sink,const char* key,int64_t v){Line l;l.str(key);l.ch(',');l.s64(v);l.end();return l.ok&&sink(l.data,l.len);}
 template<class Sink>
-bool literal(Sink& sink,const char* s){unsigned n=0;while(s[n])++n;return sink(s,n);}
+__attribute__((noipa)) bool literal(Sink& sink,const char* s){unsigned n=0;while(s[n])++n;return sink(s,n);}
 // Shared acquisition metadata; identical key/value encoding for both paths.
 template<class Sink>
 __attribute__((noinline)) bool acquisition(Sink& sink,const neptun_config::Channel& c){
@@ -47,7 +47,7 @@ bool encode(Sink& sink,const neptun_config::Channel& c,const neptun_spectrum::Fr
     if(!bins)return false;
     const unsigned n=neptun_config::fft_size(c);
     for(unsigned i=0;i<n;++i)if(bins[i]>80)return false;
-    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,NEPTUN-A05-F1\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
+    if(!literal(sink,"NEPTUN_SPECTRUM_CSV,5\r\nbuild,NEPTUN-A05-F3\r\nunits,dBFS_UNCAL\r\ncoverage,NOMINAL_UNQUALIFIED\r\nreduction,NONE_FULL_BINS\r\nfilter,AUTO_PRALINE\r\n")||
        !kv(sink,"frame",f.seq)||!kv(sink,"m4_tick",f.tick)||!kv(sink,"start_hz",int64_t(c.start_khz)*1000)||
        !kv(sink,"stop_hz",int64_t(c.stop_khz)*1000)||!kv(sink,"center_hz",neptun_config::center(c))||
        !kv(sink,"sample_rate_hz",20000000u)||!acquisition(sink,c)||
