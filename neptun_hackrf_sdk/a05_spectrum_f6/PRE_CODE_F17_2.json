@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "component": "F17.2 combined image resource recovery with exact archive geometry and compile-time external RF-CAL specialization",
+  "baseline": "3e8bac5f6f50d535063cd94fbc6820546c9f7121",
+  "sdk_toolchain": "CI81 n_261211 PRALINE GCC9.2.1 unchanged",
+  "api_evidence": "CI81 MAP M0 44548 and NME2.bin 22108; virtual 43008 overflow1540. ArchiveRows setup and project 446+358 M4, duplicate M0 setup322. Existing narrow export calibrated branches and SET reference editor no longer reachable on SPECTRUM since F15; preserve generic HOST oracle and legacy decoder.",
+  "memory_lifecycle": "Exact F17 cache bytes, session ownership, 24576 B borrowed M4 union and transactional pair publication unchanged. Geometry uses first and last validated tile, 10 MHz usable width, 10/20 MHz rates; same measured keys. M4 Finish reports checked row count; M0 compares with independently written bytes and retains Meta/Page checks. Shared RAW open validation, exact uncal CSV specialization, no removed user controls. Shared Begin/View initialization and exact typed CSV checks avoid duplicated packet setup and wide integer comparisons. No changed accepted numeric domain.",
+  "placement_review": "Physical limit65536 minimum reserve2048; CI81 projected combined66660 requires at least3172 B recovery, M0 window43008. No limit changes. Actual linked result required; size savings not assumed.",
+  "test_plan": "Keep previous F17 source/negative guards and all HOST tests; verify exact bytes against generic uncal exporter, reject enabled local calibration in target path, compare target SET and old oracle, all FFT/10/20MHz partial edges and every column key/level, checked Finish row count. Full ARM and HW pending.",
+  "rollback": "CI79 87c1d21dd54762af2fcef4d4a5dc07e0934829b9; CI81 source ref retained",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/measurement_export.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/setup_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/setup_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_service.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_csv_rpc.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_controls_f6.cpp"
+    }
+  ],
+  "reviews": {
+    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified.",
+    "cd4481eca2260cbe319e10e7c1bf5c716bf038dcf40d45d7daa918ded2c34f7f": "F17.8c extension, current source review only (not historical requalification): The existing stock View::focus override retains its original slot and adds only an explicit CSV menu focus owner. No new virtual method, inheritance shape or ABI change; exact M0 import and outside-section checks confirmed. Runtime focus calls tested with a mock focus owner; real SDK/device still requires acceptance."
+  }
+}

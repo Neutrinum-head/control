@@ -1,0 +1,93 @@
+name: NEPTUN SPECTRUM SDK n_261211 clean reference
+on:
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/neptun_spectrum_sdk_n261211.yml'
+      - 'neptun_hackrf_sdk/spectrum_sdk_n261211/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: neptun-spectrum-n261211-reference
+  cancel-in-progress: false
+jobs:
+  clean-reference:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/neptun-spectrum' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Checkout exact target
+        uses: actions/checkout@v4
+        with:
+          repository: portapack-mayhem/mayhem-firmware
+          ref: 5a2d755e436bfb364c1058334e7387ba322cc96a
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: mayhem
+      - name: Verify source and target manifest
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/spectrum_sdk_n261211/qualify_reference.py source
+          git merge-base --is-ancestor 169cba8a4a3baea0db51f7149d12f6006b6d51fa HEAD
+          cp neptun_hackrf_sdk/spectrum_sdk_n261211/target.json reference-evidence/
+      - name: Restore existing qualified toolchain only
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify exact cached image
+        env:
+          CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$CACHE_HIT" = true
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          test "$(docker image inspect --format '{{.Id}}' neptun-toolchain:infra01)" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker run --rm --network none --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1; arm-none-eabi-gcc --version' | tee reference-evidence/compiler.txt
+      - name: Clean PRALINE stock build
+        working-directory: mayhem
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD":/havoc neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee ../reference-evidence/build.log
+          test -s build/compile_commands.json
+      - name: Compare stock firmware and five PPMA against exact official archives
+        run: python3 neptun_hackrf_sdk/spectrum_sdk_n261211/qualify_reference.py
+      - name: Record actual stock ABI using existing 387-field probe
+        run: |
+          set -euo pipefail
+          mkdir -p reference-evidence/abi
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk/p06e4b":/sdk:ro -v "$PWD/reference-evidence/abi":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/abi_probe.py' 2>&1 | tee reference-evidence/abi.log
+      - name: Clean source and final reference fingerprint
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/spectrum_sdk_n261211/qualify_reference.py source
+          sha256sum mayhem/build/firmware/application/application.elf mayhem/build/firmware/application/application.map mayhem/build/firmware/portapack-mayhem-firmware.bin > reference-evidence/ELF_MAP_SHA256SUMS.txt
+          readelf -SWrs mayhem/build/firmware/application/application.elf > reference-evidence/application_readelf.txt
+          echo N261211_REFERENCE_AND_ABI_PASS
+      - name: Preserve evidence only (no NEPTUN PPMA release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_N261211_PRALINE_REFERENCE_EVIDENCE
+          if-no-files-found: error
+          path: |
+            reference-evidence/
+            mayhem/build/CMakeCache.txt
+            mayhem/build/compile_commands.json
+            mayhem/build/firmware/application/application.elf
+            mayhem/build/firmware/application/application.map
+            mayhem/build/firmware/application/font_viewer.ppma
+            mayhem/build/firmware/application/mcu_temperature.ppma
+            mayhem/build/firmware/application/stopwatch.ppma
+            mayhem/build/firmware/application/calculator.ppma
+            mayhem/build/firmware/application/spec_an.ppma
+            mayhem/build/firmware/portapack-mayhem-firmware.bin

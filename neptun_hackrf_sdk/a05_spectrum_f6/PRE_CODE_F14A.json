@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "F14A measured virtual M0 rebalancing; preserve F14 deferred CSV",
+  "baseline": "4e10903aa0fb422f2b593fe86ec7afb3e09a7df2",
+  "sdk_toolchain": "Same n_261211 PRALINE SDK and GCC9.2.1 as CI72/73; no SDK changes",
+  "api_evidence": "CI73 failed link map external M0 0xae130000 size 0xa4bc=42172, old virtual 0xa400=41984. Exact evidence artifact 16639802409 SHA256 9e7b4b39257558004bae1d6ded9f5b815160994968ce6e1a02ef110f4ce22965 checked CRC/hash. M4 ELF PT_LOAD file-backed LMA extent 0x4edc=20188.",
+  "memory_lifecycle": "No application code, buffer or DMA changes. Physical m4_code stays 65536, checksum 4 and mandatory reserve 2048. Observed combined reserve 3172; at new 43008 virtual maximum with measured M4 reserve 2336. M4 growth still rejected by combined guard.",
+  "placement_review": "Single target-scoped VIRTUAL constant consumed by generator, exporter, independent combined gate, and diagnostics. 42 KiB is smaller than 64 KiB virtual stride. Existing generator scope equivalence, non-overlap, actual relocation and package guards remain mandatory. Stock loader/map untouched.",
+  "test_plan": "Retain all previous CI73 gates and fixtures; add failed MAP candidate and new max positive, virtual overflow and reserve violation negative. Actual full linked ELF/MAP + PPMA and hardware audit required.",
+  "rollback": "CI72 cf67d8bbe5fdf555a6967834037f17ce176ed381 for hardware; CI73 retained as diagnostic baseline.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py"
+    }
+  ],
+  "reviews": {}
+}
