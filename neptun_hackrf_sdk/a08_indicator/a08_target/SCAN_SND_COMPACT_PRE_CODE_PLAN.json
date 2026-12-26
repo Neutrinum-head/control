@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "component": "INDICATOR SCAN SND COMPACT source qualification for own controlled lab",
+  "baseline": "3eb2cb38f2cc53d9620e1cad6e8e65d5e7dd1628",
+  "sdk_toolchain": "PRALINE n_261211 Mayhem 5a2d755e436bfb364c1058334e7387ba322cc96a, GCC 9.2.1, exact CI 51057900224 qualified stock and CORE pin 8ef295ce422ba1d7eed1572024042e575396b7f6 with local-copy header.",
+  "api_evidence": "Compact existing same-channel SCAN only. Preserve complete physical DMA completion proof, channel and transaction identity, checksum, RF context readback, independent canonical completion and retirement. No new stock API. Remove only operator-authorized ACT/MIX sound effects; preserve SND, MUT, visual AVG/ACT and independent GUARD/ALM.",
+  "memory_lifecycle": "Use existing private mailbox and capture context. Immutable old capture slice/rate/identity; after exact proof and prior context check, verify new tuned context before use. Revert to normal scheduling when proof missing or invalid. No new allocation, no ABI or stock modifications; no cross-channel early retuning.",
+  "placement_review": "Keep exact SDK, physical 65536 byte ceiling, accepted 740 B bench reserve, all previous PRELINK, ABI, stock and ARM checks. No compiler or linker flag change.",
+  "test_plan": "Retain all signal, channel, scan proof, corruption, lifecycle, IPC and RF-CAL tests. Adapt retired audio dialect assertions to explicit rejection; compare 8192 complete encoded SND/MUT results against IPC LOCAL COPY, including HOST and UBSan; full CI and independent bench confirmation before PPMA qualification.",
+  "rollback": "IPC LOCAL COPY 64356 B reserve 1180 B SHA256 d045573517282a6914f2dd27a7f21c942759221b80ebd23d16b21c026358000c user bench checked, CI 51057900224.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/scan_release.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/scan_release.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_snd_equivalence.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

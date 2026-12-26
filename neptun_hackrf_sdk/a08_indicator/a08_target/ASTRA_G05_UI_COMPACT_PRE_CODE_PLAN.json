@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "G05 exact UI-only compact follow-up; keep all G05 visible behavior and config",
+  "baseline": "3dcf406e6b2dd2c2c9794238bd50b767d5d25215",
+  "sdk_toolchain": "Exact retained native CI 51797673903 indicator artifact 17854551217 SHA abe4a61d4d0e0dc5f285397c6c1f2b8ad5f5baef424a0725aec73db0a25f048e. GCC 9.2.1 and Mayhem/HackRF unchanged.",
+  "api_evidence": "UI-only local_format::decimal uses preexisting memset/memcpy imports. Static assertion covers the complete signed 16-bit presentation domain; four non-finite text-only tokens in named 20-byte char table. Exact formatting of all finite values, zero padding, full menu and meter text unchanged. RF-CAL branch of function unchanged. No RF runtime/config, M4, interface, lifecycle, policy or scope change.",
+  "memory_lifecycle": "Same eight-byte arrays, exact NUL padding and four text-only tokens, no allocation, stack representation, ownership, callback, stored config or lifecycle change. Color and metadata implementation untouched.",
+  "placement_review": "Actual MAP G05 local_format::decimal 160 B +19 string bytes, G05 linked M0 40680, raw39055, PPMA65024 reserve512. Measured exact local baseline compare all 339 sections &1391 relocs. F decimal 120 B plus20 token bytes, 5 additional bytes of merged same menu string, total raw39021 (-34), outside28 exact, imports unchanged. Compiler moved same text string ZERO into menu string pool; four menu literal addends and one STOP path literal addend resolve to identical ZERO/PREVIEW/PREVIEW FAIL/STOP PREVIEW, all other bytes of those sections identical. Keep strict >=516 reserve and all previous final gates; actual link not verified until CI.",
+  "test_plan": "Independent pure text test checks byte-exact 8-byte output for all 65536 signed codes with poisoned prefill/canaries and reference numeric::format. Run in HOST O2 and UBSan plus historical exact G05 UI, config and formatting tests. Verify exact RF-CAL allocated sections and imports; retain all existing source/pre-code/native/retained review gates. No hardware claim.",
+  "rollback": "Keep G04 HW baseline and initial G05 source/evidence immutable. No hardware deploy until all gates PASS.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/local_format.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/local_format.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g05_compact_text.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
