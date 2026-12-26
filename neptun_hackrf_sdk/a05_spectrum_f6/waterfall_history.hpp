@@ -8,15 +8,17 @@ class WaterfallHistory {
 public:
     static constexpr unsigned rows=16, width=neptun_khz::columns, stride=(width+1)/2;
     static constexpr unsigned row_height=2, legend_height=16, panel_height=rows*row_height+legend_height+1;
-    bool enabled()const{return enabled_;}
+    WaterfallHistory(){} // Only valid rows are read; no need to initialize pixels.
+    unsigned mode()const{return mode_;}
     bool dirty()const{return dirty_;}
     void painted(){dirty_=false;}
-    void toggle(){enabled_=!enabled_;clear();}
+    void next_view(){mode_=mode_==2?0:mode_+1;dirty_=true;}
+    void new_epoch(){generation_=0;}
     void clear(){head_=count_=0;generation_=0;dirty_=true;}
     __attribute__((noipa)) bool push(const neptun_khz::Column* c,uint32_t generation){
         // Callers provide a completed graph. Never fabricate a row from file,
         // incomplete/stale generations, or a mere repaint.
-        if(!enabled_||!generation||generation_==generation)return false;
+        if(!generation||generation_==generation)return false;
         uint8_t* dst=history_[head_];
         for(unsigned x=0;x<width;++x){
             const auto& p=c[x];
@@ -29,9 +31,9 @@ public:
     const uint8_t* line(unsigned age)const{return age<count_?history_[(head_-1u-age)&(rows-1u)]:nullptr;}
     static unsigned sample(const uint8_t* p,unsigned x){return p?(p[x/2]>>((x&1u)*4u))&15u:0u;}
 private:
-    uint8_t history_[rows][stride];
     uint32_t generation_{0};
     uint8_t head_{0},count_{0};
-    bool enabled_{false},dirty_{false};
+    uint8_t mode_{0};bool dirty_{false};
+    uint8_t history_[rows][stride];
 };
 }
