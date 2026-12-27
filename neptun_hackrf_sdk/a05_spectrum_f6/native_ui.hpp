@@ -215,6 +215,30 @@ template<class Pixel> __attribute__((noipa)) void paint_column(Pixel* out,const 
     if(horizontal2<h)fill_span(out,ink[H2Ink],horizontal2,horizontal2,dirty);
     if(horizontal<h)fill_span(out,ink[H1Ink],horizontal,horizontal,dirty);
 }
+// Compact display-only marker state: low bits vertical/grid/reference;
+// h1/h2/tick in successive bytes. Exact live renderer, same pixel semantics.
+__attribute__((noipa)) inline ColumnRun dirty_compact(const ColumnRun& old,const ColumnRun& next,unsigned h,bool full,uint32_t prior,uint32_t now){
+    ColumnRun d;d.reset();if(full||((prior^now)&1u)){d.add(0,h-1);return d;}
+    dirty_runs(d,old,next);
+    for(unsigned shift=8;shift<=16;shift+=8){const unsigned a=(prior>>shift)&255u,b=(now>>shift)&255u;if(a!=b){if(a<h)d.add(a,a);if(b<h)d.add(b,b);}}
+    const unsigned a=prior>>24,b=now>>24;
+    if(a!=b){if(a<h)d.add(a,a+5<h?a+5:h-1);if(b<h)d.add(b,b+5<h?b+5:h-1);}
+    return d;
+}
+template<class Pixel> __attribute__((noipa)) void paint_column_compact(Pixel* out,const Pixel* ink,const ColumnRun& dirty,const ColumnRun& live,const ColumnRun* ref,unsigned h,uint32_t flags){
+    if(dirty.lo==no_row||dirty.hi>=h)return;
+    if(flags&1u){fill_span(out,ink[PeakInk],dirty.lo,dirty.hi,dirty);return;}
+    const bool vgrid=flags&2u,reference_top=flags&4u;
+    fill_span(out,ink[vgrid?GridInk:Background],dirty.lo,dirty.hi,dirty);
+    if(!vgrid)for(unsigned y=grid_step;y<h;y+=grid_step)fill_span(out,ink[GridInk],y,y,dirty);
+    if(ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
+    if(live.lo!=no_row)fill_span(out,ink[LiveInk],live.lo,live.hi,dirty);
+    if(reference_top&&ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
+    const unsigned tick=flags>>24,horizontal=(flags>>8)&255u,horizontal2=(flags>>16)&255u;
+    if(tick!=no_row)fill_span(out,ink[PeakInk],tick,tick+5,dirty);
+    if(horizontal2<h)fill_span(out,ink[PeakInk],horizontal2,horizontal2,dirty);
+    if(horizontal<h)fill_span(out,ink[PeakInk],horizontal,horizontal,dirty);
+}
 template<class Line> inline void grouped_delta(Line& out,int32_t khz){
     Line digits;digits.s32(khz);unsigned i=khz<0?1u:0u;if(i)out.ch('-');
     for(;i<digits.len;++i){out.ch(digits.data[i]);const unsigned left=digits.len-i-1;if(left==6)out.ch('G');else if(left==3)out.ch('M');}out.str("kHz");
