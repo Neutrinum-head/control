@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "component": "F17.8 SCREEN CURSORS, MANUAL CAL, FILE UI and NEPTUN DARK + experimental display-only waterfall",
+  "baseline": "160166e53dd35422d9dfbde8ff1d0cbc2d8320a3",
+  "sdk_toolchain": "CI103 GCC9.2.1 Mayhem n_261211 PRALINE exact pinned. New M4 object bit identical under --strip-debug.",
+  "api_evidence": "CI103 60068 PPMA, 39844 M0, 20220 M4. New exact ARM object delta +1959. No new RF operations or DSP. Import and source qualification mandatory. Optional waterfall consumes only existing published complete UI columns; ARM object delta +872 B atop F17.8, unchanged import list.",
+  "memory_lifecycle": "Fixed 205 logical columns and identical CSV/RAW; full-width view stretch only; 1024-byte output staging fits existing union. Cursor screen anchors are session-only; legacy 48-byte settings remain supported. Native header EXIT and destructor lifecycle unchanged. Session-local fixed 16-row history, +1704 B ARM View allocation, no new ownership/allocators. HOLD freezes, new plot/source geometry clears, no file history fabrication.",
+  "placement_review": "New exact ARM section review 40393 B; outside sections identical; actual linked M0/PPMA mandatory. No weakening of protected physical gates. Combined raw M0 41265 B; actual final linked size and remaining heap on hardware mandatory.",
+  "test_plan": "All old native, source negative and host gates retained. Add independent screen coordinate/range/H2 equivalence, Manual CAL, actual DisplayFrameSync and STOP/FULL/BACK callbacks with mocked IO and exact CSV comparisons. Exact published graph callback and real waterfall paint helper against bounded synthetic mock display; HOST and UBSan, wrap and clear.",
+  "rollback": "Restore CI103 exact source/image; legacy wire and CSV unchanged. No device write or deployment in local preflight.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_records.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_records.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_setup_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_setup_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/prepare.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/prepare.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/manual_cal.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_f178_screen.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_manual_cal.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178_storage.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178_ui.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_waterfall_ui.py",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified.",
+    "cd4481eca2260cbe319e10e7c1bf5c716bf038dcf40d45d7daa918ded2c34f7f": "F17.8c extension, current source review only (not historical requalification): The existing stock View::focus override retains its original slot and adds only an explicit CSV menu focus owner. No new virtual method, inheritance shape or ABI change; exact M0 import and outside-section checks confirmed. Runtime focus calls tested with a mock focus owner; real SDK/device still requires acceptance."
+  }
+}

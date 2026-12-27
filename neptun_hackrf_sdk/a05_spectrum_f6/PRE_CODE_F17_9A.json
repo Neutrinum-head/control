@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "F17.9a civilian plot layout, stock font, selectable display palette, real fixed-height history and marker guides",
+  "baseline": "03dd04558e1d4b79636840fd4a12ad094dc02678",
+  "sdk_toolchain": "Exact pinned GCC ARM 9.2.1, Mayhem n_261211 PRALINE, previous CI51976523240; actual M0 <=43008 and combined reserve >=2048 unchanged.",
+  "api_evidence": "Only new undefined import exact stock GLOBAL DEFAULT OBJECT _ZN2ui4font9fixed_5x8E size20 at 0xA8A08 in F17.9 application.elf; no radio or SDK change. Reuse stock Widget::id (existing SDK Alphanum/Receiver examples); five explicit IDs0..4, actual navigation regression. Existing start_pixels/stream_pixels and completed publication only.",
+  "memory_lifecycle": "32 retained rows at 2px/row vs16 previously; COMBINED16 with same physical height, blank missing-data area; no static CSV time samples. M1/M2 guides independently projected onto existing display pixels and never mutate packed history. Palette session only, no settings schema changes. Private UI metadata reordered; storage and RF buffer contents/relative order unchanged, all allocations constructed before event handlers. Stock font 5x8 only top six controls, no text truncation, full 16px touch zones.",
+  "placement_review": "Exact pinned GCC ARM 9.2.1 D/F179 CI control GNU text41665,data84, F179a41731,data84; local target map 0xa73c->0xa774 delta+56, model M0 42972 <=43008, PPMA63196, reserve2340 >=2048. Actual full stock link mandatory. No M4/DSP/receiver/SDK/ABI/loader changes.",
+  "test_plan": "F17.9 old exact display/nav adapters run on historical F179 worktree; current F179a full actual renderer with exhaustive geometry, exact maximum values, actual SET touch/select/encoder, two palette pixel oracles, same row height, marker movement/overlap/off, no extra publication, HOLD/CSV/geometry. Current F179a actual widget ID routes, previous archive/cache/rollback/STOP/FULL/stock keypad/sector writer tests retained. New source negative fixtures preserve history and explicit View.",
+  "rollback": "Separate F17.9a draft qualification from exact F17.9 confirmed base. No publishing/flashing before exact CI; actual display legibility/heap and hardware timing remain separate.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_setup_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_setup_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179a_display.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179a_nav.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

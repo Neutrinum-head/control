@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "A05-F4-F1 targeted callback lowering correction",
+  "baseline": "3c2b83cb77f16ecea17a8072299904e619db1b4b",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427; existing GCC9.2.1 qualified cache. F4 CI47309985099/job144965541780 source/host/UBSan/ARM import PASS, raw 27473 bytes, placement rejected. Diagnostic CI47313016450/job144972886320 verified archived object hashes and executable relocations in bind_button and constructor to new 24-byte weak std::swap<std::_Any_data> section. No new dependencies or flags.",
+  "api_evidence": "Pinned ui_widget.hpp declares public std::function<void(Button&)> on_select{} and native Button ctor. GCC9.2 std_function.h assignment uses temporary function and swap. Proposed source-local GCC flatten attribute on existing noipa bind_button and new isolated bind_exit(NavigationView&) helper, moving original exit lambda assignment verbatim from constructor. GCC Common Function Attributes 9.2.0. The existing callback types, captures, Button API, dispatch, ERROR guard and nav.pop semantics are retained. No std internals, ABI casts, object lifetime reconstruction, or native modifications. Actual effect on placement and size is not yet known.",
+  "memory_lifecycle": "Only main.cpp callback registration and label; no new widgets, state, heap policy, lifetime, M4/RF, IPC, calibration, profile or export changes. nav captured by reference as F4; helper argument references same NavigationView object. noipa isolates callers. Existing frame handler unchanged.",
+  "placement_review": "No global compiler flags or linker changes, no gate exceptions. Local flatten is a hypothesis to test via exact ARM compile-only. Existing F4 source guard and all protected-source, import, section, stack, stock, ABI, full link and combined gates preserved. Compare against F4 raw object verified SHA256 16fd0cf0a36be77d93bcc26a4e65037d58fa6c8e60a931f3cf7baed473e0d66a. Require new outside swap section absent and existing positive/negative controls retained. Historical F4 workflow immutable.",
+  "test_plan": "Pre-edit plan check with existing scanner in GitHub CI. Exact callback-only source diff plus label. Existing F3 source guard, host/UBSan controls/stream/profile tests, ARM import and placement, link budget, all stock/ABI/final gates. Add F4 source delta guard and archived F4 object comparison. Hardware direct RF OFF entry, SET/keypad/START/STOP/EXIT and repeated cycles only after STATIC PASS.",
+  "rollback": "F4 source commit 3c2b83cb77f16ecea17a8072299904e619db1b4b immutable. F7-F3 d51286a8056d064b92606024ef27b9e99b9fff3b HW18/18 rollback artifact15747063809. Work only work/neptun-spectrum draft PR1, no merge.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/main.cpp"
+    }
+  ],
+  "reviews": {}
+}
