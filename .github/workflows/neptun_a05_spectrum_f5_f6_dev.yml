@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ui-lab:
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'work/neptun-spectrum' || github.head_ref == 'work/neptun-spectrum-f178-qualification' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' || github.head_ref == 'work/neptun-spectrum-f179-qualification' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' || github.head_ref == 'work/neptun-spectrum-f179b-qualification') }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'work/neptun-spectrum' || github.head_ref == 'work/neptun-spectrum-f178-qualification' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' || github.head_ref == 'work/neptun-spectrum-f179-qualification' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' || github.head_ref == 'work/neptun-spectrum-f179c-qualification') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -30,7 +30,7 @@ jobs:
           {
             test "$(git rev-parse --is-shallow-repository)" = false
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178c-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178d-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
+            if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178c-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178d-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
               head="$(python3 -c 'import json,os; print(json.load(open(os.environ["GITHUB_EVENT_PATH"]))["pull_request"]["head"]["sha"])')"
               git merge-base --is-ancestor 160166e53dd35422d9dfbde8ff1d0cbc2d8320a3 "$head"
               if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178b-qualification ]; then
@@ -45,7 +45,7 @@ jobs:
               if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ]; then
                 git merge-base --is-ancestor 49d5199bc02534177a2b1bdbb829463164f98dfd "$head"
               fi
-              if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
+              if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
                 git merge-base --is-ancestor 03dd04558e1d4b79636840fd4a12ad094dc02678 "$head"
               fi
               if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
@@ -59,6 +59,18 @@ jobs:
           changed=set(subprocess.check_output(["git","diff","--name-only","dd9dcd019d838e07d4838b35fa622e93e93144ce","HEAD"],text=True).splitlines())
           assert changed <= allowed, changed-allowed
           PY_F179B_SCOPE
+              fi
+              if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
+                git merge-base --is-ancestor 1a4e5c596eaca4d72fc4b6498c0461e816689eb0 "$head"
+                python3 - <<'PY_F179C_SCOPE'
+          import subprocess
+          allowed={
+              '.github/workflows/neptun_a05_spectrum_f5_f6_dev.yml',
+              *('neptun_hackrf_sdk/a05_spectrum_f6/'+f for f in
+                ('main.cpp','test_f179c_display.py','test_f179c_nav.py','PRE_CODE_F17_9C.json'))}
+          changed=set(subprocess.check_output(["git","diff","--name-only","1a4e5c596eaca4d72fc4b6498c0461e816689eb0","HEAD"],text=True).splitlines())
+          assert changed <= allowed, changed-allowed
+          PY_F179C_SCOPE
               fi
               git diff --exit-code "$head" HEAD
             fi
@@ -719,21 +731,25 @@ jobs:
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8B.json --report evidence/F17_8B_source_audit.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8C.json
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8C.json --report evidence/F17_8C_source_audit.json
-          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178d-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
+          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178d-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
             python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8D.json
             python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_8D.json --report evidence/F17_8D_source_audit.json
           fi
-          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
+          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
             python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9.json
             python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9.json --report evidence/F17_9_source_audit.json
           fi
-          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
+          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
             python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9A.json
             python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9A.json --report evidence/F17_9A_source_audit.json
           fi
-          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
+          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
             python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9B.json
             python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9B.json --report evidence/F17_9B_source_audit.json
+          fi
+          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
+            python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9C.json
+            python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9C.json --report evidence/F17_9C_source_audit.json
           fi
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
@@ -796,7 +812,7 @@ jobs:
               /tmp/f177a_test | tee -a "evidence/F17_7A_$name.log"
             done
           done
-          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178d-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
+          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f178d-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
             # Run previous UI contracts on their exact accepted source, not
             # against the intentionally changed selection controls.
             historical_c=$(mktemp -d)
@@ -807,7 +823,7 @@ jobs:
             python3 "$historical_c/$lane/test_f178c_settings.py" --old | tee evidence/F178c_settings_negative.log
             python3 "$historical_c/$lane/test_f178c_render.py" --old | tee evidence/F178c_render_negative.log
             git worktree remove "$historical_c"
-            if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
+            if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
               # The old D UI adapters deliberately have no VIEW control. Run
               # their exact old tests; new current adapters keep all old cases
               # and add VIEW, framebuffer and history transitions.
@@ -820,26 +836,36 @@ jobs:
               for suite in archive settings csv_sector stock_keypad; do
                 python3 "$lane/test_f178d_$suite.py" | tee "evidence/F179_current_$suite.log"
               done
-              if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
+              if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179a-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
                 # Exact old display/ID contract is preserved on its original tree.
                 historical_179=$(mktemp -d)
                 git worktree add --detach "$historical_179" 03dd04558e1d4b79636840fd4a12ad094dc02678
                 for suite in display nav; do
                   python3 "$historical_179/$lane/test_f179_$suite.py" | tee "evidence/F179_historical_$suite.log"
-                  if [ "$GITHUB_HEAD_REF" != work/neptun-spectrum-f179b-qualification ]; then
+                  if [ "$GITHUB_HEAD_REF" != work/neptun-spectrum-f179b-qualification ] && [ "$GITHUB_HEAD_REF" != work/neptun-spectrum-f179c-qualification ]; then
                   python3 "$lane/test_f179a_$suite.py" | tee "evidence/F179A_$suite.log"
                   fi
                 done
                 git worktree remove "$historical_179"
-                if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ]; then
+                if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179b-qualification ] || [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
                   historical_a=$(mktemp -d)
                   git worktree add --detach "$historical_a" dd9dcd019d838e07d4838b35fa622e93e93144ce
                   for suite in display nav; do
                     python3 "$historical_a/$lane/test_f179a_$suite.py" | tee "evidence/F179A_historical_$suite.log"
                   done
                   git worktree remove "$historical_a"
-                  python3 "$lane/test_f179b_display.py" | tee evidence/F179B_display.log
-                  python3 "$lane/test_f179a_nav.py" | tee evidence/F179B_nav.log
+                  if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179c-qualification ]; then
+                    historical_b=$(mktemp -d)
+                    git worktree add --detach "$historical_b" 1a4e5c596eaca4d72fc4b6498c0461e816689eb0
+                    python3 "$historical_b/$lane/test_f179b_display.py" | tee evidence/F179B_historical_display.log
+                    python3 "$historical_b/$lane/test_f179a_nav.py" | tee evidence/F179B_historical_nav.log
+                    git worktree remove "$historical_b"
+                    python3 "$lane/test_f179c_display.py" | tee evidence/F179C_display.log
+                    python3 "$lane/test_f179c_nav.py" | tee evidence/F179C_nav.log
+                  else
+                    python3 "$lane/test_f179b_display.py" | tee evidence/F179B_display.log
+                    python3 "$lane/test_f179a_nav.py" | tee evidence/F179B_nav.log
+                  fi
                 fi
               else
                 for suite in display nav; do
@@ -1138,7 +1164,8 @@ jobs:
                   and a.index("if(csv_direction_&&")<a.index("csv_pending_.due(")
                   and "csv_auto_=0;" in c and 'if(!csv_pending_.active()){csv_status("CHOOSE CSV");return;}' in c
                   and c.count("cancel_csv();")==1 and "if(open_csv(csv_pending_.number))cancel_csv();" in c)
-          is_f179b=__import__("os").environ.get("GITHUB_HEAD_REF")=="work/neptun-spectrum-f179b-qualification"
+          is_f179c=__import__("os").environ.get("GITHUB_HEAD_REF")=="work/neptun-spectrum-f179c-qualification"
+          is_f179b=is_f179c or __import__("os").environ.get("GITHUB_HEAD_REF")=="work/neptun-spectrum-f179b-qualification"
           is_f179a=is_f179b or __import__("os").environ.get("GITHUB_HEAD_REF")=="work/neptun-spectrum-f179a-qualification"
           is_f179=is_f179a or __import__("os").environ.get("GITHUB_HEAD_REF")=="work/neptun-spectrum-f179-qualification"
           is_f178d=is_f179 or __import__("os").environ.get("GITHUB_HEAD_REF")=="work/neptun-spectrum-f178d-qualification"
@@ -1246,15 +1273,16 @@ jobs:
               assert not f179a_ui(a_m,a_h,a_u.replace("{0,1,9,8,15,7,3,2,17,18,19,24}","{0,1,8,9,15,7,3,2,17,18,19,24}"),a_q)
               print("F179A FIXED HISTORY / PALETTE / GUIDE / EXACT UI ORDER NEGATIVE FIXTURES PASS")
           if is_f179b:
+              b_m=(__import__("subprocess").check_output(["git","show","1a4e5c596eaca4d72fc4b6498c0461e816689eb0:neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"],text=True) if is_f179c else m)
               # Keep the old history and explicit VIEW invariants plus the new display surface.
               assert "rows=32,combined_rows=16" in h and "row_height=2" in h
-              assert "if(trace_.complete())waterfall_.push(render_.columns,trace_.generation());" in m
+              assert "if(trace_.complete())waterfall_.push(render_.columns,trace_.generation());" in b_m
               assert "if(!generation||generation_==generation)return false;" in h
-              assert "if(b.id==4){plot.next_view();return;}" in m
-              assert "grid_step=46" in u and "vertical_grid(col)" in m
-              assert "X          MHz Y~00dB/div" in m
+              assert "if(b.id==4){plot.next_view();return;}" in b_m
+              assert "grid_step=46" in u and "vertical_grid(col)" in b_m
+              assert "X          MHz Y~00dB/div" in b_m
               assert "y>=244&&y<276" in u
-              assert "legend_height=8" in h and "scroll_set_area" not in m
+              assert "legend_height=8" in h and "scroll_set_area" not in b_m
               print("F179B EXACT DISPLAY SOURCE CONTRACT PASS")
 
           def f16_transaction(source):
@@ -1603,7 +1631,7 @@ jobs:
           stat -c '%s bytes' mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_package_size.txt
           sha256sum mayhem/build/firmware/application/neptun_ui_lab.ppma | tee evidence/F7_internal_package_sha256.txt
       - name: F17.8 exact CI103 M4 image identity
-        if: ${{ success() && (github.head_ref == 'work/neptun-spectrum-f178-qualification' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' || github.head_ref == 'work/neptun-spectrum-f179-qualification' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' || github.head_ref == 'work/neptun-spectrum-f179b-qualification') }}
+        if: ${{ success() && (github.head_ref == 'work/neptun-spectrum-f178-qualification' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' || github.head_ref == 'work/neptun-spectrum-f179-qualification' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' || github.head_ref == 'work/neptun-spectrum-f179c-qualification') }}
         run: |
           set -euo pipefail
           echo "8e2cfe34b3fb668f923510d0f100757c6e83895191bbc43010e6cf33e1f49b2e  mayhem/build/firmware/baseband/NME2.bin" | sha256sum -c | tee evidence/F178_M4_exact.log
@@ -1643,7 +1671,15 @@ jobs:
           target.update(spectrum_head_commit=event["head"]["sha"],spectrum_base_commit=event["base"]["sha"],
                         spectrum_head_branch=event["head"]["ref"],spectrum_run_id=int(os.environ["GITHUB_RUN_ID"]),
                         spectrum_run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
-          if event["head"]["ref"]=="work/neptun-spectrum-f179b-qualification":
+          if event["head"]["ref"]=="work/neptun-spectrum-f179c-qualification":
+              target["spectrum_version"]="F17.9c"
+              target["waterfall"]="32 COMPLETED ROWS / FIXED 2PX / NO FABRICATION / FULL HEIGHT RAM UNQUALIFIED"
+              target["view_modes"]=["SPECTRUM","WATERFALL","COMBINED"]
+              target["palette"]="CLASSIC DEFAULT / NEPTUN ALTERNATIVE / SESSION ONLY"
+              target["display"]="1:2 COMBINED GEOMETRY / ADAPTIVE FREQUENCY UNITS / VIOLET REF"
+              target["archive_ui"]="WIDER BACK / SAME CSV SELECTOR"
+              target["csv_writer"]="BOUNDED BELOW FATFS SECTOR"
+          elif event["head"]["ref"]=="work/neptun-spectrum-f179b-qualification":
               target["spectrum_version"]="F17.9b"
               target["waterfall"]="DISPLAY HISTORY / 32 COMPLETED ROWS / FIXED 2PX / NO STATIC CSV TIME DATA"
               target["view_modes"]=["SPECTRUM","WATERFALL","COMBINED"]
@@ -1679,7 +1715,7 @@ jobs:
       - name: Upload F6 PPMA for hardware audit
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || 'NEPTUN_A05F5F6_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' }}
+          name: ${{ github.head_ref == 'work/neptun-spectrum-f179c-qualification' && 'NEPTUN_F17_9C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || 'NEPTUN_A05F5F6_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' }}
           path: release/
           if-no-files-found: error
       - name: Compare stock-link regression after failed QA (read-only)
@@ -1700,6 +1736,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_DEV_EVIDENCE' || 'NEPTUN_A05F5F6_DEV_EVIDENCE' }}
+          name: ${{ github.head_ref == 'work/neptun-spectrum-f179c-qualification' && 'NEPTUN_F17_9C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_DEV_EVIDENCE' || 'NEPTUN_A05F5F6_DEV_EVIDENCE' }}
           path: evidence/
           if-no-files-found: warn
