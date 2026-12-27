@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "component": "F17.8d ordinary CSV sector integrity and compact UI stabilization",
+  "baseline": "49a38a3c1ff76cc375bd60b7d84af0888352d423",
+  "sdk_toolchain": "Exact pinned GCC ARM 9.2.1, Mayhem n_261211 PRALINE, previous CI51976523240; actual M0 <=43008 and combined reserve >=2048 unchanged.",
+  "api_evidence": "Generic file integrity: FileSink never passes a full 512-byte sector to FatFs; exact source reviewed with 4096 streams and 172032 error injections. Stock FrequencyKeypadView imported from verified SDK, exact G11 ownership pattern reused for both app and keypad. Previous CI ELF symbol GLOBAL DEFAULT FUNC, Thumb address 0x61f7d, size1484. Existing UI callback is single serialized NavigationView owner, empty callback replaced by owned closure; no SDK modifications.",
+  "memory_lifecycle": "One shared show_owned helper, owned stock View, explicit OK/CANCEL and pop callback; no duplicate ownership. Keep committed archive on failed parse/open/projection; explicit REF OFF and file selector do not mutate archived files. Intermediate YdBFS 41\u201379 display session only, 40/60/80 legacy setting schema unchanged.",
+  "placement_review": "Exact non-LTO M0 ARM, outside sections identical 11/11 to baseline, selected target-local files only. Source and placement gates retained; actual full link mandatory. M4 unchanged, no RF/DSP/loader/ABI/SDK alterations.",
+  "test_plan": "Preserve F17.8c source gates and tests on exact historical tree. Current new explicit menu contract and mutations, byte-identical CsvWriter oracle, old-fail/new-pass sector boundary test, archive rollback and settings, exact stock keypad callback navigation, framebuffer marker adjacency/color/1dB controls, HOST/UBSan current candidate. Physical SD acceptance remains separate.",
+  "rollback": "Separate F17.8d draft branch, retain F17.8c and CI103 rollback. No merge, no flash. Full paged archive list and deletion not implemented owing virtual M0 budget; waterfall remains deferred to F17.9.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178d_csv_sector.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178d_ui_contract.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178d_render.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178d_archive.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178d_settings.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178d_stock_keypad.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
