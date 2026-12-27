@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "component": "F17.8c UI/archive HOLD stabilization, waterfall proposed prototype deferred by owner to F17.9",
+  "baseline": "31fc2bfbed2c824edf85bc4e12fa673cbb4dd90d",
+  "sdk_toolchain": "Exact CI51959841323 GCC 9.2.1 pinned Mayhem n_261211 PRALINE. Physical M0/combined gates and M4 SHA remain mandatory.",
+  "api_evidence": "Stock FatFs f_rename is present in the exact qualified SDK, prebuild import audit checked with candidate object; exclusively used to publish a completed session-owned CSV staging file after successful close. No change to receiver, DSP, M4, loader, ABI, SDK, FPGA or wire.",
+  "memory_lifecycle": "Keep one old committed archive plus one isolated candidate until complete validation and close, preserve source/viewport/pixels on failure. Existing scratch union reused. Format helper shared with unchanged CsvLine (individual stack frames larger; exact .su and full linked budget review required). Existing experimental waterfall UI removed from target only, source/history retained for F17.9.",
+  "placement_review": "Exact non-LTO M0 object + outside-section equivalence and import review; actual linked budget remains mandatory, M0<=43008 and PPMA<=65536. Hardware stack watermark not available.",
+  "test_plan": "Keep historical native and physical source gates; update obsolete F17.8b route predicates to new states and negative mutations. Run actual UI callbacks, synthetic FatFs/parser, full SpectrumPlot framebuffer, settings reentry and old failing controls, exhaustive current UI geometry/formatters, CI103 exact CSV byte oracle. Never infer hardware PASS.",
+  "rollback": "Preserve rejected F17.8b exact and hardware-tested CI103; separate draft branch, no application installation. Prototype waterfall remains in the prior commit and local separate diagnostic tree.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_setup_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_setup_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_f178_screen.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_f178_screen.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178c_archive.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178c_negative_controls.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178c_render.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178c_settings.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178c_storage_batch.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178c_ui_contract.py",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "cd4481eca2260cbe319e10e7c1bf5c716bf038dcf40d45d7daa918ded2c34f7f": "F17.8c extension, current source review only (not historical requalification): The existing stock View::focus override retains its original slot and adds only an explicit CSV menu focus owner. No new virtual method, inheritance shape or ABI change; exact M0 import and outside-section checks confirmed. Runtime focus calls tested with a mock focus owner; real SDK/device still requires acceptance."
+  }
+}

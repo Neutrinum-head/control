@@ -27,6 +27,18 @@ int main(){
     assert(edit(12,100001000)==NumberResult::Ok&&ref==100001);
     assert(edit(17,1234569100)==NumberResult::Ok&&m.a_hz==1234569100);
     assert(edit(18,-1)==NumberResult::Invalid&&m.b_hz==100000000);
+    auto imported=c;
+    assert(neptun_a05::apply_profile_range(imported,20000000,500000000)==NumberResult::Ok);
+    assert(imported.start_khz==20000&&imported.stop_khz==500000);
+    assert(imported.lna==c.lna&&imported.vga==c.vga&&imported.average==c.average&&imported.step_khz==c.step_khz);
+    const auto imported_prior=imported;
+    assert(neptun_a05::apply_profile_range(imported,20000001,500000000)==NumberResult::Grid);
+    assert(neptun_a05::apply_profile_range(imported,21000000,500000001)==NumberResult::Grid);
+    assert(neptun_a05::apply_profile_range(imported,500000000,20000000)==NumberResult::Invalid);
+    assert(neptun_a05::apply_profile_range(imported,20000000,7100000001ULL)==NumberResult::Invalid);
+    assert(neptun_config::same_settings(imported,imported_prior));
+    assert(neptun_a05::apply_profile_range(imported,0,7100000000ULL)==NumberResult::Ok);
+    assert(imported.start_khz==0&&imported.stop_khz==7100000);
     neptun_a05::KeypadEntry e;
     for(unsigned k:{0u,1u,2u,3u,9u,4u,5u,8u})e.key(k);
     assert(e.hz()==1234569000LL);e.key(13);assert(e.action==1);

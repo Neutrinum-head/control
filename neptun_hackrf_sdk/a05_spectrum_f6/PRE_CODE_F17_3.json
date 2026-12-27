@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "component": "F17.3 exact target quantizer and measured M0 outline recovery",
+  "baseline": "47dab86f82a9efbd54ff93ec851c47970144ae94",
+  "sdk_toolchain": "CI82 n_261211 PRALINE GCC9.2.1 pinned hard-float newlib unchanged",
+  "api_evidence": "CI82 actual ELF/MAP 42944+21572+4=64520 reserve1016; log10f and logf bodies 192+512 bytes, positive-normal instruction sequence inspected, SHA256 90ffd5c30f8fce65d4a5590248e347b9319c19e59cfcde06231016c8e4bff574. Target uses fused 80+10*log10 result, HOST libc differs at 269 sampled guard values, so preserve original HOST oracle separately. Derived first float32 threshold per level from reconstructed ARM FMA sequence, 2199889 guard inputs, zero nonmonotonic transitions. This is instruction-model evidence, not actual Cortex-M4 execution. Full-domain local independent model rerun: 223622024 positive normal inputs PASS; derived 80 threshold bit patterns match the candidate table. This is numerical instruction-model validation, not on-target execution.",
+  "memory_lifecycle": "No new RAM or archive storage. Replace target threshold LUT of same 320B, compute exponent buckets algebraically, eliminate linked log and boundary fallback. No changed FFT, RF ownership, cache format or archive behavior. Shared acquisition equality ignores only display depth/geometry/step as before. Optional measured M0 paint details outline is semantically identical. Keep existing UI and raw checks.",
+  "placement_review": "Physical65536 minimum reserve2048 unchanged; CI82 deficit1032, virtual M0 43008 with64B margin. Actual ARM ELF/MAP required; no estimated savings accepted as pass.",
+  "test_plan": "Existing HOST quantizer oracle and all DSP/CSV/RF tests retained. Add exhaustive old target guard neighborhoods with explicit fma from linked instruction model, edge predecessor/threshold, bucket boundaries, special values. Linked gate checks exact quantizer symbol, no obsolete log functions, positive HOST evidence; retain RBIT/FPU and all budgets. Mandatory physical hardware audit including boundary levels and latency. Correct full-domain loop increments every binary32 bit pattern (223622024 values), asserts count, plus original guard ranges and special values. F13 obsolete review explicitly retired in PRE_CODE_F13.json; scanner unchanged. Require both normal and UBSan exact oracle log results before linked qualification.",
+  "rollback": "CI79 usable PPMA; CI82 source baseline",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/target_dsp.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/target_dsp.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_dsp_f6.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_dsp_f6.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/channel_config.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/csv_view.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/size_select.py"
+    }
+  ],
+  "reviews": {
+    "93f957ee9b5bcd8bcd1e3f3ad5edaa4319edf2c32336d0feb08fb49ad5b31d36": "F17.8 exact review: CompactButton overrides the existing virtual paint slot only for the authorized NEPTUN DARK theme. Draws a fixed label and panel using existing Painter APIs. Button input/focus/lifetime remain the existing base implementation; exact pinned ARM import check and outside-section comparison required and verified.",
+    "cd4481eca2260cbe319e10e7c1bf5c716bf038dcf40d45d7daa918ded2c34f7f": "F17.8c extension, current source review only (not historical requalification): The existing stock View::focus override retains its original slot and adds only an explicit CSV menu focus owner. No new virtual method, inheritance shape or ABI change; exact M0 import and outside-section checks confirmed. Runtime focus calls tested with a mock focus owner; real SDK/device still requires acceptance."
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "F17.9e display layout and CSV menu state",
+  "baseline": "d5c257f97acad496353c894a21926b407bfcdbf2",
+  "sdk_toolchain": "Exact pinned GCC ARM 9.2.1, Mayhem n_261211 PRALINE; M0 <=43008 and total PPMA <=65536, unchanged hard limits.",
+  "api_evidence": "Reuse existing stock fixed_5x8 and Painter, current CSV and controls, no added SDK imports or ABI changes.",
+  "memory_lifecycle": "Retain bounded existing cyclic waterfall; fixed 184 display area, 92/61 rows; no archive reset on opening CSV menu. Fixed 5x46 byte info cache.",
+  "placement_review": "UI-only main.cpp and native_ui.hpp. Exact accepted baseline protected; M4/RF/SDK/ABI invariant, memory and import gates must pass.",
+  "test_plan": "Existing historical suites on their exact source, new actual plot modes and 32 marker states, CSV callbacks, step/display limits, calibrated units, layout, marker pixel parity, HOST/UBSan plus ARM STATIC PPMA.",
+  "rollback": "Keep exact F17.9d qualification branch and local PPMA available; do not modify accepted branch.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179e_independent.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

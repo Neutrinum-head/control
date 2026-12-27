@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "component": "F17.9d-RING stock direct cyclic display",
+  "baseline": "846ec07072261443baa500a41ee783fb9d38d2a2",
+  "sdk_toolchain": "Exact pinned GCC ARM 9.2.1, Mayhem n_261211 PRALINE, M0<=43008, total<=65536, reserve>=2048 unchanged.",
+  "api_evidence": "Exact accepted C stock APIs DEFAULT: existing ILI9341::start_pixels / stream_pixels and Painter fills. Four scroll wrappers are forbidden; no new imports/visibility/ABI/SDK changes.",
+  "memory_lifecycle": "Retain bounded pending FIFO. Direct 2px physical cyclic real rows, moving right border marks newest, no data-column loss. Reset on true view/geometry/parent/modal transitions only.",
+  "placement_review": "Unmodified combined validator required; candidate import set subset of accepted C, all original ARM gates unchanged.",
+  "test_plan": "Historical D scroll behavior, C row33 negative, actual RING 6 geometry full wrap and seam, negative stationary cursor, HOLD/touch/CSV/nav, no hidden imports.",
+  "rollback": "Accepted C remains rollback; previous D retained in Git history.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179d_ring.py",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "bd1b7f4cc2dcae26769dd53b9abe063f1c5624053951ba0f9772a644fa9cc1bf": "Existing on_hide virtual slot releases only logical ring ownership and pending display rows; no ABI change.",
+    "51038177a440827a31e735cf1dffcda9a2066883146ccc2fb87f20f1e4f020e0": "Existing destructor preserves shutdown/settings behavior and clears the internal display band prior to destruction."
+  }
+}
