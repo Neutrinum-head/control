@@ -79,9 +79,12 @@ jobs:
           allowed={
               '.github/workflows/neptun_a05_spectrum_f5_f6_dev.yml',
               *('neptun_hackrf_sdk/a05_spectrum_f6/'+f for f in
-                ('main.cpp','native_ui.hpp','waterfall_history.hpp','test_f179d_display.py','test_f179d_nav.py','PRE_CODE_F17_9D.json'))}
+                ('main.cpp','native_ui.hpp','waterfall_history.hpp','test_f179d_display.py','test_f179d_nav.py','PRE_CODE_F17_9D.json','test_f179d_ring.py','PRE_CODE_F17_9D_RING.json'))}
           changed=set(subprocess.check_output(["git","diff","--name-only","d9ecfcabfb03793c6c56361ce3c3283166b3b1d0","HEAD"],text=True).splitlines())
           assert changed <= allowed, changed-allowed
+          ring_allowed={'.github/workflows/neptun_a05_spectrum_f5_f6_dev.yml', *('neptun_hackrf_sdk/a05_spectrum_f6/'+f for f in ('main.cpp','test_f179d_ring.py','PRE_CODE_F17_9D_RING.json'))}
+          delta=set(subprocess.check_output(["git","diff","--name-only","846ec07072261443baa500a41ee783fb9d38d2a2","HEAD"],text=True).splitlines())
+          assert delta <= ring_allowed, delta-ring_allowed
           PY_F179D_SCOPE
               fi
               git diff --exit-code "$head" HEAD
@@ -774,8 +777,15 @@ jobs:
           if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179d-qualification ]; then
             cd "$GITHUB_WORKSPACE"
             git worktree remove "$historical_precode"
+            historical_d_precode=$(mktemp -d)
+            git worktree add --detach "$historical_d_precode" 846ec07072261443baa500a41ee783fb9d38d2a2
+            cd "$historical_d_precode"
             python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9D.json
-            python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9D.json --report evidence/F17_9D_source_audit.json
+            python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9D.json --report "$GITHUB_WORKSPACE"/evidence/F17_9D_source_audit.json
+            cd "$GITHUB_WORKSPACE"
+            git worktree remove "$historical_d_precode"
+            python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9D_RING.json
+            python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9D_RING.json --report evidence/F17_9D_RING_source_audit.json
           fi
           git diff --exit-code 2e07d8dcc7f696f1b825460a5b4c23f2f7cb155c -- neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module
           for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
@@ -899,7 +909,12 @@ jobs:
                       python3 "$historical_c2/$lane/test_f179c_display.py" | tee evidence/F179C_historical_display.log
                       python3 "$historical_c2/$lane/test_f179c_nav.py" | tee evidence/F179C_historical_nav.log
                       git worktree remove "$historical_c2"
-                      python3 "$lane/test_f179d_display.py" | tee evidence/F179D_display.log
+                      historical_scroll=$(mktemp -d)
+                      git worktree add --detach "$historical_scroll" 846ec07072261443baa500a41ee783fb9d38d2a2
+                      python3 "$historical_scroll/$lane/test_f179d_display.py" | tee evidence/F179D_display_historical.log
+                      git worktree remove "$historical_scroll"
+                      python3 "$lane/test_f179d_ring.py" | tee evidence/F179D_RING_display.log
+                      python3 "$lane/test_f179d_ring.py" --negative | tee evidence/F179D_RING_negative.log
                       python3 "$lane/test_f179d_nav.py" | tee evidence/F179D_nav.log
                     else
                       python3 "$lane/test_f179c_display.py" | tee evidence/F179C_display.log
@@ -1022,6 +1037,21 @@ jobs:
         run: |
           set -euo pipefail
           python3 migration_sdk/p06e4c2_f1/prebuild_import_audit.py audit | tee evidence/import_audit/audit.log
+          if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179d-qualification ]; then
+            python3 - <<'PY_RING_IMPORTS'
+          import json,hashlib
+          from pathlib import Path
+          # Accepted C exact 108 names, recovered C2 object SHA 293548a1a6273cfcb3bb6c5cf150c7f86a6118ee89aeba7647f265ef45bd2994
+          # Independently verified against actual accepted C CI run 52101685580, artifact 17973886630.
+          allowed=set(['_ZN13ReceiverModel10set_rf_ampEb', '_ZN13ReceiverModel14set_modulationENS_4ModeE', '_ZN13ReceiverModel17set_hidden_offsetEx', '_ZN13ReceiverModel17set_sampling_rateEm', '_ZN13ReceiverModel20set_target_frequencyEx', '_ZN13ReceiverModel22set_baseband_bandwidthEm', '_ZN13ReceiverModel6enableEv', '_ZN13ReceiverModel7disableEv', '_ZN13ReceiverModel7set_lnaEh', '_ZN13ReceiverModel7set_vgaEh', '_ZN26MessageHandlerRegistrationC1EN7Message2IDEOSt8functionIFvPS0_EE', '_ZN26MessageHandlerRegistrationD1Ev', '_ZN2ui14NavigationView10set_on_popESt8functionIFvvEE', '_ZN2ui14NavigationView3popEb', '_ZN2ui14NavigationView9push_viewESt10unique_ptrINS_4ViewESt14default_deleteIS2_EE', '_ZN2ui19FrequencyKeypadViewC1ERNS_14NavigationViewEx', '_ZN2ui4Text3setESt17basic_string_viewIcSt11char_traitsIcEE', '_ZN2ui4TextC1ENS_4RectE', '_ZN2ui4View12add_childrenESt16initializer_listIPNS_6WidgetEE', '_ZN2ui4View5paintERNS_7PainterE', '_ZN2ui4font9fixed_5x8E', '_ZN2ui6Button11on_keyboardEh', '_ZN2ui6Button13getWidgetNameERNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE', '_ZN2ui6Button20getAccessibilityTextERNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE', '_ZN2ui6Button5paintERNS_7PainterE', '_ZN2ui6Button6on_keyENS_8KeyEventE', '_ZN2ui6Button8on_focusEv', '_ZN2ui6Button8on_touchENS_10TouchEventE', '_ZN2ui6Button8set_textERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE', '_ZN2ui6ButtonC2ENS_4RectENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEb', '_ZN2ui6Widget10on_encoderEl', '_ZN2ui6Widget11on_keyboardEh', '_ZN2ui6Widget13getWidgetNameERNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE', '_ZN2ui6Widget13set_focusableEb', '_ZN2ui6Widget15set_parent_rectENS_4RectE', '_ZN2ui6Widget20getAccessibilityTextERNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE', '_ZN2ui6Widget4blurEv', '_ZN2ui6Widget5focusEv', '_ZN2ui6Widget6hiddenEb', '_ZN2ui6Widget6on_keyENS_8KeyEventE', '_ZN2ui6Widget7on_blurEv', '_ZN2ui6Widget8on_focusEv', '_ZN2ui6Widget8on_touchENS_10TouchEventE', '_ZN2ui6Widget9has_focusEv', '_ZN2ui6Widget9set_dirtyEv', '_ZN2ui7Painter11draw_stringENS_5PointERKNS_5StyleESt17basic_string_viewIcSt11char_traitsIcEE', '_ZN2ui7Painter14draw_rectangleENS_4RectENS_5ColorE', '_ZN2ui7Painter14fill_rectangleENS_4RectENS_5ColorE', '_ZN3lcd7ILI934112start_pixelsEN2ui4RectE', '_ZN3lcd7ILI934113stream_pixelsEPKN2ui5ColorEj', '_ZN5radio15set_fast_retuneEb', '_ZN8baseband24spectrum_streaming_startEv', '_ZN8baseband8shutdownEv', '_ZN8baseband9run_imageEN9portapack9spi_flash11image_tag_tEb', '_ZN9portapack14receiver_modelE', '_ZN9portapack16get_antenna_biasEv', '_ZN9portapack17persistent_memory16config_converterEv', '_ZN9portapack17persistent_memory25config_freq_rx_correctionEv', '_ZN9portapack7displayE', '_ZNK13ReceiverModel10modulationEv', '_ZNK13ReceiverModel13sampling_rateEv', '_ZNK13ReceiverModel16target_frequencyEv', '_ZNK13ReceiverModel18baseband_bandwidthEv', '_ZNK13ReceiverModel3lnaEv', '_ZNK13ReceiverModel3vgaEv', '_ZNK13ReceiverModel6rf_ampEv', '_ZNK2ui4View8childrenEv', '_ZNK2ui6Widget11highlightedEv', '_ZNK2ui6Widget11screen_rectEv', '_ZNK2ui6Widget5dirtyEv', '_ZNK2ui6Widget6parentEv', '_ZNK2ui6Widget7contextEv', '_ZNK2ui6Widget8childrenEv', '_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE10_M_disposeEv', '_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE13_S_copy_charsEPcPKcS7_', '_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE9_M_createERjj', '_ZSt19__throw_logic_errorPKc', '_ZTVN2ui4TextE', '_ZTVN2ui4ViewE', '_ZTVN2ui6ButtonE', '_ZdlPv', '_ZdlPvj', '_Znwj', '__aeabi_idiv', '__aeabi_idivmod', '__aeabi_lmul', '__aeabi_uidiv', '__aeabi_uidivmod', 'chDbgPanic', 'chThdSleep', 'f_close', 'f_closedir', 'f_lseek', 'f_mkdir', 'f_open', 'f_opendir', 'f_read', 'f_readdir', 'f_rename', 'f_sync', 'f_unlink', 'f_write', 'memcmp', 'memcpy', 'memset', 'shared_memory', 'strlen', 'vtlist'])
+          actual=set(json.loads(Path("evidence/import_audit/prebuild_report.json").read_text())["candidate_imports"])
+          forbidden={"_ZN2ui14scroll_disableEv","_ZN2ui15scroll_set_areaEss","_ZN2ui19scroll_set_positionEs","_ZN2ui6scrollEl"}
+          assert len(allowed)==108 and not allowed&forbidden
+          assert actual<=allowed and not actual&forbidden, sorted(actual-allowed)
+          Path("evidence/F179D_RING_import_subset.json").write_text(json.dumps({"accepted_c_count":108,"candidate_count":len(actual),"new":sorted(actual-allowed),"removed":sorted(allowed-actual),"forbidden":sorted(actual&forbidden)},indent=2)+"\n")
+          print("RING exact accepted C import subset PASS")
+          PY_RING_IMPORTS
+          fi
       - name: F7 regression import exclusion
         run: |
           python3 -c 'import json; r=json.load(open("evidence/import_audit/prebuild_report.json")); assert not set(r["candidate_imports"]) & {"_ZN5radio20set_tuning_frequencyExb","__aeabi_lasr"}; print("F7_LINK_REGRESSION_IMPORTS_ABSENT")'
@@ -1332,16 +1362,48 @@ jobs:
 
 
           if is_f179d:
+              d_m=__import__("subprocess").check_output(["git","show","846ec07072261443baa500a41ee783fb9d38d2a2:neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"],text=True)
               assert "rows=32,width=" in h and "row_height=2" in h and "pending_[rows][stride]" in h
               assert "if(count_<rows)++count_" in h and "if(!generation||generation_==generation)return false;" in h
-              assert "ui::scroll_set_area(top,top+h);ui::scroll_set_position(0);" in m
-              assert "ui::scroll(W::row_height)" in m and "while(const auto* line=waterfall_.line())" in m
-              assert "scroll_disable()" in m and "void on_hide() override {release_scroll();}" in m
-              assert "const bool parent_dirty=parent()&&parent()->dirty();" in m and "parent_dirty||!view" in m
-              assert "if(dirty.hi>=unsigned(h))dirty.hi=uint8_t(h-1)" in m
-              assert "if(trace_.complete())waterfall_.push" in m
-              assert "read_pixels" not in m and "chHeapAlloc" not in m
-              print("F179D ACTUAL CYCLIC DISPLAY-ONLY SOURCE CONTRACT PASS")
+              assert "ui::scroll_set_area(top,top+h);ui::scroll_set_position(0);" in d_m
+              assert "ui::scroll(W::row_height)" in d_m and "while(const auto* line=waterfall_.line())" in d_m
+              assert "scroll_disable()" in d_m and "void on_hide() override {release_scroll();}" in d_m
+              assert "const bool parent_dirty=parent()&&parent()->dirty();" in d_m and "parent_dirty||!view" in d_m
+              assert "if(dirty.hi>=unsigned(h))dirty.hi=uint8_t(h-1)" in d_m
+              assert "if(trace_.complete())waterfall_.push" in d_m
+              assert "read_pixels" not in d_m and "chHeapAlloc" not in d_m
+              print("F179D HISTORICAL SCROLL CYCLIC DISPLAY-ONLY SOURCE CONTRACT PASS")
+
+              def f179d_ring(source):
+                  band=source.split("void paint_waterfall(",1)[1].split("struct HeaderPaint",1)[0]
+                  return (not any(x in source for x in ("scroll_set_area","scroll_set_position","scroll_disable","ui::scroll(", "read_pixels", "chHeapAlloc"))
+                      and "display.start_pixels(Rect{x,top+int(last),int(neptun_a05::screen_width),W::row_height});" in band
+                      and "last+=W::row_height;if(last>=unsigned(h))last=0;" in band
+                      and "waterfall_.painted();" in band and "write_y_=last;" in band
+                      and "const int edge=x+int(neptun_a05::screen_width);" in band
+                      and "draw_seam(p,edge,top+int(last),pal::time);" in band and "draw_seam(p,edge,top+int(last),border);" in band
+                      and "p.fill_rectangle(Rect{x,y,1,neptun_a05::WaterfallHistory::row_height},ink);" in source
+                      and "write_y_=h-W::row_height;full=true;" in band
+                      and "write_y_=255;waterfall_.discard();render_valid_=false;" in source
+                      and "void on_hide() override {release_band();}" in source and "parent_dirty||!view" in source
+                      and "if(full&&(view!=1||!owns_band()))p.draw_rectangle(" in source
+                      and "if(dirty.hi>=unsigned(h))dirty.hi=uint8_t(h-1)" in source
+                      and "if(trace_.complete())waterfall_.push" in source)
+              assert f179d_ring(m)
+              negatives=[
+                  ("last+=W::row_height;if(last>=unsigned(h))last=0;","last=0;"),
+                  ("draw_seam(p,edge,top+int(last),pal::time);",""),
+                  ("draw_seam(p,edge,top+int(last),border);",""),
+                  ("display.start_pixels(Rect{x,top+int(last),int(neptun_a05::screen_width),W::row_height});","display.start_pixels(Rect{x,top+int(last),int(neptun_a05::screen_width+1),W::row_height});"),
+                  ("write_y_=255;waterfall_.discard();render_valid_=false;","waterfall_.discard();"),
+                  ("if(trace_.complete())waterfall_.push","waterfall_.push"),
+                  ("if(full&&(view!=1||!owns_band()))p.draw_rectangle(","if(full)p.draw_rectangle("),
+                  ("if(dirty.hi>=unsigned(h))dirty.hi=uint8_t(h-1)",""),
+              ]
+              for old,new in negatives:
+                  assert old in m and not f179d_ring(m.replace(old,new))
+              assert not f179d_ring(m+"\nui::scroll(2);")
+              print("F179D-RING ACTUAL DIRECT PHYSICAL CYCLIC DISPLAY CONTRACT PASS (9 negative fixtures)")
 
           def f16_transaction(source):
               o=source.split("bool M4LabView::open_csv(unsigned n){",1)[1].split("bool M4LabView::publish_hold()",1)[0]
@@ -1389,7 +1451,7 @@ jobs:
           contract_sources=[(m,False,"")]
           if is_f179d:
               c_m=__import__("subprocess").check_output(["git","show","d9ecfcabfb03793c6c56361ce3c3283166b3b1d0:neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"],text=True)
-              contract_sources=[(c_m,False,""),(m,True,u)]
+              contract_sources=[(c_m,False,""),(d_m,True,u),(m,"ring",u)]
           def d_overlay(source,geometry):
               draw=geometry.split("void paint_column_compact(",1)[1].split("template<class Line>",1)[0]
               order=(
@@ -1445,6 +1507,7 @@ jobs:
                   and source.count("if(!full)neptun_a05::dirty_runs(dirty,before,after);before=after;")==2
                   and source.count("if(dirty.lo>=unsigned(h))continue;\n            if(dirty.hi>=unsigned(h))dirty.hi=uint8_t(h-1);\n            neptun_a05::paint_column_compact")==2)
           def f161_ui(source,compact=False,geometry=""):
+              owner,release=("owns_band","release_band") if compact=="ring" else ("owns_scroll","release_scroll")
               a=source.split("void reference_trace(",1)[1].split("bool restore_hold(",1)[0]
               p=source.split("bool restore_hold(",1)[1].split("static constexpr unsigned live_width",1)[0]
               o=source.split("bool M4LabView::open_csv(unsigned n){",1)[1].split("bool M4LabView::publish_hold()",1)[0]
@@ -1454,10 +1517,10 @@ jobs:
               l=source.split("void M4LabView::measure_live(",1)[1].split("void M4LabView::disable_live_radio()",1)[0]
               return ("reference_dirty_=true;set_dirty();" in a and "invalidate()" not in a
                   and "invalidate()" not in p
-                  and (("if(layout_changed&&!owns_scroll())p.fill_rectangle(r,pal::bg);" in source
+                  and ((f"if(layout_changed&&!{owner}())p.fill_rectangle(r,pal::bg);" in source
                       and "archive_flag(2,p&&static_open);" in a
                       and "if(flags!=archive_flags_){archive_flags_=flags;reset_screen();}" in source
-                      and "if(owns_scroll()&&(parent_dirty||!view||moved))release_scroll();" in source)
+                      and f"if({owner}()&&(parent_dirty||!view||moved)){release}();" in source)
                        if compact else "if(layout_changed)p.fill_rectangle(r,pal::bg);" in source)
                   and "const bool redraw_graph=full;" in source
                   and source.count("neptun_a05::dirty_runs(dirty,before,after);before=after;")==2
@@ -1482,7 +1545,9 @@ jobs:
               assert f161_ui(gate_source,compact,geometry)
               assert not f161_ui(gate_source.replace("reference_dirty_=true;set_dirty();","invalidate();"),compact,geometry)
               if compact:
-                  assert not f161_ui(gate_source.replace("if(layout_changed&&!owns_scroll())p.fill_rectangle","if(full&&!owns_scroll())p.fill_rectangle"),compact,geometry)
+                  owner,release=("owns_band","release_band") if compact=="ring" else ("owns_scroll","release_scroll")
+                  assert not f161_ui(gate_source.replace(f"if(layout_changed&&!{owner}())p.fill_rectangle",f"if(full&&!{owner}())p.fill_rectangle"),compact,geometry)
+                  assert not f161_ui(gate_source.replace(f"if({owner}()&&(parent_dirty||!view||moved)){release}();",""),compact,geometry)
                   assert not f161_ui(gate_source.replace("old_flags=(last_horizontal_<<8)|(last_horizontal2_<<16)","old_flags=(last_horizontal_<<8)"),compact,geometry)
                   assert not f161_ui(gate_source,compact,geometry.replace("shift<=16","shift<16"))
                   assert not f161_ui(gate_source.replace("if(dirty.hi>=unsigned(h))dirty.hi=uint8_t(h-1);",""),compact,geometry)
@@ -1782,8 +1847,8 @@ jobs:
                         spectrum_head_branch=event["head"]["ref"],spectrum_run_id=int(os.environ["GITHUB_RUN_ID"]),
                         spectrum_run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
           if event["head"]["ref"]=="work/neptun-spectrum-f179d-qualification":
-              target["spectrum_version"]="F17.9d"
-              target["waterfall"]="STOCK LCD CYCLIC GRAM / GEOMETRY-DERIVED FULL HEIGHT / 2PX REAL ROWS / BOUNDED PENDING FIFO"
+              target["spectrum_version"]="F17.9d-RING"
+              target["waterfall"]="STOCK DIRECT CYCLIC GRAM / GEOMETRY-DERIVED FULL HEIGHT / 2PX REAL ROWS / YELLOW RIGHT BORDER NEWEST ROW / BOUNDED PENDING FIFO"
               target["view_modes"]=["SPECTRUM","WATERFALL","COMBINED"]
               target["palette"]="CLASSIC DEFAULT / NEPTUN ALTERNATIVE / SESSION ONLY"
               target["display"]="FIXED NON-DESTRUCTIVE MARKER TICKS / DIRTY SPAN CLIPPED"
@@ -1833,7 +1898,7 @@ jobs:
       - name: Upload F6 PPMA for hardware audit
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.head_ref == 'work/neptun-spectrum-f179d-qualification' && 'NEPTUN_F17_9D_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179c-qualification' && 'NEPTUN_F17_9C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || 'NEPTUN_A05F5F6_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' }}
+          name: ${{ github.head_ref == 'work/neptun-spectrum-f179d-qualification' && 'NEPTUN_F17_9D_RING_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179c-qualification' && 'NEPTUN_F17_9C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || 'NEPTUN_A05F5F6_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' }}
           path: release/
           if-no-files-found: error
       - name: Compare stock-link regression after failed QA (read-only)
@@ -1854,6 +1919,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.head_ref == 'work/neptun-spectrum-f179d-qualification' && 'NEPTUN_F17_9D_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179c-qualification' && 'NEPTUN_F17_9C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_DEV_EVIDENCE' || 'NEPTUN_A05F5F6_DEV_EVIDENCE' }}
+          name: ${{ github.head_ref == 'work/neptun-spectrum-f179d-qualification' && 'NEPTUN_F17_9D_RING_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179c-qualification' && 'NEPTUN_F17_9C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_DEV_EVIDENCE' || 'NEPTUN_A05F5F6_DEV_EVIDENCE' }}
           path: evidence/
           if-no-files-found: warn
