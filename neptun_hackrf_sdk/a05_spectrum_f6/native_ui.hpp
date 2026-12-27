@@ -44,18 +44,29 @@ using neptun_khz::raster_columns;
 using neptun_khz::saved_runs;
 constexpr unsigned plot_width=neptun_khz::columns,plot_max_height=208;
 constexpr uint8_t no_row=255;
-static constexpr uint8_t quick_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_fields"),used))={0,1,9,8,15,7,3,2,17,18,19,24};
+static constexpr uint8_t quick_fields[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_fields"),used))={0,8,9,1,15,7,17,19,3,18,24,2};
 constexpr unsigned quick_count=12,field_count=25;
 constexpr unsigned visible_quick_field(unsigned ordinal,const Markers&){return ordinal<quick_count?quick_fields[ordinal]:field_count;}
 struct QuickGeometry {uint8_t x,y4,width;};
-static constexpr QuickGeometry quick_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_geometry"),used))={{0,0,77},{77,0,77},{154,0,78},{0,4,77},{77,4,77},{154,4,78},{0,61,77},{77,61,77},{154,61,78},{0,65,77},{77,65,77},{154,65,78}};
+static constexpr QuickGeometry quick_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_geometry"),used))={{0,0,77},{77,0,77},{154,0,78},{0,2,77},{77,2,77},{154,2,78},{0,61,77},{77,61,77},{154,61,78},{0,65,77},{77,65,77},{154,65,78}};
 constexpr unsigned quick_x(unsigned i){return quick_geometry[i].x;}
 constexpr unsigned quick_y(unsigned i){return unsigned(quick_geometry[i].y4)*4u;}
 constexpr unsigned quick_width(unsigned i){return quick_geometry[i].width;}
-constexpr unsigned quick_hit(int x,int y){return x<0||x>=232||y<0?12u:y<32?unsigned(y/16*3+(x>=154?2:x>=77?1:0)):y>=244&&y<276?unsigned(6+(y-244)/16*3+(x>=154?2:x>=77?1:0)):12u;}
-static constexpr char quick_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_labels"),used))="START:\0" "END:\0" "STEP:\0" "CTR:\0" "SPAN:\0" "YdBFS:\0" "VGA:\0" "LNA:\0" "M1:\0" "M2:\0" "H1:-\0" "H2:-\0";
-static constexpr uint8_t quick_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_offsets"),used))={0,7,12,18,23,29,36,41,46,50,54,59};
+constexpr unsigned quick_height(unsigned i){return i<6?8u:16u;}
+constexpr unsigned quick_hit(int x,int y){return x<0||x>=232||y<0?12u:y<16?unsigned(y/8*3+(x>=154?2:x>=77?1:0)):y>=244&&y<276?unsigned(6+(y-244)/16*3+(x>=154?2:x>=77?1:0)):12u;}
+static constexpr char quick_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_labels"),used))="START\0" "CTR\0" "STEP\0" "END\0" "SPAN\0" "BASE\0" "M1:\0" "H1:\0" "VGA:\0" "M2:\0" "H2:\0" "LNA:\0";
+static constexpr uint8_t quick_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_offsets"),used))={0,6,10,15,19,24,29,33,37,42,46,50};
 inline const char* quick_label(unsigned ordinal){return quick_labels+quick_offsets[ordinal<quick_count?ordinal:quick_count-1];}
+// Display only. Exact keypad, bin, stored kHz and cursor coordinates unchanged.
+__attribute__((noipa)) inline unsigned display_frequency(uint32_t hz100,char* out,bool step=false){
+    const bool khz=hz100<(step?100u:10000u);
+    const uint32_t hundredths=khz?hz100*10u:(hz100+50u)/100u;
+    char d[4];neptun_mk::fixed_decimal(d,4,hundredths/100u);
+    unsigned first=0;while(first<3&&d[first]=='0')++first;
+    unsigned p=4-first;for(unsigned i=0;i<p;++i)out[i]=d[first+i];
+    out[p++]='.';neptun_mk::fixed_decimal(out+p,2,hundredths%100u);p+=2;
+    out[p++]=khz?'k':'M';out[p++]='H';out[p++]='z';return p;
+}
 constexpr unsigned marker_bit(unsigned id){return id==16?1u:id>=20&&id<=23?2u<<(id-20):0u;}
 inline int32_t bound_view(int32_t v,int32_t lo,int32_t hi){return v<lo?lo:v>hi?hi:v;}
 // Qualified F17.6 pan/zoom arithmetic, unchanged in its kHz domain.
@@ -218,7 +229,7 @@ template<class Pixel> __attribute__((noipa)) void paint_column(Pixel* out,const 
 // Compact display-only marker state: low bits vertical/grid/reference;
 // h1/h2/tick in successive bytes. Exact live renderer, same pixel semantics.
 __attribute__((noipa)) inline ColumnRun dirty_compact(const ColumnRun& old,const ColumnRun& next,unsigned h,bool full,uint32_t prior,uint32_t now){
-    ColumnRun d;d.reset();if(full||((prior^now)&1u)){d.add(0,h-1);return d;}
+    ColumnRun d;d.reset();if(full||((prior^now)&3u)){d.add(0,h-1);return d;}
     dirty_runs(d,old,next);
     for(unsigned shift=8;shift<=16;shift+=8){const unsigned a=(prior>>shift)&255u,b=(now>>shift)&255u;if(a!=b){if(a<h)d.add(a,a);if(b<h)d.add(b,b);}}
     const unsigned a=prior>>24,b=now>>24;
@@ -227,8 +238,9 @@ __attribute__((noipa)) inline ColumnRun dirty_compact(const ColumnRun& old,const
 }
 template<class Pixel> __attribute__((noipa)) void paint_column_compact(Pixel* out,const Pixel* ink,const ColumnRun& dirty,const ColumnRun& live,const ColumnRun* ref,unsigned h,uint32_t flags){
     if(dirty.lo==no_row||dirty.hi>=h)return;
-    if(flags&1u){fill_span(out,ink[PeakInk],dirty.lo,dirty.hi,dirty);return;}
-    const bool vgrid=flags&2u,reference_top=flags&4u;
+    const unsigned vertical=flags&3u;
+    if(vertical==1u||vertical==3u){fill_span(out,ink[vertical==3u?PeakInk:M1Ink],dirty.lo,dirty.hi,dirty);return;}
+    const bool vgrid=flags&4u,reference_top=flags&8u;
     fill_span(out,ink[vgrid?GridInk:Background],dirty.lo,dirty.hi,dirty);
     if(!vgrid)for(unsigned y=grid_step;y<h;y+=grid_step)fill_span(out,ink[GridInk],y,y,dirty);
     if(ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
@@ -236,8 +248,9 @@ template<class Pixel> __attribute__((noipa)) void paint_column_compact(Pixel* ou
     if(reference_top&&ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
     const unsigned tick=flags>>24,horizontal=(flags>>8)&255u,horizontal2=(flags>>16)&255u;
     if(tick!=no_row)fill_span(out,ink[PeakInk],tick,tick+5,dirty);
-    if(horizontal2<h)fill_span(out,ink[PeakInk],horizontal2,horizontal2,dirty);
-    if(horizontal<h)fill_span(out,ink[PeakInk],horizontal,horizontal,dirty);
+    if(horizontal2<h&&(flags&16u))fill_span(out,ink[H2Ink],horizontal2,horizontal2,dirty);
+    if(horizontal<h)fill_span(out,ink[H1Ink],horizontal,horizontal,dirty);
+    if(vertical==2u)for(unsigned y=dirty.lo;y<=dirty.hi;++y)if(!(y&4u))out[y]=ink[M2Ink];
 }
 template<class Line> inline void grouped_delta(Line& out,int32_t khz){
     Line digits;digits.s32(khz);unsigned i=khz<0?1u:0u;if(i)out.ch('-');
