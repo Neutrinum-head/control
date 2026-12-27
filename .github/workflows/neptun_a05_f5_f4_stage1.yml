@@ -1,0 +1,35 @@
+name: NEPTUN A05-F5-F4 stage 1 renderer and touch
+on:
+  push:
+    branches: [work/neptun-spectrum]
+    paths: ['.github/workflows/neptun_a05_f5_f4_stage1.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          git diff --exit-code 78d3eb03a2e36b91ceb4db045722f95d63186f44 -- neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module neptun_hackrf_sdk/a05_spectrum/spectrum_controls.hpp neptun_hackrf_sdk/a05_spectrum/settings_codec.hpp neptun_hackrf_sdk/a05_spectrum/setup_controls.hpp neptun_hackrf_sdk/a05_spectrum/measurement_export.hpp neptun_hackrf_sdk/a05_spectrum/stream_export.hpp .github/workflows/neptun_a05_spectrum_f5_f3.yml
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum/PRE_CODE_F5F4_STAGE1.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum/PRE_CODE_F5F4_STAGE1.json
+          python3 - <<'PY'
+          import subprocess,pathlib
+          p="neptun_hackrf_sdk/a05_spectrum/main.cpp"
+          a=subprocess.check_output(["git","show","78d3eb03a2e36b91ceb4db045722f95d63186f44:"+p],text=True)
+          b=pathlib.Path(p).read_text()
+          assert a[a.index("class M4LabView"):]==b[b.index("class M4LabView"):]
+          assert "portapack::display.stream_pixels(column_buf_+dirty.lo,count)" in b
+          print("F5F4_PROTECTED_RF_SOURCE_PASS")
+          PY
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            for t in test_controls test_f5_keypad test_f5_settings test_f5_quick test_f5_plot test_f5_setup test_f5f4_render_touch; do
+              g++ -std=c++17 -Wall -Wextra -Werror $flags -Ineptun_hackrf_sdk/a04_f7_f3 -Ineptun_hackrf_sdk/a04_f7_target neptun_hackrf_sdk/a05_spectrum/$t.cpp -o /tmp/$t
+              /tmp/$t
+            done
+          done

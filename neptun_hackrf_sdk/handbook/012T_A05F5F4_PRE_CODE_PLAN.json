@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "A05-F5-F4 fast non-flicker render, touch and main quick controls",
+  "baseline": "78d3eb03a2e36b91ceb4db045722f95d63186f44",
+  "sdk_toolchain": "Pinned Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, existing qualified GCC9.2.1 cache and unchanged production CORE. F5-F3 CI47349093778 STATIC PASS, linked M0 30748/32768 B, reserve2020 B. Operator partial HW: flicker absent; Select keypad works; visually slow drawing, imprecise touch. No measured FPS or full HW acceptance.",
+  "api_evidence": "Inspected exact pinned spec_an/ui_spec_an.cpp render_column: old/new vertical extent union, bounded column buffer, start_pixels/stream_pixels. Current F5-F3 paint_live streams full height for each changed column and computes grid expressions per pixel. P01 start_pixels/stream_pixels already qualified. Pinned event_m0.cpp captured_widget receives Start twice; touch.cpp uses filtered coordinates and resets filters after release. Check touch.hpp touch_ended semantics before altering touch state. Existing 232px content, native font metrics, main plot parent rect 244px and buttons y278. No new API imports assumed.",
+  "memory_lifecycle": "Render: clip each dirty column to union of old/new trace runs and peak ticks; changed vertical marker requires whole affected column, changed horizontal line includes old/new rows, full redraw only on layout/exposure. Compose final grid/marker/trace pixels before transfer, preserve exact layer priority, no blanket clear on steady frame. Precompute grid row positions outside pixel loop. No DSP, RF, FFT, capture/sweep/CSV/calibration/persistence change. Keypad: one commit per gesture, tolerate small release drift only around original key, never switch to another key on release; preserve action-key confirmation and encoder behavior. Main controls: Start/End/Move/Span names, colons, cyan labels/yellow values, focus contrast, all ten quick fields visible with two columns x five rows split above/below plot; reclaim routine status rows, keep critical errors and mixed-age/calibration truth accessible via compact flags/diagnostics. Preserve exact numeric entry and avoid truncation; verify width and touch hit rectangles. Reuse current view, no new native widgets or pre-attach focus. Cache numeric formatting where feasible. Stage renderer/touch math before layout, one final PPMA only.",
+  "placement_review": "Keep existing SDK and toolchain, all import/placement/link/stock/ABI/combined gates. Target linked <=32768 B, aim reserve >=1160 B, no linker enlargement or feature reduction. Check object/heap/stack costs separately. Protected RF/measurement/SET semantics stay identical apart from approved labels/diagnostic layout. Historical workflows and F5-F3 rollback immutable.",
+  "test_plan": "Host/UBSan differential pixel comparison of partial updates vs full original render including absent trace, gaps, old/new peak, vertical/horizontal markers, first frame and geometry changes; count transferred pixels for small motion. Touch duplicate Start, End drift, cross-key release, duplicate End and action key boundaries; no accidental confirmation. Layout test all ten fields/hits and worst-case value widths. Existing controls/settings/setup/stream/measurement tests and full ARM gates. HW operator: smoke, 50MHz sweep and narrow span compare visible update rate, no flicker, touch keypad accuracy, all quick controls, persistent settings, SET, calibration, CSV and measurement accuracy. Only actual hardware tests qualify HW PASS.",
+  "rollback": "F5-F3 HEAD78d3eb03a2e36b91ceb4db045722f95d63186f44 artifact15850133487 static and partial HW flicker/select; F4-F3 smoke14/14 artifact15833576704; F7-F3 full HW artifact15747063809. Draft work/neptun-spectrum only; no merge/flash.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/plot_columns.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/plot_columns.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/keypad_entry.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/keypad_entry.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5_plot.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/test_f5_plot.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/test_f5_keypad.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/test_f5_keypad.cpp"
+    }
+  ],
+  "reviews": {}
+}
