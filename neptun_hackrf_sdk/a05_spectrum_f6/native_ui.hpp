@@ -48,11 +48,11 @@ static constexpr uint8_t quick_fields[] __attribute__((section(".rodata.ui.exter
 constexpr unsigned quick_count=12,field_count=25;
 constexpr unsigned visible_quick_field(unsigned ordinal,const Markers&){return ordinal<quick_count?quick_fields[ordinal]:field_count;}
 struct QuickGeometry {uint8_t x,y4,width;};
-static constexpr QuickGeometry quick_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_geometry"),used))={{0,0,77},{77,0,77},{154,0,78},{0,4,77},{77,4,77},{154,4,78},{0,57,116},{116,57,116},{0,61,116},{116,61,116},{0,65,116},{116,65,116}};
+static constexpr QuickGeometry quick_geometry[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_geometry"),used))={{0,0,77},{77,0,77},{154,0,78},{0,4,77},{77,4,77},{154,4,78},{0,61,77},{77,61,77},{154,61,78},{0,65,77},{77,65,77},{154,65,78}};
 constexpr unsigned quick_x(unsigned i){return quick_geometry[i].x;}
 constexpr unsigned quick_y(unsigned i){return unsigned(quick_geometry[i].y4)*4u;}
 constexpr unsigned quick_width(unsigned i){return quick_geometry[i].width;}
-constexpr unsigned quick_hit(int x,int y){return x<0||x>=232||y<0?12u:y<32?unsigned(y/16*3+(x>=154?2:x>=77?1:0)):y>=228&&y<276?unsigned(6+(y-228)/16*2+x/116):12u;}
+constexpr unsigned quick_hit(int x,int y){return x<0||x>=232||y<0?12u:y<32?unsigned(y/16*3+(x>=154?2:x>=77?1:0)):y>=244&&y<276?unsigned(6+(y-244)/16*3+(x>=154?2:x>=77?1:0)):12u;}
 static constexpr char quick_labels[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_labels"),used))="START:\0" "END:\0" "STEP:\0" "CTR:\0" "SPAN:\0" "YdBFS:\0" "VGA:\0" "LNA:\0" "M1:\0" "M2:\0" "H1:-\0" "H2:-\0";
 static constexpr uint8_t quick_offsets[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.quick_offsets"),used))={0,7,12,18,23,29,36,41,46,50,54,59};
 inline const char* quick_label(unsigned ordinal){return quick_labels+quick_offsets[ordinal<quick_count?ordinal:quick_count-1];}
@@ -143,7 +143,8 @@ F10E_MATH_ATTR inline NumberResult edit_quick_number(neptun_config::Channel& c,M
 }
 // Horizontal screen raster is wider than the original 205 data columns;
 // keep the stored geometry, IPC extent and old CSV projection unchanged.
-constexpr unsigned screen_width=230;
+constexpr unsigned screen_width=230,grid_step=46;
+constexpr bool vertical_grid(unsigned col){return col==41||col==82||col==123||col==164;}
 inline unsigned screen_begin(unsigned col){return col*screen_width/neptun_khz::columns;}
 inline unsigned data_column(unsigned x){return x<screen_width?((x+1u)*neptun_khz::columns-1u)/screen_width:255u;}
 inline bool screen_read(const neptun_khz::Column* live,const SavedTrace* saved,unsigned x,neptun_khz::Peak& out){
@@ -206,7 +207,7 @@ template<class Pixel> __attribute__((noipa)) void paint_column(Pixel* out,const 
     if(dirty.lo==no_row||dirty.hi>=h)return;
     if(vertical){fill_span(out,ink[vertical==3?PeakInk:vertical==1?M1Ink:M2Ink],dirty.lo,dirty.hi,dirty);return;}
     fill_span(out,ink[vgrid?GridInk:Background],dirty.lo,dirty.hi,dirty);
-    if(!vgrid)for(unsigned q=1;q<4;++q){const unsigned y=q*(h-1)/4u;fill_span(out,ink[GridInk],y,y,dirty);}
+    if(!vgrid)for(unsigned y=grid_step;y<h;y+=grid_step)fill_span(out,ink[GridInk],y,y,dirty);
     if(ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);
     if(live.lo!=no_row)fill_span(out,ink[archived?ReferenceInk:LiveInk],live.lo,live.hi,dirty);
     if(reference_top&&ref&&ref->lo!=no_row)fill_span(out,ink[ReferenceInk],ref->lo,ref->hi,dirty);

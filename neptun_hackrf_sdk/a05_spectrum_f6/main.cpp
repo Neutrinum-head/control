@@ -251,7 +251,7 @@ public:
             Color::RGB(0xFF7300),Color::RGB(0xFF3000),Color::RGB(0xF00020)
         };
         const Color* lut=waterfall_.classic()?classic:colors;
-        if(full){const HeaderPaint hp{p,x,true};cached_line(hp,0,top,"LIVE HIST -80..0 dBFS");}
+        if(full){const HeaderPaint hp{p,x,true};cached_line(hp,0,top,"LIVE HIST -80..0dBFS 2px/row");}
         const int y=top+int(W::legend_height),available=h-int(W::legend_height);
         const unsigned rows=unsigned(available)/W::row_height;
         portapack::display.start_pixels(Rect{x,y,int(neptun_a05::screen_width),available});
@@ -268,14 +268,19 @@ public:
     struct HeaderPaint {Painter& painter;int x;bool full;};
     enum Ink:uint8_t { Info,Marker,Error };
     F10E_UI_ATTR void cached_line(const HeaderPaint& hp,unsigned slot,int y,std::string_view value,Ink ink=Info){
-        const Style st{style().font,pal::bg,ink==Marker?pal::time:ink==Error?pal::danger:pal::muted};
-        const unsigned fw=st.font.char_width();
-        unsigned n=231u/fw;if(n>29)n=29;
+        const Style st{ui::font::fixed_5x8,pal::bg,ink==Marker?pal::time:ink==Error?pal::danger:pal::muted};
+        constexpr unsigned n=29;
         const unsigned shift=slot*2u,mask=3u<<shift;
         char* line=render_.text_cache[slot];
         if(!neptun_a05::cache_line(line,n,value.data(),unsigned(value.size()),hp.full||unsigned(ink)!=((text_ink_&mask)>>shift)))return;
         text_ink_=(text_ink_&~mask)|(unsigned(ink)<<shift);
         hp.painter.draw_string(Point{hp.x,y},st,std::string_view{line,n});
+    }
+    F10E_UI_ATTR void draw_scale(const HeaderPaint& hp,int y,unsigned span,unsigned depth,unsigned h){
+        char axis[]="X          MHz Y~00dB/div";
+        format_number(int32_t(span*2u),axis+1,true);
+        neptun_mk::fixed_decimal(axis+17,2,depth*46u/(h-1u));
+        cached_line(hp,1,y,std::string_view{axis,sizeof(axis)-1});
     }
     F10E_UI_ATTR void cursor_delta(neptun_export::Line& l){
         const int d=int(neptun_khz::cursor_100hz(channel_,markers_,1))-int(neptun_khz::cursor_100hz(channel_,markers_,0));
@@ -294,13 +299,13 @@ public:
         if(selected!=old_selected)quick_selected_^=mask;
         const char* name=neptun_a05::quick_labels+neptun_a05::quick_offsets[ordinal];
         const Color bg=selected?pal::selection:pal::bg;
-        const bool small=ordinal<6;const auto& font=small?ui::font::fixed_5x8:style().font;
-        const int ty=y+(small?4:0);
+        const auto& font=ui::font::fixed_5x8;
+        const int ty=y+4;
         const Style label{font,bg,pal::accent};
         const Style value{font,bg,selected?pal::time:pal::primary};
         p.fill_rectangle(Rect{x,y,int(neptun_a05::quick_width(ordinal)),16},bg);
         const auto title=local_view(name);p.draw_string(Point{x,ty},label,title);
-        const int end=x+int(title.size())*font.char_width();
+        const int end=x+int(title.size())*5;
         char digits[11];const unsigned n=format_number(hz,digits,cursor);
         p.draw_string(Point{end,ty},value,std::string_view{digits,n});
     }
@@ -327,7 +332,7 @@ public:
             }
             if(dirty.lo==neptun_a05::no_row)continue;
             neptun_a05::paint_column(render_.column_buf,ink,dirty,render_.next_runs[col],ref_trace_?&render_.ref_runs[col]:nullptr,
-                unsigned(h),col==51||col==102||col==153,vertical,horizontal,horizontal2,tick,false,(col&1u)!=0);
+                unsigned(h),neptun_a05::vertical_grid(col),vertical,horizontal,horizontal2,tick,false,(col&1u)!=0);
             const unsigned count=unsigned(dirty.hi)-dirty.lo+1u;
             for(unsigned px=neptun_a05::screen_begin(col);px<neptun_a05::screen_begin(col+1);++px){
                 portapack::display.start_pixels(Rect{x+int(px),top+int(dirty.lo),1,int(count)});
@@ -345,7 +350,7 @@ public:
         const unsigned diagnostics=1u+neptun_a05::plot_message_rows(render_.messages[0],render_.messages[1]);
         const bool m_delta=(markers_.mode&6)==6,h_delta=(markers_.mode&24)==24;
         const unsigned delta_rows=unsigned(m_delta)+unsigned(h_delta);
-        const int x=ox+1,top=oy+50+int(delta_rows+diagnostics)*16,total=r.height()-(top-oy)-50;
+        const int x=ox+1,top=oy+50+int(delta_rows+diagnostics)*8,total=r.height()-(top-oy)-34;
         const unsigned view=waterfall_.mode();
         const int h=total-(view==2?int(neptun_a05::WaterfallHistory::panel_height):0);
         if(r.width()!=232||h<16||h>int(neptun_a05::plot_max_height))return;
@@ -356,9 +361,9 @@ public:
         const HeaderPaint hp{p,ox+1,full};
         if(waiting_&&!full&&!rx_fault){
             cached_line(hp,5,oy+32,"OLD TRACE / WAIT");
-            if(m_delta)cached_line(hp,6,oy+48,"D --");
+            if(m_delta)cached_line(hp,6,oy+40,"D --");
             const char* note=render_.messages[1][0]?render_.messages[1]:render_.messages[0];
-            cached_line(hp,4,oy+48+int(delta_rows)*16,local_view(note),rx_fault?Error:Info);
+            cached_line(hp,4,oy+40+int(delta_rows)*8,local_view(note),rx_fault?Error:Info);
             return;
         }
         if(full)waiting_=false;
@@ -410,19 +415,22 @@ public:
         char ref_label[]="REF K8_0000.csv RF DIFF";
         if(ref_trace_){neptun_mk::fixed_decimal(ref_label+7,4,ref_number_);if(ref_trace_->same_rf(channel_,rate))ref_label[15]=0;}
         const char* info=status?status:ref_trace_?ref_label:render_.messages[2][0]?render_.messages[2]:"SWT -- RATE --";
-        cached_line(hp,4,oy+48+int(delta_rows)*16,local_view(info),rx_fault?Error:Info);
+        cached_line(hp,4,oy+40+int(delta_rows)*8,local_view(info),rx_fault?Error:Info);
         if(m_delta){
             neptun_export::Line l;
             cursor_delta(l);
             if(!rx_fault&&have_first&&have_second&&first.sample.generation==second.sample.generation&&first.sample.level&&first.sample.level<80&&second.sample.level&&second.sample.level<80){
                 l.s32(int(second.sample.level)-int(first.sample.level));l.str("dB");
             }else l.str("--dB");
-            cached_line(hp,6,oy+48,std::string_view{l.data,l.len},Marker);
+            cached_line(hp,6,oy+40,std::string_view{l.data,l.len},Marker);
         }
         if(h_delta){
             neptun_export::Line l;l.str("H D ");l.s32(int(markers_.level2)-markers_.level);l.str("dB");
-            cached_line(hp,7,oy+48+int(m_delta)*16,std::string_view{l.data,l.len},Marker);
+            cached_line(hp,7,oy+40+int(m_delta)*8,std::string_view{l.data,l.len},Marker);
         }
+        // Screen geometry only: 46 physical pixels per grid cell.
+        // Use truthful rounded Y scale; waterfall has rows, not clock time.
+        if(view!=1)draw_scale(hp,oy+48+int(delta_rows)*8,hi-lo,depth,unsigned(h));
         if(view)paint_waterfall(p,x,view==1?top:top+h+1,view==1?h:total-h-1,full,m1,m2);
         if(view==1){
             last_top_=top;last_x_=x;last_h_=h;last_depth_=depth;render_valid_=true;
@@ -457,7 +465,7 @@ public:
             }
             if(dirty.lo==neptun_a05::no_row)continue;
             neptun_a05::paint_column(render_.column_buf,ink,dirty,render_.next_runs[col],ref_trace_?&render_.ref_runs[col]:nullptr,
-                unsigned(h),col==51||col==102||col==153,vertical,horizontal,horizontal2,tick,false,(col&1u)!=0);
+                unsigned(h),neptun_a05::vertical_grid(col),vertical,horizontal,horizontal2,tick,false,(col&1u)!=0);
             const unsigned count=unsigned(dirty.hi)-dirty.lo+1u;
             for(unsigned px=neptun_a05::screen_begin(col);px<neptun_a05::screen_begin(col+1);++px){
                 portapack::display.start_pixels(Rect{x+int(px),top+int(dirty.lo),1,int(count)});
@@ -508,11 +516,11 @@ public:
     void set_text(const char* value){label_=value;Button::set_text(value);}
     void direction(int* d){direction_=d;}
     __attribute__((noipa)) void paint(Painter& p) override {
-        const auto r=screen_rect();const auto& font=style().font;
+        const auto r=screen_rect();const auto& font=ui::font::fixed_5x8;
         const Style paint_style{font,has_focus()||highlighted()?pal::selection:pal::panel,pal::time};
         p.fill_rectangle(r,paint_style.background);
         const auto text=local_view(label_);
-        p.draw_string(Point{r.left()+(r.width()-int(text.size())*font.char_width())/2,r.top()+(r.height()-16)/2},paint_style,text);
+        p.draw_string(Point{r.left()+(r.width()-int(text.size())*5)/2,r.top()+(r.height()-8)/2},paint_style,text);
     }
     bool on_encoder(const EncoderEvent e) override {
         if(!direction_)return false;
@@ -1241,13 +1249,13 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
     using C=neptun_a05::SetupCursor;
     const auto r=screen_rect();const int x=r.left(),y=r.top();
     const auto& o=owner_;const auto& c=o.channel_;
-    const auto& font=style().font;
+    const auto& font=ui::font::fixed_5x8;
     const Style label{font,pal::bg,pal::accent};
     const Style value{font,pal::bg,pal::time};
     const Style active{font,pal::selection,pal::time};
     p.fill_rectangle(r,pal::bg);
     neptun_export::Line l;
-    l.str("F17.9a SET RBW ");l.u32((neptun_config::enbw_millihz(o.hold_?o.captured_config_:c)+500u)/1000u);l.str(" Hz");
+    l.str("F17.9b SET RBW ");l.u32((neptun_config::enbw_millihz(o.hold_?o.captured_config_:c)+500u)/1000u);l.str(" Hz");
     p.draw_string(Point{x,y},label,std::string_view{l.data,l.len});
     for(unsigned i=0;i<C::count;++i){
         const unsigned id=C::field_at(i);
