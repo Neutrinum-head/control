@@ -300,9 +300,9 @@ public:
         write_y_=last;
         draw_seam(p,edge,top+int(last),pal::time);
     }
-    struct HeaderPaint {Painter& painter;int x;bool full;};
+    struct HeaderPaint {Painter& painter;int x,y;bool full;};
     enum Ink:uint8_t { Info,Marker,Error,Scale,Csv };
-    F10E_UI_ATTR void cached_line(const HeaderPaint& hp,unsigned slot,int y,std::string_view value,Ink ink=Info){
+    F10E_UI_ATTR void cached_line(const HeaderPaint& hp,unsigned slot,std::string_view value,Ink ink=Info){
         const Style& st=pal::header_style[ink];
         constexpr unsigned n=46;
         char* line=render_.text_cache[slot];
@@ -310,27 +310,31 @@ public:
         for(unsigned i=0;i<n;++i){const char c=i<value.size()?value[i]:' ';if(line[i]!=c)changed=true;line[i]=c;}
         if(!changed)return;
         text_ink_[slot]=ink;
-        hp.painter.draw_string(Point{hp.x,y},st,std::string_view{line,n});
+        hp.painter.draw_string(Point{hp.x,hp.y+16+int(slot)*8},st,std::string_view{line,n});
     }
-    // Bounded append is byte-equivalent to repeated CsvLine::ch, without a per-byte branch.
-    static F10E_UI_ATTR void line_copy(neptun_export::Line& l,const char* v,unsigned n){
-        const unsigned left=sizeof(l.data)-l.len;
-        const unsigned take=n<left?n:left;
-        if(take)std::memcpy(l.data+l.len,v,take);
-        l.len+=take;l.ok=l.ok&&(take==n);
+    // UI-only fields have bounded extents: signed scalar <=3 digits (+sign), level=8 bytes.
+    static F10E_UI_ATTR char* append_integer(char* out,int value){
+        const unsigned mag=unsigned(value<0?-value:value);
+        if(value<0)*out++='-';
+        const unsigned n=mag>=100u?3u:mag>=10u?2u:1u;
+        neptun_mk::fixed_decimal(out,n,mag);return out+n;
     }
-    static F10E_UI_ATTR void line_text(neptun_export::Line& l,const char* v){line_copy(l,v,std::strlen(v));}
-    static F10E_UI_ATTR void line_freq(neptun_export::Line& l,uint32_t hz100){
-        char v[10];const unsigned n=neptun_a05::display_frequency(hz100,v);
-        line_copy(l,v,n);
+    static F10E_UI_ATTR char* append_db_delta(char* out,int value){
+        out=append_integer(out,value);*out++='d';*out++='B';return out;
     }
-    F10E_UI_ATTR void line_level(neptun_export::Line& l,unsigned level){
-        char v[8]{' ',' ',' ',' ','d','B','F','S'};
-        neptun_measure::level(v,level);manual_cal.peak_label(v,level);
-        line_copy(l,v,8);
+    F10E_UI_ATTR char* append_level(char* out,unsigned level){
+        // Exact existing raw and ManualCal display semantics, including censored 0/80.
+        const bool cal=manual_cal.enabled()&&level&&level<80;
+        const int value=int(level)-80+(cal?int(manual_cal.offset):0);
+        const unsigned mag=unsigned(value<0?-value:value);
+        const unsigned from=cal?1u:2u;
+        out[0]=cal?(value<0?'-':'+'):(level==0||level==80?'~':' ');
+        if(!cal)out[1]=mag?'-':' ';
+        neptun_mk::fixed_decimal(out+from,4u-from,mag);
+        if(!cal&&mag<10u)out[2]=' ';
+        std::memcpy(out+4,cal?"dBm~":"dBFS",4);return out+8;
     }
-    static F10E_UI_ATTR void line_db_delta(neptun_export::Line& l,int value){l.s32(value);line_text(l,"dB");}
-    F10E_UI_ATTR void draw_scale(const HeaderPaint& hp,int y,unsigned span,unsigned depth,unsigned h){
+    F10E_UI_ATTR void draw_scale(const HeaderPaint& hp,unsigned span,unsigned depth,unsigned h){
         char axis[46];std::memset(axis,' ',sizeof(axis));
         char value[24];unsigned n=neptun_a05::display_frequency(span*2u,value);
         std::memcpy(value+n,"/div",4);n+=4;
@@ -339,25 +343,22 @@ public:
         const char* speed=render_.messages[2][0]?render_.messages[2]:"SWT -- RATE --";
         unsigned i=0;for(;i+1u<start&&speed[i];++i)axis[i]=speed[i];
         std::memcpy(axis+start,value,n);
-        cached_line(hp,4,y,std::string_view{axis,sizeof(axis)},Scale);
+        cached_line(hp,4,std::string_view{axis,sizeof(axis)},Scale);
     }
-    F10E_UI_ATTR void cursor_delta(neptun_export::Line& l){
+    F10E_UI_ATTR char* cursor_delta(char* out){
         const int d=int(neptun_khz::cursor_100hz(channel_,markers_,1))-int(neptun_khz::cursor_100hz(channel_,markers_,0));
-        line_text(l,"Delta M1-M2=");if(d<0)l.ch('-');line_freq(l,unsigned(d<0?-d:d));l.ch(' ');
+        std::memcpy(out,"Delta M1-M2=",12);out+=12;if(d<0)*out++='-';
+        out+=neptun_a05::display_frequency(unsigned(d<0?-d:d),out);*out++=' ';return out;
     }
-    F10E_UI_ATTR void quick_text(Painter& p,int x,int y,unsigned ordinal,bool full,unsigned selected_ordinal){
+    F10E_UI_ATTR void quick_text(const HeaderPaint& hp,unsigned ordinal,unsigned selected_ordinal){
+        const int x=hp.x-1+int(neptun_a05::quick_x(ordinal)),y=hp.y+int(neptun_a05::quick_y(ordinal));
+        Painter& p=hp.painter;
         const unsigned id=neptun_a05::quick_fields[ordinal];
         const bool cursor=id==17||id==18,base=id==7;
-        // One display-domain value: frequencies in 100Hz, levels and gains in integer dB.
-        const int32_t hz=base?manual_cal.corrected(-int(display_depth_)):
-            cursor?int32_t(neptun_khz::cursor_100hz(channel_,markers_,id-17)):
-            id==0?int32_t(channel_.start_khz*10u):id==1?int32_t(channel_.stop_khz*10u):
-            id==8?int32_t((channel_.start_khz+channel_.stop_khz)*5u):
-            id==15?int32_t((channel_.stop_khz-channel_.start_khz)*10u):id==9?int32_t(channel_.step_khz*10u):
-            id==19?int32_t(markers_.level):id==24?int32_t(markers_.level2):id==2?int32_t(channel_.lna):int32_t(channel_.vga);
+        const int32_t hz=base?manual_cal.corrected(-int(display_depth_)):cursor?int32_t(neptun_khz::cursor_100hz(channel_,markers_,id-17)):neptun_a05::quick_value(channel_,markers_,id);
         const bool selected=ordinal==selected_ordinal;
         const bool old_selected=ordinal==quick_selected_;
-        if(!full&&render_.quick_cache[ordinal]==hz&&selected==old_selected)return;
+        if(!hp.full&&render_.quick_cache[ordinal]==hz&&selected==old_selected)return;
         render_.quick_cache[ordinal]=hz;
         const char* name=neptun_a05::quick_labels+neptun_a05::quick_offsets[ordinal];
         const Color bg=selected?pal::selection:pal::bg;
@@ -369,13 +370,12 @@ public:
         p.draw_string(Point{x,ty},label,title);
         const int end=x+int(title.size())*5;
         char digits[11];unsigned n;
-        if(ordinal<5||cursor)n=neptun_a05::display_frequency(unsigned(hz),digits,id==9);
+        if(ordinal<5||cursor)n=neptun_a05::display_frequency(cursor?unsigned(hz):unsigned(hz)*5u,digits,id==9);
         else{
-            const unsigned mag=unsigned(hz<0?-hz:hz);n=0;if(hz<0)digits[n++]='-';
-            char d[3];neptun_mk::fixed_decimal(d,3,mag);
-            const unsigned first=mag<10?2u:mag<100?1u:0u;
-            const unsigned count=3u-first;std::memcpy(digits+n,d+first,count);n+=count;
-            if(base){const bool calibrated=manual_cal.enabled();const unsigned units=calibrated?3u:4u;std::memcpy(digits+n,calibrated?"dBm":"dBFS",units);n+=units;}
+            const int value=base?hz:(id==19||id==24?-hz:hz)/int(neptun_khz::keypad_scale);
+            char* end=append_integer(digits,value);
+            if(base){const bool calibrated=manual_cal.enabled();const unsigned n_units=calibrated?3u:4u;std::memcpy(end,calibrated?"dBm":"dBFS",n_units);end+=n_units;}
+            n=unsigned(end-digits);
         }
         p.draw_string(Point{end,ty},value,std::string_view{digits,n});
     }
@@ -418,7 +418,7 @@ public:
         const int ox=r.left(),oy=r.top();
         const bool rx_fault=neptun_a05::rx_fault_message(render_.messages[0]);
         const bool m_delta=(markers_.mode&6)==6,h_delta=(markers_.mode&24)==24;
-        const int status_y=oy+16,x=ox+1,top=oy+58,total=184;
+        const int x=ox+1,top=oy+58,total=184;
         const unsigned view=(archive_flags_&2u)?0u:waterfall_.mode();
         // Fixed graph geometry: all three marker rows are reserved at every mode.
         static_assert(neptun_a05::plot_max_height>=184);
@@ -433,18 +433,18 @@ public:
         const bool layout_changed=!render_valid_||moved;
         const bool full=layout_changed||parent_dirty;
         if(layout_changed&&!owns_band())p.fill_rectangle(r,pal::bg);
-        const HeaderPaint hp{p,ox+1,full};
+        const HeaderPaint hp{p,ox+1,oy,full};
         if(waiting_&&!full&&!rx_fault){
             const char* note=render_.messages[1][0]?render_.messages[1]:"OLD TRACE / WAIT";
-            cached_line(hp,0,status_y,local_view(note),Csv);
-            cached_line(hp,1,oy+24,"",Error);
-            cached_line(hp,2,oy+32,"",Scale);
-            cached_line(hp,3,oy+40,"",Marker);
+            cached_line(hp,0,local_view(note),Csv);
+            cached_line(hp,1,"",Error);
+            cached_line(hp,2,"",Scale);
+            cached_line(hp,3,"",Marker);
             return;
         }
         if(full)waiting_=false;
         const unsigned selected_ordinal=has_focus()?quick_index_:255u;
-        for(unsigned i=0;i<12;++i)quick_text(p,ox+int(neptun_a05::quick_x(i)),oy+int(neptun_a05::quick_y(i)),i,full,selected_ordinal);
+        for(unsigned i=0;i<12;++i)quick_text(hp,i,selected_ordinal);
         quick_selected_=selected_ordinal;
         neptun_khz::Peak peaks[3]{};
         const auto& first=peaks[1];const auto& second=peaks[2];
@@ -464,17 +464,20 @@ public:
         }
         const bool headline_available=have_ap&&!rx_fault;
         const char provenance=saved?'R':(!view_rate_&&neptun_config::wide(channel_)&&!trace_.complete())?'*':' ';
-        neptun_export::Line l;
+        // 10+10+1+8+2=31 AP; 12+1+10+1+5+2=31 M delta; H delta=17.
+        // A display_frequency writes at most 10 chars, scalar/delta at most 4/6.
+        constexpr unsigned marker_chars=46;
+        static_assert(10u+10u+1u+8u+2u<=marker_chars&&12u+1u+10u+1u+6u+2u<=marker_chars&&12u+6u<=marker_chars);
+        char row[marker_chars];char* end=row;
         if(mode&1){
-            line_text(l,"AUTO PEAK ");
+            std::memcpy(end,"AUTO PEAK ",10);end+=10;
             if(headline_available){
-                line_freq(l,10u*uint32_t(neptun_khz::label_khz(saved?saved->grid:trace_.geometry(),peaks[0].sample.key)));
-                l.ch(' ');
-                line_level(l,peaks[0].sample.level);
-                if(provenance!=' '){l.ch(' ');l.ch(provenance);}
-            }else line_text(l,"NO DATA");
+                end+=neptun_a05::display_frequency(10u*uint32_t(neptun_khz::label_khz(saved?saved->grid:trace_.geometry(),peaks[0].sample.key)),end);
+                *end++=' ';end=append_level(end,peaks[0].sample.level);
+                if(provenance!=' '){*end++=' ';*end++=provenance;}
+            }else{std::memcpy(end,"NO DATA",7);end+=7;}
         }
-        cached_line(hp,1,oy+24,std::string_view{l.data,l.len},Error);
+        cached_line(hp,1,std::string_view{row,unsigned(end-row)},Error);
         if(full&&(view!=1||!owns_band()))p.draw_rectangle(Rect{x-1,top-1,int(neptun_a05::screen_width+2u),h+2},pal::divider);
         const unsigned ap=have_ap?peaks[0].column:neptun_a05::no_row;
         const unsigned m1=marker_cols[0],m2=marker_cols[1];
@@ -484,26 +487,27 @@ public:
         char ref_label[]="REF K8_0000.csv RF DIFF";
         if(ref_trace_){neptun_mk::fixed_decimal(ref_label+7,4,ref_number_);if(ref_trace_->same_rf(channel_,rate))ref_label[15]=0;}
         const char* info=status?status:ref_trace_?ref_label:"";
-        cached_line(hp,0,status_y,local_view(info),rx_fault?Error:Csv);
-        l.len=0;l.ok=true;
+        cached_line(hp,0,local_view(info),rx_fault?Error:Csv);
+        end=row;
         if(m_delta){
-            cursor_delta(l);
+            end=cursor_delta(end);
             if(!rx_fault&&(have&6)==6&&first.sample.generation==second.sample.generation&&first.sample.level&&first.sample.level<80&&second.sample.level&&second.sample.level<80){
-                line_db_delta(l,int(second.sample.level)-int(first.sample.level));
-            }else line_text(l,"--dB");
+                end=append_db_delta(end,int(second.sample.level)-int(first.sample.level));
+            }else{std::memcpy(end,"--dB",4);end+=4;}
         }else if(mode&6){
             const unsigned show=mode&2?1u:2u;
-            line_text(l,show==1?"M1:":"M2:");line_freq(l,neptun_khz::cursor_100hz(channel_,markers_,show-1));l.ch(' ');
+            std::memcpy(end,show==1?"M1:":"M2:",3);end+=3;
+            end+=neptun_a05::display_frequency(neptun_khz::cursor_100hz(channel_,markers_,show-1),end);*end++=' ';
             if(!rx_fault&&(have&(1u<<show))){
-                line_level(l,peaks[show].sample.level);
-            }else line_text(l,"NO DATA");
+                end=append_level(end,peaks[show].sample.level);
+            }else{std::memcpy(end,"NO DATA",7);end+=7;}
         }
-        if((mode&6)&&provenance!=' '){l.ch(' ');l.ch(provenance);}
-        cached_line(hp,2,oy+32,std::string_view{l.data,l.len},Scale);
-        l.len=0;
-        if(h_delta){line_text(l,"Delta H1-H2=");line_db_delta(l,int(markers_.level2)-markers_.level);}
-        cached_line(hp,3,oy+40,std::string_view{l.data,l.len},Marker);
-        draw_scale(hp,oy+48,hi-lo,depth,view==1?0u:unsigned(h));
+        if((mode&6)&&provenance!=' '){*end++=' ';*end++=provenance;}
+        cached_line(hp,2,std::string_view{row,unsigned(end-row)},Scale);
+        end=row;
+        if(h_delta){std::memcpy(end,"Delta H1-H2=",12);end+=12;end=append_db_delta(end,int(markers_.level2)-markers_.level);}
+        cached_line(hp,3,std::string_view{row,unsigned(end-row)},Marker);
+        draw_scale(hp,hi-lo,depth,view==1?0u:unsigned(h));
         if(view)paint_waterfall(p,x,wf_top,wf_h,full,m1,m2);
         if(view==1){last_m1_=m1;last_m2_=m2;}
         else {

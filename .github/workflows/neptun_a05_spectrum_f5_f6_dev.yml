@@ -1449,13 +1449,18 @@ jobs:
                   def f179e_ui(source,geometry):
                       menu=source.split("void M4LabView::archive_menu(bool open){",1)[1].split("void M4LabView::archive_command",1)[0]
                       return ("plot.archive_view" not in menu and "plot.next_view" not in menu and "reset_screen" not in menu
-                          and "const int status_y=oy+16,x=ox+1,top=oy+58,total=184;" in source
+                          and "const int x=ox+1,top=oy+58,total=184;" in source
+                          and "const HeaderPaint hp{p,ox+1,oy,full};" in source
+                          and "Point{hp.x,hp.y+16+int(slot)*8}" in source
                           and "const int h=view==2?61:total;" in source and "const unsigned view=(archive_flags_&2u)?0u:waterfall_.mode();" in source
                           and "void set_markers(const neptun_a05::Markers& v){markers_=v;set_dirty();}" in source
                           and "{0,8,9,1,15,7,17,19,3,18,24,2}" in geometry)
                   assert f179e_ui(m,u)
                   assert not f179e_ui(m.replace("archive_menu_=open;","archive_menu_=open;plot.archive_view(open);"),u)
                   assert not f179e_ui(m.replace("top=oy+58,total=184;","top=oy+58,total=176;"),u)
+                  assert not f179e_ui(m.replace("hp.y+16+int(slot)*8","hp.y+24+int(slot)*8"),u)
+                  assert not f179e_ui(m.replace("hp.y+16+int(slot)*8","hp.y+16+int(slot)*7"),u)
+                  assert not f179e_ui(m.replace("hp{p,ox+1,oy,full}","hp{p,ox+1,oy+8,full}"),u)
                   assert not f179e_ui(m.replace("view==2?61:total","view==2?57:total"),u)
                   assert not f179e_ui(m.replace("(archive_flags_&2u)?0u","archive_flags_?0u"),u)
                   assert not f179e_ui(m.replace("markers_=v;set_dirty();","render_valid_=false;markers_=v;set_dirty();"),u)

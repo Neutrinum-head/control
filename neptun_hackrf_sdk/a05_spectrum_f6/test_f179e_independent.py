@@ -22,6 +22,24 @@ int main(){
  for(const auto& item:std::map<unsigned,std::string>{{0,"0.00kHz"},{1,"0.10kHz"},{9999,"999.90kHz"},{10000,"1.00MHz"},{9999949,"999.99MHz"},{9999950,"1000.00MHz"},{70999990,"7100.00MHz"},{71000000,"7100.00MHz"}}){char out[11];const auto n=display_frequency(item.first,out);assert(n<=10&&std::string(out,n)==item.second);}
  printf("PASS seven exact steps, wrap, eight boundary display values\n");
  SpectrumPlot w; Painter p;p.quick=false;neptun_config::Channel c;c.start_khz=100000;c.stop_khz=101000;w.set_channel(c);neptun_a05::Markers m{};m.mode=0;w.set_markers(m);w.paint(p);
+ // Differential oracle: original formatter is retained in headers, not used by new display path.
+ for(int i=-120;i<=121;++i){w.manual_cal.offset=int8_t(i==121?127:i);for(unsigned level=0;level<=80;++level){
+   char ref[8]{' ',' ',' ',' ','d','B','F','S'};neptun_measure::level(ref,level);w.manual_cal.peak_label(ref,level);
+   char guarded[10];std::memset(guarded,0xa5,sizeof guarded);char* end=w.append_level(guarded+1,level);
+   assert(end==guarded+9&&std::memcmp(guarded+1,ref,8)==0&&uint8_t(guarded[0])==0xa5&&uint8_t(guarded[9])==0xa5);
+ }}
+ w.manual_cal.offset=127;
+ for(int n=-200;n<=200;++n){char guarded[8];std::memset(guarded,0xa5,sizeof guarded);char* end=w.append_integer(guarded+1,n);assert(end>=guarded+2&&end<=guarded+5&&std::string(guarded+1,end)==std::to_string(n)&&uint8_t(guarded[0])==0xa5&&uint8_t(guarded[7])==0xa5);}
+ for(int n=-80;n<=80;++n){char guarded[8];std::memset(guarded,0xa5,sizeof guarded);char* end=w.append_db_delta(guarded+1,n);assert(end>=guarded+4&&end<=guarded+6&&std::string(guarded+1,end)==std::to_string(n)+"dB"&&uint8_t(guarded[0])==0xa5&&uint8_t(guarded[7])==0xa5);}
+ { SpectrumPlot mx;Painter mp;mp.quick=false;neptun_config::Channel max;max.start_khz=0;max.stop_khz=7100000;mx.set_channel(max);
+   for(bool negative:{false,true}){neptun_a05::Markers mm(negative?7099999u:0u,negative?0u:7099999u,negative?0:-80,negative?-80:0,30);mx.set_markers(mm);mx.paint(mp);
+     const auto rowM=row(mp,32),rowH=row(mp,40);assert(rowM.find(negative?"Delta M1-M2=-7100.00MHz --dB *":"Delta M1-M2=7100.00MHz --dB *")!=std::string::npos);assert(rowH.find(negative?"Delta H1-H2=-80dB":"Delta H1-H2=80dB")!=std::string::npos);
+     char guarded[48];std::memset(guarded,0xa5,sizeof guarded);char* end=mx.cursor_delta(guarded+1);end=mx.append_db_delta(end,negative?-79:79);*end++=' ';*end++='R';assert(end<=guarded+47&&uint8_t(guarded[0])==0xa5&&uint8_t(guarded[47])==0xa5&&std::string(guarded+1,end).find(negative?"-7100.00MHz -79dB R":"7100.00MHz 79dB R")!=std::string::npos);
+   }
+   max.start_khz=7099000;max.stop_khz=7100000;mx.set_channel(max);neptun_khz::Grid mg{};const auto rate=neptun_config::sample_rate(max);assert(neptun_khz::csv_grid(mg,max,rate,false));neptun_a05::SavedTrace saved{};assert(saved.configure(mg,max.start_khz,max.stop_khz));saved.config=max;saved.rate=rate;saved.valid=true;uint8_t values[256];for(unsigned i=0;i<256;++i)values[i]=i==128?77:15;assert(saved.project_tile(0,values,256));mx.reference_trace(&saved,3,true);mx.manual_cal.offset=-120;neptun_a05::Markers mm(7099500,7099700,-80,0,1);mx.set_markers(mm);mx.paint(mp);assert(row(mp,24).find("AUTO PEAK 7099.")!=std::string::npos&&row(mp,24).find("dBm~ R")!=std::string::npos);
+ }
+ printf("PASS 19602 raw/corrected eight-byte level outputs, 401 scalar + 161 delta outputs, max rows and R/* provenance\n");
+
  constexpr unsigned fields[]={0,8,9,1,15,7,17,19,3,18,24,2};unsigned hits[12]{};
  for(int y=0;y<276;++y)for(int x=0;x<232;++x){unsigned hit=quick_hit(x,y),column=x<77?0:x<154?1:2;unsigned expected=y<16?unsigned(y/8*3+column):y>=244?unsigned(6+(y-244)/16*3+column):12u;assert(hit==expected);if(hit<12)++hits[hit];}
  for(unsigned i=0;i<12;++i){assert(hits[i]==quick_width(i)*quick_height(i)&&visible_quick_field(i,m)==fields[i]);const int x=4+int(quick_x(i)+quick_width(i)-1),y=int(quick_y(i)+quick_height(i)-1);assert(w.on_touch({TouchEvent::Type::Start,{x,y}}));assert(w.on_touch({TouchEvent::Type::End,{x,y}}));assert(w.quick_id()==fields[i]&&w.take_edit());}
