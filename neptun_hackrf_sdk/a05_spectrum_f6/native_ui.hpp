@@ -61,10 +61,10 @@ inline const char* quick_label(unsigned ordinal){return quick_labels+quick_offse
 __attribute__((noipa)) inline unsigned display_frequency(uint32_t hz100,char* out,bool step=false){
     const bool khz=hz100<(step?100u:10000u);
     const uint32_t hundredths=khz?hz100*10u:(hz100+50u)/100u;
-    char d[4];neptun_mk::fixed_decimal(d,4,hundredths/100u);
+    char d[6];neptun_mk::fixed_decimal(d,6,hundredths);
     unsigned first=0;while(first<3&&d[first]=='0')++first;
     unsigned p=4-first;for(unsigned i=0;i<p;++i)out[i]=d[first+i];
-    out[p++]='.';neptun_mk::fixed_decimal(out+p,2,hundredths%100u);p+=2;
+    out[p++]='.';out[p++]=d[4];out[p++]=d[5];
     out[p++]=khz?'k':'M';out[p++]='H';out[p++]='z';return p;
 }
 constexpr unsigned marker_bit(unsigned id){return id==16?1u:id>=20&&id<=23?2u<<(id-20):0u;}
