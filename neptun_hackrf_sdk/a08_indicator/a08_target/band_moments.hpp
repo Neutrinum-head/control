@@ -257,7 +257,6 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     if(decimate&&!can_decimate(width,rate,center_bin))return false;
 #if !defined(NEPTUN_RF_CAL_ROLE)
     SharedMixer mixer;
-    const bool translate=center_bin||shared_hz;
     if(shared_hz){
         if(width>rate/2||center_bin||decimate||shared_hz>int32_t(rate/4)||shared_hz< -int32_t(rate/4))return false;
         const uint32_t distance=uint32_t(shared_hz<0?-shared_hz:shared_hz);
@@ -358,12 +357,10 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
                 sample_pos=(pos-fir_first)/2;
             }
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            if(translate){
-                if(shared_hz)mixer.apply(i,q);
-                else{
-#else
-            if(center_bin){
+            if(shared_hz)mixer.apply(i,q);
+            else
 #endif
+            if(center_bin){
                 // Exact Fs/8 mixer, 8 phases; no oscillator drift or table.
 #if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))
                 // Negate modulo eight locally. Keeping a second, decreasing
@@ -376,9 +373,6 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
                 if(phase&1){const float x=(i+q)*0.70710678118f;q=(q-i)*0.70710678118f;i=x;}
                 if(phase&2){const float x=i;i=q;q=-x;}
                 if(phase&4){i=-i;q=-q;}
-#if !defined(NEPTUN_RF_CAL_ROLE)
-                }
-#endif
             }
             ws.first.apply(i,q);ws.second.apply(i,q);
             if(sample_pos<skip)continue;

@@ -10,6 +10,7 @@
   "rollback": "G11 and D1 preserved. D1 PPMA ad6dccc50314756eafb860c1389df5db73c4d2557318f8aa9a0643b17494c0eb. No flash.",
   "link_review": "Measurement 52382591883 rejected. GCC emitted an out-of-line two-byte sample reader at 0x5a0 called from both passes and the FIR. On deterministic C8 replay this increased executed instructions. Require always_inline on the existing INDICATOR lambda only. Same sample_t interpretation, input lifetime and ABI. Recheck exact machine code, emulated output and dynamic instruction counts before promotion.",
   "phase_review": "Run 52383697897, D1 and D2 match on 1032 ARM replays. 0x338a..0x3390 updates a second negated position on every IQ even when the fixed mixer is inactive. Cached replay 236512 to 239988 instructions. Express signed modulo-8 phase by conditional unsigned complement/subtract within the Fs/8 branch. Exhaustively compare all 2048 positions and both signs. Keep RF_CAL and generic code intact.",
+  "mixer_review": "Run 52384847946 passed 1032 ARM comparisons but cached offset still needs 237933 vs 236512 instructions. Check shared_hz directly before center_bin, avoiding a redundant aggregate translation check for every cached IQ pair. Both flags are mutually exclusive by validation. Keep oscillator setup, FP expressions, normalization and FIR unchanged. Recheck all paths before pinning.",
   "files": [
     {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
