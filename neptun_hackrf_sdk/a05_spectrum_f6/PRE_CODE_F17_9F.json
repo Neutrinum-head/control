@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "F17.9f display-only polish and version-scoped budget",
+  "baseline": "0dd00cfccb514fafc1b7a20e06f418dd79515c36",
+  "sdk_toolchain": "Pinned exact GCC ARM 9.2.1 / Mayhem n_261211 PRALINE; F17.9f only virtual 44032, combined >=1400 reserve, 65536 hard cap. Historical limits unchanged.",
+  "api_evidence": "Reuse existing stock fixed_5x8 and Painter, LCD start_pixels/stream_pixels; exact 108 imports; no new ABI.",
+  "memory_lifecycle": "92 packed 4-bit visible history rows and bounded pending queue; graph buffers and full history mutually-exclusive union; no LCD readback; actual timestamps associated with rows.",
+  "placement_review": "UI-only main and waterfall_history; version-branch-specific budget controls; all other source unchanged.",
+  "test_plan": "All pinned historical source and HOST/UBSan suites; new F17.9f actual display/pixel/keyboard/negative controls, exact protected source contract, old and new budget negatives, exact arm and M4 identity.",
+  "rollback": "Keep F17.9e exact accepted branch and PPMA; separate F17.9f qualification only.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179f_display.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179f_regression.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179f_source.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
