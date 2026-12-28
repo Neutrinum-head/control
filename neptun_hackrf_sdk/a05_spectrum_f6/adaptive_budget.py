@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
 """NEPTUN-AMB-01 / F6-only PRALINE budget. Virtual != physical."""
-import hashlib,json,pathlib,re,sys
+import hashlib,json,os,pathlib,re,sys
 # CI73 MAP: M0=42172; actual M4 ELF load extent=20188.
 # Rebalance only the synthetic window, still strictly below its 64 KiB stride.
 # At 42 KiB and that M4 size the combined reserve is 2336 B (minimum 2048).
-VIRTUAL=42*1024
 PHYSICAL=64*1024
-RESERVE=2*1024
 CHECKSUM=4
 CODE=0x10080000
+LEGACY=(42*1024,2*1024)
+F179F=(43*1024,1400)
+F179F_BRANCH="work/neptun-spectrum-f179f-qualification"
+LEGACY_BRANCHES={"","work/neptun-spectrum"}|{"work/neptun-spectrum-"+v+"-qualification" for v in ("f178","f178b","f178c","f178d","f179","f179a","f179b","f179c","f179d","f179e")}
 def require(ok,msg):
     if not ok: raise ValueError(msg)
-def evaluate(m0,m4):
+def policy(branch):
+    if branch==F179F_BRANCH:return F179F
+    require(branch in LEGACY_BRANCHES,"unknown qualification branch")
+    return LEGACY
+ACTIVE_BRANCH=os.environ.get("GITHUB_HEAD_REF","")
+VIRTUAL,RESERVE=policy(ACTIVE_BRANCH)
+def evaluate(m0,m4,branch=None):
+    VIRTUAL,RESERVE=policy(ACTIVE_BRANCH if branch is None else branch)
     require(type(m0) is int and type(m4) is int and m0>=84 and m4>=8,"invalid image lengths")
     require(m0%4==0 and m4%4==0,"image alignment")
     require(m0<=VIRTUAL,"virtual M0 window")
@@ -25,12 +34,13 @@ def evaluate(m0,m4):
                 allowed_m0=min(VIRTUAL,(PHYSICAL-m4-CHECKSUM-RESERVE)//4*4),
                 m0_base=hex(CODE+m4),m0_end_exclusive=hex(CODE+m4+m0))
 def test():
+    VIRTUAL,RESERVE=policy("")
     positive=[(41300,21780,2452),(41704,21780,2048),
               (VIRTUAL,PHYSICAL-VIRTUAL-CHECKSUM-RESERVE,RESERVE),
               (84,8,PHYSICAL-84-8-CHECKSUM),
               (42172,20188,3172),(VIRTUAL,20188,2336)]
     for m0,m4,free in positive:
-        r=evaluate(m0,m4)
+        r=evaluate(m0,m4,"")
         require(r["combined_reserve"]==free and m0<=r["allowed_m0"],"positive fixture")
     negative=[(41708,21780,"adaptive reserve"),(VIRTUAL+4,8,"virtual M0 window"),
               (VIRTUAL,PHYSICAL,"physical combined overflow"),(41301,21780,"image alignment"),
@@ -38,10 +48,36 @@ def test():
               (41300,21781,"image alignment"),(80,21780,"invalid image lengths"),
               (41300,0,"invalid image lengths"),(41300,-4,"invalid image lengths")]
     for m0,m4,why in negative:
-        try: evaluate(m0,m4)
+        try: evaluate(m0,m4,"")
         except ValueError as exc: require(str(exc)==why,"wrong rejection: "+str(exc))
         else: raise ValueError("accepted invalid budget")
     print("NEPTUN-AMB-01 BUDGET PASS: 6 positive / 10 negative")
+    # F17.9f owner-approved branch only (28.12.2026): 43 KiB virtual,
+    # >=1400 B combined reserve. Existing policy fixtures above still run.
+    assert all(policy(b)==LEGACY for b in LEGACY_BRANCHES)
+    assert policy(F179F_BRANCH)==F179F
+    positives=[(43832,20220,1480),(43912,20220,1400),(44032,20096,1404)]
+    for m0,m4,free in positives:
+        r=evaluate(m0,m4,F179F_BRANCH)
+        require(r["combined_reserve"]==free and r["virtual_m0_limit"]==44032
+                and r["minimum_combined_reserve"]==1400 and r["physical_combined_limit"]==65536
+                and m0<=r["allowed_m0"],"F179f positive fixture")
+    negative_f=[(43916,20220,"adaptive reserve"),(44036,8,"virtual M0 window"),
+                (44032,65536,"physical combined overflow"),(43834,20220,"image alignment"),
+                (43832,20222,"image alignment"),(80,20220,"invalid image lengths")]
+    for m0,m4,why in negative_f:
+        try:evaluate(m0,m4,F179F_BRANCH)
+        except ValueError as exc:require(str(exc)==why,"F179f wrong rejection: "+str(exc))
+        else:raise ValueError("F179f accepted invalid budget")
+    for branch in ("work/neptun-spectrum-f179g-qualification","work/neptun-spectrum-f179f-qualification-other","unknown"):
+        try:policy(branch)
+        except ValueError as exc:require(str(exc)=="unknown qualification branch","unexpected branch rejection")
+        else:raise ValueError("unknown branch acquired budget")
+    # Same bytes may be rejected by history and accepted by explicit F17.9f.
+    try:evaluate(43912,20220,"work/neptun-spectrum-f179e-qualification")
+    except ValueError as exc:require(str(exc)=="virtual M0 window","historical branch policy changed")
+    else:raise ValueError("historical branch acquired F179f window")
+    print("F17.9f explicit budget PASS: 3 positive / 10 negative incl unknown and historical branch")
 def linked(map_path,image_path,report_path):
     p=pathlib.Path(map_path);q=pathlib.Path(image_path)
     matches=re.findall(r"^\.external_app_neptun_ui_lab\s*\n\s+(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)",p.read_text(),re.M)
