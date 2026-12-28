@@ -1,4 +1,4 @@
-name: INDICATOR G11-OPT U1 diagnostic
+name: INDICATOR G11-OPT R1 scan and measurement planning
 on:
   # The verified Docker cache belongs to the INFRA01 base branch.
   # A standalone feature push missed that cache in run 52312961455.
@@ -27,32 +27,49 @@ jobs:
           diff -u "$RUNNER_TEMP/actual" - <<'SCOPE'
           .github/workflows/neptun_indicator_g11_opt.yml
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
+          neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
+          neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py
+          neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py
           neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
           SCOPE
           sha256sum -c - <<'PINS'
-          f781bf0e31cf7d0d22456c02a68841da7decdfff6f7b6af829d72d728a5962dd  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
-          e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
           7bdbb3b75801d594f9d16d44ff23d19820f0a47909a132f860ade4cd0da68a4a  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
+          0fc992ff438d6df1d6994f3bacea3fcbff3ef05d568e627dd1a46c8e6717b6a3  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
+          7e40dc0998d05878171ac0357ce43b4dbb7f672144ab7585846aa4c6b192bb47  neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
           6c97d52deb07a166556e398d7d7258ea1455d6b80e9ee3618aa0c42b51309ea8  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py
+          506c8036067ec50025ec9e0887b177ae4766ce834975c53cc86605569418e7ce  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py
+          f781bf0e31cf7d0d22456c02a68841da7decdfff6f7b6af829d72d728a5962dd  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
+          6a2707665c57277338cf8a8152d4857e975e4b7134a42dc895a9ebbf83b87e29  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
           0662863bf2fe286335c89a55d16675bbb0c49de585d1fbe5ed76d9b40edacefa  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
+          5d8dada81cc34c265eb9b371d06c889280062f39be53b25f7db261c6579a880d  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
           8da55b5e058e277246cd3f1ad79131e964e265210986723118d439f240313ff9  neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           e5cbb65865334fbeab45b22abdeca7aba8e607f611424c8c98ed30f5c797e397  .github/workflows/neptun_indicator_zero_universal_ui.yml
           PINS
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
+          scan_plan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
+          python3 "$tool" plan "$scan_plan"
+          python3 "$tool" scan "$scan_plan" --report "$RUNNER_TEMP/g11-scan-review.json"
           plan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
           python3 "$tool" plan "$plan"
           python3 "$tool" scan "$plan" --report "$RUNNER_TEMP/g11-opt-scan.json"
       - uses: actions/upload-artifact@v4
         with:
           name: G11-OPT-source-review-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/g11-opt-scan.json
+          path: |
+            ${{ runner.temp }}/g11-opt-scan.json
+            ${{ runner.temp }}/g11-scan-review.json
           if-no-files-found: error
       - name: G11 A/A and A/B host replay plus current G11 regression suite
         run: |
           set -euo pipefail
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py --ubsan
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py --ubsan
           mkdir -p /tmp/a08-core-pin

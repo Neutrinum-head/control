@@ -564,8 +564,11 @@ private:
     struct VisitGeometry {bp::Slice slice;uint64_t center;uint32_t rate,width;bool whole;};
     __attribute__((noipa)) VisitGeometry visit_geometry(unsigned j,uint64_t cursor)const{
         const auto& e=rx_entry(j);const auto& st=e.settings;
-        const auto slice=bp::slice(st.range.start,st.range.stop,cursor,e.rf);
-        const bool whole=bp::fast_visit(true,st.range.start,st.range.stop,slice.start,slice.stop);
+        const uint64_t lo=st.range.start,start=cursor?cursor:lo;
+        const uint64_t left=uint64_t(st.range.stop)-start;
+        const uint32_t cap=bp::max_width(e.rf);
+        const bp::Slice slice{start,start+bp::tile_width(left,cap)};
+        const bool whole=start==lo&&left&&left<=cap;
         const auto p=bp::plan_visit(slice,e.rf,whole);
         return {slice,p.center,p.rate,p.width,whole};
     }
@@ -576,13 +579,19 @@ private:
         for(unsigned j=0;j<count;++j){
             if(!(pending&(1u<<j)))continue;
             const auto& e=rx_entry(j);const auto& st=e.settings;
-            if(st.audio||rx_state(j).cursor)continue;
-            const auto plan=visit_geometry(j,0); // cursor was just checked in this scheduler turn
-            if(!plan.whole)continue;
-            const auto gain=applied_gain(j);
-            offers[j]={plan.center,plan.width,plan.rate,
-                uint32_t(e.rf.dc)|(uint32_t(gain.lna)<<8)|(uint32_t(gain.vga)<<16)|(uint32_t(e.amp)<<24),e.settle_ms};
-            eligible|=uint8_t(1u<<j);
+            if(!st.audio&&!rx_state(j).cursor){
+                const auto plan=visit_geometry(j,0);
+                if(plan.whole){
+                    const auto gain=applied_gain(j);
+                    offers[j]={plan.center,plan.width,plan.rate,
+                        uint32_t(e.rf.dc)|(uint32_t(gain.lna)<<8)|(uint32_t(gain.vga)<<16)|(uint32_t(e.amp)<<24),e.settle_ms};
+                    eligible|=uint8_t(1u<<j);
+                    continue;
+                }
+            }
+            // No candidate can replace an ineligible anchor, even if
+            // later channels would cover one another.
+            if(j==anchor)return anchor;
         }
         return rc::group_leader(offers,count,eligible,anchor);
     }
@@ -605,7 +614,9 @@ private:
     }
 #endif
     __attribute__((noipa)) void prime_next(){
+#if defined(NEPTUN_RF_CAL_ROLE)
         size_t fallback=enabled_from(session_.next);
+#endif
         auto& rx=portapack::receiver_model;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         uint8_t candidates=0,pending=0;
@@ -618,11 +629,11 @@ private:
             if(rc::multiple_pending(enabled)){
                 pending=visit_round_.pending(enabled);
                 if(!pending){visit_round_.clear();reuse_.clear();pending=enabled;}
-                fallback=first_pending(session_.next,count,pending);
                 if(reuse_.source&&!reset_pending_&&rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis&&
                    clock_now(source_now))candidates=uint8_t(pending&~reuse_.seen);
             }
         }
+        const size_t fallback=pending?first_pending(session_.next,count,pending):enabled_from(session_.next);
         for(;;){
         const bool translated=candidates!=0;
         const size_t j=translated?
@@ -781,7 +792,9 @@ private:
         const size_t j=session_.capture.index;
         const bool muted=preview_||!s.audio;
         auto& cap=session_.capture;
-        const bool only=!preview_&&enabled_from((j+1)==rx_count()?0:j+1)==j;
+        // Both SOLO and early SCAN require mute. A sounding channel
+        // cannot use either path, so it needs no second channel walk.
+        const bool only=!preview_&&muted&&enabled_from((j+1)==rx_count()?0:j+1)==j;
         const bool solo=rc::solo_pair(only,
             cap.whole_band&&!cap.shared_center,muted,!rx_state(j).range.automatic,!e.rf.average);
         // Recompute on each dispatch, including when the tuned context is reused.
@@ -924,11 +937,11 @@ private:
 #endif
             if(session_.next==rx_count())session_.next=0;
         }
-        session_.tuned=!changed&&whole_band&&enabled_from(session_.next)==j
+        session_.tuned=!changed&&whole_band
 #if !defined(NEPTUN_RF_CAL_ROLE)
             &&!capture.shared_center
 #endif
-            ;
+            &&enabled_from(session_.next)==j;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(scan_prepared_){
             session_.capture.settle_tick=scan_tick_;

@@ -68,6 +68,14 @@ inline uint32_t filter_width(uint64_t width,Config c){
     return width<min_width(c)?min_width(c):uint32_t(width);
 }
 struct Slice {uint64_t start,stop;};
+#if !defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE)
+// M0 needs both the end and the width. Narrow only after the 64-bit
+// comparison. Twice the largest cap is 30 MHz, including the 15 MHz mode.
+inline uint32_t tile_width(uint64_t left,uint32_t cap){
+    if(left<=cap)return uint32_t(left);
+    return left<2u*cap?(uint32_t(left)+1u)/2u:cap;
+}
+#endif
 // Preconditions: validated logical endpoints and RF configuration.
 // The cursor is zero at START/wrap, otherwise the previous slice end.
 // Balanced last pair prevents an arbitrarily short remainder.
@@ -81,6 +89,8 @@ inline Slice slice(uint64_t lo,uint64_t hi,uint64_t cursor,Config c){
 #if defined(__ARM_ARCH_7EM__)
     // #609 native M4 expression; #613 common narrowing grew NIN1.
     return {start,left<=cap?hi:start+(left<2u*cap?(left+1u)/2u:cap)};
+#elif !defined(NEPTUN_RF_CAL_ROLE)
+    return {start,start+tile_width(left,cap)};
 #else
     // Narrow only in the bounded branch: left < 2*cap <= 20 MHz.
     return {start,left<=cap?hi:start+(left<2u*cap?(uint32_t(left)+1u)/2u:cap)};

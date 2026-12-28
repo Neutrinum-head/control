@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <cassert>
+#include <cstdio>
+#include <cstdint>
+#include <initializer_list>
+#include "rx_cycle.hpp"
+#define neptun_indicator reference
+#include "g11/rx_cycle.hpp"
+#undef neptun_indicator
+namespace neptun_indicator::native_storage {constexpr unsigned channel_slots=6;}
+namespace rc=neptun_indicator::rx_cycle;
+struct ReceiverModel {
+    enum class Mode {SpectrumAnalysis};
+    Mode modulation()const{return Mode::SpectrumAnalysis;}
+};
+namespace portapack {ReceiverModel receiver_model;}
+struct State {uint64_t cursor{};};
+struct Gain {uint8_t lna,vga;};
+template<class Config> struct Mock {
+    struct Entry {
+        struct Settings {struct Range {uint64_t start,stop;} range;bool audio;} settings;
+        Config rf;
+        bool amp;
+        uint16_t settle_ms;
+    } e[6]{};
+    State states[6]{};
+    unsigned n=6,enabled=63,reset_pending_=0;
+    mutable unsigned visits=0;
+    unsigned walks=0;
+    bool preview_=false;
+    struct {unsigned next;} session_{};
+    struct {unsigned visited;unsigned pending(unsigned m){return m&~visited;}
+        void clear(){visited=0;}} visit_round_{};
+    struct {unsigned source,seen;void clear(){source=seen=0;}} reuse_{};
+    bool clock_now(uint64_t& x){x=10;return true;}
+    unsigned rx_count()const{return n;}
+    const Entry& rx_entry(unsigned j)const{assert(j<n);return e[j];}
+    const State& rx_state(unsigned j)const{assert(j<n);return states[j];}
+    bool rx_enabled(unsigned j)const{return enabled&(1u<<j);}
+    Gain applied_gain(unsigned j)const{return {8,uint8_t(e[j].amp?12:16)};}
+    unsigned first_pending(unsigned j,unsigned count,uint8_t mask)const{
+        return rc::scan_round(j,count,mask,[](unsigned){return true;});
+    }
+    unsigned enabled_from(unsigned j){
+        ++walks;
+        for(unsigned k=0;k<n&&!rx_enabled(j);++k)if(++j==n)j=0;
+        return j;
+    }
+};
+namespace old {
+namespace bp=reference::band_plan;
+namespace rc=reference::rx_cycle;
+struct Test: Mock<bp::Config>{
+#include "base.inc"
+};
+}
+namespace now {
+namespace bp=neptun_indicator::band_plan;
+struct Test: Mock<bp::Config>{
+#include "opt.inc"
+};
+}
+static unsigned rnd(){
+    static uint32_t s=0xa330a78du;
+    s^=s<<13;s^=s>>17;return s^=s<<5;
+}
+int main(){
+    old::Test a;
+    now::Test b;
+    unsigned tiles=0;
+    for(uint8_t r=0;r<3;++r)for(uint8_t dc=0;dc<3;++dc)for(uint8_t avg=0;avg<4;++avg){
+        a.e[0].rf={r,dc,avg};b.e[0].rf={r,dc,avg};
+        const uint64_t c=old::bp::max_width(a.e[0].rf);
+        for(uint64_t lo:{0ULL,1ULL,624999ULL,4294967295ULL,6500000000ULL})
+        for(uint64_t end:{uint64_t(1),c/256,c/2,c,2*c,3*c,uint64_t(7000000000ULL-lo)}){
+            for(int delta=-1;delta<=1;++delta){
+                const uint64_t hi=lo+end+delta;
+                if(hi<=lo||hi>7000000000ULL)continue;
+                a.e[0].settings.range={lo,hi};b.e[0].settings.range={lo,hi};
+                uint64_t cursor=0;
+                do{
+                    const auto x=a.visit_geometry(0,cursor);
+                    const auto y=b.visit_geometry(0,cursor);
+                    assert(x.slice.start==y.slice.start&&x.slice.stop==y.slice.stop);
+                    assert(x.center==y.center&&x.rate==y.rate&&x.width==y.width&&x.whole==y.whole);
+                    assert(y.slice.start<y.slice.stop&&y.slice.stop<=hi);
+                    cursor=x.slice.stop==hi?0:x.slice.stop;
+                    ++tiles;
+                }while(cursor);
+            }
+        }
+    }
+    a.visits=b.visits=0;
+    unsigned decisions=0;
+    for(unsigned n=1;n<=6;++n)for(unsigned mask=1;mask<(1u<<n);++mask)
+    for(unsigned visited=0;visited<(1u<<n);++visited)for(unsigned start=0;start<n;++start)
+    for(unsigned mode=0;mode<12;++mode){
+        a.n=b.n=n;a.enabled=b.enabled=mask;a.session_.next=b.session_.next=start;
+        a.visit_round_.visited=b.visit_round_.visited=visited;
+        a.reset_pending_=b.reset_pending_=mode==1;
+        a.preview_=b.preview_=n==1&&mode==2;
+        a.reuse_.source=b.reuse_.source=mode==3;
+        a.reuse_.seen=b.reuse_.seen=rnd()&63;
+        for(unsigned j=0;j<n;++j){
+            const uint64_t lo=4400000000ULL+200000*(rnd()%4);
+            const uint64_t width=mode==4||(mode>6&&rnd()%4==0)?35000000:100000;
+            a.e[j].settings.range={lo,lo+width};b.e[j].settings.range={lo,lo+width};
+            a.e[j].settings.audio=b.e[j].settings.audio=mode==5||(mode>6&&rnd()%4==0);
+            a.states[j].cursor=b.states[j].cursor=width>15000000&&rnd()%2?lo+15000000:0;
+            const uint8_t dc=uint8_t(rnd()%3);
+            a.e[j].rf={0,dc,0};b.e[j].rf={0,dc,0};
+            a.e[j].settle_ms=b.e[j].settle_ms=uint16_t(rnd()%201);
+            a.e[j].amp=b.e[j].amp=rnd()%2;
+        }
+        const auto v0=a.visits,v1=b.visits;
+        const auto x=a.nominate(),y=b.nominate();
+        assert(x==y&&a.visit_round_.visited==b.visit_round_.visited);
+        assert(a.reuse_.source==b.reuse_.source&&a.reuse_.seen==b.reuse_.seen);
+        assert(b.visits-v1<=a.visits-v0);
+        ++decisions;
+    }
+    assert(b.visits<a.visits&&b.walks<a.walks);
+    std::printf("G11_SCAN_PASS tiles=%u nominations=%u geometry=%u/%u walks=%u/%u\n",
+        tiles,decisions,a.visits,b.visits,a.walks,b.walks);
+}
