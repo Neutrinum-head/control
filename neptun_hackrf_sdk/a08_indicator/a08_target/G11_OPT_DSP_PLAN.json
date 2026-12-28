@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D1/D2, exact M4 IQ diagnostics and 31-tap decimating FIR. R1 M0 remains the reference.",
+  "baseline": "0892041f9fa9a3e97cbbce562a8d49057aa9f289",
+  "sdk_toolchain": "R1 52370729402, review 18083495694, export 52373716546. PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, verified INFRA01 GCC 9.2.1. Same flags, qualified native LTO variants and minimum heap/vector checks. R1 raw M4 f7372b90eedf6f84596c6990992b12915cde5ab04dc75e7b488c7c917ebc32eb.",
+  "api_evidence": "native_processor.cpp measure_buffer reads complete immutable sample_t into signed IQ8. R1 linked measure_buffer FIR loop reloads and stores both accumulators on the stack. Restrict scalar FIR noipa boundary to native M4 INDICATOR. D2 rejected before integration by exhaustive C8 check: -127 also squares to 16129 and is not a rail. Retain the exact R1 diagnostic source. D1 only. No SDK import changes, no fast-math or altered floating operations, no timing, RF, M0 or channel policy changes.",
+  "memory_lifecycle": "Same fixed inputs, Q15 coefficients and order, int32 products and sums, same IIR, Q16/Q8 and diagnostics, no persistent or heap additions. Inspect stack prologue and caller in linked disassembly. No ISR, buffers, RF_CAL or ownership edits.",
+  "placement_review": "010A and 010B single NIN1, no new APIs. 006L check actual linked code, 006T verify every pin. R1 M0 41092, M4 24340, checksum 4, 100 B free. Keep existing laboratory minimum 24 B and 65536 hard cap. Discover M4 extent and hash from independently linked, reproducible P0 before pinning new values in R1 work workflow and root_preflight. Retain older gate and exact RF_CAL hash. No changes to old G11 workflow or stock SDK.",
+  "test_plan": "Run PRE-CODE plan/scan, compare all C8 pairs and exact scalar FIR samples, end-to-end block status, raw diagnostics and integer moments on matched deterministic input against original R1 with O2 and UBSan. Include narrow/direct, translated, rail, invalid and repeated blocks, 5/10/20 MS/s. Keep R1 host checks. Require linked ARM disassembly, symbol and heap review, import and section gates, exact M4 repin, full native qualification, retained ELF, independent PPMA export, byte match and unchanged M0 code. Hardware timing not inferred.",
+  "rollback": "Preserve G11 and R1 PPMA 735e41d6222819cbe4680336fb630a155a9b4cc3c9286ada67cafd2d0862b7f3. No automatic deployment.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "319497326d8dfc50d420d57850b13ebb6be9255faf31cf22850daa62a796e38d": "test_g11_opt_dsp.cpp:77 selects synthetic HOST input fixtures only. Compiled as an independent g++ executable by check_g11_opt_dsp.py. Neither firmware target includes or links the test translation unit."
+  }
+}

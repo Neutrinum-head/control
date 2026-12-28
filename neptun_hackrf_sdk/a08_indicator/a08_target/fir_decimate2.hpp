@@ -9,6 +9,11 @@ constexpr unsigned taps=31,delay=15,factor=2;
 inline constexpr int16_t side[8]={10352,-3171,1606,-876,461,-220,96,-56};
 struct IQ {float i,q;};
 template<class Reader>
+#if (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_FIR_HOST)) && !defined(NEPTUN_RF_CAL_ROLE)
+// Keep the two Q15 accumulators out of the register-heavy IIR/mixer loop.
+// The retained output still uses the same eight symmetric pairs in order.
+__attribute__((noipa))
+#endif
 inline IQ output_scalar(Reader read,unsigned last){
     // last >= taps-1; center is last-delay. Evaluate only retained output.
     const unsigned center=last-delay;
