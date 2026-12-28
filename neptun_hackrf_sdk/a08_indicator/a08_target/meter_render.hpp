@@ -114,38 +114,6 @@ template<bool Align=false,bool Integer=false>
 __attribute__((noipa))
 #endif
 inline void text(const Frame& f,unsigned j,char (&out)[8]){
-#if !defined(NEPTUN_RF_CAL_ROLE)
-    if constexpr(Align&&Integer){
-        // Seven opaque cells. Write from the right without a reversed
-        // temporary string, a length scan or a subsequent alignment move.
-        std::memset(out,' ',7);
-        out[7]=0;
-        if(f.guard==255)out[0]='R';
-        unsigned n=f.rails;
-        bool negative=false;
-        if(n){
-            if(!j){out[4]='O';out[5]='V';out[6]='L';return;}
-        }else{
-            const int32_t db=f.available?f.db[j]:presentation::unavailable;
-            if(!presentation::finite(db)){
-                const unsigned i=db==presentation::above_range?3u:unsigned(db-presentation::unavailable);
-                const unsigned len=i==2?3:4;
-                std::memcpy(out+7-len,local_format::decimal_tokens[i],len);
-                return;
-            }
-            n=local_format::div10_u16(uint32_t(db<0?-db:db)+5u);
-            negative=db<=-5;
-        }
-        unsigned pos=7;
-        do{
-            const unsigned q=local_format::div10_u16(n);
-            out[--pos]=char('0'+n-q*10u);
-            n=q;
-        }while(f.rails?pos>3:n!=0);
-        if(negative)out[pos-1]='-';
-        return;
-    }
-#endif
 #if defined(NEPTUN_RF_CAL_ROLE)
     local_format::decimal(f.available?f.db[j]:presentation::unavailable,out);
 #endif
