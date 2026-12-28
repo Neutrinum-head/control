@@ -30,6 +30,7 @@
       "reference": null
     }
   ],
+  "measurement": "Run 52375700915, artifact 18084226390. Exact M4 9311162a14270662b244da9cf4b9de552ea6d63a6a5b7d182fff44957c74a15b, 24348 B. FIR inner loop 0x5c8..0x5f0 is 13 instructions with no stack access. G11 0x314e..0x3184 uses 20 including stack traffic. Caller plus FIR frames 136+40 versus prior 128 bytes (partial static stack comparison, not HWM). Static RAM 14952 and nominal heap 116120 unchanged. Pinned M0 limit 41160, minimum reserve 24. Recheck full link and independent export.",
   "reviews": {
     "319497326d8dfc50d420d57850b13ebb6be9255faf31cf22850daa62a796e38d": "test_g11_opt_dsp.cpp:77 selects synthetic HOST input fixtures only. Compiled as an independent g++ executable by check_g11_opt_dsp.py. Neither firmware target includes or links the test translation unit."
   }

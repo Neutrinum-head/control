@@ -271,7 +271,13 @@ def select_linked():
             # Owner-approved scoped bench floors; G01 signed off 320 B.
             # Recheck the measured compact flags, then run P1/P2/P3.
             assert os.environ.get("NEPTUN_BUILD_ROLE")=="indicator"
-            assert len(image)==24340 and limit=={468:40724,320:40872,248:40944,204:40988,24:41168}[reserve]
+            if reserve==24:
+                # D1 measurement run 52375700915. Keep the same physical
+                # ceiling, checksum and lab floor with the new exact image.
+                assert len(image)==24348 and limit==41160
+                assert hashlib.sha256(image).hexdigest()=="9311162a14270662b244da9cf4b9de552ea6d63a6a5b7d182fff44957c74a15b"
+            else:
+                assert len(image)==24340 and limit=={468:40724,320:40872,248:40944,204:40988}[reserve]
             candidates=[x for x in candidates if tuple(x["flags"])==compact]
             assert len(candidates)==1,"measured compact winner not eligible"
     results=[]
