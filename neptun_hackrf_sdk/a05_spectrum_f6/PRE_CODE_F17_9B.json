@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "F17.9b civilian display layout, stock compact font, square grid and honest scale",
+  "baseline": "dd9dcd019d838e07d4838b35fa622e93e93144ce",
+  "sdk_toolchain": "Exact pinned GCC ARM 9.2.1, Mayhem n_261211 PRALINE, M0<=43008, total<=65536, reserve>=2048 unchanged.",
+  "api_evidence": "Reuse already imported stock fixed_5x8 font, existing draw_string, cached line, and fixed decimal helper. No new receiver, DSP or timing interface.",
+  "memory_lifecycle": "Reuse proven 32 completed rows (2 physical pixels each), no fabricated or stretched history; all quick hit targets remain 16px tall. No additional history allocation or data schema change.",
+  "placement_review": "Baseline raw GNU text 41731/data84 reproduced; candidate target-only model and actual stock CI still required before deployment. No protected-source/ABI/SDK/M4 or loader changes.",
+  "test_plan": "All historical qualification tests preserved at original trees. Run F179b complete framebuffer fixture and unchanged F179a navigation fixture at current candidate; 46 pixel cell oracle, fixed row/blank/palette/marker/hold/CSV, 12 hit routes and exact cursor display.",
+  "rollback": "Separate F179b qualification from verified F179a; no flash before stock static PASS, hardware screen and RAM evidence separate.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179b_display.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

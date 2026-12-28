@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "F17.9g dedicated waterfall rulers and OPEN label",
+  "baseline": "54985b8287dc99aa41f33648da3641999b1b708e",
+  "sdk_toolchain": "Exact GCC ARM 9.2.1 / pinned Mayhem PRALINE; G-only 44032 synthetic / >=1500 B combined reserve / hard 65536 B. F and legacy policies unchanged.",
+  "api_evidence": "Exact 108 imports, startup allocation <=16760, existing Painter and LCD streaming only. No new SDK API.",
+  "memory_lifecycle": "No raster history: existing union retains only 92 visible and 32 pending exact timestamps (496 B), graph mode restores graph data. 92/61 actual rows unchanged; 4px border strips separate from data.",
+  "placement_review": "UI-only main and scoped G budget plus source/test gates. Exact F-RAM startup baseline protected; legacy tests pinned to original accepted trees.",
+  "test_plan": "All prior exact source and HOST/UBSan tests retained, new dedicated ruler geometry and movement/no interior writes, OPEN callbacks in LIVE and STOP, timing overflow/gap/actual row tests, old/new budget fixtures, exact ARM startup and M4 identity.",
+  "rollback": "Keep hardware-started F17.9f-RAM and F17.9e exact images; distinct G qualification branch only.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179g_display.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179g_regression.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179g_source.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
