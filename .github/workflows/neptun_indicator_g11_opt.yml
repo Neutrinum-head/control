@@ -1,26 +1,28 @@
 name: INDICATOR G11-OPT U1 diagnostic
 on:
-  push:
-    branches: [work/neptun-indicator-g11-opt]
-    paths:
-      - 'neptun_hackrf_sdk/**'
-      - '.github/workflows/neptun_indicator_g11_opt.yml'
+  # The verified Docker cache belongs to the INFRA01 base branch.
+  # A standalone feature push missed that cache in run 52312961455.
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths: ['.github/workflows/neptun_indicator_g11_opt.yml']
 permissions:
   contents: read
   actions: read
 jobs:
   source:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-g11-opt'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: G11 exact delta and PRE-CODE before target preparation
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
           git diff --name-only --no-renames 6291e384e0d367fe3a4dfe6443c3ede5045185db HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual"
           diff -u "$RUNNER_TEMP/actual" - <<'SCOPE'
           .github/workflows/neptun_indicator_g11_opt.yml
@@ -105,7 +107,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/cache/restore@v4
@@ -726,7 +728,7 @@ jobs:
           path: static_evidence
       - name: Reconcile exact ZERO/UI linked evidence
         env:
-          CANDIDATE_SHA: ${{ github.sha }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
           NATIVE_ARTIFACT_ID: ${{ steps.select_evidence.outputs.native }}
           STATIC_ARTIFACT_ID: ${{ steps.select_evidence.outputs.static }}
           PRODUCER_ATTEMPT: ${{ steps.select_evidence.outputs.producer_attempt }}
