@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "G11-OPT P0/P1/P7 U1. Host A/B replay and INDICATOR integer meter paint only.",
+  "baseline": "6291e384e0d367fe3a4dfe6443c3ede5045185db",
+  "sdk_toolchain": "G11 run 51934874500, native artifact 17907178461. Mayhem 5a2d755e436bfb364c1058334e7387ba322cc96a n_261211, GCC 9.2.1 infra01 cached image archive SHA256 20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b. Keep flags. Local UCRT64 GCC 16.2 host only.",
+  "api_evidence": "Meter::paint in native_view.cpp already uses met::text<true,true>, opaque fixed_5x8 glyphs and seven characters. Preserve raw Frame and presentation::finite bounds from a08_4c/compact_view.hpp. Use existing local_format::div10_u16 and decimal_tokens. No new SDK API (010A), no RF_CAL changes. USER preserve measurements, channels, geometry, control, sound and all operating modes.",
+  "memory_lifecycle": "Stack-only output char[8], no new persistent fields or heap. Preserve desired_ and painted_ raw Db10 and paint validity. Force labels for full paint, R transitions, availability or rails changes. No acquisition, lifecycle, calibration or M4 changes.",
+  "placement_review": "006L no new literal tables or global flags. 006T verify tree and pins. 010B one M4 image. HARD 65536 B PPMA, 65508 G11, 28 free. Preserve G11 lab 24 B minimum as comparison check, no new waiver or release. Check exact allocation, relocations, imports, ABI and RF_CAL before accepting any size result.",
+  "test_plan": "Plan then scan. Compare actual G11 and candidate Meter methods in deterministic host screen replay, boundaries and all Db10 codes, invalidation and six channels. Repeat baseline A/A. Run unchanged route and format tests, candidate host CI. Require exact early ARM compile, import and section gates, full build and immutable QA, then B0-B2 A/A and A/B hardware separately. No deployment.",
+  "rollback": "Leave G11 6291e384e0d367fe3a4dfe6443c3ede5045185db and package 3d4560a6fda9e99ec3d411f5d74a1c63524a9c46 immutable. Reject candidate independently if any gate fails.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

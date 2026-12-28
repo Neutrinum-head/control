@@ -93,6 +93,8 @@ void Meter::paint(Painter& p){
 #if defined(NEPTUN_RF_CAL_ROLE)
             met::text(desired_,j,text);
 #else
+            // Full repaints include R transitions and parent invalidation.
+            if(!full&&met::same_integer_label(desired_,painted_,j))continue;
             met::text<true,true>(desired_,j,text);
 #endif
             const Style s{font::fixed_5x8,Color::black(),desired_.rails?Color::red():desired_.available?lit:Color::grey()};

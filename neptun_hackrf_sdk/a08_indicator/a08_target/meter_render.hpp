@@ -99,6 +99,17 @@ inline bool text_changed(const Frame& a,const Frame& b,unsigned j){
     return a.rails!=b.rails||a.available!=b.available||a.db[j]!=b.db[j];
 }
 #if !defined(NEPTUN_RF_CAL_ROLE)
+// A display key only. Finite inputs map to [-3277,3277], disjoint from
+// all four reserved codes. Widen before negating and collapse -0 to 0.
+inline int32_t integer_label(int32_t n){
+    if(!presentation::finite(n))return n;
+    const int32_t whole=local_format::div10_u16(uint32_t(n<0?-n:n)+5u);
+    return n<0?-whole:whole;
+}
+inline bool same_integer_label(const Frame& a,const Frame& b,unsigned j){
+    return a.available&&b.available&&!a.rails&&!b.rails&&
+        integer_label(a.db[j])==integer_label(b.db[j]);
+}
 template<bool Align=false,bool Integer=false>
 #endif
 #if defined(__ARM_ARCH_6M__)
