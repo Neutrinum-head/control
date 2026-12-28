@@ -19,13 +19,21 @@ struct Frame {
 inline Frame display_frame(const presentation::Row& r,bool fresh_quality,uint16_t rails,uint32_t peaks,uint8_t guard){
     Frame f{{presentation::unavailable,presentation::unavailable},rails,uint16_t(peaks),{0,0},false,guard};
     if(fresh_quality&&(r.flags&presentation::Fresh)&&!rails){
-        const unsigned a=(r.flags&presentation::PrimaryBar)?r.primary_count:0u;
-        unsigned b=(r.flags&presentation::SecondaryBar)?r.secondary_count:0u;
-        if(b<=60&&(peaks&0x01000000u)&&(r.flags&presentation::SecondaryBar))b=(peaks>>16)&255u;
-        if(a<=60&&b<=60){
-            f.available=true;f.count[0]=uint8_t(a);f.count[1]=uint8_t(b);
-            f.db[0]=r.primary;f.db[1]=r.secondary;
+        unsigned a=0,b=0;
+        if(r.flags&presentation::PrimaryBar){
+            a=r.primary_count;
+            if(a>60)return f;
         }
+        if(r.flags&presentation::SecondaryBar){
+            b=r.secondary_count;
+            if(b>60)return f;
+            if(peaks&0x01000000u){
+                b=uint8_t(peaks>>16);
+                if(b>60)return f;
+            }
+        }
+        f.available=true;f.count[0]=uint8_t(a);f.count[1]=uint8_t(b);
+        f.db[0]=r.primary;f.db[1]=r.secondary;
     }
     return f;
 }
@@ -89,8 +97,9 @@ inline Span changed_span(const Frame& next,const Frame& prev,unsigned j,bool ful
 }
 inline unsigned pixel_word(uint32_t row,unsigned k){
     const unsigned guard=row>>24,peak=(row>>8)&255u;
-    if(guard&&guard<=60&&k+1==guard)return 4;
-    if(peak<=60&&k<peak&&peak-k<=2)return 3;
+    if(k+1==guard)return 4; // k is in [0,60) for every meter pixel
+    // Unsigned distance is 0 or 1 only for the final two peak cells.
+    if(peak<=60&&peak-1u-k<2u)return 3;
     return (row&0x10000u)?(k<uint8_t(row)?2:1):0;
 }
 inline unsigned pixel(const Frame& f,unsigned j,unsigned k){return pixel_word(row_word(f,j),k);}
@@ -99,55 +108,44 @@ inline bool text_changed(const Frame& a,const Frame& b,unsigned j){
     return a.rails!=b.rails||a.available!=b.available||a.db[j]!=b.db[j];
 }
 #if !defined(NEPTUN_RF_CAL_ROLE)
-// A display key only. Finite inputs map to [-3277,3277], disjoint from
-// all four reserved codes. Widen before negating and collapse -0 to 0.
-inline int32_t integer_label(int16_t n){
-    if(!presentation::finite(n))return n;
-    const int32_t whole=local_format::div10_u16(uint32_t(n<0?-n:n)+5u);
-    return n<0?-whole:whole;
-}
-// Only the aligned integer display uses this path. A null previous frame
-// forces both rows (including parent invalidation and R transitions).
-#if defined(__ARM_ARCH_6M__)
-__attribute__((noipa))
-#endif
-inline bool paint_label(const Frame& f,const Frame* old,unsigned j,char (&out)[8]){
-    const int16_t db=f.available?f.db[j]:presentation::unavailable;
-    if(old&&f.rails==old->rails&&f.available==old->available&&
-       (db==old->db[j]||integer_label(db)==integer_label(old->db[j])))return false;
-    std::memset(out,' ',7);
-    out[7]=0;
-    if(f.guard==255)out[0]='R';
-    unsigned n=f.rails;
-    bool negative=false;
-    if(n){
-        if(!j){out[4]='O';out[5]='V';out[6]='L';return true;}
-    }else{
-        const int32_t v=integer_label(db);
-        if(!presentation::finite(db)){
-            const unsigned i=db==presentation::above_range?3u:unsigned(db-presentation::unavailable);
-            const unsigned len=i==2?3:4;
-            std::memcpy(out+7-len,local_format::decimal_tokens[i],len);
-            return true;
-        }
-        negative=v<0;
-        n=unsigned(negative?-v:v);
-    }
-    unsigned pos=7;
-    do{
-        const unsigned q=local_format::div10_u16(n);
-        out[--pos]=char('0'+n-q*10u);
-        n=q;
-    }while(f.rails?pos>3:n!=0);
-    if(negative)out[pos-1]='-';
-    return true;
-}
 template<bool Align=false,bool Integer=false>
 #endif
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
 inline void text(const Frame& f,unsigned j,char (&out)[8]){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    if constexpr(Align&&Integer){
+        // Seven opaque cells. Write from the right without a reversed
+        // temporary string, a length scan or a subsequent alignment move.
+        std::memset(out,' ',7);
+        out[7]=0;
+        if(f.guard==255)out[0]='R';
+        unsigned n=f.rails;
+        bool negative=false;
+        if(n){
+            if(!j){out[4]='O';out[5]='V';out[6]='L';return;}
+        }else{
+            const int32_t db=f.available?f.db[j]:presentation::unavailable;
+            if(!presentation::finite(db)){
+                const unsigned i=db==presentation::above_range?3u:unsigned(db-presentation::unavailable);
+                const unsigned len=i==2?3:4;
+                std::memcpy(out+7-len,local_format::decimal_tokens[i],len);
+                return;
+            }
+            n=local_format::div10_u16(uint32_t(db<0?-db:db)+5u);
+            negative=db<=-5;
+        }
+        unsigned pos=7;
+        do{
+            const unsigned q=local_format::div10_u16(n);
+            out[--pos]=char('0'+n-q*10u);
+            n=q;
+        }while(f.rails?pos>3:n!=0);
+        if(negative)out[pos-1]='-';
+        return;
+    }
+#endif
 #if defined(NEPTUN_RF_CAL_ROLE)
     local_format::decimal(f.available?f.db[j]:presentation::unavailable,out);
 #endif

@@ -31,7 +31,8 @@ struct Meter {
     Rect area{0,0,240,30};
     Parent* root{};
     Rect screen_rect()const{return area;}
-    Parent* parent()const{return root;}
+    mutable unsigned queries{};
+    Parent* parent()const{++queries;return root;}
     void set_dirty(){dirty=true;}
     void present(const cr::Record&,uint16_t,MeterPeaks,uint8_t);
     void paint(Painter&);

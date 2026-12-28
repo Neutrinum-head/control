@@ -93,13 +93,12 @@ void Meter::paint(Painter& p){
 #endif
             }
         }
-#if defined(NEPTUN_RF_CAL_ROLE)
         if(full||met::text_changed(desired_,painted_,j)){
             char text[8];
+#if defined(NEPTUN_RF_CAL_ROLE)
             met::text(desired_,j,text);
 #else
-        char text[8];
-        if(met::paint_label(desired_,full?nullptr:&painted_,j,text)){
+            met::text<true,true>(desired_,j,text);
 #endif
             const Style s{font::fixed_5x8,Color::black(),desired_.rails?Color::red():desired_.available?lit:Color::grey()};
             p.draw_string(Point{Coord(r.left()+186),Coord(r.top()+4+13*j)},s,std::string_view{text,7});

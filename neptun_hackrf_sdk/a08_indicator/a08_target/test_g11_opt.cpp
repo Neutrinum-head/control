@@ -69,6 +69,7 @@ struct Pair {
             a.dirty=b.dirty=false;
         }
         assert(a.paint_valid_==b.paint_valid_);
+        assert(left.strings==right.strings);
         static_assert(sizeof(a.desired_)==12&&sizeof(b.desired_)==12);
         assert(!std::memcmp(&a.desired_,&b.desired_,12));
         assert(!std::memcmp(&a.painted_,&b.painted_,12));
@@ -101,7 +102,7 @@ int main(){
         original.rails=actual.rails=overload?uint16_t(n):0;
         char expected[8],out[8];
         ref::text<true,true>(original,j,expected);
-        assert(opt::paint_label(actual,nullptr,j,out));
+        opt::text<true,true>(actual,j,out);
         assert(!std::memcmp(expected,out,8));
     }
     std::puts("G11 full labels 1048576 exact");
@@ -112,7 +113,10 @@ int main(){
         v.row.secondary=int16_t(-1-n);
         ramp.step(v);
     }
-    assert(ramp.right.strings<=ramp.left.strings);
+    assert(ramp.right.strings==ramp.left.strings);
+    assert(ramp.a.queries==2*65535u);
+    assert(ramp.b.queries==(EXPECT_OPT?65535u:2*65535u));
+    std::printf("parent queries=%u/%u\n",ramp.a.queries,ramp.b.queries);
     std::printf("Db10 both directions frames=%u strings=%llu/%llu\n",ramp.frames,
         (unsigned long long)ramp.left.strings,(unsigned long long)ramp.right.strings);
     uint64_t before=0,after=0;
@@ -125,7 +129,7 @@ int main(){
         }
         before+=p.left.strings;after+=p.right.strings;
         assert(p.left.strings==2000);
-        assert(p.right.strings==(EXPECT_OPT?2:2000));
+        assert(p.right.strings==2000);
     }
     std::printf("stable labels 6x1000 strings=%llu/%llu\n",
         (unsigned long long)before,(unsigned long long)after);
@@ -144,7 +148,7 @@ int main(){
         const uint8_t guard=i%7<3?255:uint8_t(i%61);
         edge.step(v,rails,random_word(),guard,i%97==0,i%211?240:239);
     }
-    assert(edge.right.strings<=edge.left.strings);
+    assert(edge.right.strings==edge.left.strings);
     std::printf("mixed frames=%u strings=%llu/%llu fills=%llu PASS\n",edge.frames,
         (unsigned long long)edge.left.strings,(unsigned long long)edge.right.strings,
         (unsigned long long)edge.right.fills);
