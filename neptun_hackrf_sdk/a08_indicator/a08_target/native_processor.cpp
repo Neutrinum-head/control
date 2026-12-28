@@ -357,7 +357,8 @@ private:
             const baseband::sample_t* input,uint32_t width,uint32_t rate,int32_t shift,bool decimate,
             uint32_t& rails,neptun_indicator::fractional_moments::Block& out,int32_t offset_hz,
             const diag::Stats* raw=nullptr){
-        const bool ok=neptun_indicator::band_moments::measure(band,[input](unsigned i){
+        // Keep both raw and filtered C8 reads inline, including FIR tap pairs.
+        const bool ok=neptun_indicator::band_moments::measure(band,[input](unsigned i) __attribute__((always_inline)){
             const auto v=input[i];return neptun_indicator::IQ8{v.real(),v.imag()};
         },width,out,shift,&rails,rate,&last_diag_,decimate,nullptr,
           neptun_indicator::simple_demod::Mode::Off,offset_hz,raw);
