@@ -182,7 +182,7 @@ public:
     __attribute__((noipa)) void keypad_result(unsigned action,int32_t value){keypad_action_=action;keypad_value_=value;}
     __attribute__((noipa)) void keypad_end(){keypad_=false;keypad_action_=0;invalidate();}
     unsigned display_depth() const{return display_depth_;}
-    F10E_UI_ATTR void set_depth(unsigned value){if(value!=display_depth_){display_depth_=value;spectrum_dirty_=true;invalidate();}}
+    F10E_UI_ATTR void set_depth(unsigned value){if(value!=display_depth_){display_depth_=value;spectrum_dirty_=reference_dirty_=true;waiting_=false;set_dirty();}}
     bool keypad_active() const{return keypad_;}
     unsigned keypad_action() const{return keypad_action_;}
     int32_t keypad_hz() const{return keypad_value_;}
@@ -239,7 +239,7 @@ public:
         for(auto& c:render_.columns)c.valid=false;
         live_changed();
     }
-    __attribute__((noipa)) void wait_for_data(){waiting_=render_valid_;set_dirty();}
+    __attribute__((noipa)) void wait_for_data(){waiting_=render_valid_&&!geometry_changed_;set_dirty();}
     __attribute__((noipa)) void data_ready(){
         live_changed();
         if(waiting_){neptun_khz::Peak p{};if(trace_.complete()||spectrum_peak(p))waiting_=false;}
@@ -247,7 +247,7 @@ public:
     __attribute__((noipa)) void fail_wait(){if(waiting_)clear();}
     // Presentation mode is independent from the stored frames and viewport.
     __attribute__((noipa)) void clear_history_if_geometry(const neptun_config::Channel& c){
-        if(c.start_khz!=channel_.start_khz||c.stop_khz!=channel_.stop_khz){release_band();waterfall_.clear();}
+        if(c.start_khz!=channel_.start_khz||c.stop_khz!=channel_.stop_khz){const bool valid=render_valid_;release_band();render_valid_=geometry_changed_=valid;waterfall_.clear();}
     }
     void next_view(){if(archive_flags_&2u)return;waterfall_.next_view();reset_screen();}
     __attribute__((noipa)) void archive_flag(unsigned bit,bool on){
@@ -297,7 +297,7 @@ public:
         using W=neptun_a05::WaterfallHistory;
         if(h>128)ensure_history();
         if(!owns_band()){
-            write_y_=h-W::row_height;full=true;fill_rect(p,x+230,top,4,h,pal::bg);
+            write_y_=h-W::row_height;if(!full)fill_rect(p,x,top,234,h,pal::bg);full=true;
         }
         if(full||m1!=last_m1_||m2!=last_m2_){
             paint_ruler(p,x,top-4,m1,m2);
@@ -626,7 +626,7 @@ public:
 #endif
         reference_dirty_=false;
         }
-        last_top_=top;last_x_=x;last_h_=h;render_valid_=true;
+        last_top_=top;last_x_=x;last_h_=h;render_valid_=true;geometry_changed_=false;
     }
     uint32_t take_paint_ticks(){const auto v=paint_ticks_;paint_ticks_=0;return v;}
     void paint(Painter& p) override {const auto start=chTimeNow();paint_live(p,screen_rect());paint_ticks_+=chTimeNow()-start;}
@@ -642,7 +642,7 @@ private:
     uint8_t peak_state_{0};bool spectrum_dirty_{true},reference_dirty_{false};
     uint8_t quick_selected_{255},text_ink_[5]{};
     unsigned last_ap_{255},last_horizontal2_{255},last_m1_{255},last_m2_{255},last_peak_col_{255},last_peak_top_{255},last_horizontal_{255};
-    int last_top_{0},last_x_{0},last_h_{0};bool render_valid_{false},waiting_{false};
+    int last_top_{0},last_x_{0},last_h_{0};bool render_valid_{false},waiting_{false},geometry_changed_{false};
     uint32_t paint_ticks_{0};
     uint8_t write_y_{255},archive_flags_{0},time_count_{0};
     bool history_active_{false};
@@ -1435,6 +1435,8 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
         if(selected)fill_rect(p,vx,top,vw,16,pal::selection);
         draw_text(p,vx,top,selected?active:value,l.data,l.len);
     }
+    draw_literal(p,Point{x,y+176},label,"ABOUT: Vitalii Holovchenko");
+    draw_literal(p,Point{x,y+192},value,"Ukraine / head_sl@yahoo.com");
 }
 static F10E_STORAGE_ATTR unsigned csv_neighbor(unsigned anchor,int direction,bool include,uint16_t& date);
 void M4LabView::setup_open(){

@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "F17.9g-ABOUT SET attribution and incremental redraw correction",
+  "baseline": "799e752f24a394fe74e11e841eb06cc1a0e62302",
+  "sdk_toolchain": "Pinned GCC ARM 9.2.1; exact ABOUT-only owner approval Sentinel_631bc058478481919f9c99fb5a2fe718 / 44032 virtual / 1400 combined reserve / 65536 physical / effective M0 43912 with M4 20220.",
+  "api_evidence": "108 unchanged imports; existing draw_literal only; no new SDK API.",
+  "memory_lifecycle": "No state or heap changes; exact startup allocation 16752 <=16760.",
+  "placement_review": "Only 2 author lines and 6 UI redraw lines in main.cpp; G and earlier exact source/budget checks retained. No RF/DSP changes. Flicker issue user report Sentinel_c8139987c90c8191b8b5d2977b33b2b8.",
+  "test_plan": "Exact source oracle and actual SET painter navigation/touch HOST/UBSan; independent DFT host oracle with unchanged source; G historical/current suites, ARM startup and M4 identity. Actual encoder\u2192quick_edit/apply\u2192paint, 3 modes \u00d7 live/stopped, reference parity, no full fill on START/END/CTR/BASE, old G negative and stock dirty parent full repaint.",
+  "rollback": "Previous pinned G hardware candidate remains unchanged.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/adaptive_budget.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179g_about.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179g_about_dft.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179g_flicker.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

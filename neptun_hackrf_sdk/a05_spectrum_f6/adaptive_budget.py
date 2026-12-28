@@ -10,14 +10,17 @@ CODE=0x10080000
 LEGACY=(42*1024,2*1024)
 F179F=(43*1024,1400)
 F179G=(43*1024,1500)
+F179G_ABOUT=(43*1024,1400)
 F179F_BRANCH="work/neptun-spectrum-f179f-qualification"
 F179G_BRANCH="work/neptun-spectrum-f179g-qualification"
+F179G_ABOUT_BRANCH="work/neptun-spectrum-f179g-about-qualification"
 LEGACY_BRANCHES={"","work/neptun-spectrum"}|{"work/neptun-spectrum-"+v+"-qualification" for v in ("f178","f178b","f178c","f178d","f179","f179a","f179b","f179c","f179d","f179e")}
 def require(ok,msg):
     if not ok: raise ValueError(msg)
 def policy(branch):
     if branch==F179F_BRANCH:return F179F
     if branch==F179G_BRANCH:return F179G
+    if branch==F179G_ABOUT_BRANCH:return F179G_ABOUT
     require(branch in LEGACY_BRANCHES,"unknown qualification branch")
     return LEGACY
 ACTIVE_BRANCH=os.environ.get("GITHUB_HEAD_REF","")
@@ -102,6 +105,24 @@ def test():
     else:raise ValueError("unknown branch acquired G budget")
     require(evaluate(43912,20220,F179F_BRANCH)["combined_reserve"]==1400,"F policy changed")
     print("F17.9g explicit budget PASS: 3 positive / 8 negative; F policy unchanged")
+
+    # Owner's ABOUT-only approval Sentinel_631bc058478481919f9c99fb5a2fe718.
+    assert policy(F179G_BRANCH)==F179G and policy(F179F_BRANCH)==F179F
+    for m0,free in [(43856,1456),(43912,1400)]:
+        r=evaluate(m0,20220,F179G_ABOUT_BRANCH)
+        require(r["combined_reserve"]==free and r["allowed_m0"]==43912
+                and r["virtual_m0_limit"]==44032 and r["physical_combined_limit"]==65536
+                and r["minimum_combined_reserve"]==1400,"ABOUT positive fixture")
+    for m0,m4,branch,why in [(43916,20220,F179G_ABOUT_BRANCH,"adaptive reserve"),
+        (44036,8,F179G_ABOUT_BRANCH,"virtual M0 window"),
+        (44032,65536,F179G_ABOUT_BRANCH,"physical combined overflow"),
+        (43856,20220,F179G_BRANCH,"adaptive reserve"),
+        (43855,20220,F179G_ABOUT_BRANCH,"image alignment"),
+        (43856,20220,F179G_ABOUT_BRANCH+"-other","unknown qualification branch")]:
+        try:evaluate(m0,m4,branch)
+        except ValueError as exc:require(str(exc)==why,"ABOUT wrong rejection: "+str(exc))
+        else:raise ValueError("ABOUT accepted invalid budget")
+    print("F17.9g-ABOUT scoped budget PASS: 2 positive / 6 negative")
 
 def linked(map_path,image_path,report_path):
     p=pathlib.Path(map_path);q=pathlib.Path(image_path)
