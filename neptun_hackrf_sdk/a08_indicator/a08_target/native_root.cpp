@@ -1439,7 +1439,7 @@ application_information_t _application_information_neptun_indicator={
 #if defined(NEPTUN_RF_CAL_ROLE)
     "n-RF-CAL",
 #else
-    "n-INDICATOR",
+    "G11-OPT-D2",
 #endif
     {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
      0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},

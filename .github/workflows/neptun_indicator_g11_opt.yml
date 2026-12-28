@@ -28,6 +28,7 @@ jobs:
           .github/workflows/neptun_indicator_g11_opt.yml
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_DSP_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
+          neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_LABEL_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
@@ -40,7 +41,9 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
@@ -48,6 +51,7 @@ jobs:
           sha256sum -c - <<'PINS'
           d375c5f235167c4b93169e87e716ceb2d44f1a2805000a0f2fcf10172245021c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_DSP_PLAN.json
           8c08d2dede2eceebc548a6d80e62694776c697999acdafe01c1cc88e52cb58b0  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
+          5b99eb7ebf93a14636a0ec522b4af12bb9a7f30923cc08b02ae37a8dd3ac5598  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_LABEL_PLAN.json
           7bdbb3b75801d594f9d16d44ff23d19820f0a47909a132f860ade4cd0da68a4a  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
           0fc992ff438d6df1d6994f3bacea3fcbff3ef05d568e627dd1a46c8e6717b6a3  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
           ba5eb91644e1128546367e8a6a9f61ea2a1e96c68ee999024da492106d46d9d3  neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
@@ -58,9 +62,11 @@ jobs:
           a5a492cc916cb34cc1233ce5670b37db0a3c1de59c397be80695fb3c664e942c  neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp
           f781bf0e31cf7d0d22456c02a68841da7decdfff6f7b6af829d72d728a5962dd  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
           4dc76776d7e97526d14acf615c59bb8f58a9fec5e0acab08a09f0ac40c54bc94  neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
-          6a2707665c57277338cf8a8152d4857e975e4b7134a42dc895a9ebbf83b87e29  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          c46b200908ce6c555a6da6a2053b847f022c58acd597234d0fcc4704608fa1e7  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          805dd31eff3afd11392e857ac7366e941b3ac3dc80cda161aab844bcae4a1414  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           525b949152a6e6e87e975732c674652de48b490599f81cda2fea6671f469e9fc  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
+          79f6665b0d49572c7d25e1c4cce0fe3cfc1aea113fa3d9c30ffc76a30a5c84d2  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
           0662863bf2fe286335c89a55d16675bbb0c49de585d1fbe5ed76d9b40edacefa  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           ae21cc83e6ddbbec682b15648653b8b99acea6d468742c1670095bd74894cb72  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
           5d8dada81cc34c265eb9b371d06c889280062f39be53b25f7db261c6579a880d  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
@@ -68,6 +74,9 @@ jobs:
           e5cbb65865334fbeab45b22abdeca7aba8e607f611424c8c98ed30f5c797e397  .github/workflows/neptun_indicator_zero_universal_ui.yml
           PINS
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
+          label=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_LABEL_PLAN.json
+          python3 "$tool" plan "$label"
+          python3 "$tool" scan "$label"
           iq_plan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
           python3 "$tool" plan "$iq_plan"
           python3 "$tool" scan "$iq_plan" --report "$RUNNER_TEMP/g11-iq-review.json"
