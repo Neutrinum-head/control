@@ -47,10 +47,10 @@ jobs:
           SCOPE
           sha256sum -c - <<'PINS'
           d375c5f235167c4b93169e87e716ceb2d44f1a2805000a0f2fcf10172245021c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_DSP_PLAN.json
-          60e9f20a2c3e5a55307615e71c710146781510a02f3d7eecfa85ee8efc761f93  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
+          03e9b9fd2713221f7a8f1a7597191aadce002f07f2e018ffcd1d6ad548bae0fa  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
           7bdbb3b75801d594f9d16d44ff23d19820f0a47909a132f860ade4cd0da68a4a  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
           0fc992ff438d6df1d6994f3bacea3fcbff3ef05d568e627dd1a46c8e6717b6a3  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
-          19431d80ae5e1f1edd3b64bc85db6a5db1fd349cc561256d47825a7c00622bd2  neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
+          4bcc8422ec93e55b2733fb207e3ad573eb10296aff50e2ea8c65a1d8acda98e8  neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
           7e40dc0998d05878171ac0357ce43b4dbb7f672144ab7585846aa4c6b192bb47  neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
           6c97d52deb07a166556e398d7d7258ea1455d6b80e9ee3618aa0c42b51309ea8  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py
           59128cd7716e825d154554a655f2ae64db98e69324be98eefbe834584e2730f4  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py

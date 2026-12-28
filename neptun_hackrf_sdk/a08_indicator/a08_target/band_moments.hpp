@@ -365,7 +365,14 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
             if(center_bin){
 #endif
                 // Exact Fs/8 mixer, 8 phases; no oscillator drift or table.
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))
+                // Negate modulo eight locally. Keeping a second, decreasing
+                // index live also costs instructions on unmixed channels.
+                const unsigned mask=center_bin>0?0u:7u;
+                const unsigned phase=((pos^mask)-mask)&7u;
+#else
                 const unsigned phase=(center_bin>0?pos:0u-pos)&7u;
+#endif
                 if(phase&1){const float x=(i+q)*0.70710678118f;q=(q-i)*0.70710678118f;i=x;}
                 if(phase&2){const float x=i;i=q;q=-x;}
                 if(phase&4){i=-i;q=-q;}
