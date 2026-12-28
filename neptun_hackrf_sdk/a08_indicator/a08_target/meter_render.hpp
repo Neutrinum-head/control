@@ -101,14 +101,46 @@ inline bool text_changed(const Frame& a,const Frame& b,unsigned j){
 #if !defined(NEPTUN_RF_CAL_ROLE)
 // A display key only. Finite inputs map to [-3277,3277], disjoint from
 // all four reserved codes. Widen before negating and collapse -0 to 0.
-inline int32_t integer_label(int32_t n){
+inline int32_t integer_label(int16_t n){
     if(!presentation::finite(n))return n;
     const int32_t whole=local_format::div10_u16(uint32_t(n<0?-n:n)+5u);
     return n<0?-whole:whole;
 }
-inline bool same_integer_label(const Frame& a,const Frame& b,unsigned j){
-    return a.available&&b.available&&!a.rails&&!b.rails&&
-        integer_label(a.db[j])==integer_label(b.db[j]);
+// Only the aligned integer display uses this path. A null previous frame
+// forces both rows (including parent invalidation and R transitions).
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline bool paint_label(const Frame& f,const Frame* old,unsigned j,char (&out)[8]){
+    const int16_t db=f.available?f.db[j]:presentation::unavailable;
+    if(old&&f.rails==old->rails&&f.available==old->available&&
+       (db==old->db[j]||integer_label(db)==integer_label(old->db[j])))return false;
+    std::memset(out,' ',7);
+    out[7]=0;
+    if(f.guard==255)out[0]='R';
+    unsigned n=f.rails;
+    bool negative=false;
+    if(n){
+        if(!j){out[4]='O';out[5]='V';out[6]='L';return true;}
+    }else{
+        const int32_t v=integer_label(db);
+        if(!presentation::finite(db)){
+            const unsigned i=db==presentation::above_range?3u:unsigned(db-presentation::unavailable);
+            const unsigned len=i==2?3:4;
+            std::memcpy(out+7-len,local_format::decimal_tokens[i],len);
+            return true;
+        }
+        negative=v<0;
+        n=unsigned(negative?-v:v);
+    }
+    unsigned pos=7;
+    do{
+        const unsigned q=local_format::div10_u16(n);
+        out[--pos]=char('0'+n-q*10u);
+        n=q;
+    }while(f.rails?pos>3:n!=0);
+    if(negative)out[pos-1]='-';
+    return true;
 }
 template<bool Align=false,bool Integer=false>
 #endif

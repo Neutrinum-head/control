@@ -55,7 +55,12 @@ void Meter::paint(Painter& p){
     if(r.width()!=240||r.height()!=30){paint_valid_=false;return;}
     // SDK paints an invalidated parent before its children, and clears the
     // parent's dirty flag only after child paint. Rebuild on that path.
+#if defined(NEPTUN_RF_CAL_ROLE)
     const bool full=!paint_valid_||(parent()&&parent()->dirty());
+#else
+    auto* owner=paint_valid_?parent():nullptr;
+    const bool full=!paint_valid_||(owner&&owner->dirty());
+#endif
     if(full)p.fill_rectangle(r,Color::black());
     for(unsigned j=0;j<2;++j){
 #if defined(NEPTUN_RF_CAL_ROLE)
@@ -88,14 +93,13 @@ void Meter::paint(Painter& p){
 #endif
             }
         }
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(full||met::text_changed(desired_,painted_,j)){
             char text[8];
-#if defined(NEPTUN_RF_CAL_ROLE)
             met::text(desired_,j,text);
 #else
-            // Full repaints include R transitions and parent invalidation.
-            if(!full&&met::same_integer_label(desired_,painted_,j))continue;
-            met::text<true,true>(desired_,j,text);
+        char text[8];
+        if(met::paint_label(desired_,full?nullptr:&painted_,j,text)){
 #endif
             const Style s{font::fixed_5x8,Color::black(),desired_.rails?Color::red():desired_.available?lit:Color::grey()};
             p.draw_string(Point{Coord(r.left()+186),Coord(r.top()+4+13*j)},s,std::string_view{text,7});

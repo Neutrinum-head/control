@@ -89,6 +89,22 @@ static uint32_t random_word(){
     return s;
 }
 int main(){
+    namespace ref=neptun_indicator::g11_reference;
+    namespace opt=neptun_indicator::meter_render;
+    for(int n=-32768;n<=32767;++n)for(unsigned j=0;j<2;++j)
+    for(bool visible:{false,true})for(bool relative:{false,true})for(bool overload:{false,true}){
+        ref::Frame original{};
+        opt::Frame actual{};
+        original.db[j]=actual.db[j]=int16_t(n);
+        original.guard=actual.guard=relative?255:0;
+        original.available=actual.available=visible;
+        original.rails=actual.rails=overload?uint16_t(n):0;
+        char expected[8],out[8];
+        ref::text<true,true>(original,j,expected);
+        assert(opt::paint_label(actual,nullptr,j,out));
+        assert(!std::memcmp(expected,out,8));
+    }
+    std::puts("G11 full labels 1048576 exact");
     auto v=valid();
     Pair ramp;
     for(int n=-32768;n<=32767;++n){

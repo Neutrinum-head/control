@@ -33,11 +33,11 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           SCOPE
           sha256sum -c - <<'PINS'
-          f84002f7f7259e76fa2b1422ee0efb977c52cd9f77388fb0142a0577d6ab41c9  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
-          851a8067c7263cd21ea4bc9b8fc5d6b6fe9ec4ff7aac6b97624d60b734196d11  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
-          b955efdd642aa807f7d49f1e626dc63d92a745775da9d827606f58da5d7a3409  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
+          32b58c1d17b6f6649317d63e0cbf2d451964a9b14851c69383db63aceaf046ea  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
+          9d33bc741e038bc3ee6ce2c616db5d2a7615ae3bb183b6eb32ef5758375d29d7  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
+          5452a122b5239c5c8c83f644bec5a6ece9988b7bba3bf5d4d6a77b29e813e0dd  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
           604cf4c53b6fbf8083c79a97e849ce6c55f0d8906047242d202a8116d1c28a42  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py
-          8f99ed8244ee37ebf9eb67110fe216c70a38c3d9d6eae80b9713d374e38653d5  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
+          9df81d311f5fd971c54ae3108fb5c77f2fd73de17ee366da4364f6e0a37bc339  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           8da55b5e058e277246cd3f1ad79131e964e265210986723118d439f240313ff9  neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           e5cbb65865334fbeab45b22abdeca7aba8e607f611424c8c98ed30f5c797e397  .github/workflows/neptun_indicator_zero_universal_ui.yml
           PINS
@@ -207,6 +207,16 @@ jobs:
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_m4.py
           docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_M0_SIZE_SWEEP=1 -e NEPTUN_A09_FOCUSED=1 -e NEPTUN_BUILD_ROLE -e NEPTUN_G06B_BENCH -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
+      - name: Preserve exact indicator compact object for early comparison with G11
+        if: matrix.role == 'indicator'
+        uses: actions/upload-artifact@v4
+        with:
+          name: G11-OPT-prelink-attempt-${{ github.run_attempt }}
+          path: |
+            evidence/m0_size_trial_2.o
+            evidence/m0_size_trials.json
+            evidence/root_preflight.json
+          if-no-files-found: error
       - name: PRO P0 independent NIN1 link and physical budget evidence
         run: |
           set -euo pipefail
