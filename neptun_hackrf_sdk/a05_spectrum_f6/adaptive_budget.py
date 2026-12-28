@@ -9,12 +9,15 @@ CHECKSUM=4
 CODE=0x10080000
 LEGACY=(42*1024,2*1024)
 F179F=(43*1024,1400)
+F179G=(43*1024,1500)
 F179F_BRANCH="work/neptun-spectrum-f179f-qualification"
+F179G_BRANCH="work/neptun-spectrum-f179g-qualification"
 LEGACY_BRANCHES={"","work/neptun-spectrum"}|{"work/neptun-spectrum-"+v+"-qualification" for v in ("f178","f178b","f178c","f178d","f179","f179a","f179b","f179c","f179d","f179e")}
 def require(ok,msg):
     if not ok: raise ValueError(msg)
 def policy(branch):
     if branch==F179F_BRANCH:return F179F
+    if branch==F179G_BRANCH:return F179G
     require(branch in LEGACY_BRANCHES,"unknown qualification branch")
     return LEGACY
 ACTIVE_BRANCH=os.environ.get("GITHUB_HEAD_REF","")
@@ -69,7 +72,7 @@ def test():
         try:evaluate(m0,m4,F179F_BRANCH)
         except ValueError as exc:require(str(exc)==why,"F179f wrong rejection: "+str(exc))
         else:raise ValueError("F179f accepted invalid budget")
-    for branch in ("work/neptun-spectrum-f179g-qualification","work/neptun-spectrum-f179f-qualification-other","unknown"):
+    for branch in ("work/neptun-spectrum-f179h-qualification","work/neptun-spectrum-f179f-qualification-other","unknown"):
         try:policy(branch)
         except ValueError as exc:require(str(exc)=="unknown qualification branch","unexpected branch rejection")
         else:raise ValueError("unknown branch acquired budget")
@@ -78,6 +81,28 @@ def test():
     except ValueError as exc:require(str(exc)=="virtual M0 window","historical branch policy changed")
     else:raise ValueError("historical branch acquired F179f window")
     print("F17.9f explicit budget PASS: 3 positive / 10 negative incl unknown and historical branch")
+    # Owner approved F17.9g-only 43 KiB synthetic and >=1500 B reserve.
+    # The exact historical F script (including then-unknown G) runs on its
+    # own pinned tree as an independent CI fixture; F remains unchanged.
+    assert policy(F179F_BRANCH)==F179F and policy(F179G_BRANCH)==F179G
+    for m0,m4,free in [(43736,20220,1576),(43812,20220,1500),(44032,19996,1504)]:
+        r=evaluate(m0,m4,F179G_BRANCH)
+        require(r["combined_reserve"]==free and r["virtual_m0_limit"]==44032
+                and r["minimum_combined_reserve"]==1500 and r["physical_combined_limit"]==65536
+                and m0<=r["allowed_m0"],"F179g positive fixture")
+    for m0,m4,why in [(43816,20220,"adaptive reserve"),(44036,8,"virtual M0 window"),
+        (44032,65536,"physical combined overflow"),(43734,20220,"image alignment"),
+        (43736,20222,"image alignment"),(80,20220,"invalid image lengths"),
+        (43912,20220,"adaptive reserve")]:
+        try:evaluate(m0,m4,F179G_BRANCH)
+        except ValueError as exc:require(str(exc)==why,"F179g wrong rejection: "+str(exc))
+        else:raise ValueError("F179g accepted invalid budget")
+    try:policy("work/neptun-spectrum-f179g-qualification-other")
+    except ValueError as exc:require(str(exc)=="unknown qualification branch","unexpected branch rejection")
+    else:raise ValueError("unknown branch acquired G budget")
+    require(evaluate(43912,20220,F179F_BRANCH)["combined_reserve"]==1400,"F policy changed")
+    print("F17.9g explicit budget PASS: 3 positive / 8 negative; F policy unchanged")
+
 def linked(map_path,image_path,report_path):
     p=pathlib.Path(map_path);q=pathlib.Path(image_path)
     matches=re.findall(r"^\.external_app_neptun_ui_lab\s*\n\s+(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)",p.read_text(),re.M)

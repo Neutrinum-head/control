@@ -142,7 +142,7 @@ static __attribute__((noipa)) void accumulate_delta(int& target,int delta){
 static __attribute__((noipa)) void copy_view(neptun_config::Channel& to,neptun_a05::Markers& tm,const neptun_config::Channel& from,const neptun_a05::Markers& fm){to=from;tm=fm;}
 class SpectrumPlot final:public Widget {
 public:
-    __attribute__((noipa)) SpectrumPlot(){set_parent_rect({4,0,232,276});set_focusable(true);}
+    __attribute__((noipa)) SpectrumPlot(){set_parent_rect({4,0,236,276});set_focusable(true);}
     __attribute__((noipa)) void set_channel(const neptun_config::Channel& c){clear_history_if_geometry(c);channel_=c;view_rate_=0;if(ref_trace_&&!ref_trace_->view_matches(c))reference_trace(nullptr);clear();}
     __attribute__((noipa)) void reference_trace(const neptun_a05::SavedTrace* p,unsigned n=0,bool static_open=false){
         if(!p&&!ref_trace_)return;
@@ -203,7 +203,7 @@ public:
                 quick_touch_=hit;quick_armed_=hit<12;
                 if(quick_armed_){clear_quick();quick_index_=hit;focus();set_dirty();return true;}
                 const auto id=quick_id();
-                if((id==17||id==18)&&render_valid_&&x>0&&x<231&&e.point.y()>=last_top_&&e.point.y()<r.bottom()-34){
+                if((id==17||id==18)&&render_valid_&&x>0&&x<231&&e.point.y()>=last_top_&&e.point.y()<r.bottom()-(waterfall_.mode()&&!(archive_flags_&2u)?32:34)){
                     clear_quick();quick_column_=neptun_a05::data_column(unsigned(x-1));focus();return true;
                 }
                 return false;
@@ -272,41 +272,36 @@ public:
         write_y_=255;time_count_=0;time_step_=0;waterfall_.discard();render_valid_=false;
     }
     static __attribute__((noipa)) void draw_seam(Painter& p,int x,int y,Color ink){
-        fill_rect(p,x,y,1,neptun_a05::WaterfallHistory::row_height,ink);
+        fill_rect(p,x,y,4,neptun_a05::WaterfallHistory::row_height,ink);
     }
     static __attribute__((noipa)) void write_pixels(int x,int y,unsigned w,unsigned h,const Color* pixels,unsigned repeat=1){
         auto& lcd=portapack::display;
         lcd.start_pixels(Rect{x,y,int(w),int(h)});
         const unsigned n=(repeat==2u?w:w*h);for(;repeat;--repeat)lcd.stream_pixels(pixels,n);
     }
-    // Only every ninth physical row carries either marker. Its two
-    // identical raster lines allow complementary one-pixel dash phases.
-    // The unmarked history remains exclusively in GRAM and is never touched.
-    static constexpr unsigned marker_stride=9, marker_rows=(92+marker_stride-1)/marker_stride;
-    F10E_UI_ATTR void restore_waterfall_marker(int x,int top,unsigned col,unsigned m1,unsigned m2,const Color* lut){
-        if(col>=live_width)return;
-        for(unsigned row=0,slot=0;row<92;row+=marker_stride,++slot){
-            Color c=row<time_count_?lut[neptun_a05::WaterfallHistory::sample(render_.display.history.rows[slot],col)]:pal::bg;
-            Color pixels[2]={col==m1?pal::success:c,col==m2?pal::success:c};
-            write_pixels(x+int(neptun_a05::screen_begin(col)),top+int(row*2u),1,2,pixels);
-        }
+    // Rulers occupy their own four-pixel strips, not the waterfall raster.
+    static F10E_UI_ATTR void paint_ruler(Painter& p,int x,int y,unsigned m1,unsigned m2){
+        fill_rect(p,x,y,230,4,pal::bg);
+        for(unsigned tick=0;tick<=230;tick+=46)
+            fill_rect(p,x+int(tick==230?229:tick),y,1,3,pal::primary);
+        // At edges clamp the whole 4x4 square: the exact frequency pixel
+        // remains inside it. Nearby/identical markers use two 4x2 halves.
+        unsigned a=m1<live_width?neptun_a05::screen_begin(m1):255u,b=m2<live_width?neptun_a05::screen_begin(m2):255u;
+        if(a<230)a=a<2?0:a>228?226:a-2;
+        if(b<230)b=b<2?0:b>228?226:b-2;
+        const bool overlap=a<230&&b<230&&a+4>b&&b+4>a;
+        if(a<230)fill_rect(p,x+int(a),y,4,overlap?2:4,pal::success);
+        if(b<230)fill_rect(p,x+int(b),y+(overlap?2:0),4,overlap?2:4,pal::danger);
     }
     __attribute__((noipa)) void paint_waterfall(Painter& p,int x,int top,int h,bool full,unsigned m1,unsigned m2){
         using W=neptun_a05::WaterfallHistory;
         if(h>128)ensure_history();
         if(!owns_band()){
-            write_y_=h-W::row_height;full=true;
+            write_y_=h-W::row_height;full=true;fill_rect(p,x+230,top,4,h,pal::bg);
         }
-        // Non-destructive frequency ticks at the fixed upper edge. Unlike
-        // painted vertical lines, moving a marker cannot corrupt GRAM history.
         if(full||m1!=last_m1_||m2!=last_m2_){
-            // Build one contiguous edge strip and reuse for both edges.
-            auto* pixels=render_.column_buf;
-            for(unsigned i=0;i<230;++i)pixels[i]=pal::divider;
-            if(h>128)for(unsigned t=0;t<230;t+=46)pixels[t]=pal::muted;
-            if(h<=128)for(unsigned m:{m1,m2})if(m<live_width)pixels[neptun_a05::screen_begin(m)]=pal::success;
-            write_pixels(x,top-1,230,1,pixels);
-            if(h>128){write_pixels(x,top+h,230,1,pixels);}
+            paint_ruler(p,x,top-4,m1,m2);
+            paint_ruler(p,x,top+h,m1,m2);
         }
         static const Color colors[] __attribute__((section(".rodata.ui.external_app.neptun_ui_lab.waterfall_colors"))) = {
             pal::bg,Color::RGB(0x101B29),Color::RGB(0x16263A),Color::RGB(0x1C3049),Color::RGB(0x23405D),
@@ -321,33 +316,22 @@ public:
             Color::RGB(0xFF7300),Color::RGB(0xFF3000),Color::RGB(0xF00020)
         };
         const Color* lut=waterfall_.classic()?classic:colors;
-        if(h>128&&(full||m1!=last_m1_||m2!=last_m2_)){
-            // Only affected columns are restored from exact 4-bit row bytes.
-            const unsigned cols[]={last_m1_,last_m2_,m1,m2};
-            for(unsigned col:cols)restore_waterfall_marker(x,top,col,m1,m2,lut);
-        }
         // Physical cyclic rows. The right border denotes newest row, not data.
         const auto* line=waterfall_.line();if(!line)return;
         const int edge=x+int(neptun_a05::screen_width);
         unsigned last=write_y_;
-        const Color border=h>128?pal::divider:pal::bg;
+        const Color border=pal::bg;
         const unsigned prior_row=time_count_?last/2:0;
         if(h<=128)draw_seam(p,edge,top+int(last),border);
         do{
             last+=W::row_height;if(last>=unsigned(h))last=0;
-            const unsigned slot=last/(2u*marker_stride);const bool marked=h>128&&last==slot*(2u*marker_stride);
             if(h>128){
                 render_.display.history.ticks[last/2]=waterfall_.ticks(render_.display.history.pending_ticks);
-                if(marked)std::memcpy(render_.display.history.rows[slot],line,W::stride);
                 if(time_count_<92)++time_count_;
             }
             for(unsigned px=0;px<neptun_a05::screen_width;++px)
                 render_.column_buf[px]=lut[W::sample(line,neptun_a05::data_column(px))];
             write_pixels(x,top+int(last),neptun_a05::screen_width,W::row_height,render_.column_buf,W::row_height);
-            if(marked){
-                if(m1<live_width)fill_rect(p,x+int(neptun_a05::screen_begin(m1)),top+int(last),1,1,pal::success);
-                if(m2<live_width)fill_rect(p,x+int(neptun_a05::screen_begin(m2)),top+int(last)+1,1,1,pal::success);
-            }
             waterfall_.painted();
         }while((line=waterfall_.line()));
         write_y_=last;
@@ -368,14 +352,14 @@ public:
         if(time_step_!=step){
             time_step_=step;first=oldest;
             time_origin_=render_.display.history.ticks[oldest];
-            fill_rect(p,edge,top,1,184,pal::divider);
-        }else if(time_count_==92u)draw_seam(p,edge,top+int(oldest*2u),pal::divider);
+            fill_rect(p,edge,top,4,184,pal::bg);
+        }else if(time_count_==92u)draw_seam(p,edge,top+int(oldest*2u),pal::bg);
         // A tick at an actual row means that its sample interval crossed a
         // time boundary. The retained predecessor is required.
         for(unsigned i=first;i!=newest;){
             const unsigned j=i?i-1u:91u;
             const bool mark=i!=oldest&&step&&(render_.display.history.ticks[i]-time_origin_)/step!=(render_.display.history.ticks[j]-time_origin_)/step;
-            draw_seam(p,edge,top+int(i*2u),mark?pal::danger:pal::divider);
+            draw_seam(p,edge,top+int(i*2u),mark?pal::danger:pal::bg);
             if(++i==92u)i=0;
         }
         draw_seam(p,edge,top+int(newest*2u),pal::time);
@@ -460,7 +444,8 @@ public:
         const int free=width-int(title.size()+n)*5;
         const int col=ordinal%3u;
         const int x=cell_x+(col==2?free:col==1?free/2:0);
-        fill_rect(p,cell_x,y,width,int(neptun_a05::quick_height(ordinal)),bg);
+        const unsigned inset=ordinal>=6&&ordinal<9&&waterfall_.mode()&&!(archive_flags_&2u)?4u:0u;
+        fill_rect(p,cell_x,y+int(inset),width,int(neptun_a05::quick_height(ordinal)-inset),bg);
         draw_text(p,x,ty,label,title.data(),title.size());
         const int end=x+int(title.size())*5;
         draw_text(p,end,ty,value,digits,n-units);
@@ -500,7 +485,7 @@ public:
     }
 #endif
     void paint_live(Painter& p,const Rect& r){
-        if(r.width()!=232||r.height()!=276){release_band();return;}
+        if(r.width()!=236||r.height()!=276){release_band();return;}
         const int ox=r.left(),oy=r.top();
         const bool rx_fault=neptun_a05::rx_fault_message(render_.messages[0]);
         const bool m_delta=(markers_.mode&6)==6,h_delta=(markers_.mode&24)==24;
@@ -508,8 +493,8 @@ public:
         const unsigned view=(archive_flags_&2u)?0u:waterfall_.mode();
         // Fixed graph geometry: all three marker rows are reserved at every mode.
         static_assert(neptun_a05::plot_max_height>=184);
-        const int h=view==2?61:total;
-        const int wf_top=view==1?top:top+h+1,wf_h=view==1?h:total-h-1;
+        const int h=view==2?60:total;
+        const int wf_top=view==1?top+2:top+h+4,wf_h=view==1?184:122;
         // Stock dirty parent has already erased the app GRAM. Reset the
         // screen-only band on that full repaint, never a normal live update.
         const bool parent_dirty=parent()&&parent()->dirty();
@@ -564,7 +549,7 @@ public:
             }else{std::memcpy(end,"NO DATA",7);end+=7;}
         }
         cached_line(hp,1,std::string_view{row,unsigned(end-row)},Error);
-        if(full&&(view!=1||!owns_band()))p.draw_rectangle(Rect{x-1,top-1,int(neptun_a05::screen_width+2u),h+2},pal::divider);
+        if(full&&view!=1)p.draw_rectangle(Rect{x-1,top-1,int(neptun_a05::screen_width+2u),h+2},pal::divider);
         const unsigned ap=have_ap?peaks[0].column:neptun_a05::no_row;
         const unsigned m1=marker_cols[0],m2=marker_cols[1];
         const unsigned horizontal=(markers_.mode&8)&&markers_.level>=-int(depth)?neptun_a05::plot_y(unsigned(80+markers_.level),depth,unsigned(h)):neptun_a05::no_row;
@@ -670,8 +655,8 @@ private:
         neptun_a05::ColumnRun old_runs[live_width],next_runs[live_width];
         neptun_a05::ColumnRun ref_runs[live_width],old_ref_runs[live_width];
     };
-    struct HistoryRows {uint32_t ticks[92],pending_ticks[neptun_a05::WaterfallHistory::rows];uint8_t rows[marker_rows][neptun_a05::WaterfallHistory::stride];};
-    static_assert(sizeof(HistoryRows)<=sizeof(GraphRuns),"Sparse history must fit baseline graph RAM");
+    struct HistoryRows {uint32_t ticks[92],pending_ticks[neptun_a05::WaterfallHistory::rows];};
+    static_assert(sizeof(HistoryRows)<=sizeof(GraphRuns),"Timestamp storage must fit baseline graph RAM");
     static_assert(std::is_trivially_destructible<GraphRuns>::value&&std::is_trivially_destructible<HistoryRows>::value);
     union DisplayRows {GraphRuns graph;HistoryRows history;DisplayRows():graph{}{}};
     struct RenderBuffers {
@@ -932,7 +917,7 @@ __attribute__((noipa)) void M4LabView::archive_menu(bool open){
         run_label_=UINT32_MAX;sync_run_button();
     }
     exit_button.set_parent_rect(Rect{133,278,open?103:50,26});
-    setup_button.set_text(open?(live_running_?"REF":"OPEN"):"SET");
+    setup_button.set_text(open?"OPEN":"SET");
     setup_save.set_text(open?"NEXT":"CSV");exit_button.set_text(open?"BACK":"FULL");
     if(!open)view_button.set_text("VIEW");
     (open?setup_save:start_button).focus();
@@ -1429,7 +1414,7 @@ F10E_UI_ATTR void SetupGrid::paint(Painter& p){
     const Style& active=pal::quick_style[3];
     p.fill_rectangle(r,pal::bg);
     neptun_export::Line l;
-    l.str("F17.9f SET RBW ");l.u32((neptun_config::enbw_millihz(o.hold_?o.captured_config_:c)+500u)/1000u);l.str(" Hz");
+    l.str("F17.9g SET RBW ");l.u32((neptun_config::enbw_millihz(o.hold_?o.captured_config_:c)+500u)/1000u);l.str(" Hz");
     draw_text(p,x,y,label,l.data,l.len);
     for(unsigned i=0;i<C::count;++i){
         const unsigned id=C::field_at(i);
@@ -1618,7 +1603,7 @@ void M4LabView::browse_csv(int direction){
         }
         csv_status(label);
     }else csv_status("REF OFF");
-    setup_button.set_text(n==csv_off?"OFF":live_running_?"REF":"OPEN");
+    setup_button.set_text(n==csv_off?"OFF":"OPEN");
 }
 __attribute__((noipa)) void M4LabView::stage_view(const neptun_config::Channel& c,const neptun_a05::Markers& m){
     copy_view(target_view_,target_markers_,c,m);
