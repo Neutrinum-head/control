@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare every serialized field with the exact R1 source, no tolerance."""
+"""Compare every serialized field with R1 and D1, no tolerance."""
 import hashlib
 from pathlib import Path
 import subprocess
@@ -9,6 +9,7 @@ import sys
 target = Path(__file__).resolve().parent
 root = target.parents[2]
 r1 = "0892041f9fa9a3e97cbbce562a8d49057aa9f289"
+d1 = "70ce36d0b622858ef135c3448ef41de621cdaff0"
 core = "8ef295ce422ba1d7eed1572024042e575396b7f6"
 
 
@@ -20,20 +21,24 @@ with tempfile.TemporaryDirectory(prefix="g11-m4-") as tmp:
     p = Path(tmp)
     for name in ("ipc_wire.hpp", "ipc_payload.hpp", "ipc_session.hpp", "ipc_shared.hpp"):
         (p/name).write_bytes(blob(core, "neptun_hackrf_sdk/core_02b/"+name))
-    ref = p/"r1"
-    ref.mkdir()
-    for name in ("band_moments.hpp", "fir_decimate2.hpp"):
-        (ref/name).write_bytes(blob(r1, (target/name).relative_to(root).as_posix()))
+    refs = []
+    for revision in (r1,d1):
+        ref = p/revision[:8]
+        ref.mkdir()
+        for name in ("band_moments.hpp", "fir_decimate2.hpp"):
+            (ref/name).write_bytes(blob(revision, (target/name).relative_to(root).as_posix()))
+        refs.append(ref/"probe.cpp")
     flags = ["-std=c++17","-Wall","-Wextra","-Werror","-I"+str(p),"-I"+str(target),
              "-I"+str(root/"neptun_hackrf_sdk/p07a")]
     flags += ["-O1","-fsanitize=undefined,float-cast-overflow","-fno-sanitize-recover=all"] if "--ubsan" in sys.argv else ["-O2"]
     src = p/"probe.cpp"
     src.write_bytes((target/"test_g11_opt_dsp.cpp").read_bytes())
-    (ref/"probe.cpp").write_bytes(src.read_bytes())
     results = []
-    for path in (ref/"probe.cpp",src):
+    for path in (*refs,src):
+        if path != src:
+            path.write_bytes(src.read_bytes())
         exe = path.with_suffix(".exe")
-        subprocess.run(["g++",*flags,"-DNEPTUN_G11_FIR_HOST=1",str(path),"-o",str(exe)],check=True)
+        subprocess.run(["g++",*flags,"-DNEPTUN_G11_FIR_HOST=1","-DNEPTUN_G11_IQ_HOST=1",str(path),"-o",str(exe)],check=True)
         results.append(subprocess.check_output([str(exe)]))
-    assert results[0] == results[1] and len(results[0].splitlines()) == 2368
-    print("G11_M4_EXACT_R1_PASS", hashlib.sha256(results[0]).hexdigest())
+    assert results[0] == results[1] == results[2] and len(results[0].splitlines()) == 2368
+    print("G11_M4_EXACT_R1_D1_PASS", hashlib.sha256(results[0]).hexdigest())

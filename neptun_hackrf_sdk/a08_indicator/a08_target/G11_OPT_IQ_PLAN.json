@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D2. Separate exact raw C8 statistics from the M4 INDICATOR filter loop. Advance directly over FIR endpoints.",
+  "baseline": "70ce36d0b622858ef135c3448ef41de621cdaff0",
+  "sdk_toolchain": "D1 run 52377241799, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, verified INFRA01 GCC 9.2.1. Keep D1 LTO flags, RF_CAL pin, P0-P3 and heap gates.",
+  "api_evidence": "Linked D1 measure_buffer 30de-310e and 33e8: per-sample raw snapshot check, diagnostic loads and stores, decimation checks. Only enable for immutable indexed sample_t in INDICATOR on M4 and the host oracle. No new imports. Preserve exact C8 rails, sums and peak for every pair, including FIR omissions, and existing snapshot bypass. Keep FP32 operation order and oscillator cadence.",
+  "memory_lifecycle": "D1 native_processor.cpp measure_buffer uses a stable input pointer with read-only IQ8 conversion for a completed finite acquisition or cache reuse. Same source lifetime as FIR, no DMA changes, no new persistent data, heap, ISR or buffer. Review linked stack. No changes to M0 policy, timing, calibration or RF.",
+  "placement_review": "010A and 010B single NIN1, no new APIs. 006L inspect machine code, 006T verify exact pins. D1 M4 24348, M0 41092, checksum 4. Measure before exact repin. Keep 65536 hard limit and laboratory floor 24. Preserve previous releases and stock SDK.",
+  "test_plan": "PRE-CODE plan and scan. Require bit-exact field and state comparisons with D1 and R1, every C8 pair, rails, direct and decimated measurements, shared raw, translated channels, normal and UBSan. Review linked hot loop, re-pin measured image and verify native builds, retained ELF and independent byte-identical PPMA export. Hardware timing and absolute accuracy unverified.",
+  "rollback": "G11 and D1 preserved. D1 PPMA ad6dccc50314756eafb860c1389df5db73c4d2557318f8aa9a0643b17494c0eb. No flash.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    }
+  ]
+}

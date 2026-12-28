@@ -289,6 +289,25 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
             diag->sum_i=raw->sum_i;diag->sum_q=raw->sum_q;
             diag->sum_power=raw->sum_power;diag->peak_power=raw->peak_power;
         }
+#if defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST)
+    }else{
+        // The native reader indexes a completed, immutable C8 block. Count
+        // even the warm-up and skipped FIR samples, once per physical block.
+        int32_t si=diag?diag->sum_i:0,sq=diag?diag->sum_q:0;
+        uint32_t sum=diag?diag->sum_power:0,peak=diag?diag->peak_power:0;
+        for(unsigned k=0;k<n;++k){
+            const auto v=read(k);
+            const int i=v.i,q=v.q;
+            if(unsigned(i+127)>253u||unsigned(q+127)>253u)++rails;
+            const uint32_t p=uint32_t(i*i+q*q);
+            si+=i;sq+=q;sum+=p;
+            if(p>peak)peak=p;
+        }
+        if(diag){
+            diag->sum_i=si;diag->sum_q=sq;
+            diag->sum_power=sum;diag->peak_power=peak;
+        }
+#endif
     }
 #endif
     constexpr bool fractional=std::is_same<Block,fractional_moments::Block>::value;
@@ -301,6 +320,21 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     Block block{};
     static_assert(n%bm::chunk_count==0,"complete bounded chunks");
     // Widen once per chunk; no modulo or first-sample branch per IQ.
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))
+    // Keep original chunk boundaries for mixer normalization. The indexed
+    // FIR visits endpoints 30,32,...,2046 without polling discarded positions.
+    unsigned pos=decimate?fir_first:0;
+    const unsigned stride=decimate?2:1;
+    for(unsigned base=0;base<n;base+=bm::chunk_count){
+        uint32_t squares=0;
+        for(;pos<base+bm::chunk_count;pos+=stride){
+            float i,q;
+            unsigned sample_pos=pos;
+            if(!decimate){
+                const auto v=read(pos);
+                i=v.i;q=v.q;
+            }else{
+#else
     for(unsigned base=0;base<n;base+=bm::chunk_count){
         uint32_t squares=0;
         for(unsigned pos=base;pos<base+bm::chunk_count;++pos){
@@ -318,6 +352,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
             unsigned sample_pos=pos;
             if(decimate){
                 if(pos<fir_first||((pos-fir_first)&1u))continue;
+#endif
                 const auto z=fir_decimate2::output(read,pos);
                 i=z.i;q=z.q;
                 sample_pos=(pos-fir_first)/2;
