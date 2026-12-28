@@ -171,7 +171,8 @@ jobs:
           assert b==verified and sha=="ad6dccc50314756eafb860c1389df5db73c4d2557318f8aa9a0643b17494c0eb"
           assert len(b)==65444 and 65536-len(b)==92 and sum(x[0] for x in struct.iter_unpack("<I",b))&0xffffffff==0
           base,entry,version,md5=struct.unpack_from("<4I",b,0)
-          assert base==0x10085f14 and entry&1 and base<=entry&~1<base+41092
+          # pro_p2_package.py rebases M0 immediately after the pinned M4.
+          assert base==0x10080000+24348==0x10085f1c and entry&1 and base<=entry&~1<base+41092
           assert version==3 and md5==0xf30eccf7 and b[76:80]==b"NIN1" and struct.unpack_from("<I",b,80)[0]==41092
           assert b[41092:-4]==Path("stage/firmware/baseband/NIN1.bin").read_bytes()
           out=Path("candidate");out.mkdir()
