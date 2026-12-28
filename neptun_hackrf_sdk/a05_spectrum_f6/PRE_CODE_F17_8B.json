@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "component": "F17.8b full HOLD, shared STEP, marked preview and reference interval redraw",
+  "baseline": "73d2f252c4af713bc088c1717935634f1f8f0aaa",
+  "sdk_toolchain": "Exact CI51946948263 pinned GCC9.2.1 Mayhem n_261211 PRALINE unchanged.",
+  "api_evidence": "Prior F17.8 source gates retained. UI only; previous full HOLD acquisition route reused. No new SDK calls or RF/DSP/IPC changes.",
+  "memory_lifecycle": "Previous visible pixels are tagged OLD TRACE and never reused as current data. New 205 ColumnRun pairs retain only old reference intervals (410 B), not extra acquisition samples. SD and RAW ownership unchanged.",
+  "placement_review": "Exact ARM comparison, imports, previous physical M0 43008 and combined 65536, existing mandatory budget unchanged.",
+  "test_plan": "Keep all historical tests and add STEP below pixel, legacy/runtime equivalence, reference dirty pixel equality, actual pending display and STOP/FULL/cancel paths.",
+  "rollback": "Exact F17.8 tested revision remains; new draft branch only.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_controls.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_controls.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_f178_screen.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_tests/test_f178_screen.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178_storage.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178_storage.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178_ui.py",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178_ui.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f178b_display.py",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "cd4481eca2260cbe319e10e7c1bf5c716bf038dcf40d45d7daa918ded2c34f7f": "F17.8c extension, current source review only (not historical requalification): The existing stock View::focus override retains its original slot and adds only an explicit CSV menu focus owner. No new virtual method, inheritance shape or ABI change; exact M0 import and outside-section checks confirmed. Runtime focus calls tested with a mock focus owner; real SDK/device still requires acceptance."
+  }
+}

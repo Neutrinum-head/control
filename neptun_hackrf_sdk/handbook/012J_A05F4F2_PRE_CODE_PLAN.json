@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "component": "A05-F4-F2 permanent n-SPECTR label and build ID in SET",
+  "baseline": "18fe6f4da96715d5c3036e5e7c8f32e6695c5d9e",
+  "sdk_toolchain": "Mayhem 834076356ef40c1cd5160a920ce6d912e83db427, GCC9.2.1 qualified cache unchanged. F4-F1 CI47314693124 STATIC PASS, linked reserve3988 B, release artifact15831086796, hardware NOT TESTED.",
+  "api_evidence": "Three existing text literals only: root title and application_information_t app_name become n-SPECTR; existing setup_title Text rectangle 232x16 holds SETUP / RF OFF and A05-F4-F2 in 28 ASCII characters (224px at 8px nominal glyph width). Pinned external_app.hpp app_name[16]; n-SPECTR 8 chars + NUL. Existing Text and title APIs; no added widget, callback or version-dependent filename in metadata. Actual visual fit checked on hardware.",
+  "memory_lifecycle": "No changes to object layout, runtime, callback, RF, DSP, M4, CORE, settings, profiles or CSV. Three unique replacements only in main.cpp; label length fits header. Preserve RF OFF message.",
+  "placement_review": "Recompile with exact existing qualified target flags and all previous import, placement, budget, ABI, stock, combined, immutable gates. New workflow with isolated concurrency; historical workflows unchanged. Compare actual linked budget with F4-F1; no inferred equivalence of binary from text-only changes.",
+  "test_plan": "Existing source review, host/UBSan and all F4-F1 guards plus exact three-literal delta against F4-F1, full static qualification before release. Hardware check menu name, title, SET version, RF OFF direct entry, live spectrum/controls/profile/CSV regressions and clean lifecycle. No claim of HW PASS until operator tests.",
+  "rollback": "Immutable F4-F1 STATIC artifact15831086796 and F7-F3 HW18/18 artifact15747063809. Work only draft PR1 work/neptun-spectrum, no merge or flash.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum/main.cpp"
+    }
+  ],
+  "reviews": {}
+}

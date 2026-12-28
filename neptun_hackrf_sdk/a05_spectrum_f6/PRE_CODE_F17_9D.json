@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "component": "F17.9d passive screen-only cyclic display",
+  "baseline": "d9ecfcabfb03793c6c56361ce3c3283166b3b1d0",
+  "sdk_toolchain": "Exact pinned GCC ARM 9.2.1, Mayhem n_261211 PRALINE, M0<=43008, total<=65536, reserve>=2048 unchanged.",
+  "api_evidence": "Exact stock ELF exports public ui wrappers from ui_standalone_view.cpp:71\u201385 and standalone API table. No private address or direct LCD register calls. Existing start_pixels/stream_pixels + Painter, no readback.",
+  "memory_lifecycle": "Existing 32-row bounded pending FIFO only, no persistent history or additional allocation. True 2px completed rows in cyclic GRAM; actual full 92 and combined 61 pairs; reset on geometry/view/external redraw; release on modal/SET/archive/hide/destruction. Preserve fixed marker ticks and prior selected VIEW; static archive is spectrum only.",
+  "placement_review": "Exact stock ARM and import/placement gates required; no gate changes.",
+  "test_plan": "Actual host+UBSan full wrap/bursts, parent and ancestor dirty painter, HOLD and marker movement/touch, modal lifecycle, static archive graph and previous selection, old C row33 negative. Original historical tests separately unchanged.",
+  "rollback": "Retain confirmed F17.9c; D candidate only until exact CI and hardware review.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/native_ui.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/waterfall_history.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179d_display.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179d_nav.py",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "4e2a367d65d45b4471504fd9a4f346e3314bce4aa7e2db6f986a49d6fdefc40f": "Existing stock virtual on_hide slot releases the owned display scroll band before another view is shown; no ABI revision.",
+    "2f0dd010aa1b81803471579e2a2fb1adea5711847aa5ea5f5f27013e685db54a": "Existing destructor preserves shutdown/settings behavior and releases only this view owned display scroll before destruction."
+  }
+}

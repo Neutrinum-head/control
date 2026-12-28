@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "F17.9c passive generic display polish",
+  "baseline": "1a4e5c596eaca4d72fc4b6498c0461e816689eb0",
+  "sdk_toolchain": "Exact pinned GCC ARM 9.2.1, Mayhem n_261211 PRALINE, M0<=43008, total<=65536, reserve>=2048 unchanged.",
+  "api_evidence": "Existing stock drawing and formatting imports only. No new RF, DSP, timing, allocator or SDK code.",
+  "memory_lifecycle": "Fixed original 32 real rows at 2 px; 1:2 combined display with black remainder, no fabricated rows. Full 92-row retention would add 6180 bytes runtime RAM; no physical free/high-water evidence so not added.",
+  "placement_review": "C2 removes both debug rendering rows (operational counters intact) and gives full waterfall X-only division scale. Exact ARM target-only model measured separately; actual stock CI required.",
+  "test_plan": "All historical tests unchanged on exact original trees; F179c actual full UI host+UBSan window bounds, color, units, row oracle, and current navigation. Full waterfall X-only scale (no false time dB/div), no debug widget/counter text; operational counters and fault messages remain.",
+  "rollback": "Retain exact confirmed B baseline. C is candidate only; hardware verification needed.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp",
+      "reference": "neptun_hackrf_sdk/a05_spectrum_f6/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179c_display.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a05_spectrum_f6/test_f179c_nav.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
