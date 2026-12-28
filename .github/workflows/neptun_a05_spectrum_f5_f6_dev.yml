@@ -98,11 +98,15 @@ jobs:
               fi
               if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179f-qualification ]; then
                 git merge-base --is-ancestor 0dd00cfccb514fafc1b7a20e06f418dd79515c36 "$head"
+                git merge-base --is-ancestor 85059d1170ace43a9b7b10c40294e42c70d7d293 "$head"
                 python3 - <<'PY_F179F_SCOPE'
           import subprocess
-          allowed={'.github/workflows/neptun_a05_spectrum_f5_f6_dev.yml', *('neptun_hackrf_sdk/a05_spectrum_f6/'+f for f in ('main.cpp','waterfall_history.hpp','adaptive_budget.py','PRE_CODE_F17_9F.json','test_f179f_source.py','test_f179f_display.py','test_f179f_regression.py'))}
+          allowed={'.github/workflows/neptun_a05_spectrum_f5_f6_dev.yml', *('neptun_hackrf_sdk/a05_spectrum_f6/'+f for f in ('main.cpp','waterfall_history.hpp','adaptive_budget.py','PRE_CODE_F17_9F.json','test_f179f_source.py','test_f179f_display.py','test_f179f_regression.py','PRE_CODE_F17_9F_RAM.json','test_f179f_sparse.py','test_f179f_sparse_regression.py','test_f179f_ram_source.py','test_f179f_heap.py'))}
           changed=set(subprocess.check_output(['git','diff','--name-only','0dd00cfccb514fafc1b7a20e06f418dd79515c36','HEAD'],text=True).splitlines())
           assert changed == allowed, (changed-allowed,allowed-changed)
+          ram_allowed={'.github/workflows/neptun_a05_spectrum_f5_f6_dev.yml', *('neptun_hackrf_sdk/a05_spectrum_f6/'+f for f in ('main.cpp','waterfall_history.hpp','PRE_CODE_F17_9F_RAM.json','test_f179f_sparse.py','test_f179f_sparse_regression.py','test_f179f_ram_source.py','test_f179f_heap.py'))}
+          ram_changed=set(subprocess.check_output(['git','diff','--name-only','85059d1170ace43a9b7b10c40294e42c70d7d293','HEAD'],text=True).splitlines())
+          assert ram_changed == ram_allowed, (ram_changed-ram_allowed,ram_allowed-ram_changed)
           PY_F179F_SCOPE
               fi
               git diff --exit-code "$head" HEAD
@@ -822,8 +826,15 @@ jobs:
               if [ "$GITHUB_HEAD_REF" = work/neptun-spectrum-f179f-qualification ]; then
                 cd "$GITHUB_WORKSPACE"
                 git worktree remove "$historical_e_precode"
+                historical_f_precode=$(mktemp -d)
+                git worktree add --detach "$historical_f_precode" 85059d1170ace43a9b7b10c40294e42c70d7d293
+                cd "$historical_f_precode"
                 python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9F.json
-                python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9F.json --report evidence/F17_9F_source_audit.json
+                python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9F.json --report "$GITHUB_WORKSPACE"/evidence/F17_9F_source_audit.json
+                cd "$GITHUB_WORKSPACE"
+                git worktree remove "$historical_f_precode"
+                python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9F_RAM.json
+                python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a05_spectrum_f6/PRE_CODE_F17_9F_RAM.json --report evidence/F17_9F_RAM_source_audit.json
               fi
             fi
           fi
@@ -975,10 +986,17 @@ jobs:
                           git worktree add --detach "$historical_e" 0dd00cfccb514fafc1b7a20e06f418dd79515c36
                           python3 "$historical_e/$lane/test_f179e_independent.py" "$historical_e" | tee evidence/F179E_historical_display_nav.log
                           git worktree remove "$historical_e"
-                          python3 "$lane/test_f179f_display.py" | tee evidence/F179F_display.log
-                          python3 "$lane/test_f179f_display.py" --negative-button | tee evidence/F179F_negative_button.log
-                          python3 "$lane/test_f179f_regression.py" "$GITHUB_WORKSPACE" | tee evidence/F179F_regression.log
-                          python3 "$lane/test_f179f_source.py" | tee evidence/F179F_source.log
+                          historical_f=$(mktemp -d)
+                          git worktree add --detach "$historical_f" 85059d1170ace43a9b7b10c40294e42c70d7d293
+                          python3 "$historical_f/$lane/test_f179f_display.py" | tee evidence/F179F_display.log
+                          python3 "$historical_f/$lane/test_f179f_display.py" --negative-button | tee evidence/F179F_negative_button.log
+                          python3 "$historical_f/$lane/test_f179f_regression.py" "$historical_f" | tee evidence/F179F_regression.log
+                          python3 "$historical_f/$lane/test_f179f_source.py" | tee evidence/F179F_source.log
+                          git worktree remove "$historical_f"
+                          python3 "$lane/test_f179f_sparse.py" | tee evidence/F179F_RAM_display.log
+                          python3 "$lane/test_f179f_sparse.py" --negative-button | tee evidence/F179F_RAM_negative_button.log
+                          python3 "$lane/test_f179f_sparse_regression.py" "$GITHUB_WORKSPACE" | tee evidence/F179F_RAM_regression.log
+                          python3 "$lane/test_f179f_ram_source.py" | tee evidence/F179F_RAM_source.log
                         else
                           python3 "$lane/test_f179e_independent.py" "$GITHUB_WORKSPACE" | tee evidence/F179E_current_display_nav.log
                         fi
@@ -1104,6 +1122,12 @@ jobs:
           assert r["status"]=="SELECTED" and digest==r["selected"]["sha256"], "selected and rebuilt object differ"
           print("F10E SELECTED OBJECT SHA256 MATCH",digest)
           PY
+      - name: F17.9f-RAM exact startup allocation gate
+        if: ${{ github.head_ref == 'work/neptun-spectrum-f179f-qualification' }}
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/evidence":/evidence:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'arm-none-eabi-objdump -dr /evidence/import_audit/candidate.o' > evidence/F179F_RAM_candidate_disassembly.txt
+          python3 neptun_hackrf_sdk/a05_spectrum_f6/test_f179f_heap.py evidence/F179F_RAM_candidate_disassembly.txt | tee evidence/F179F_RAM_heap.log
       - name: PRE-BUILD IMPORT AUDIT against verified P01 ELF
         run: |
           set -euo pipefail
@@ -1958,11 +1982,11 @@ jobs:
                         spectrum_head_branch=event["head"]["ref"],spectrum_run_id=int(os.environ["GITHUB_RUN_ID"]),
                         spectrum_run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
           if event["head"]["ref"]=="work/neptun-spectrum-f179f-qualification":
-              target["spectrum_version"]="F17.9f"
-              target["waterfall"]="92 FULL / 61 COMBINED REAL ROWS / REVERSIBLE 4-BIT FULL MARKERS / ACTUAL ADAPTIVE TIME TICKS"
+              target["spectrum_version"]="F17.9f-RAM"
+              target["waterfall"]="92 FULL / 61 COMBINED REAL ROWS / REVERSIBLE 4-BIT SPARSE COMPLEMENTARY GUIDE PIXELS / EXACT ADAPTIVE TIME TICKS"
               target["view_modes"]=["SPECTRUM","WATERFALL","COMBINED"]
               target["palette"]="CLASSIC DEFAULT / NEPTUN ALTERNATIVE / SESSION ONLY"
-              target["display"]="EVEN COLUMNS / COLOR UNITS / FOUR WAY NAVIGATION / FULL GREEN MARKER LINES"
+              target["display"]="EVEN COLUMNS / COLOR UNITS / FOUR WAY NAVIGATION / GREEN PHASED GUIDE PIXELS ALONG WATERFALL / STATIC STARTUP REQUEST <=16760 B"
               target["archive_ui"]="CSV MENU INDEPENDENT OF VIEW / RESTORE BUTTON GUTTER"
               target["csv_writer"]="BOUNDED BELOW FATFS SECTOR"
               target["budget_policy"]="F17.9f ONLY / 43KiB VIRTUAL / 1400B MINIMUM COMBINED RESERVE / 65536B HARD CAP"
@@ -2026,7 +2050,7 @@ jobs:
       - name: Upload F6 PPMA for hardware audit
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.head_ref == 'work/neptun-spectrum-f179f-qualification' && 'NEPTUN_F17_9F_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179e-qualification' && 'NEPTUN_F17_9E_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179d-qualification' && 'NEPTUN_F17_9D_RING_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179c-qualification' && 'NEPTUN_F17_9C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || 'NEPTUN_A05F5F6_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' }}
+          name: ${{ github.head_ref == 'work/neptun-spectrum-f179f-qualification' && 'NEPTUN_F17_9F_RAM_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179e-qualification' && 'NEPTUN_F17_9E_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179d-qualification' && 'NEPTUN_F17_9D_RING_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179c-qualification' && 'NEPTUN_F17_9C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' || 'NEPTUN_A05F5F6_SPECTRUM_n_261211_HW_AUDIT_STATIC_PASS' }}
           path: release/
           if-no-files-found: error
       - name: Compare stock-link regression after failed QA (read-only)
@@ -2047,6 +2071,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.head_ref == 'work/neptun-spectrum-f179f-qualification' && 'NEPTUN_F17_9F_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179e-qualification' && 'NEPTUN_F17_9E_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179d-qualification' && 'NEPTUN_F17_9D_RING_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179c-qualification' && 'NEPTUN_F17_9C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_DEV_EVIDENCE' || 'NEPTUN_A05F5F6_DEV_EVIDENCE' }}
+          name: ${{ github.head_ref == 'work/neptun-spectrum-f179f-qualification' && 'NEPTUN_F17_9F_RAM_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179e-qualification' && 'NEPTUN_F17_9E_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179d-qualification' && 'NEPTUN_F17_9D_RING_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179c-qualification' && 'NEPTUN_F17_9C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179b-qualification' && 'NEPTUN_F17_9B_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179a-qualification' && 'NEPTUN_F17_9A_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f179-qualification' && 'NEPTUN_F17_9_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178d-qualification' && 'NEPTUN_F17_8D_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178c-qualification' && 'NEPTUN_F17_8C_DEV_EVIDENCE' || github.head_ref == 'work/neptun-spectrum-f178b-qualification' && 'NEPTUN_F17_8B_DEV_EVIDENCE' || 'NEPTUN_A05F5F6_DEV_EVIDENCE' }}
           path: evidence/
           if-no-files-found: warn

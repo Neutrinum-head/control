@@ -257,7 +257,16 @@ public:
     __attribute__((noipa)) void reset_screen(){release_band();set_dirty();}
     bool waterfall_classic()const{return waterfall_.classic();}
     void toggle_waterfall_palette(){waterfall_.toggle_palette();reset_screen();}
-    __attribute__((always_inline)) void waterfall_frame(){if(trace_.complete())waterfall_.push(render_.columns,trace_.generation(),chTimeNow());}
+    __attribute__((always_inline)) void waterfall_frame(){
+        if(trace_.complete()){
+            uint32_t* timestamps=nullptr;
+            if(waterfall_.mode()==1&&!(archive_flags_&2u)){ensure_history();timestamps=render_.display.history.pending_ticks;}
+            waterfall_.push(render_.columns,trace_.generation(),chTimeNow(),timestamps);
+        }
+    }
+    void ensure_history(){
+        if(!history_active_){new(static_cast<void*>(&render_.display.history)) HistoryRows;history_active_=true;}
+    }
     bool owns_band()const{return write_y_!=255;}
     __attribute__((noipa)) void release_band(){
         write_y_=255;time_count_=0;time_step_=0;waterfall_.discard();render_valid_=false;
@@ -270,24 +279,21 @@ public:
         lcd.start_pixels(Rect{x,y,int(w),int(h)});
         const unsigned n=(repeat==2u?w:w*h);for(;repeat;--repeat)lcd.stream_pixels(pixels,n);
     }
-    static bool waterfall_marker(unsigned col,unsigned row,unsigned m1,unsigned m2){
-        return col==m1||(col==m2&&!(row&2u));
-    }
+    // Only every ninth physical row carries either marker. Its two
+    // identical raster lines allow complementary one-pixel dash phases.
+    // The unmarked history remains exclusively in GRAM and is never touched.
+    static constexpr unsigned marker_stride=9, marker_rows=(92+marker_stride-1)/marker_stride;
     F10E_UI_ATTR void restore_waterfall_marker(int x,int top,unsigned col,unsigned m1,unsigned m2,const Color* lut){
         if(col>=live_width)return;
-        for(unsigned row=0;row<92;++row){
-            Color c=row<time_count_?lut[neptun_a05::WaterfallHistory::sample(render_.display.history.rows[row],col)]:pal::bg;
-            if(waterfall_marker(col,row,m1,m2))c=pal::success;
-            render_.column_buf[2u*row]=render_.column_buf[2u*row+1u]=c;
+        for(unsigned row=0,slot=0;row<92;row+=marker_stride,++slot){
+            Color c=row<time_count_?lut[neptun_a05::WaterfallHistory::sample(render_.display.history.rows[slot],col)]:pal::bg;
+            Color pixels[2]={col==m1?pal::success:c,col==m2?pal::success:c};
+            write_pixels(x+int(neptun_a05::screen_begin(col)),top+int(row*2u),1,2,pixels);
         }
-        write_pixels(x+int(neptun_a05::screen_begin(col)),top,1,184,render_.column_buf);
     }
     __attribute__((noipa)) void paint_waterfall(Painter& p,int x,int top,int h,bool full,unsigned m1,unsigned m2){
         using W=neptun_a05::WaterfallHistory;
-        if(h>128&&!history_active_){
-            new(static_cast<void*>(&render_.display.history)) HistoryRows;
-            history_active_=true;
-        }
+        if(h>128)ensure_history();
         if(!owns_band()){
             write_y_=h-W::row_height;full=true;
         }
@@ -329,12 +335,19 @@ public:
         if(h<=128)draw_seam(p,edge,top+int(last),border);
         do{
             last+=W::row_height;if(last>=unsigned(h))last=0;
-            if(h>128){waterfall_ticks_[last/2]=waterfall_.ticks();std::memcpy(render_.display.history.rows[last/2],line,W::stride);if(time_count_<92)++time_count_;}
+            const unsigned slot=last/(2u*marker_stride);const bool marked=h>128&&last==slot*(2u*marker_stride);
+            if(h>128){
+                render_.display.history.ticks[last/2]=waterfall_.ticks(render_.display.history.pending_ticks);
+                if(marked)std::memcpy(render_.display.history.rows[slot],line,W::stride);
+                if(time_count_<92)++time_count_;
+            }
             for(unsigned px=0;px<neptun_a05::screen_width;++px)
                 render_.column_buf[px]=lut[W::sample(line,neptun_a05::data_column(px))];
-            if(h>128){if(m1<live_width)render_.column_buf[neptun_a05::screen_begin(m1)]=pal::success;
-                if(m2<live_width&&!(last&4u))render_.column_buf[neptun_a05::screen_begin(m2)]=pal::success;}
             write_pixels(x,top+int(last),neptun_a05::screen_width,W::row_height,render_.column_buf,W::row_height);
+            if(marked){
+                if(m1<live_width)fill_rect(p,x+int(neptun_a05::screen_begin(m1)),top+int(last),1,1,pal::success);
+                if(m2<live_width)fill_rect(p,x+int(neptun_a05::screen_begin(m2)),top+int(last)+1,1,1,pal::success);
+            }
             waterfall_.painted();
         }while((line=waterfall_.line()));
         write_y_=last;
@@ -346,7 +359,7 @@ public:
         const unsigned newest=write_y_/2;
         unsigned oldest=newest+93u-time_count_;if(oldest>=92u)oldest-=92u;
         uint32_t step=0;
-        const uint32_t span=waterfall_ticks_[newest]-waterfall_ticks_[oldest],want=span/5u;
+        const uint32_t span=render_.display.history.ticks[newest]-render_.display.history.ticks[oldest],want=span/5u;
         if(time_count_>1&&span&&span<=600000u){
             step=1;while(step<want)step*=10u;
             if(step>1&&step/5u>=want)step/=5u;
@@ -354,14 +367,14 @@ public:
         }
         if(time_step_!=step){
             time_step_=step;first=oldest;
-            time_origin_=waterfall_ticks_[oldest];
+            time_origin_=render_.display.history.ticks[oldest];
             fill_rect(p,edge,top,1,184,pal::divider);
         }else if(time_count_==92u)draw_seam(p,edge,top+int(oldest*2u),pal::divider);
         // A tick at an actual row means that its sample interval crossed a
         // time boundary. The retained predecessor is required.
         for(unsigned i=first;i!=newest;){
             const unsigned j=i?i-1u:91u;
-            const bool mark=i!=oldest&&step&&(waterfall_ticks_[i]-time_origin_)/step!=(waterfall_ticks_[j]-time_origin_)/step;
+            const bool mark=i!=oldest&&step&&(render_.display.history.ticks[i]-time_origin_)/step!=(render_.display.history.ticks[j]-time_origin_)/step;
             draw_seam(p,edge,top+int(i*2u),mark?pal::danger:pal::divider);
             if(++i==92u)i=0;
         }
@@ -423,7 +436,7 @@ public:
         const int cell_x=hp.x-1+int(neptun_a05::quick_x(ordinal)),y=hp.y+int(neptun_a05::quick_y(ordinal));
         Painter& p=hp.painter;
         const unsigned id=neptun_a05::quick_fields[ordinal];
-        const bool cursor=id==17||id==18,base=id==7;
+        const bool cursor=ordinal==6||ordinal==9,base=ordinal==5;
         const int32_t hz=base?manual_cal.corrected(-int(display_depth_)):cursor?int32_t(neptun_khz::cursor_100hz(channel_,markers_,id-17)):neptun_a05::quick_value(channel_,markers_,id);
         const bool selected=ordinal==selected_ordinal;
         const bool old_selected=ordinal==quick_selected_;
@@ -435,15 +448,14 @@ public:
         const Style& label=pal::quick_style[selected];
         const Style& value=pal::quick_style[2u+unsigned(selected)];
         const auto title=local_view(name);
-        char digits[11];unsigned n;
-        if(ordinal<5||cursor)n=neptun_a05::display_frequency(cursor?unsigned(hz):unsigned(hz)*5u,digits,id==9);
+        char digits[11];unsigned n,units=0;
+        if(ordinal<5||cursor){n=neptun_a05::display_frequency(cursor?unsigned(hz):unsigned(hz)*5u,digits,id==9);units=3;}
         else{
             const int value=base?hz:(id==19||id==24?-hz:hz)/int(neptun_khz::keypad_scale);
             char* end=append_integer(digits,value);
-            if(base){const bool calibrated=manual_cal.enabled();const unsigned n_units=calibrated?3u:4u;std::memcpy(end,calibrated?"dBm":"dBFS",n_units);end+=n_units;}
+            if(base){const bool calibrated=manual_cal.enabled();units=calibrated?3u:4u;std::memcpy(end,calibrated?"dBm":"dBFS",units);end+=units;}
             n=unsigned(end-digits);
         }
-        const unsigned units=ordinal<5||cursor?3u:base?(manual_cal.enabled()?3u:4u):0u;
         const int width=neptun_a05::quick_width(ordinal);
         const int free=width-int(title.size()+n)*5;
         const int col=ordinal%3u;
@@ -658,7 +670,8 @@ private:
         neptun_a05::ColumnRun old_runs[live_width],next_runs[live_width];
         neptun_a05::ColumnRun ref_runs[live_width],old_ref_runs[live_width];
     };
-    struct HistoryRows {uint8_t rows[92][neptun_a05::WaterfallHistory::stride];};
+    struct HistoryRows {uint32_t ticks[92],pending_ticks[neptun_a05::WaterfallHistory::rows];uint8_t rows[marker_rows][neptun_a05::WaterfallHistory::stride];};
+    static_assert(sizeof(HistoryRows)<=sizeof(GraphRuns),"Sparse history must fit baseline graph RAM");
     static_assert(std::is_trivially_destructible<GraphRuns>::value&&std::is_trivially_destructible<HistoryRows>::value);
     union DisplayRows {GraphRuns graph;HistoryRows history;DisplayRows():graph{}{}};
     struct RenderBuffers {
@@ -669,7 +682,6 @@ private:
         DisplayRows display;
     } render_{};
     neptun_a05::WaterfallHistory waterfall_{};
-    uint32_t waterfall_ticks_[92];
 };
 // Single button implementation; only CSV handles encoder events.
 class CompactButton final:public Button {
