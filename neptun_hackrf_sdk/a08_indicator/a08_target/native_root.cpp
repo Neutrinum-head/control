@@ -764,6 +764,9 @@ private:
     __attribute__((noipa)) void queue_next(){
         if(session_.running&&!timing_.next_queued&&!controller_.pending())timing_.next_queued=post_kick();
     }
+#if defined(NEPTUN_D16_LOCAL) && (NEPTUN_D16_LOCAL & 4) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     void kick(){
         if(!session_.running||controller_.pending())return;
         const uint32_t started=chTimeNow();
@@ -842,6 +845,9 @@ private:
         // request, including when STOP discards that unfinished request.
         timing_.issue_start_tick=started;timing_.issue_delay=delay;
     }
+#if defined(NEPTUN_D16_LOCAL) && (NEPTUN_D16_LOCAL & 2) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     __attribute__((noipa)) bool finish_capture(bool publish,bool recovered=false){
         const uint32_t started=chTimeNow();
         const auto id=controller_.transaction_identity();
@@ -1296,6 +1302,9 @@ private:
     }
     // Both the full refresh and the frame event consume the same accepted
     // channel record. Metadata is regenerated only for a full refresh.
+#if defined(NEPTUN_D16_LOCAL) && (NEPTUN_D16_LOCAL & 8) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     __attribute__((noipa)) void refresh_rows(bool metadata){
         const uint32_t tick=chTimeNow();
         for(unsigned i=0;i<geom::visible_rows;++i){
@@ -1354,6 +1363,9 @@ private:
     }
     __attribute__((noipa)) void refresh_and_resume(){refresh();queue_next();}
     __attribute__((noipa)) void save_edit(){++active_.revision;dirty_=true;save_profile();}
+#if defined(NEPTUN_D16_LOCAL) && (NEPTUN_D16_LOCAL & 1) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     void dispatch_request(Command c,unsigned slot){
         if(zero_.active())return;
         const size_t j=session_.page+slot;

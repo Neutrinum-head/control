@@ -509,12 +509,14 @@ private:
         rails=0;
         last_diag_={};
         const auto& logical=selected->state.settings().range;
+#if defined(NEPTUN_RF_CAL_ROLE)
+        const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
+#else
         auto visit_rf=selected->rf;
-#if !defined(NEPTUN_RF_CAL_ROLE)
         if(divider<visit_rf.rate){fault_=true;return;}
         visit_rf.rate=divider;
-#endif
         const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,visit_rf);
+#endif
         const bool fast=bp::fast_visit(true,
             logical.start,logical.stop,slice.start,slice.stop);
 #if !defined(NEPTUN_RF_CAL_ROLE)
