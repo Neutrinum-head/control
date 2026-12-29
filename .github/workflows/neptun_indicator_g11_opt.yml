@@ -1,4 +1,4 @@
-name: INDICATOR G11-OPT D3 native qualification
+name: INDICATOR G11-OPT D3 Utilities header qualification
 on:
   # The verified Docker cache belongs to the INFRA01 base branch.
   # A standalone feature push missed that cache in run 52312961455.
@@ -30,6 +30,7 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_DSP_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_LABEL_PLAN.json
+          neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_MENU_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
@@ -54,6 +55,7 @@ jobs:
           d375c5f235167c4b93169e87e716ceb2d44f1a2805000a0f2fcf10172245021c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_DSP_PLAN.json
           8c08d2dede2eceebc548a6d80e62694776c697999acdafe01c1cc88e52cb58b0  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
           5b99eb7ebf93a14636a0ec522b4af12bb9a7f30923cc08b02ae37a8dd3ac5598  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_LABEL_PLAN.json
+          132eafc6cd259860d0774b22c477259037fe1ef34f0c41eacb360c8791dd0d90  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_MENU_PLAN.json
           7bdbb3b75801d594f9d16d44ff23d19820f0a47909a132f860ade4cd0da68a4a  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
           0fc992ff438d6df1d6994f3bacea3fcbff3ef05d568e627dd1a46c8e6717b6a3  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
           ff07f58e2d4630d22ee9ad1911cbafb7b51c38d782febb88aba13442a8c3fdfd  neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
@@ -64,7 +66,7 @@ jobs:
           a5a492cc916cb34cc1233ce5670b37db0a3c1de59c397be80695fb3c664e942c  neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp
           f781bf0e31cf7d0d22456c02a68841da7decdfff6f7b6af829d72d728a5962dd  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
           4dc76776d7e97526d14acf615c59bb8f58a9fec5e0acab08a09f0ac40c54bc94  neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
-          f51291b61e7461df0db8beec2e0af79ffbc8260079b90ae64faade7d777329db  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          28810ca054a544cbe27cb2228fb180e351a6f932222858d71485652d1f31dad6  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
           273e31bf696d938e7a5897bc2d400ae7ce0ecbdd1df14ea4fcd284cd4867feb0  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           020e87647e02811b7162a678c01496a05b82b6a3f3dd13c1dd08d6ad88fe2f24  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
@@ -82,6 +84,9 @@ jobs:
           d3=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           python3 "$tool" plan "$d3"
           python3 "$tool" scan "$d3"
+          menuplan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_MENU_PLAN.json
+          python3 "$tool" plan "$menuplan"
+          python3 "$tool" scan "$menuplan"
           iq_plan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
           python3 "$tool" plan "$iq_plan"
           python3 "$tool" scan "$iq_plan" --report "$RUNNER_TEMP/g11-iq-review.json"

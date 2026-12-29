@@ -1439,10 +1439,16 @@ application_information_t _application_information_neptun_indicator={
 #if defined(NEPTUN_RF_CAL_ROLE)
     "n-RF-CAL",
 #else
-    "G11-OPT-D3",
+    "n-INDICATOR",
 #endif
     {0,0,0,0,0,0,0,0,0xF0,0x0F,0x10,0x08,0x10,0x08,0x10,0x08,
      0x10,0x08,0x10,0x08,0xF0,0x0F,0,0,0,0,0,0,0,0,0,0},
-    ui::Color::cyan().v,app_location_t::UTILITIES,-1,{'N','I','N','1'},0
+    ui::Color::cyan().v,app_location_t::UTILITIES,
+#if defined(NEPTUN_RF_CAL_ROLE)
+    -1,
+#else
+    1,  // Second Utilities tile, leaving room for the optional back button.
+#endif
+    {'N','I','N','1'},0
 };
 }
