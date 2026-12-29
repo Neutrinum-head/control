@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "Marked ind9.ppma, native 52546779534, package 52550047286. Verified INFRA01 GCC 9.2.1, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a. Fixed -Os and private LTO. No SDK or global flag changes.",
+  "component": "G11-OPT D10 M4 stride sharing and paired integer loops, VERSION G11-OPT-D10",
+  "baseline": "78d991f2e9d4035a3886251976011bb2fbaaf0a3",
+  "api_evidence": "D9 native measurement keeps the decimation flag in r8 at 0x31d4 but reloads the stride from stack at the bottom of every visit. Test a single stride for both. Compare C++ and a single register-only Thumb ADD for stride formation. Test fixed pairs for raw stats and adjacent FIR pair grouping with original Q15 order. No changes to IQ sequence, clipping, skip, mixer normalization, amplitude math, RF_CAL or FIR coefficients. All 11 VERSION characters fit 114 pixels at 5 px each. Retain n-INDICATOR in Utilities slot 1.",
+  "memory_lifecycle": "Existing lifetime and workspace. No new allocations, I/O, ownership or DSP state. Compare actual stack frames, heap and static RAM. Timer and interrupt behavior unchanged.",
+  "placement_review": "010A 010B 006L 006T. D9 M0 41100, D9 M4 24348, checksum 4, minimum 24 B remaining in 65536. Verify final M0 size from the independent link with the longer version label. Diagnostic links only for initial screening. Rebuild selected source independently, re-pin exact M4 and require P0-P3 and retained review before packaging.",
+  "test_plan": "PRE-CODE plan and scan, normal HOST and UBSan, compare measured ARM machine code using identical D9 C8 IQ and FIR, raw, translated, cached, invalid, boundary, NaN/Inf, repeated and varied key cases. Exact serialized outcomes and FP states. Compare full-scale input cost and reject nominal regressions and oversized candidates. Verify launcher, VERSION, packaged M4 and checksum. No hardware speed claims.",
+  "rollback": "Keep G11 and ind9.ppma 2206467c97b49181232657333cfb87975634463c627ebec408e3d197db2f15eb intact. Export local ind10.ppma only. No hardware access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp"
+    }
+  ],
+  "trial_design": "Reproduce D9. Check stride 1 direct and 2 decimated, precisely 2048 C8 reads for raw stats and 1009 retained FIR endpoints. Test two-step scheduling in raw and FIR loops under the existing toolchain. No relaxation of stack, region, CPU, ABI, host, UBSan, retained ELF or stock controls. Rank on actual linked code and replay every selected mode."
+}
