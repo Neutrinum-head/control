@@ -251,7 +251,15 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #else
     const uint32_t max_width=rate/2;
 #endif
-    if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<(rate+255)/256||width>max_width||
+    if((rate!=5000000&&rate!=10000000&&rate!=fs)||width<
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_D16_FS_HOST))
+       // Fixed group Fs retains the 5 MS/s physical filter floor. Even
+       // at 20 MS/s warm-up <= 615, below 2048 raw samples.
+       19532u
+#else
+       (rate+255)/256
+#endif
+       ||width>max_width||
        (center_bin!=0&&center_bin!=256&&center_bin!=-256)||(center_bin&&width>rate/5))return false;
     // Width is already validated: 6*rate+width fits uint32_t.
     if(decimate&&!can_decimate(width,rate,center_bin))return false;

@@ -16,6 +16,22 @@ int main(){
     const uint64_t epoch=0x1234567800000001ULL;
     assert(client.open(epoch)&&producer.open(epoch));
     const IndicatorRequest req{1,2,99900000,100100000};
+    for(unsigned code=0;code<256;code++){
+        uint8_t mem[512]{};
+        SharedWindow win(mem,sizeof mem);IndicatorClient c(win);
+        assert(c.open(epoch)&&c.submit(req));
+        const unsigned k=code&7;
+        bool accept=code<24&&(k==1||k==3||k==4||k==5);
+        assert(rx_mailbox::publish_mode(mem,c.identity(),200,uint8_t(code),0)==accept);
+        if(!accept)continue;
+        uint8_t kind=0;uint32_t source=0;uint16_t wait=0;
+        auto read=[&](){return rx_mailbox::read_mode(mem,c.identity(),rx_mailbox::request,wait,kind,source);};
+        assert(read()&&wait==200&&kind==code&&!source);
+        for(unsigned i=0;i<256;i++){
+            auto& v=mem[rx_mailbox::offset+i/8];v^=uint8_t(1u<<(i%8));
+            assert(!read());v^=uint8_t(1u<<(i%8));
+        }
+    }
     unsigned corrupt=0;
     for(unsigned n=0;n<=200;++n){
         assert(client.submit(req));const auto id=client.identity();

@@ -385,7 +385,11 @@ private:
             ,bool scan=false
 #endif
             ){
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(!bp::supported(width,rf))return bt::Capture::NoData;
+#else
+        if(!bp::valid(rf)||width<19532u||width>bp::max_width(rf))return bt::Capture::NoData;
+#endif
         uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         // Single-block visits use slot zero (rx::samples) and never
@@ -492,6 +496,8 @@ private:
 #endif
                  ){
 #if !defined(NEPTUN_RF_CAL_ROLE)
+        const uint8_t divider=kind>>3;
+        kind&=7u;
         const bool muted=kind>=3,solo=kind==4,scan=kind==5;
         const uint8_t sound_mode=muted?3:0;
 #endif
@@ -507,11 +513,16 @@ private:
         rails=0;
         last_diag_={};
         const auto& logical=selected->state.settings().range;
-        const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,selected->rf);
+        auto visit_rf=selected->rf;
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        if(divider<visit_rf.rate){fault_=true;return;}
+        visit_rf.rate=divider;
+#endif
+        const auto slice=bp::slice(logical.start,logical.stop,selected->cursor,visit_rf);
         const bool fast=bp::fast_visit(true,
             logical.start,logical.stop,slice.start,slice.stop);
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        const auto plan=bp::plan_visit(slice,selected->rf,fast);
+        const auto plan=bp::plan_visit(slice,visit_rf,false,true);
         const auto rf=plan.rf;
         const auto rate=plan.rate;
         const auto width=plan.width;

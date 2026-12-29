@@ -81,7 +81,7 @@ void show_owned(NavigationView&,View*);
 #if !defined(NEPTUN_RF_CAL_ROLE)
 // Keep VERSION independent of suffix merging in the firmware string pool.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.version"),used,aligned(1)))
-static constexpr char indicator_version[]="G11-OPT-D15";
+static constexpr char indicator_version[]="G11-OPT-D16";
 #endif
 // Explicit app-owned bytes, not a compiler-generated pointer table.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_labels"),used))
@@ -295,9 +295,11 @@ private:
         switch(n){
         case 11:{
             const auto width=s.range.stop-s.range.start;
-            const auto fit=bp::fit(width,e.rf);
-            const bool auto_rate=bp::display_auto_rate(fit,width,e.rf,s.mode==pe::c::Mode::Manual);
-            text=fit==bp::Fit::Scan?"SCAN / LAST TILE":fit==bp::Fit::Minimum?"MIN BW":auto_rate?"AUTO RATE":"OK";break;
+            const auto* draft=editor_.draft();
+            const auto choice=bp::bank_rate(draft->entries,draft->count,false);
+            auto rf=e.rf;rf.rate=choice&3u;
+            text=uint64_t(width)>bp::max_width(rf)?"SCAN / LAST TILE":
+                width<19532?"MIN BW":choice<4&&choice!=e.rf.rate?"AUTO RATE":"OK";break;
         }
         default:text="---";break;
         }

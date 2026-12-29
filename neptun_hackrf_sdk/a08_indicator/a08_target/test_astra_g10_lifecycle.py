@@ -7,13 +7,14 @@ base=Path(sys.argv[1]).resolve()/"neptun_hackrf_sdk/a08_indicator/a08_target"
 old=(base/"rf_menu.hpp").read_text()
 new=(t/"rf_menu.hpp").read_text()
 # Compare entire ConfigMenu class, not just its placement.
-assert new.count('static constexpr char indicator_version[]="G11-OPT-D15";')==1
+assert new.count('static constexpr char indicator_version[]="G11-OPT-D16";')==1
 assert new.count('text=n==45?"dBFS / RAW":indicator_version;')==1
 def menu(s):return s[s.index("class ConfigMenu final:"):].replace('text=n==45?"dBFS / RAW":"G09"','text=n==45?"dBFS / RAW":indicator_version')
 expected=menu(old).replace("class ConfigMenu final:public LocalRoot {","class ConfigMenu final:public View {").replace(
     "    void focus() override {finish_input();","    std::string title() const override {return title_value();}\n    void focus() override {finish_input();").replace(
     "place(l,{4,y,116,h},normal_);","place(*this,l,{4,y,116,h},normal_);").replace(
     "place_button(b,r,id,normal_,this,select,value?rotate:nullptr);","place_button(*this,b,r,id,normal_,this,select,value?rotate:nullptr);")
+expected=expected.replace('            const auto fit=bp::fit(width,e.rf);\n            const bool auto_rate=bp::display_auto_rate(fit,width,e.rf,s.mode==pe::c::Mode::Manual);\n            text=fit==bp::Fit::Scan?"SCAN / LAST TILE":fit==bp::Fit::Minimum?"MIN BW":auto_rate?"AUTO RATE":"OK";break;','            const auto* draft=editor_.draft();\n            const auto choice=bp::bank_rate(draft->entries,draft->count,false);\n            auto rf=e.rf;rf.rate=choice&3u;\n            text=uint64_t(width)>bp::max_width(rf)?"SCAN / LAST TILE":\n                width<19532?"MIN BW":choice<4&&choice!=e.rf.rate?"AUTO RATE":"OK";break;')
 assert menu(new)==expected,"ConfigMenu lifecycle, editing and ownership unchanged except placement/title"
 v=(base/"native_view.cpp").read_text()
 w=(t/"native_view.cpp").read_text()

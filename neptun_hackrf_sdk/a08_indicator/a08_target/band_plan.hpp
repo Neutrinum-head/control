@@ -144,7 +144,7 @@ struct Visit {
     uint64_t center;
     int32_t bins;
 };
-inline Visit plan_visit(Slice s,Config c,bool whole){
+inline Visit plan_visit(Slice s,Config c,bool whole,bool fixed=false){
     const uint32_t span=uint32_t(s.stop-s.start);
     if(whole){
         // The span already fits the preferred ceiling. Select the slowest
@@ -153,7 +153,8 @@ inline Visit plan_visit(Slice s,Config c,bool whole){
         c.rate=span<=cap5?2:span<=2u*cap5?1:0;
     }
     const auto rate=sample_rate(c);
-    const auto minimum=(rate+255u)/256u;
+    // A group keeps the narrow-band floor of the original 5 MS/s path.
+    const auto minimum=fixed?19532u:(rate+255u)/256u;
     uint64_t center=s.start+span/2u;
     int32_t bins=0;
     if(c.dc==2){
@@ -162,6 +163,28 @@ inline Visit plan_visit(Slice s,Config c,bool whole){
         else{center+=delta;bins=-offset_bins;}
     }
     return {c,rate,span<minimum?minimum:span,center,bins};
+}
+// Resolve one rate for a complete round, including every ZERO sweep.
+// Index 0/1/2 means 20/10/5 MS/s. Larger index respects every ceiling.
+template<class Entry>
+#if defined(__ARM_ARCH_6M__)
+__attribute__((noipa))
+#endif
+inline uint8_t bank_rate(const Entry* entries,unsigned n,bool all){
+    const Entry* solo=nullptr;
+    unsigned count=0;
+    uint8_t limit=0;
+    for(unsigned i=0;i<n;++i){
+        const auto& e=entries[i];
+        if(!all&&!e.enabled)continue;
+        if(e.rf.rate>limit)limit=e.rf.rate;
+        solo=&e;++count;
+    }
+    if(count==1){
+        const auto& r=solo->settings.range;
+        return effective_visit(r.stop-r.start,solo->rf,true).rate;
+    }
+    return uint8_t(limit|4u);
 }
 #endif
 }

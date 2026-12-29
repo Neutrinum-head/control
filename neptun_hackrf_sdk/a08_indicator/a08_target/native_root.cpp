@@ -275,6 +275,7 @@ private:
     bool scan_prepared_{};
     uint64_t scan_center_{},scan_stop_{};
     systime_t scan_tick_{};
+    uint8_t bank_divider_{};
     uint32_t tune_cycles_{};
     // Same physical tuner for prime_next and speculative SCAN. Mark only after
     // successful RF readback. No TIMER/RIT reconfiguration, locks, or M4 changes.
@@ -452,6 +453,7 @@ private:
         rfctl::start(rx,session_.saved_rf);session_.rx_enabled=true;
         session_.running=true;session_.tuned=false;session_.next=0;reset_pending_=0;timing_.have_finish=false;
 #if !defined(NEPTUN_RF_CAL_ROLE)
+        bank_divider_=bp::bank_rate(rx_entries_,count,preview_!=nullptr)&3u;
         session_.capture.rate=0; // first prime must establish a new settle origin
         reuse_.clear();visit_round_.clear();requested_source_=0;
 #endif
@@ -574,10 +576,11 @@ private:
         const auto& e=rx_entry(j);const auto& st=e.settings;
         const uint64_t lo=st.range.start,start=cursor?cursor:lo;
         const uint64_t left=uint64_t(st.range.stop)-start;
-        const uint32_t cap=bp::max_width(e.rf);
+        auto rf=e.rf;rf.rate=bank_divider_;
+        const uint32_t cap=bp::max_width(rf);
         const bp::Slice slice{start,start+bp::tile_width(left,cap)};
         const bool whole=start==lo&&left&&left<=cap;
-        const auto p=bp::plan_visit(slice,e.rf,whole);
+        const auto p=bp::plan_visit(slice,rf,false,true);
         return {slice,p.center,p.rate,p.width,whole};
     }
     __attribute__((noipa)) unsigned group_leader(unsigned anchor,unsigned count,uint8_t pending)const{
@@ -683,14 +686,8 @@ private:
         const bool changed=!session_.capture.rate||!actual;
         if(!reset_gain(j)){fail_live();return;}
 #endif
-#if defined(PRALINE) && !defined(NEPTUN_RF_CAL_ROLE)
-        const bool combined=session_.owned&&session_.rx_enabled&&session_.capture.rate&&
-            session_.capture.rate==rx.sampling_rate()&&!preview_&&!st.audio&&
-            rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
-        if(!rfctl::rate_before_target(rx,portapack::clock_manager,center,rate,combined)){fail_live();return;}
-#else
+        // Fixed within a bank. A membership change uses the stock RX setter.
         if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
-#endif
         rfctl::apply_gain(rx,{g.lna,g.vga,e.amp},false);
         if(uint64_t(rx.target_frequency())!=center){
             // Preserve scoped stock fast-retune and configured SETTLE.
@@ -836,7 +833,7 @@ private:
         if(!ni::dispatch_controlled(controller_,{s.profile_generation,s.id,session_.capture.slice.start,session_.capture.slice.stop},
                                     session_.owned,uint16_t(delay)
 #if !defined(NEPTUN_RF_CAL_ROLE)
-                                    ,uint8_t(scan_center_?5:solo?4:muted?3:1),requested_source_
+                                    ,uint8_t((bank_divider_<<3)|(scan_center_?5:solo?4:muted?3:1)),requested_source_
 #endif
                                     )){fail_live();return;}
         timing_.issue_end_tick=chTimeNow();
@@ -1342,7 +1339,17 @@ private:
     }
     __attribute__((noipa)) void invalidate_rx(unsigned j){
         if(!session_.owned)return;
-        reset_pending_|=uint8_t(1u<<j);
+        // This runs after drain_capture; never change either core mid-request.
+        const uint8_t next=bp::bank_rate(rx_entries_,rx_count(),false)&3u;
+        if(bank_divider_!=next){
+            bank_divider_=next;
+            reset_pending_=0;
+            for(unsigned i=0;i<rx_count();++i)if(rx_enabled(i)){
+                clear_channel(i);
+                reset_pending_|=uint8_t(1u<<i);
+            }
+        }else if(rx_enabled(j))reset_pending_|=uint8_t(1u<<j);
+        else reset_pending_&=uint8_t(~(1u<<j));
         // Live gain/membership changes use the same re-nomination path.
         session_.tuned=false;
     }

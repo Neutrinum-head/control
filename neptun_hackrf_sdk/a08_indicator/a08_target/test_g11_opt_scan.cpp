@@ -20,7 +20,7 @@ template<class Config> struct Mock {
     struct Entry {
         struct Settings {struct Range {uint64_t start,stop;} range;bool audio;} settings;
         Config rf;
-        bool amp;
+        bool amp,enabled;
         uint16_t settle_ms;
     } e[6]{};
     State states[6]{};
@@ -57,6 +57,7 @@ struct Test: Mock<bp::Config>{
 namespace now {
 namespace bp=neptun_indicator::band_plan;
 struct Test: Mock<bp::Config>{
+    uint8_t bank_divider_=2;
 #include "opt.inc"
 };
 }
@@ -77,6 +78,8 @@ int main(){
                 const uint64_t hi=lo+end+delta;
                 if(hi<=lo||hi>7000000000ULL)continue;
                 a.e[0].settings.range={lo,hi};b.e[0].settings.range={lo,hi};
+                const auto g=now::bp::effective_visit(hi-lo,b.e[0].rf,true);
+                b.bank_divider_=g.rate;
                 uint64_t cursor=0;
                 do{
                     const auto x=a.visit_geometry(0,cursor);
@@ -90,6 +93,36 @@ int main(){
             }
         }
     }
+    unsigned checked=0;
+    for(unsigned pattern=0;pattern<729;pattern++)for(unsigned mask=1;mask<64;mask++){
+        unsigned v=pattern,expected=0,count=0;
+        for(unsigned j=0;j<6;j++){
+            auto& e=b.e[j];e.rf={uint8_t(v%3),uint8_t(pattern%3),0};v/=3;
+            e.enabled=(mask>>j)&1;
+            const uint64_t lo=2400000000ULL+j*10000000;
+            e.settings.range={lo,lo+(j<3?2000000:100000000)};
+            if(!e.enabled)continue;
+            if(e.rf.rate>expected)expected=e.rf.rate;
+            count++;
+        }
+        const auto result=now::bp::bank_rate(b.e,6,false);
+        if(count>1)assert(result==(expected|4));
+        else{
+            const auto& e=b.e[__builtin_ctz(mask)];
+            assert(result==now::bp::effective_visit(e.settings.range.stop-e.settings.range.start,e.rf,true).rate);
+        }
+        b.bank_divider_=result&3u;
+        for(unsigned j=0;j<6;j++)if(b.e[j].enabled){
+            auto& e=b.e[j];
+            const auto y=b.visit_geometry(j,0);
+            assert(y.rate==(20000000u>>b.bank_divider_)&&b.bank_divider_>=e.rf.rate);
+        }
+        assert((now::bp::bank_rate(b.e,6,true)&4u)!=0);
+        ++checked;
+    }
+    std::printf("D16_FS_GROUP_PASS %u\n",checked);
+    // Frozen nomination oracle uses 100 kHz candidates, all at 5 MS/s.
+    b.bank_divider_=2;
     a.visits=b.visits=0;
     unsigned decisions=0;
     for(unsigned n=1;n<=6;++n)for(unsigned mask=1;mask<(1u<<n);++mask)
