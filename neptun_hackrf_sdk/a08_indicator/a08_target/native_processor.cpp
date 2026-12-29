@@ -353,7 +353,7 @@ private:
     // Same clock boundaries, retirement status, last-block spectral
     // consumer, exact merge order, rails and peak as the previous lambda.
 #if !defined(NEPTUN_RF_CAL_ROLE)
-    __attribute__((noipa)) bool measure_buffer(Channel& selected,neptun_indicator::band_moments::Workspace& band,
+    __attribute__((noipa,optimize("O2"))) bool measure_buffer(Channel& selected,neptun_indicator::band_moments::Workspace& band,
             const baseband::sample_t* input,uint32_t width,uint32_t rate,int32_t shift,bool decimate,
             uint32_t& rails,neptun_indicator::fractional_moments::Block& out,int32_t offset_hz,
             const diag::Stats* raw=nullptr){
