@@ -252,12 +252,7 @@ private:
     __attribute__((noipa))
 #endif
     const pe::Entry& rx_entry(size_t j)const{return rx_entries_[j];}
-#if defined(NEPTUN_RF_CAL_ROLE)
     bool rx_enabled(size_t j)const{return preview_||rx_entry(j).enabled;}
-#else
-    // Read the same active entry without another out-of-line lookup.
-    __attribute__((noipa)) bool rx_enabled(size_t j)const{return preview_||rx_entries_[j].enabled;}
-#endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
     __attribute__((noipa))
 #endif
@@ -527,14 +522,17 @@ private:
 #endif
     }
     __attribute__((noipa)) size_t enabled_from(size_t j)const{
-        const size_t count=rx_count();
 #if !defined(NEPTUN_RF_CAL_ROLE)
+        // Collect implies zero_.active(), so it always uses the bank count.
+        // Outside Collect only a normal bank needs the count for the walk.
+        const size_t count=active_.count;
         if(zero_.state==Zero::Collect)return first_pending(j,count,zero_.remaining);
         // One synchronous walk. Preview always admits the current index.
         // Re-read live flags each time, including after ON/OFF during SCAN.
         if(preview_)return j;
         for(size_t left=count;left&&!rx_entries_[j].enabled;--left){if(++j==count)j=0;}
 #else
+        const size_t count=rx_count();
         for(size_t k=0;k<count&&!rx_enabled(j);++k){if(++j==count)j=0;}
 #endif
         return j;

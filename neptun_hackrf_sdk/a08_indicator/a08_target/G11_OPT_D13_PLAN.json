@@ -26,5 +26,6 @@
       "reference": null
     }
   ],
-  "reviews": {}
+  "reviews": {},
+  "link_review": "Run 52589163887 selection, HOST, UBSan and D12 SETTLE passed. First M0 linked to 41168, 8 B over 41160. D12 to D13 objects: rx_enabled 28 to 36, enabled_from 76 to 96. Restore single checks exactly. Keep fast loop, use active_.count without the rx_count call. ZeroRun::Collect implies active by scale_calibration.hpp. Other preview states immediately return the input index and the normal source count is active_.count. No change to the RF_CAL path, 24 B floor or maximum."
 }
