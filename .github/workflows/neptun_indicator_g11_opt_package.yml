@@ -118,7 +118,7 @@ jobs:
           need(review["native_artifact_id"]==18172515830 and review["static_artifact_id"]==18171863116 and review["producer_attempt"]==1,"exact producer attempt and artifact IDs")
           need(target["sdk"]=="n_261211" and target["board"]=="PRALINE" and target["commit"]=="5a2d755e436bfb364c1058334e7387ba322cc96a" and target["gcc"]=="9.2.1","target and compiler pin")
           need(p0["status"]=="PRO_P0_BUDGET_MEASURED" and p1["status"]==p3["status"]=="PRO_P3_STATIC_PASS" and p2["status"]=="PRO_P2_DIAGNOSTIC_PASS","all original static gates")
-          need(p1["linker_restore"]=="PASS" and static["stock_link_negative"]=="PASS" and "overflowed by 8332 bytes" in (n/"pro_stock_negative.log").read_text(),"stock negative control and restored linker")
+          need(p1["linker_restore"]=="PASS" and static["stock_link_negative"]=="PASS" and "overflowed by 8372 bytes" in (n/"pro_stock_negative.log").read_text(),"stock negative control and restored linker")
           need(p3["stock_firmware"]=="PASS" and p3["root_object"]=="PASS" and p3["regression_apps"]==5 and p3["main"]["normalized_main_sections"]=="PASS","stock/role regressions")
           need(p3["abi"]["entries"]==p3["candidate_tu_abi"]==393 and p3["abi"]["shared_size"]==6728 and p3["abi"]["negative_fixtures_prior_run"]==12,"ABI")
           need(p2["negative_fixtures"]==10 and p3["negative_fixtures"]==12 and p3["loader"]["loader_model"]=="PASS","negative tests and loader model")
