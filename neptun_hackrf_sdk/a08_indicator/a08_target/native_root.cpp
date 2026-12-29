@@ -580,7 +580,7 @@ private:
         const uint32_t cap=bp::max_width(rf);
         const bp::Slice slice{start,start+bp::tile_width(left,cap)};
         const bool whole=start==lo&&left&&left<=cap;
-        const auto p=bp::plan_visit(slice,rf,false,true);
+        const auto p=bp::plan_visit(slice,rf,false);
         return {slice,p.center,p.rate,p.width,whole};
     }
     __attribute__((noipa)) unsigned group_leader(unsigned anchor,unsigned count,uint8_t pending)const{
@@ -1341,15 +1341,14 @@ private:
         if(!session_.owned)return;
         // This runs after drain_capture; never change either core mid-request.
         const uint8_t next=bp::bank_rate(rx_entries_,rx_count(),false)&3u;
-        if(bank_divider_!=next){
-            bank_divider_=next;
-            reset_pending_=0;
-            for(unsigned i=0;i<rx_count();++i)if(rx_enabled(i)){
-                clear_channel(i);
+        for(unsigned i=0;i<ns::channel_slots;++i){
+            if(!rx_enabled(i))reset_pending_&=uint8_t(~(1u<<i));
+            else if(i==j||bank_divider_!=next){
+                if(bank_divider_!=next)clear_channel(i);
                 reset_pending_|=uint8_t(1u<<i);
             }
-        }else if(rx_enabled(j))reset_pending_|=uint8_t(1u<<j);
-        else reset_pending_&=uint8_t(~(1u<<j));
+        }
+        bank_divider_=next;
         // Live gain/membership changes use the same re-nomination path.
         session_.tuned=false;
     }

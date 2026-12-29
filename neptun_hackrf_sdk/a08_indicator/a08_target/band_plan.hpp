@@ -144,7 +144,7 @@ struct Visit {
     uint64_t center;
     int32_t bins;
 };
-inline Visit plan_visit(Slice s,Config c,bool whole,bool fixed=false){
+inline Visit plan_visit(Slice s,Config c,bool whole){
     const uint32_t span=uint32_t(s.stop-s.start);
     if(whole){
         // The span already fits the preferred ceiling. Select the slowest
@@ -153,8 +153,7 @@ inline Visit plan_visit(Slice s,Config c,bool whole,bool fixed=false){
         c.rate=span<=cap5?2:span<=2u*cap5?1:0;
     }
     const auto rate=sample_rate(c);
-    // A group keeps the narrow-band floor of the original 5 MS/s path.
-    const auto minimum=fixed?19532u:(rate+255u)/256u;
+    const auto minimum=(rate+255u)/256u;
     uint64_t center=s.start+span/2u;
     int32_t bins=0;
     if(c.dc==2){
@@ -182,7 +181,10 @@ inline uint8_t bank_rate(const Entry* entries,unsigned n,bool all){
     }
     if(count==1){
         const auto& r=solo->settings.range;
-        return effective_visit(r.stop-r.start,solo->rf,true).rate;
+        const uint32_t cap=solo->rf.dc==2?1000000u:2500000u;
+        const uint64_t w=r.stop-r.start;
+        if(w<=cap)return 2;
+        return w<=2*cap&&!limit?1:limit;
     }
     return uint8_t(limit|4u);
 }

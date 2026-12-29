@@ -299,7 +299,7 @@ private:
             const auto choice=bp::bank_rate(draft->entries,draft->count,false);
             auto rf=e.rf;rf.rate=choice&3u;
             text=uint64_t(width)>bp::max_width(rf)?"SCAN / LAST TILE":
-                width<19532?"MIN BW":choice<4&&choice!=e.rf.rate?"AUTO RATE":"OK";break;
+                uint64_t(width)<bp::min_width(rf)?"MIN BW":choice<4&&choice!=e.rf.rate?"AUTO RATE":"OK";break;
         }
         default:text="---";break;
         }

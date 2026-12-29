@@ -385,11 +385,7 @@ private:
             ,bool scan=false
 #endif
             ){
-#if defined(NEPTUN_RF_CAL_ROLE)
         if(!bp::supported(width,rf))return bt::Capture::NoData;
-#else
-        if(!bp::valid(rf)||width<19532u||width>bp::max_width(rf))return bt::Capture::NoData;
-#endif
         uint32_t capture_peak=0,capture_ms=0,dsp_ms=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         // Single-block visits use slot zero (rx::samples) and never
@@ -522,7 +518,7 @@ private:
         const bool fast=bp::fast_visit(true,
             logical.start,logical.stop,slice.start,slice.stop);
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        const auto plan=bp::plan_visit(slice,visit_rf,false,true);
+        const auto plan=bp::plan_visit(slice,visit_rf,false);
         const auto rf=plan.rf;
         const auto rate=plan.rate;
         const auto width=plan.width;

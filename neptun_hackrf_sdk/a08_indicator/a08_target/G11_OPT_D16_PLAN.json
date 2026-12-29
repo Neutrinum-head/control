@@ -90,5 +90,6 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp"
     }
   ],
-  "reviews": {}
+  "reviews": {},
+  "trials": "Initial 52628394987 prelink raw M0 39641 M4 24252. Reject experimental flat 19532 floor: narrow filter warmup can exceed one block. Keep original validated min Fs/256 on both cores, show MIN BW when padded. Operator prioritizes group speed. Rate selection independent of profile number. Run local per-TU compiler option measurements on the same M0 source. No global flags, placement rules or stock firmware changes. Verify final compact option via exact prelink and full link."
 }

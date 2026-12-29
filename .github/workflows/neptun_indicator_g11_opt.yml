@@ -77,7 +77,7 @@ jobs:
           f7a10c41bf233c03ecd2badb1b24a540920791a016d8e9d5bb12c780d44fbd72  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D13_PLAN.json
           eb7f573f2d5858ea45a5e5b1358ebe84bfe910794663aadbe7d3a4f5da0aaf61  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D14_PLAN.json
           5285e264990483a83e55e92a1e41b53fcac71dc21b1ae4cfc2b749a092ff292e  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D15_PLAN.json
-          8383cefa028fc1c9170a76acb619d635384b87490ddf79d7f212c434e08a4a08  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D16_PLAN.json
+          632541e42333b597ed1887872280e05b643471587f294173512231da097de550  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D16_PLAN.json
           01e47d91ffdcc67c1c6d0af56f1f7771ed91ec23070d6f61cd592975efe2ea73  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -92,8 +92,8 @@ jobs:
           7bdbb3b75801d594f9d16d44ff23d19820f0a47909a132f860ade4cd0da68a4a  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
           0fc992ff438d6df1d6994f3bacea3fcbff3ef05d568e627dd1a46c8e6717b6a3  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
           74f8bb835c328f2c23b110d275cb4156c93b46fdb52cbe2f20db5babc3a066b8  neptun_hackrf_sdk/a08_indicator/a08_target/audio_ack.hpp
-          75f2e777f5d3454345f1ac0068ab06ac211c3ceef661d67973d70c2be589cf32  neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
-          9f27c37dcf463afa58a69595427e0dc3eb40fee3f454ee5cbed39af0201a8097  neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
+          a51e2d22299b7f0269d5e71017ee34c341bf67f2526fe966edac8faa6a94cb19  neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
+          988fde7f0f5272e713887e7460b948553e7bcd36ad1ef3f33825e74e755910e9  neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
           6c97d52deb07a166556e398d7d7258ea1455d6b80e9ee3618aa0c42b51309ea8  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py
           c9345f431e2c13a1d453d58f71d0f1fefc40ccbe9b3bb178d76fb9d69177de91  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py
           e175c8414e9fc2aa5b723bc6ace4a13b08b1e4864cdb371212d1ebf8c481765e  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_gap.py
@@ -101,15 +101,15 @@ jobs:
           d20b9817ff83bcefea8a13df03d08612058adc5ffa88f95aba2e366764f0a93f  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py
           e8af11dc9dc862187931fea1695e574630ddf68f87a7f348671bc21f3c36c020  neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp
           f781bf0e31cf7d0d22456c02a68841da7decdfff6f7b6af829d72d728a5962dd  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
-          5bb91b40bbda80199245ac6609581230148bb0e4f593165ab5a5c25eb31c973b  neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
-          349a462b4ad6eb8298c0b7fcd21a72e3c66373a2837677042f91b7e4bc4fc575  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          2e89dc8d37ded2a5bb2a475c11636c05629249e9fbd98e09d1086bad304760f7  neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
+          a9e2306f197f9044dc0d6b96c0dd446a2e3065beb0b1aa2c0113755a4318c651  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
           c5799240f49e25eca90a4a6a965bd0ea3ebe541a185f182ef02d1ee4e0c40178  neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp
-          fed4e68fcb2ae70415eb594eb054a9129cbc2f94960523382a8e8d57b7b4fc85  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          e60d9c2438977aaaaa4e46e64e5db23a7a73ce878b89d7d31edf6d17b93ba5e6  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           e95d062f86e69e02908efacad1f4d2b93ce10e1ce1f94405d1fab485a51eccfa  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
           388ccc50d91bba267b08ed0a2dcc5899247f535b3d40d821196c7bc94beb30de  neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp
           a234dbaa4670e794b873a3c5ab712ac5fac350887a06c87639131bee68d4204f  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py
-          09aae0cbb9cc0b380a9b94eeb33cb9d98c2316d4d7d6ff3581bb0026722655d9  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
+          b92354dc742bfc6204648c21fb70284f1b6a11264a2f9a10f40a41c6d3920c8d  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
           0662863bf2fe286335c89a55d16675bbb0c49de585d1fbe5ed76d9b40edacefa  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           ae21cc83e6ddbbec682b15648653b8b99acea6d468742c1670095bd74894cb72  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
           aa0db146f4d6065abec7f605e3107524bf42d77daf17232f59c36e5cb017c60f  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
@@ -375,6 +375,34 @@ jobs:
           cp evidence/m4_linked.json mayhem/build/firmware/baseband/NIN1.bin evidence/d16/base/
           docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/evidence":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc/build/firmware/baseband && arm-none-eabi-objdump -d -C baseband_neptun_indicator.elf > /evidence/d16/base/m4_selected_disassembly.txt'
           cat evidence/m4_linked.json
+          cat > evidence/opts.py <<'OPTIONS'
+          import subprocess,pathlib,json,re,sys
+          p=pathlib.Path('/evidence')
+          v=json.loads((p/'m0_size_trials.json').read_text())["trials"][2]
+          cmd=v["command"]
+          cwd="/havoc/build/firmware/application"
+          args=['','-fno-tree-pre','-fno-tree-sra','-fno-tree-fre','-fno-tree-tail-merge','-fno-tree-loop-optimize','-fno-ipa-bit-cp','-fno-tree-dce','-fno-tree-ccp','-fno-tree-forwprop','-fno-tree-ch','-fno-tree-copy-prop','-fno-guess-branch-probability','-fno-ipa-vrp','-fno-cse-follow-jumps','-fno-move-loop-invariants','-fno-if-conversion','-fno-if-conversion2','-fno-crossjumping','-fno-tree-vrp','-fno-reorder-blocks-and-partition','-finline-limit=600','-finline-limit=800','-finline-limit=1024','-finline-limit=408','-finline-limit=480','-finline-limit=550','-finline-limit=320','-fno-shrink-wrap','-fno-split-wide-types','-fno-peephole2','-fno-optimize-sibling-calls','-fno-schedule-insns2','-fno-early-inlining','-fno-tree-ter','-fno-tree-sink','-fno-tree-pta','-fno-tree-coalesce-vars','-fno-tree-dse','-fno-caller-saves','-fno-tree-bit-ccp','-fno-ipa-sra','-fno-tree-builtin-call-dce','-fno-tree-copyrename','-fno-ipa-pure-const','-fno-tree-switch-conversion','-fno-code-hoisting','-fno-ipa-ra','-fno-ipa-icf','-fno-tree-loop-im','-fno-ira-share-save-slots','-fno-tree-phiprop','-fno-branch-count-reg','-fno-defer-pop','-fno-tree-dominator-opts -fno-guess-branch-probability']
+          def trial(i,opt):
+           c=cmd.copy();obj='/tmp/m0opt.o';c[c.index('-o')+1]=obj
+           q=subprocess.run(c+opt.split(),cwd=cwd,capture_output=True)
+           if q.returncode: print('D16 trial unavailable',opt,q.stderr[-180:]);return 99999
+           sections=subprocess.check_output(['arm-none-eabi-size','-A',obj],text=True)
+           n=sum(int(y[1]) for l in sections.splitlines() for y in [l.split()] if len(y)>=2 and ('neptun_indicator' in y[0] and ('external_app' in y[0])))
+           print('D16 trial',n,opt,flush=True)
+           return n
+          results=[(trial(i,s),s) for i,s in enumerate(args)]
+          assert results[0][0]==v['raw'],(v['raw'],results[0])
+          best=[x for n,x in sorted(results)[:6] if n<v['raw']]
+          for i,x in enumerate(best):
+           for y in best[:i]:
+            if x.startswith('-finline-limit') and y.startswith('-finline-limit'):continue
+            opt=y+' '+x
+            results.append((trial(i,opt),opt))
+          print('D16_OPTIONS',sorted(results)[:8],flush=True)
+          (p/'opts.json').write_text(json.dumps(sorted(results)))
+          OPTIONS
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /evidence/opts.py'
+          cp evidence/opts.json evidence/d16/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
