@@ -7,6 +7,13 @@
 namespace neptun_indicator::fir_decimate2 {
 constexpr unsigned taps=31,delay=15,factor=2;
 inline constexpr int16_t side[8]={10352,-3171,1606,-876,461,-220,96,-56};
+#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FEATURE_DSP) && !defined(NEPTUN_RF_CAL_ROLE)
+// Pack the original signed Q15 weights, low halfword first.
+constexpr uint32_t weights(unsigned k){
+    return uint32_t(uint16_t(side[k]))|(uint32_t(uint16_t(side[k+1]))<<16);
+}
+inline constexpr uint32_t paired[4]={weights(0),weights(2),weights(4),weights(6)};
+#endif
 struct IQ {float i,q;};
 template<class Reader>
 #if (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_FIR_HOST)) && !defined(NEPTUN_RF_CAL_ROLE)
@@ -29,14 +36,23 @@ inline IQ output_scalar(Reader read,unsigned last){
 #if defined(__ARM_ARCH_7EM__)
 #pragma GCC unroll 1
 #endif
-    for(unsigned k=0;k<8;k+=2){
-        const unsigned offset=2*k+1;
+    for(unsigned pair=0;pair<4;++pair){
+        const unsigned offset=4*pair+1;
         const auto a=read(center-offset),b=read(center+offset);
-        i+=side[k]*(int32_t(a.i)+b.i);
-        q+=side[k]*(int32_t(a.q)+b.q);
+#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FEATURE_DSP)
+        const uint32_t w=paired[pair];
+        asm("smlabb %0, %1, %2, %3" : "=r"(i) : "r"(int32_t(a.i)+b.i),"r"(w),"r"(i) : "cc");
+        asm("smlabb %0, %1, %2, %3" : "=r"(q) : "r"(int32_t(a.q)+b.q),"r"(w),"r"(q) : "cc");
         const auto c=read(center-offset-2),d=read(center+offset+2);
-        i+=side[k+1]*(int32_t(c.i)+d.i);
-        q+=side[k+1]*(int32_t(c.q)+d.q);
+        asm("smlabt %0, %1, %2, %3" : "=r"(i) : "r"(int32_t(c.i)+d.i),"r"(w),"r"(i) : "cc");
+        asm("smlabt %0, %1, %2, %3" : "=r"(q) : "r"(int32_t(c.q)+d.q),"r"(w),"r"(q) : "cc");
+#else
+        i+=side[2*pair]*(int32_t(a.i)+b.i);
+        q+=side[2*pair]*(int32_t(a.q)+b.q);
+        const auto c=read(center-offset-2),d=read(center+offset+2);
+        i+=side[2*pair+1]*(int32_t(c.i)+d.i);
+        q+=side[2*pair+1]*(int32_t(c.q)+d.q);
+#endif
     }
 #else
     for(unsigned k=0;k<8;++k){
@@ -47,7 +63,18 @@ inline IQ output_scalar(Reader read,unsigned last){
     }
 #endif
     // Worst absolute accumulator < 128*(16384+2*16838) < INT32_MAX.
+#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4) && !defined(NEPTUN_RF_CAL_ROLE)
+    // One fixed-point conversion per component. Both integer sums fit
+    // the 24-bit significand and scaling by 2^-15 is exact.
+    const auto from_q15=[](int32_t x){
+        float out;
+        asm("vmov %0, %1\n\tvcvt.f32.s32 %0, %0, #15" : "=t"(out) : "r"(x));
+        return out;
+    };
+    return {from_q15(i),from_q15(q)};
+#else
     return {float(i)*(1.0f/32768),float(q)*(1.0f/32768)};
+#endif
 }
 // Signed ADC pair sums fit int16_t; Q15 coefficients and full FIR
 // accumulation are bounded by 128*(16384+2*16838) < INT32_MAX.
