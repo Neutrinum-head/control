@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D13 M0 between-capture channel selection and VERSION G11-OPT-D13",
+  "baseline": "a864342cb08587662a881f0707645c3bbba663d9",
+  "sdk_toolchain": "D12 native 52582133137 and package 52585993988 verified. PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, INFRA01 GCC 9.2.1. Retain flags, SDK and independent strict main ELF gates. Earlier D12 P1 rejection not reproduced on repeat with diagnostics. Exact D12 qualified ELF is baseline.",
+  "api_evidence": "R3. D12 ControllerView::finish_capture and kick both use enabled_from. The M0 disassembly at enabled_from+0x30 calls rx_enabled, which reloads preview and calls rx_entry+0 for each inspected channel. Hoist invariant preview handling outside the walk and access the same current rx_entries_ directly. Shorten stand-alone checks too. ZERO collection must take precedence including active preview. Always read live flags, no cached decisions. No change to ownership, early SCAN hint verification, both slot checks, gain, capture, timing or IQ.",
+  "memory_lifecycle": "Same ControllerView lifetime, source pointers, channel count and bounds. No new data, allocations, state, callbacks or device APIs. Only INDICATOR. Keep existing acknowledgement, STOP, partial transfer and stale handling.",
+  "placement_review": "010A 010B 006L 006T. D12 M0 41140 and M4 24348, checksum 4 and 44 B spare. Require >=24 B laboratory reserve, verified M4, no changed firmware layout. No new linker options or imports.",
+  "test_plan": "Compare extracted D12 and D13 selection under all 1-6 channel masks, wrap, no channels, changing enables, preview and ZERO remaining masks. Check linked M0 instruction counts, calls and stack. Retain G11 nomination and D12 timing suites, slot failures and release/scan tests, HOST and UBSan, exact ARM, P0-P3, retained ELF. Compare launcher and packaged M4 to D12, verify independent export. No claims of physical timing or RF calibration.",
+  "rollback": "Preserve G11 and n-INDICATOR12.ppma 789a986e8731292d97cc1387469f711bb5c282179670e0e1ac44ce2d428a17d7. Export n-INDICATOR13.ppma only. No device or card access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_gap.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}
