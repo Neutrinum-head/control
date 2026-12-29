@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "Marked ind6.ppma, native 52520651586, package 52523392172. Verified INFRA01 GCC 9.2.1, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a. Fixed -Os and private LTO. No SDK or global flag changes.",
+  "component": "G11-OPT D7 finite scan IQ indexing and raw reduction, VERSION G11-OPT-D7",
+  "baseline": "81edb0570f273612ac196a87ac28337babe0e55f",
+  "api_evidence": "D6 at 0x3212/0x3236 reconstructs the FIR index at each retained endpoint. Map warm-up once to the original IQ position (30+2*skip or skip). Test a common mixer selector (0 direct, 1 shared, +/-256 bin). D6 raw loop checks each component against [-127,126]. Evaluate a safe squared norm precheck because either rail implies p>=16129, plus exact folded sign checks and alternative integer scheduling. Keep the original rail count once per pair including warm-up. No RF_CAL, FIR coefficients, phase, order, sample selection or rounding changes. Retain n-INDICATOR in Utilities slot 1.",
+  "memory_lifecycle": "Existing lifetime and workspace. No new allocations, I/O, ownership or DSP state. Compare actual stack frames, heap and static RAM. Timer and interrupt behavior unchanged.",
+  "placement_review": "010A 010B 006L 006T. M0 41100, D6 M4 24380, checksum 4, minimum 24 B remaining in 65536. Diagnostic links only for initial screening. Rebuild selected source independently, re-pin exact M4 and require P0-P3 and retained review before packaging.",
+  "test_plan": "PRE-CODE plan and scan, normal HOST and UBSan, compare measured ARM machine code using identical D6 C8 IQ and FIR, raw, translated, cached, invalid, boundary, NaN/Inf, repeated and varied key cases. Exact serialized outcomes and FP states. Compare full-scale input cost and reject nominal regressions and oversized candidates. Verify launcher, VERSION, packaged M4 and checksum. No hardware speed claims.",
+  "rollback": "Keep G11 and ind6.ppma 1b21f16007405f5df2372fb67ec1229fb2e6a5c5f8861a64b56cbd0715e5fcec intact. Export local ind7.ppma only. No hardware access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    }
+  ],
+  "trial_design": "Compare D6 and combinations of invariant warm-up, mixer selector and exact raw diagnostics in private links. Check all 65536 C8 pairs, sustained high magnitude unrailed IQ and ordinary reads, cases at chunk boundaries and repeated cached scans. Require bit-exact replay and independent full qualification."
+}
