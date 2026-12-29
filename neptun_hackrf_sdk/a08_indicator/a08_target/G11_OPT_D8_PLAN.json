@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "Marked ind7.ppma, native 52532487800, package 52534932312. Verified INFRA01 GCC 9.2.1, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a. Fixed -Os and private LTO. No SDK or global flag changes.",
+  "component": "G11-OPT D8 M4 FIR call overhead and peak reduction, VERSION G11-OPT-D8",
+  "baseline": "dc2c4348b8f12e31cc40aea1a4d807d4178ee4c7",
+  "api_evidence": "D7 linked M4 stores six single-precision registers at 0x31ea..31fe and reloads them at 0x320a..321e per FIR result. Test permitting interprocedural register allocation, forced inline and exact loop indexing. Check local peak_power in fractional path after D7 freed a register. Preserve the same C8 reader, 1009 retained FIR endpoints, 31 taps, coefficients, exact integer order, zero state, mixer and moment rounding. Keep RF_CAL and Utilities n-INDICATOR slot 1 unchanged.",
+  "memory_lifecycle": "Existing lifetime and workspace. No new allocations, I/O, ownership or DSP state. Compare actual stack frames, heap and static RAM. Timer and interrupt behavior unchanged.",
+  "placement_review": "010A 010B 006L 006T. M0 41100, D7 M4 24372, checksum 4, minimum 24 B remaining in 65536. Diagnostic links only for initial screening. Rebuild selected source independently, re-pin exact M4 and require P0-P3 and retained review before packaging.",
+  "test_plan": "PRE-CODE plan and scan, normal HOST and UBSan, compare measured ARM machine code using identical D7 C8 IQ and FIR, raw, translated, cached, invalid, boundary, NaN/Inf, repeated and varied key cases. Exact serialized outcomes and FP states. Compare full-scale input cost and reject nominal regressions and oversized candidates. Verify launcher, VERSION, packaged M4 and checksum. No hardware speed claims.",
+  "rollback": "Keep G11 and ind7.ppma f29e6820307f228e42aa32b4f54f15066ec52e89be9c81d6a22b0096b6fb59dd intact. Export local ind8.ppma only. No hardware access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp"
+    }
+  ],
+  "trial_design": "Reproduce D7 and rank isolated and combined diagnostic variants on the same ARM data. Local FIR scheduling only, no global flag change. Compare noinline/noclone and always_inline, exact FIR warm-up in input coordinates, local peak or narrow endpoint traversal. Reject nominal regressions and check stack and shared memory. Full independent qualification before export."
+}
