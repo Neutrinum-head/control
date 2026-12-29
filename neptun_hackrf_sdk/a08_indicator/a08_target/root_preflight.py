@@ -272,10 +272,10 @@ def select_linked():
             # Recheck the measured compact flags, then run P1/P2/P3.
             assert os.environ.get("NEPTUN_BUILD_ROLE")=="indicator"
             if reserve==24:
-                # D11 measurement run 52571486290. Keep the same physical
+                # D14 measurement run 52598690166. Keep the same physical
                 # ceiling, checksum and lab floor with the new exact image.
-                assert len(image)==24348 and limit==41160
-                assert hashlib.sha256(image).hexdigest()=="ef2ecefc40bbc09fea8059d967ce23954d97723af59abc95bc7c6af96f2ce4d6"
+                assert len(image)==24324 and limit==41184
+                assert hashlib.sha256(image).hexdigest()=="3f45ef588b8eba7cf98ef51ae466fc096b6722a49925902cec52ce5ae1e26f00"
             else:
                 assert len(image)==24340 and limit=={468:40724,320:40872,248:40944,204:40988}[reserve]
             candidates=[x for x in candidates if tuple(x["flags"])==compact]

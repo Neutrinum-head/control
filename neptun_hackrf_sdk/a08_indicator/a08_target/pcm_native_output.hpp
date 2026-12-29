@@ -5,8 +5,23 @@
 // transfer configuration. Finite real PCM only, no repeated/stretched
 // samples and no second DMA owner. Native qualification required.
 namespace neptun_audio {
+// TX2 owns its own signal. The pinned DMA ISR holds the kernel ISR lock
+// across both callbacks, including simultaneous completion and error.
+struct TxState {
+    Semaphore signal;
+    volatile uint32_t flags;
+};
+static TxState output;
+constexpr uint32_t tx_complete=1,tx_failed=2;
+static __attribute__((noinline)) void tx_terminal(uint32_t event){
+    const uint32_t prior=output.flags;
+    output.flags=prior|event;
+    if(!prior)chSemSignalI(&output.signal);
+}
+static void tx_tc(){tx_terminal(tx_complete);}
+static void tx_error(){tx_terminal(tx_failed);}
 // Same TX2 transfer and physical drain for generated TONE and real PCM.
-static __attribute__((noipa)) ToneStatus transfer_prepared(unsigned count){
+static __attribute__((noinline)) ToneStatus transfer_prepared(unsigned count){
     if(sticky_fault)return ToneStatus::Fault;
     if(!count||count>samples)return ToneStatus::Rejected;
     if(!inactive()){sticky_fault=true;return ToneStatus::Fault;}
@@ -15,16 +30,19 @@ static __attribute__((noipa)) ToneStatus transfer_prepared(unsigned count){
     const hw::channel::LLI descriptor{reinterpret_cast<uint32_t>(pcm),reinterpret_cast<uint32_t>(&LPC_I2S0->TXFIFO),0,control};
     chSysLock();
     if(!inactive()){chSysUnlock();sticky_fault=true;return ToneStatus::Fault;}
-    done=false;failed=false;channel.configure(descriptor,config);channel.set_handlers(tc,err);
-    asm volatile("dmb" ::: "memory");channel.enable();chSysUnlock();
-    const auto start=chTimeNow();
-    while(!done&&!failed&&chTimeNow()-start<MS2ST(30))chThdSleepMilliseconds(1);
-    chSysLock();channel.disable();chSysUnlock();
+    output.flags=0;
+    chSemInit(&output.signal,0);
+    channel.configure(descriptor,config);channel.set_handlers(tx_tc,tx_error);
+    asm volatile("dmb" ::: "memory");channel.enable();
+    // Wait and disable in S-class. Unlocking for sleep admits the
+    // already-pending IRQ without a check-to-sleep race.
+    (void)chSemWaitTimeoutS(&output.signal,MS2ST(30));
+    channel.disable();chSysUnlock();
     const auto stop=chTimeNow();
     while(!inactive()&&chTimeNow()-stop<MS2ST(20))chThdSleepMilliseconds(1);
     chSysLock();
     const bool quiet=inactive();
-    const bool ok=quiet&&done&&!failed&&!(LPC_GPDMA->INTERRSTAT&(1u<<tx));
+    const bool ok=quiet&&output.flags==tx_complete&&!(LPC_GPDMA->INTERRSTAT&(1u<<tx));
     if(quiet){channel.set_handlers(nullptr,nullptr);channel.clear_interrupts();}
     asm volatile("dsb" ::: "memory");chSysUnlock();
     if(!ok){sticky_fault=true;return ToneStatus::Fault;}

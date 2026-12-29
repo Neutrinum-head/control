@@ -24,8 +24,14 @@
     {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py",
+      "reference": null
     }
   ],
   "reviews": {},
-  "trials_a": "Run 52597151545 linked 20 candidates plus exact D13 reference. Smallest 24364 above target by 12 B. Individual done and failed globals require distinct address literals and a 64 B callback group. Trial a per-transfer two-bit volatile TX latch next to the static semaphore, set by OR in the locked TC/error callbacks. Wake once on first nonzero, error always dominates. CORE play() not used by INDICATOR. Keep sticky_fault, phase, inactive/released, TX2 descriptor and bounded FIFO checks unchanged. Prefer retaining all guards."
+  "trials_a": "Run 52597151545 linked 20 candidates plus exact D13 reference. Smallest 24364 above target by 12 B. Individual done and failed globals require distinct address literals and a 64 B callback group. Trial a per-transfer two-bit volatile TX latch next to the static semaphore, set by OR in the locked TC/error callbacks. Wake once on first nonzero, error always dominates. CORE play() not used by INDICATOR. Keep sticky_fault, phase, inactive/released, TX2 descriptor and bounded FIFO checks unchanged. Prefer retaining all guards.",
+  "trials_b": "Run 52598690166 exact D13 reference. Selected ns, independent TX semaphore with S-class wait and two-bit latch, all inactive guards. 24324 bytes 3f45ef588b8eba7cf98ef51ae466fc096b6722a49925902cec52ce5ae1e26f00. Static 14960, nominal heap 116112, 8 B RAM cost. M0 limit 41184, projected 52 B free. Vector48 0x1424 both callbacks under ISR lock. tx_terminal 0x1320 ORs event before first-only signal. Transfer 0x1954 keeps 56 B frame, chSemWaitTimeoutS 16 B frame. No hardware HWM claim.",
+  "results": "Unicorn M4 D13 vs ns, 1815 bit exact cases, digest 2b555e8511edecbf555e28a0501818941abd332a03dffe3c5cc213b745530c94. Direct, FIR, bin, translated, cached, wide and high amplitude measured instruction counts identical. Timer phase and IRQ latency tested separately in model, actual RF and sound timing unmeasured."
 }
