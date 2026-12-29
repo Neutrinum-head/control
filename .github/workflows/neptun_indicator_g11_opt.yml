@@ -58,7 +58,7 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
           SCOPE
           sha256sum -c - <<'PINS'
-          39fec31facde96b195a42e52b169f25e5736c8cf4a7e46cc9b7030bece40c8fa  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D10_PLAN.json
+          6755a48cfd0b1f19f17c09b39d2061036930c07e276435ec4bde1113be4e1dd7  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D10_PLAN.json
           01e47d91ffdcc67c1c6d0af56f1f7771ed91ec23070d6f61cd592975efe2ea73  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -82,9 +82,9 @@ jobs:
           caec3ac62d976aeaf606500f4fd469f52ad0b7fb0087ab6a1ed949340a36e5da  neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
           28810ca054a544cbe27cb2228fb180e351a6f932222858d71485652d1f31dad6  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
-          3a823faf54d741eee1b0f68ecd26089a2781392172e7ca069c298095fa6ef921  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          7b28bc128f1f11af83afd379682e4f119f48836309009abc6c0a7a0e28c9dd30  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           1c4dff5fca3b378bd41d3891959f3744d5041ca52b7e3dc9c2b84fa5fa7682fc  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
-          72e340294d31e9c95ec888d4a9da8d2dfc4b1051468f1fc7838abd75880955f9  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
+          d1ac19f0ca6844e56fb0491e8211e97ffe32214129e0a5e97d33fde5f5e63bd2  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
           0662863bf2fe286335c89a55d16675bbb0c49de585d1fbe5ed76d9b40edacefa  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           ae21cc83e6ddbbec682b15648653b8b99acea6d468742c1670095bd74894cb72  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
           5d8dada81cc34c265eb9b371d06c889280062f39be53b25f7db261c6579a880d  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp

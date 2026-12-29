@@ -7,7 +7,9 @@ base=Path(sys.argv[1]).resolve()/"neptun_hackrf_sdk/a08_indicator/a08_target"
 old=(base/"rf_menu.hpp").read_text()
 new=(t/"rf_menu.hpp").read_text()
 # Compare entire ConfigMenu class, not just its placement.
-def menu(s):return s[s.index("class ConfigMenu final:"):].replace('text=n==45?"dBFS / RAW":"G09"','text=n==45?"dBFS / RAW":"G11-OPT-D10"')
+assert new.count('static constexpr char indicator_version[]="G11-OPT-D10";')==1
+assert new.count('text=n==45?"dBFS / RAW":indicator_version;')==1
+def menu(s):return s[s.index("class ConfigMenu final:"):].replace('text=n==45?"dBFS / RAW":"G09"','text=n==45?"dBFS / RAW":indicator_version')
 expected=menu(old).replace("class ConfigMenu final:public LocalRoot {","class ConfigMenu final:public View {").replace(
     "    void focus() override {finish_input();","    std::string title() const override {return title_value();}\n    void focus() override {finish_input();").replace(
     "place(l,{4,y,116,h},normal_);","place(*this,l,{4,y,116,h},normal_);").replace(

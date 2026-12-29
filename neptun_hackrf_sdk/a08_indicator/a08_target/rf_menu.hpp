@@ -78,6 +78,11 @@ struct ConfigActions {
     bool (*preview)(void*,size_t,PreviewPort*){};
 };
 void show_owned(NavigationView&,View*);
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Keep VERSION independent of suffix merging in the firmware string pool.
+__attribute__((section(".rodata.ui.external_app.neptun_indicator.version"),used,aligned(1)))
+static constexpr char indicator_version[]="G11-OPT-D10";
+#endif
 // Explicit app-owned bytes, not a compiler-generated pointer table.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_labels"),used))
 static constexpr char rf_labels[]=
@@ -432,7 +437,7 @@ private:
 #if defined(NEPTUN_RF_CAL_ROLE)
                 text=n==45?"dBFS / RAW":"G05";
 #else
-                text=n==45?"dBFS / RAW":"G11-OPT-D10";
+                text=n==45?"dBFS / RAW":indicator_version;
 #endif
             }
         }else{
