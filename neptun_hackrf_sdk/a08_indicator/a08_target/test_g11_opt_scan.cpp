@@ -28,7 +28,7 @@ template<class Config> struct Mock {
     mutable unsigned visits=0;
     unsigned walks=0;
     bool preview_=false;
-    struct {unsigned next;} session_{};
+    struct {unsigned next;bool owned,tuned;} session_{};
     struct {unsigned visited;unsigned pending(unsigned m){return m&~visited;}
         void clear(){visited=0;}} visit_round_{};
     struct {unsigned source,seen;void clear(){source=seen=0;}} reuse_{};
@@ -55,9 +55,13 @@ struct Test: Mock<bp::Config>{
 };
 }
 namespace now {
+namespace ns=neptun_indicator::native_storage;
 namespace bp=neptun_indicator::band_plan;
 struct Test: Mock<bp::Config>{
     uint8_t bank_divider_=2;
+    const Entry* rx_entries_=e;
+    unsigned cleared=0;
+    void clear_channel(unsigned i){cleared|=1u<<i;}
 #include "opt.inc"
 };
 }
@@ -79,7 +83,8 @@ int main(){
                 if(hi<=lo||hi>7000000000ULL)continue;
                 a.e[0].settings.range={lo,hi};b.e[0].settings.range={lo,hi};
                 const auto g=now::bp::effective_visit(hi-lo,b.e[0].rf,true);
-                b.bank_divider_=g.rate;
+                b.bank_divider_=now::bp::bank_rate(b.e,1,true)&3u;
+                assert(b.bank_divider_==g.rate);
                 uint64_t cursor=0;
                 do{
                     const auto x=a.visit_geometry(0,cursor);
@@ -121,6 +126,27 @@ int main(){
         ++checked;
     }
     std::printf("D16_FS_GROUP_PASS %u\n",checked);
+    unsigned transitions=0;
+    b.session_.owned=true;
+    for(unsigned mask=1;mask<64;++mask)for(unsigned bit=0;bit<6;++bit){
+        for(unsigned j=0;j<6;j++){
+            auto& e=b.e[j];e.rf={0,0,0};
+            e.settings.range={2400000000ULL,2400000000ULL+(j<3?2000000:100000000)};
+            e.enabled=(mask>>j)&1;
+        }
+        const auto rate=[](unsigned m){return m==1||m==2||m==4?2:0;};
+        b.bank_divider_=rate(mask);
+        b.e[bit].enabled=!b.e[bit].enabled;
+        b.enabled=mask^(1u<<bit);
+        b.session_.tuned=true;b.cleared=0;b.reset_pending_=0;
+        b.invalidate_rx(bit);
+        const bool changed=rate(mask)!=rate(b.enabled);
+        assert(!b.session_.tuned&&b.bank_divider_==rate(b.enabled));
+        assert(b.cleared==(changed?b.enabled:0));
+        assert(b.reset_pending_==(changed?b.enabled:b.enabled&(1u<<bit)));
+        ++transitions;
+    }
+    std::printf("D16_LIVE_MASK_CHANGE_PASS %u\n",transitions);
     // Frozen nomination oracle uses 100 kHz candidates, all at 5 MS/s.
     b.bank_divider_=2;
     a.visits=b.visits=0;

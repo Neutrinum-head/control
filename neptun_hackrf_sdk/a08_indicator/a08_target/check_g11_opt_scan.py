@@ -38,7 +38,10 @@ with tempfile.TemporaryDirectory(prefix="g11-scan-") as tmp:
         (ref/f).write_text(original(f), encoding="utf-8")
     for kind, src in (("base",original("native_root.cpp")),
                       ("opt",(t/"native_root.cpp").read_text(encoding="utf-8"))):
-        (p/(kind+".inc")).write_text(code(src), encoding="utf-8")
+        extra = ""
+        if kind == "opt":
+            extra = extract(src,"void invalidate_rx(unsigned j)", "    __attribute__((noipa)) void refresh_and_resume()")
+        (p/(kind+".inc")).write_text(code(src)+extra, encoding="utf-8")
     flags = ["-O1","-fsanitize=undefined","-fno-sanitize-recover=all"] if "--ubsan" in sys.argv else ["-O2"]
     exe = p/"scan.exe"
     subprocess.run(["g++","-std=c++17","-Wall","-Wextra","-Werror",*flags,

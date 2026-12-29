@@ -86,7 +86,7 @@ def choose_m0(root,rows,row,args):
     assert not any(flags in variants for flags in fresh)
     focused=os.environ.get("NEPTUN_A09_FOCUSED")=="1"
     compact=prior+("-fipa-sra","-fipa-cp")
-    if os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G06B_BENCH")=="1": compact+=("-finline-limit=512",)
+    if os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G06B_BENCH")=="1": compact+=("-finline-limit=512","-fno-tree-forwprop","-fno-move-loop-invariants",)
     if focused:
         # ZERO UI cold-path alternatives; scope and actual independent
         # link gates decide. No new compiler option on RF-CAL.
@@ -258,7 +258,7 @@ def select_linked():
         # #643 proved no improvement over #641. Do not repeat the
         # same compiler/link trials while only the M4 source changes.
         compact=prior+("-fipa-sra","-fipa-cp")
-        if os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G06B_BENCH")=="1": compact+=("-finline-limit=512",)
+        if os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G06B_BENCH")=="1": compact+=("-finline-limit=512","-fno-tree-forwprop","-fno-move-loop-invariants",)
         cold=[compact+("-DNEPTUN_ZERO_UI_COLD=1",),
               compact+("-DNEPTUN_ZERO_UI_COLD=2",),
               compact+("-DNEPTUN_ZERO_UI_COLD=1","-falign-functions=2"),
@@ -272,10 +272,10 @@ def select_linked():
             # Recheck the measured compact flags, then run P1/P2/P3.
             assert os.environ.get("NEPTUN_BUILD_ROLE")=="indicator"
             if reserve==24:
-                # D15 measurement run 52605455740. Keep the same physical
+                # D16 measurement run 52629569275. Keep the same physical
                 # ceiling, checksum and lab floor with the new exact image.
-                assert len(image)==24340 and limit==41168
-                assert hashlib.sha256(image).hexdigest()=="5c7b22843aabb4887c95fee034f8761021a8ef5affe24a1632f6db5c22803335"
+                assert len(image)==24332 and limit==41176
+                assert hashlib.sha256(image).hexdigest()=="1cae0aedff8b70031537bc87b7f6b5705dc1469d329ab987cda976ae29cb0c1c"
             else:
                 assert len(image)==24340 and limit=={468:40724,320:40872,248:40944,204:40988}[reserve]
             candidates=[x for x in candidates if tuple(x["flags"])==compact]

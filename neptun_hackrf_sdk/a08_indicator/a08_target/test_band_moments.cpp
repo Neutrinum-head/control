@@ -83,7 +83,28 @@ bool measure(Workspace& ws,Reader read,uint64_t width,bm::Block& out,int32_t cen
 using namespace neptun_indicator;
 namespace d=band_moments;
 static double mean(const bounded::Block& b){return double(b.sum_power)/b.count;}
+static void d16_response(){
+    unsigned pulses=0;
+    for(const uint32_t width:{1000000u,2000000u,5000000u,10000000u,12500000u,15000000u}){
+        d::Workspace ws{};
+        for(unsigned us:{4u,12u,32u})for(unsigned start:{176u,680u,1250u}){
+            // Reproducible rectangular bursts inside one 20 MS/s observation.
+            const auto input=[&](unsigned i){return IQ8{int8_t(i>=start&&i<start+20*us?60:0),0};};
+            fractional_moments::Block out{};
+            rf_diag::Stats diag{};
+            assert(d::measure(ws,input,width,out,0,nullptr,20000000,&diag));
+            assert(diag.rate==20000000&&diag.peak_power==3600&&diag.rails==0);
+            assert(out.count==2048-d::warmup(width,20000000));
+            assert(out.peak_power>uint32_t(3200u*65536u));
+            const double energy=double(out.sum_power)/(65536.*3600.*20.*us);
+            assert(energy>0.92&&energy<1.02);
+            ++pulses;
+        }
+    }
+    std::printf("D16_IN_BLOCK_BURSTS_PASS cases=%u\n",pulses);
+}
 int main(){
+    d16_response();
     double worst=0;
     for(unsigned i=0;i<=65536;++i){
         const float x=0.7853981633974483f*float(i)/65536.0f;
