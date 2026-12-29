@@ -58,7 +58,7 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
           SCOPE
           sha256sum -c - <<'PINS'
-          f724ed7a79efa95356b73cfaa0531b580e758efec7c51ef5269ca9625c7d85bb  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D10_PLAN.json
+          ba206f815d60b7f4de1c075d3d9ddb1937d6901ee4a34072b04f180a791d1538  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D10_PLAN.json
           01e47d91ffdcc67c1c6d0af56f1f7771ed91ec23070d6f61cd592975efe2ea73  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -327,7 +327,7 @@ jobs:
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
           test "$(sha256sum mayhem/build/firmware/baseband/NIN1.bin | cut -d' ' -f1)" = "43a1ce0f4a57a05714d1f715e9ff1ce06c2098c269730f549323458cc29bd9d8"
           mkdir -p evidence/d10
-          for mode in a x s y u h au ah f g k af ag ak xf xg xk ref; do
+          for mode in yk yf yg ref; do
             echo "D10 trial $mode"
             python3 - "$mode" <<'D10'
           import subprocess,pathlib,sys
@@ -340,37 +340,11 @@ jobs:
               assert s.count(a)==1,a
               s=s.replace(a,b)
           p,s=source('band_moments.hpp')
-          if mode!='ref' and mode[0] in 'axys':
-              a='    const unsigned stride=decimate?2:1;'
-              if mode[0] in 'ax':
-                  replace(a,'''    // The same stride selects the reader and advances the index.
-              // Keep only one of these two equivalent values live across FIR calls.
-          #if defined(__ARM_ARCH_7EM__)
-              unsigned stride;
-              asm("add.w %0, %1, #1" : "=r"(stride) : "r"(unsigned(decimate)));
-          #else
-          '''+a+'''
-          #endif''')
-              if mode[0]=='s':
-                  replace(a,'    const unsigned stride=1u+unsigned(decimate);')
+          if mode!='ref':
               a='            if(!decimate){'
-              replace(a,'            if(stride==1u){' if mode[0] in 'as' else '            if(stride&1u){')
-          if 'u' in mode:
-              a='        for(unsigned k=0;k<n;++k){'
-              replace(a,'''#if defined(__ARM_ARCH_7EM__)
-          #pragma GCC unroll 2
-          #endif
-          '''+a)
-          if 'h' in mode:
-              a='        for(unsigned k=0;k<n;++k){'
-              b='        if(diag){\n            diag->sum_i=si;'
-              body=s[s.index(a)+len(a):s.index(b)].split('        }\n')[0]
-              s=s[:s.index(a)]+'''        static_assert(n%2==0,"complete raw IQ pairs");
-                  for(unsigned k=0;k<n;k+=2){
-                      {'''+body+'''            }
-                      {'''+body.replace('read(k)','read(k+1)')+'''            }
-                  }
-          '''+s[s.index(b):]
+              replace(a,'''            // Only stride 1 reads direct IQ. Stride 2 takes the FIR path.
+                      // Reuse the step already live across the loop.
+                      if(stride&1u){''')
           p.write_bytes(s.encode())
           p,s=source('fir_decimate2.hpp')
           if mode!='ref' and mode[-1] in 'fgk':

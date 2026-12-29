@@ -34,5 +34,6 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp"
     }
   ],
-  "trial_design": "Reproduce D9. Check stride 1 direct and 2 decimated, precisely 2048 C8 reads for raw stats and 1009 retained FIR endpoints. Test two-step scheduling in raw and FIR loops under the existing toolchain. No relaxation of stack, region, CPU, ABI, host, UBSan, retained ELF or stock controls. Rank on actual linked code and replay every selected mode."
+  "trial_design": "Reproduce D9. Check stride 1 direct and 2 decimated, precisely 2048 C8 reads for raw stats and 1009 retained FIR endpoints. Test two-step scheduling in raw and FIR loops under the existing toolchain. No relaxation of stack, region, CPU, ABI, host, UBSan, retained ELF or stock controls. Rank on actual linked code and replay every selected mode.",
+  "screening": "Run 52552166157. Of 17 trials C++ stride test y saved 2051 direct and 1011 FIR instructions. Adjacent pair k saved 11099 FIR. Combined register-asm xk saved 2039 direct and 12100 FIR but increased M4 to 24404. Compare C++ y with each adjacent-pair schedule in the same diagnostic link. Retain exact original D9 baseline."
 }
