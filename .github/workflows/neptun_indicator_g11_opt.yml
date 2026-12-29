@@ -60,7 +60,7 @@ jobs:
           SCOPE
           sha256sum -c - <<'PINS'
           6755a48cfd0b1f19f17c09b39d2061036930c07e276435ec4bde1113be4e1dd7  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D10_PLAN.json
-          8907a77f71b10f1d569bb18cea8cba1b67c97a79df77b5d67d779283b2d488f9  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D11_PLAN.json
+          a86c01bc0de10d6858b479686b31572654d245be6bb4afbe67b7d3a740979d77  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D11_PLAN.json
           01e47d91ffdcc67c1c6d0af56f1f7771ed91ec23070d6f61cd592975efe2ea73  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -332,11 +332,12 @@ jobs:
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
           test "$(sha256sum mayhem/build/firmware/baseband/NIN1.bin | cut -d' ' -f1)" = "37976c91bdc2f7353ba1800c0ba377ce5c60bcd8b32aaca8892d337b2659f844"
           mkdir -p evidence/d11
-          for mode in l d c 2l 2d 2c m x ml md mc xl xd xc ref; do
+          for mode in i p v iv pv 2iv 2pv ref; do
             echo "D11 trial $mode"
             python3 - "$mode" <<'D11'
           import subprocess,pathlib,sys
           mode=sys.argv[1]
+          if mode!='ref':mode+='l'
           def source(name):
               p=pathlib.Path('neptun_hackrf_sdk/a08_indicator/a08_target')/name
               return p,subprocess.check_output(['git','show','e2231effe089e37af420610b64dcf3c3f6081271:'+p.as_posix()]).decode()
@@ -345,31 +346,6 @@ jobs:
               assert s.count(a)==1,a
               s=s.replace(a,b)
           p,s=source('band_moments.hpp')
-          if mode.startswith(('m','x')):
-              a='    const unsigned first_valid=decimate?fir_first+2*skip:skip;'
-              replace(a,a+'''
-              // Validated modes are exclusive. Reserve 1 for the shared oscillator.
-              const int32_t mix=shared_hz?1:center_bin;''')
-              a='''#if !defined(NEPTUN_RF_CAL_ROLE)
-                      if(shared_hz)mixer.apply(i,q);
-                      else
-          #endif
-                      if(center_bin){'''
-              replace(a,'''#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))
-          '''+('''            if(mix==1)mixer.apply(i,q);
-                      else if(mix){''' if mode[0]=='m' else '''            if(mix){
-                          if(mix==1)mixer.apply(i,q);
-                          else{''')+'''
-          #else
-          '''+a+'''
-          #endif''')
-              if mode[0]=='x':
-                  a='                if(phase&4){i=-i;q=-q;}'
-                  replace(a,a+'''
-          #if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))
-                          }
-          #endif''')
-              s=s.replace('uint32_t(center_bin)','uint32_t(mix)')
           p.write_bytes(s.encode())
           p,s=source('fir_decimate2.hpp')
           if mode!='ref' and mode[-1] in 'ldc':
@@ -383,35 +359,42 @@ jobs:
           }
           inline constexpr uint32_t paired[4]={weights(0),weights(2),weights(4),weights(6)};
           '''
-              if mode[-1]!='l':
-                  h+='''// Each symmetric input sum fits in [-256,254]. No rounding or saturation.
-          inline int32_t accumulate(int32_t sum,int32_t a,int32_t b,uint32_t w){
-          '''+('''    uint32_t ab;
-              asm("pkhbt %0, %1, %2, lsl #16" : "=r"(ab) : "r"(a),"r"(b));
-          ''' if mode[-1]=='d' else '''    const uint32_t ab=uint32_t(uint16_t(a))|(uint32_t(b)<<16);
-          ''')+'''    int32_t out;
-              asm("smlad %0, %1, %2, %3" : "=r"(out) : "r"(ab),"r"(w),"r"(sum) : "cc");
-              return out;
-          }
-          '''
               replace(a,h+'#endif\n'+a)
               a=s.index('        i+=side[k]')
               b=s.index('    }\n#else',a)
               code='''#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FEATURE_DSP)
                   const uint32_t w=paired[k/2];
           '''
-              if mode[-1]=='l':
-                  for op,u,v in [('bb','a','b'),('bt','c','d')]:
-                      if u=='c':
-                          code+='        const auto c=read(center-offset-2),d=read(center+offset+2);\n'
-                      for r in 'iq':
-                          code+=f'        asm("smla{op} %0, %1, %2, %3" : "=r"({r}) : "r"(int32_t({u}.{r})+{v}.{r}),"r"(w),"r"({r}) : "cc");\n'
-              else:
-                  code+='''        const auto c=read(center-offset-2),d=read(center+offset+2);
-                  i=accumulate(i,int32_t(a.i)+b.i,int32_t(c.i)+d.i,w);
-                  q=accumulate(q,int32_t(a.q)+b.q,int32_t(c.q)+d.q,w);
-          '''
+              for op,u,v in [('bb','a','b'),('bt','c','d')]:
+                  if u=='c':
+                      code+='        const auto c=read(center-offset-2),d=read(center+offset+2);\n'
+                  for r in 'iq':
+                      code+=f'        asm("smla{op} %0, %1, %2, %3" : "=r"({r}) : "r"(int32_t({u}.{r})+{v}.{r}),"r"(w),"r"({r}) : "cc");\n'
               s=s[:a]+code+'#else\n'+s[a:b]+'#endif\n'+s[b:]
+              if 'p' in mode:
+                  replace('    // Accumulate both symmetric pairs in their original Q15 order.','''    // Accumulate both symmetric pairs in their original Q15 order.
+          #if defined(__ARM_ARCH_7EM__) && defined(__ARM_FEATURE_DSP)
+              const uint32_t* next=paired;
+          #endif''')
+                  replace('const uint32_t w=paired[k/2];','const uint32_t w=*next++;')
+              if 'i' in mode:
+                  a=s.index('    for(unsigned k=0;k<8;k+=2){')
+                  b=s.index('    }\n#else',a)
+                  v=s[a:b].replace('k=0;k<8;k+=2','pair=0;pair<4;++pair').replace('offset=2*k','offset=4*pair').replace('paired[k/2]','paired[pair]').replace('side[k','side[2*pair')
+                  s=s[:a]+v+s[b:]
+              if 'v' in mode:
+                  a='    return {float(i)*(1.0f/32768),float(q)*(1.0f/32768)};'
+                  s=s.replace(a,'''#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FP) && (__ARM_FP & 4) && !defined(NEPTUN_RF_CAL_ROLE)
+              // One fixed-point conversion per component. Both integer sums fit
+              // the 24-bit significand and scaling by 2^-15 is exact.
+              const auto from_q15=[](int32_t x){
+                  float out;
+                  asm("vmov %0, %1\\n\\tvcvt.f32.s32 %0, %0, #15" : "=t"(out) : "r"(x));
+                  return out;
+              };
+              return {from_q15(i),from_q15(q)};
+          #else
+          '''+a+'\n#endif',1)
           p.write_bytes(s.encode())
           D11
             dir=evidence/d11/$mode

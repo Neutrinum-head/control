@@ -34,5 +34,6 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp"
     }
   ],
-  "trial_design": "Require exact D10 reference binary and differential ARM output. Retain only improvements meeting all space and regression checks."
+  "trial_design": "Require exact D10 reference binary and differential ARM output. Retain only improvements meeting all space and regression checks.",
+  "screening": "Run 52569844466. All 14 candidates tested for direct, FIR, bin, translated, cache, wide and high amplitudes. Mixer tags added instructions. Only l saved 1009 instructions for FIR and preserved all others. Disassembly shows a redundant per-iteration shift to index paired[], then separate convert and scale. Compare four-word indexing and incrementing the aligned weights pointer. Test fixed-point VCVT.F32.S32 #15 for exact Q15 conversion on M4F. Maximum magnitude 6407680 below 2^24 so both forms exact. No arithmetic or ABI change."
 }
