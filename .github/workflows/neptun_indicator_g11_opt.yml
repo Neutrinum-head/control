@@ -59,7 +59,7 @@ jobs:
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
           35342322d603379575d6cb75b552e2283d4e8f02200dfd92cb172df7864e33d8  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D6_PLAN.json
-          d462f2c66d03b07a54e361d0df4fa7cce929205324269fb05252ed06aa3e1a38  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D7_PLAN.json
+          9289fa40d8a09ab1af4044d81378fcb25be4282eea240d0c4ccc7d0484a95a8b  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D7_PLAN.json
           d375c5f235167c4b93169e87e716ceb2d44f1a2805000a0f2fcf10172245021c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_DSP_PLAN.json
           8c08d2dede2eceebc548a6d80e62694776c697999acdafe01c1cc88e52cb58b0  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
           5b99eb7ebf93a14636a0ec522b4af12bb9a7f30923cc08b02ae37a8dd3ac5598  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_LABEL_PLAN.json
@@ -312,7 +312,7 @@ jobs:
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
           test "$(sha256sum mayhem/build/firmware/baseband/NIN1.bin | cut -d' ' -f1)" = "369bd2424c61f0d3c41b7878e7ca0dddc7068ac7ccc76d5950d1844309c34d48"
           mkdir -p evidence/d7
-          for mode in e a wa we wk wv l wl wkl j z wz ref; do
+          for mode in ed ey ec er d y c r ref; do
             echo "D7 trial $mode"
             python3 - "$mode" <<'D7'
           import subprocess,pathlib,sys
@@ -324,46 +324,42 @@ jobs:
               assert s.count(a)==1,a
               s=s.replace(a,b)
           guard='#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))'
-          if 'w' in mode:
-              a='    const unsigned stride=decimate?2:1;'
-              replace(a,a+'''
-              // FIR output j is at IQ position fir_first+2*j. Convert the warm-up
-              // boundary once, keeping the existing raw chunk and mixer boundaries.
-              const unsigned first_valid=decimate?fir_first+2*skip:skip;''')
-              replace('            unsigned sample_pos=pos;\n            if(!decimate){','            if(!decimate){')
-              a='                sample_pos=(pos-fir_first)/2;'
-              replace(a,'#if defined(NEPTUN_RF_CAL_ROLE) || (!defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_G11_IQ_HOST))\n'+a+'\n#endif')
-              a='            if(sample_pos<skip)continue;'
-              replace(a,guard+'\n            if(pos<first_valid)continue;\n#else\n'+a+'\n#endif')
-          if 'k' in mode:
-              a='    if(skip>=total)return false;'
-              replace(a,a+'\n    const unsigned retained=total-skip;')
-              for expr in ['pcm->begin(audio_mode,dsp_rate,total-skip)','block.count=total-skip','block.count==total-skip']:
-                  replace(expr,expr.replace('total-skip','retained'))
-          if 'v' in mode:
-              replace('    const unsigned first_valid=', '    const volatile unsigned first_valid=')
-          if 'l' in mode:
-              replace('            if(!decimate){','            if(__builtin_expect(!decimate,0)){')
-          if 'j' in mode:
-              replace('        for(unsigned k=0;k<n;++k){','''        unsigned k=0;
-                  do{''')
-              replace('            if(p>peak)peak=p;\n        }','            if(p>peak)peak=p;\n        }while(++k!=n);')
-          if 'z' in mode:
-              replace('            if(unsigned(i+127)>253u||unsigned(q+127)>253u)++rails;', '''            const bool clipped=unsigned(i+127)>253u||unsigned(q+127)>253u;
-                      rails+=unsigned(clipped);''')
           if mode!='ref':
-              for key,member,ty in [('e','sum_envelope','uint32_t'),('a','peak_power','uint32_t'),('s','sum_envelope_squared','uint64_t'),('t','sum_power','uint64_t')]:
-                  if key not in mode:continue
-                  lo=s.index('                // Scale by an exact power')
-                  hi=s.index('            }else{\n                const uint32_t power',lo)
-                  import re
-                  new=re.sub(r'\bblock\.'+member+r'\b','local_'+member,s[lo:hi])
-                  assert s[lo:hi]!=new
-                  s=s[:lo]+new+s[hi:]
-                  a='    Block block{};'
-                  replace(a,a+'\n    [[maybe_unused]] '+ty+' local_'+member+'=0;')
-                  a='    if(rail_count)*rail_count=rails;'
-                  replace(a,'    if constexpr(fractional)block.'+member+'=local_'+member+';\n'+a)
+              a=s.index('                // Negate modulo eight locally.')
+              b=s.index('#else',a)
+              phase=mode[-1]
+              if phase=='d':
+                  v='''                // The validated bin is +/-256. Unsigned multiplication
+                          // puts (+/-pos) mod 8 in bits 8..10, including wraparound.
+                          const unsigned phase=((pos*uint32_t(center_bin))>>8)&7u;
+          '''
+              if phase=='y':
+                  v='''                // Validated +/-256 bins give a unit step modulo eight.
+                          const unsigned phase=(pos*unsigned(center_bin/256))&7u;
+          '''
+              if phase=='c':
+                  v='''                const unsigned phase=(center_bin>0?pos:0u-pos)&7u;
+          '''
+              if phase=='r':
+                  v='''                // The sign selects the direction of the 8-phase cycle.
+                          const unsigned phase=(pos*(center_bin>0?1u:7u))&7u;
+          '''
+              s=s[:a]+v+s[b:]
+          if 'e' in mode and mode!='ref':
+              guard='#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D5_HOST))'
+              a='    Block block{};'
+              replace(a,a+'\n'+guard+'''
+              // One block contains at most 2048 Q8 magnitudes, each <= 46341.
+              // Keep the exact 32-bit sum local until the terminal state is stored.
+              [[maybe_unused]] uint32_t envelope_sum=0;
+          #endif''')
+              a='                block.sum_power+=power;block.sum_envelope+=env;'
+              replace(a,'''                block.sum_power+=power;envelope_sum+=env;''')
+              a='    if(rail_count)*rail_count=rails;'
+              replace(a,guard+'''
+              if constexpr(fractional)block.sum_envelope=envelope_sum;
+          #endif
+          '''+a)
           p.write_bytes(s.encode())
           D7
             dir=evidence/d7/$mode
