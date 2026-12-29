@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare every serialized field with R1 and D1, no tolerance."""
+"""Compare every serialized field with R1, D1 and D3, no tolerance."""
 import hashlib
 from pathlib import Path
 import subprocess
@@ -10,6 +10,7 @@ target = Path(__file__).resolve().parent
 root = target.parents[2]
 r1 = "0892041f9fa9a3e97cbbce562a8d49057aa9f289"
 d1 = "70ce36d0b622858ef135c3448ef41de621cdaff0"
+d3 = "b4e4a8079d3b6c13b0b88d5f611b5c1f0ccbb36a"
 core = "8ef295ce422ba1d7eed1572024042e575396b7f6"
 
 
@@ -22,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix="g11-m4-") as tmp:
     for name in ("ipc_wire.hpp", "ipc_payload.hpp", "ipc_session.hpp", "ipc_shared.hpp"):
         (p/name).write_bytes(blob(core, "neptun_hackrf_sdk/core_02b/"+name))
     refs = []
-    for revision in (r1,d1):
+    for revision in (r1,d1,d3):
         ref = p/revision[:8]
         ref.mkdir()
         for name in ("band_moments.hpp", "fir_decimate2.hpp"):
@@ -40,5 +41,5 @@ with tempfile.TemporaryDirectory(prefix="g11-m4-") as tmp:
         exe = path.with_suffix(".exe")
         subprocess.run(["g++",*flags,"-DNEPTUN_G11_FIR_HOST=1","-DNEPTUN_G11_IQ_HOST=1","-DNEPTUN_G11_D3_HOST=1",str(path),"-o",str(exe)],check=True)
         results.append(subprocess.check_output([str(exe)]))
-    assert results[0] == results[1] == results[2] and len(results[0].splitlines()) == 2368
-    print("G11_M4_EXACT_R1_D1_PASS", hashlib.sha256(results[0]).hexdigest())
+    assert results[0] == results[1] == results[2] == results[3] and len(results[0].splitlines()) == 2368
+    print("G11_M4_EXACT_R1_D1_D3_PASS", hashlib.sha256(results[0]).hexdigest())
