@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D15 A2 local ACK preparation during audio and VERSION G11-OPT-D15",
+  "baseline": "7537a44da7fa5c321a588fcadf2db482556913cb",
+  "sdk_toolchain": "Qualified D14 52600120535 and 52603603109. Exact PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a and INFRA01 GCC 9.2.1. No SDK, stock or global compiler flag edits.",
+  "api_evidence": "A2. D14 on_message calls private_codec::encode_retired after audio. Its success frame depends solely on accepted transaction identity and frequency. Precompute it on the M4 stack while TX2 transfers or while the I2S FIFO drains. No write_slot before the original second tone_ready, released and drain checks. Regenerate a negative frame on failure. Never use stale successful bytes. Keep the original synchronous protocol, audio samples and END/STOP order. No RX or RF operations overlap audio.",
+  "memory_lifecycle": "Original 64 B ACK remains private until committed. No new owner, task, persistent queue, IRQ or shared state. Retain D14 latch, DMA guard under lock, timeout budget, physical drain, fault paths and PCM support. Inspect actual linked frames and RAM.",
+  "placement_review": "010A 010B 006L 006T. D14 41156 M0, 24324 M4 plus checksum, 52 B remaining. Require >=24 B. Screen M4 variants against exact D14, pin selected hash and rebuild with P0-P3, retained ELF and independent package check.",
+  "test_plan": "Original D14 HOST, UBSan and IRQ tests plus event ordering, queued requests, STOP, faults, byte-for-byte frames, early IRQ, no pre-drain publication and bounded timeout. Compare ARM replay and verify call order after LTO. No physical timing or calibration claims.",
+  "rollback": "Preserve G11 and n-INDICATOR14.ppma b80bf98c799390ec88e544da4a77de58a6eeecd496c4d42f932b4cb1426a63e9. Export only n-INDICATOR15.ppma. No hardware access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/audio_ack.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/audio_ack.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    }
+  ],
+  "reviews": {}
+}
