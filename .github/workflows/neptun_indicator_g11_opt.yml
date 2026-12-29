@@ -68,7 +68,7 @@ jobs:
           6276d598d5144bd2aef5ae74f3ae3d3a48363728f60eb317e1bf5395035448ce  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D11_PLAN.json
           399ad03b11dade7643c22b75f6877dc6d418091fceda1f59f1951bea29f3e928  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D12_PLAN.json
           f7a10c41bf233c03ecd2badb1b24a540920791a016d8e9d5bb12c780d44fbd72  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D13_PLAN.json
-          c92cefc80376f23d839dbeae671f153e0c72fae4e3e0e463de4c97b08d0ae011  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D14_PLAN.json
+          2f8a4279c82ac963a35e14a78b36ec9e7c93b8fd62b12b5835d48ffb08754395  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D14_PLAN.json
           01e47d91ffdcc67c1c6d0af56f1f7771ed91ec23070d6f61cd592975efe2ea73  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -352,7 +352,7 @@ jobs:
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
           test "$(sha256sum mayhem/build/firmware/baseband/NIN1.bin | cut -d' ' -f1)" = "ef2ecefc40bbc09fea8059d967ce23954d97723af59abc95bc7c6af96f2ce4d6"
           mkdir -p evidence/d14
-          for mode in a n i f nf if nb ib s ns is nsf isf nsb isb nsfq nsfr nsfrd nfr ifr ref; do
+          for mode in ns nsu nsa nsua nsp nspa n npu na is nsq nsr nsur nsar nsuar nspr nr nar ref; do
             echo "D14 trial $mode"
             python3 - "$mode" <<'D14'
           import subprocess,pathlib,sys
@@ -369,50 +369,42 @@ jobs:
               begin='// Same TX2 transfer'
               helper='''// TX2 owns its own signal. The pinned DMA ISR holds the kernel ISR lock
           // across both callbacks, including simultaneous completion and error.
-          static Semaphore tx_signal;
-          '''
-              if 'f' in mode:
-                  helper+='''static __attribute__((noinline)) void tx_terminal(volatile bool& flag){
-              const bool first=!done&&!failed;
-              flag=true;
-              if(first)chSemSignalI(&tx_signal);
+          struct TxState {
+              Semaphore signal;
+              volatile uint32_t flags;
+          };
+          static TxState output;
+          constexpr uint32_t tx_complete=1,tx_failed=2;
+          static __attribute__((noinline)) void tx_terminal(uint32_t event){
+              const uint32_t prior=output.flags;
+              output.flags=prior|event;
+              if(!prior)chSemSignalI(&output.signal);
           }
-          static void tx_tc(){tx_terminal(done);}
-          static void tx_error(){tx_terminal(failed);}
+          static void tx_tc(){tx_terminal(tx_complete);}
+          static void tx_error(){tx_terminal(tx_failed);}
           '''
-              elif 'b' in mode:
-                  helper+='''static __attribute__((noinline)) void tx_terminal(bool error){
-              neptun_indicator::rx_cycle::terminal_irq(done,failed,error,[]{chSemSignalI(&tx_signal);});
-          }
-          static void tx_tc(){tx_terminal(false);}
-          static void tx_error(){tx_terminal(true);}
-          '''
-              else:
-                  helper+='''static void tx_tc(){
-              neptun_indicator::rx_cycle::terminal_irq(done,failed,false,[]{chSemSignalI(&tx_signal);});
-          }
-          static void tx_error(){
-              neptun_indicator::rx_cycle::terminal_irq(done,failed,true,[]{chSemSignalI(&tx_signal);});
-          }
-          '''
+              if 'u' in mode:helper=helper.replace('volatile uint32_t flags','volatile uint8_t flags')
+              if 'a' in mode:helper=helper.replace('__attribute__((noinline)) void tx_terminal','inline void tx_terminal')
+              if 'p' in mode:helper=helper.replace('    Semaphore signal;\n    volatile uint32_t flags;', '    volatile uint32_t flags;\n    Semaphore signal;')
+              replace('quiet&&done&&!failed&&','quiet&&output.flags==tx_complete&&')
               replace(begin,helper+begin)
               if 'i' in mode:replace('static __attribute__((noipa)) ToneStatus','static inline ToneStatus')
               elif 'n' in mode:replace('static __attribute__((noipa)) ToneStatus','static __attribute__((noinline)) ToneStatus')
               a=s.index('    done=false;failed=false;')
               b=s.index('    const auto stop=',a)
-              wait='''    done=false;failed=false;
-              chSemInit(&tx_signal,0);
+              wait='''    output.flags=0;
+              chSemInit(&output.signal,0);
               channel.configure(descriptor,config);channel.set_handlers(tx_tc,tx_error);
               asm volatile("dmb" ::: "memory");channel.enable();
           '''
               if 's' in mode:
                   wait+='''    // Wait and disable in S-class. Unlocking for sleep admits the
               // already-pending IRQ without a check-to-sleep race.
-              (void)chSemWaitTimeoutS(&tx_signal,MS2ST(30));
+              (void)chSemWaitTimeoutS(&output.signal,MS2ST(30));
           '''
               else:
                   wait+='''    chSysUnlock();
-              (void)chSemWaitTimeout(&tx_signal,MS2ST(30));
+              (void)chSemWaitTimeout(&output.signal,MS2ST(30));
               chSysLock();
           '''
               wait+='    channel.disable();chSysUnlock();\n'
@@ -430,13 +422,6 @@ jobs:
           '''+s[b:]
               if 'r' in mode:
                   replace('    if(!inactive()){sticky_fault=true;return ToneStatus::Fault;}\n    const hw::','    const hw::')
-              if 'd' in mode:
-                  replace('    if(!ok){sticky_fault=true;return ToneStatus::Fault;}','    if(!ok)goto fault;')
-                  replace('    const auto began=chTimeNow();','    {\n    const auto began=chTimeNow();')
-                  replace('    if(LPC_I2S0->STATE&(15u<<16)){sticky_fault=true;return ToneStatus::Fault;}\n    return ToneStatus::Complete;', '''    }
-              if(!(LPC_I2S0->STATE&(15u<<16)))return ToneStatus::Complete;
-          fault:
-              sticky_fault=true;return ToneStatus::Fault;''')
           p.write_bytes(s.encode())
           D14
             dir=evidence/d14/$mode

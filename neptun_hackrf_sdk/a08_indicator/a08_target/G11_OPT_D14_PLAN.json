@@ -26,5 +26,6 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
     }
   ],
-  "reviews": {}
+  "reviews": {},
+  "trials_a": "Run 52597151545 linked 20 candidates plus exact D13 reference. Smallest 24364 above target by 12 B. Individual done and failed globals require distinct address literals and a 64 B callback group. Trial a per-transfer two-bit volatile TX latch next to the static semaphore, set by OR in the locked TC/error callbacks. Wake once on first nonzero, error always dominates. CORE play() not used by INDICATOR. Keep sticky_fault, phase, inactive/released, TX2 descriptor and bounded FIFO checks unchanged. Prefer retaining all guards."
 }
