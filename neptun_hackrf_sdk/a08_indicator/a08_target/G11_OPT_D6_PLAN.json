@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "Marked ind5.ppma, native 52514887394, package 52517965505. Verified INFRA01 GCC 9.2.1, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a. Fixed -Os and private LTO. No SDK or global flag changes.",
+  "component": "G11-OPT D6 exact Q8 envelope accumulation, power validity and narrow FIR, VERSION G11-OPT-D6",
+  "baseline": "1066c50d6cf12c4118ce10e5fdc0f7fa08329eb7",
+  "api_evidence": "D5 linked measure 0x3332 loads and tests the invalid sentinel after each ordered bound. Test a block-local limit that becomes -1 after failure, so no later sum of squares can pass. Block stays invalid and IQ filtering continues. At 0x337a..0x337e MUL+ADD+ADC computes an exact Q8 square sum. Widen before multiplication to enable UMLAL. Each env <= 46341 and env^2 fits uint32. Test the D4 two-pair FIR scheduling variant under the new link. No reassociation, no coefficient or rounding changes. Preserve PCM suppression, RF_CAL, rails and M0 slot 1.",
+  "memory_lifecycle": "Existing lifetime and workspace. No new allocations, I/O, ownership or DSP state. Compare actual stack frames, heap and static RAM. Timer and interrupt behavior unchanged.",
+  "placement_review": "010A 010B 006L 006T. M0 41100, D5 M4 24380, checksum 4, minimum 24 B remaining in 65536. Diagnostic links only for initial screening. Rebuild selected source independently, re-pin exact M4 and require P0-P3 and retained review before packaging.",
+  "test_plan": "PRE-CODE plan and scan, normal HOST and UBSan, compare measured ARM machine code using identical D5 C8 IQ and FIR, raw, translated, cached, invalid, boundary, NaN/Inf, repeated and varied key cases. Exact serialized outcomes and FP states. Reject slower paths and oversized candidates. Verify launcher, VERSION, packaged M4 and checksum. No hardware speed claims.",
+  "rollback": "Keep G11 and ind5.ppma a938ddce63c9d1d8c42232928101f31cd4da81c36f722d58f6072d8fa5a56f07 intact. Export local ind6.ppma only. No hardware access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp"
+    }
+  ],
+  "trial_design": "Reproduce D5 byte for byte. Compare widened Q8 product, sticky power bound and a local FIR scheduling hint in isolation and combined. No global flags or new compiler. Require exact D5 emulated outcomes on nominal, boundary and invalid blocks before full independent native qualification."
+}
