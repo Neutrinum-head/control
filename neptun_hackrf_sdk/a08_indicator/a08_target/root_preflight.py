@@ -86,7 +86,7 @@ def choose_m0(root,rows,row,args):
     assert not any(flags in variants for flags in fresh)
     focused=os.environ.get("NEPTUN_A09_FOCUSED")=="1"
     compact=prior+("-fipa-sra","-fipa-cp")
-    if os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G06B_BENCH")=="1": compact+=("-finline-limit=512","-fno-tree-forwprop","-fno-move-loop-invariants",)
+    if os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G06B_BENCH")=="1": compact+=("-finline-limit=512","-fno-move-loop-invariants","-fno-ipa-pure-const",)
     if focused:
         # ZERO UI cold-path alternatives; scope and actual independent
         # link gates decide. No new compiler option on RF-CAL.
@@ -258,7 +258,7 @@ def select_linked():
         # #643 proved no improvement over #641. Do not repeat the
         # same compiler/link trials while only the M4 source changes.
         compact=prior+("-fipa-sra","-fipa-cp")
-        if os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G06B_BENCH")=="1": compact+=("-finline-limit=512","-fno-tree-forwprop","-fno-move-loop-invariants",)
+        if os.environ.get("NEPTUN_BUILD_ROLE")=="indicator" and os.environ.get("NEPTUN_G06B_BENCH")=="1": compact+=("-finline-limit=512","-fno-move-loop-invariants","-fno-ipa-pure-const",)
         cold=[compact+("-DNEPTUN_ZERO_UI_COLD=1",),
               compact+("-DNEPTUN_ZERO_UI_COLD=2",),
               compact+("-DNEPTUN_ZERO_UI_COLD=1","-falign-functions=2"),

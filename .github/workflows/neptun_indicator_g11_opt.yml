@@ -78,7 +78,7 @@ jobs:
           f7a10c41bf233c03ecd2badb1b24a540920791a016d8e9d5bb12c780d44fbd72  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D13_PLAN.json
           eb7f573f2d5858ea45a5e5b1358ebe84bfe910794663aadbe7d3a4f5da0aaf61  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D14_PLAN.json
           5285e264990483a83e55e92a1e41b53fcac71dc21b1ae4cfc2b749a092ff292e  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D15_PLAN.json
-          3444747a6d17d6436872e9bb98cc3aadca833140028b5c6ce37d56becdd75892  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D16_PLAN.json
+          64b1c60cf851e932cd4218c00c2422bfd629098feb018ff6ba2351ecc0ed97de  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D16_PLAN.json
           01e47d91ffdcc67c1c6d0af56f1f7771ed91ec23070d6f61cd592975efe2ea73  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -107,7 +107,7 @@ jobs:
           e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
           c5799240f49e25eca90a4a6a965bd0ea3ebe541a185f182ef02d1ee4e0c40178  neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp
           e60d9c2438977aaaaa4e46e64e5db23a7a73ce878b89d7d31edf6d17b93ba5e6  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
-          defae20d7d582809a72df9eae539217a134f25ea4c81d738cd4eb88839b52e5c  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
+          ee3d58d23ddae4e14f773b4a50c2c0b204fe5cd3a52a9e3f920cc9c38d06733d  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
           388ccc50d91bba267b08ed0a2dcc5899247f535b3d40d821196c7bc94beb30de  neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp
           a234dbaa4670e794b873a3c5ab712ac5fac350887a06c87639131bee68d4204f  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py
           b92354dc742bfc6204648c21fb70284f1b6a11264a2f9a10f40a41c6d3920c8d  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
@@ -447,7 +447,7 @@ jobs:
               import os
               selected_flags=tuple(report["selected"]["flags"])
               if os.environ["NEPTUN_BUILD_ROLE"]=="indicator":
-                  assert os.environ["NEPTUN_G06B_BENCH"]=="1" and selected_flags==("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts","-fipa-sra","-fipa-cp","-finline-limit=512","-fno-tree-forwprop","-fno-move-loop-invariants")
+                  assert os.environ["NEPTUN_G06B_BENCH"]=="1" and selected_flags==("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts","-fipa-sra","-fipa-cp","-finline-limit=512","-fno-move-loop-invariants","-fno-ipa-pure-const")
               else:
                   assert os.environ["NEPTUN_G06B_BENCH"]=="0" and "-finline-limit=512" not in selected_flags
               budget["current_raw_m0_bytes"]=root["raw_target_bytes"]
