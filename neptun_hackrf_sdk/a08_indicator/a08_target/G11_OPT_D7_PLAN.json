@@ -31,5 +31,6 @@
     }
   ],
   "trial_design": "Compare D6 and combinations of invariant warm-up, mixer selector and exact raw diagnostics in private links. Check all 65536 C8 pairs, sustained high magnitude unrailed IQ and ordinary reads, cases at chunk boundaries and repeated cached scans. Require bit-exact replay and independent full qualification. Second series: isolate individual integer moment accumulators in locals, reschedule the raw loop and test precomputed FIR warm-up indices using retained output count and alternate loop layout. Preserve exact integer widths, all guards, ordering and original sample sequence. No change to user controls or RF behavior.",
-  "screening": "52524534140. D6 reproduced. Precheck p saved 6142 ordinary instructions but added 6146 at sustained high amplitude. FIR index w saved 2015 decimated but cost 2048 direct due to spilling. Folded rail check neutral. Mixer variants oversized."
+  "screening": "52524534140. D6 reproduced. Precheck p saved 6142 ordinary instructions but added 6146 at sustained high amplitude. FIR index w saved 2015 decimated but cost 2048 direct due to spilling. Folded rail check neutral. Mixer variants oversized.",
+  "trial_correction": "Run 52526056913 stopped during diagnostic wk. Generated retained expression escaped measure into the separate noise integral at line 191. Restrict changes to the three measurement expressions. Omit four local 64-bit accumulator variants beyond the physical budget. Screen each generated variant for unchanged prefix through noise integral. No export from diagnostic links."
 }

@@ -59,7 +59,7 @@ jobs:
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
           35342322d603379575d6cb75b552e2283d4e8f02200dfd92cb172df7864e33d8  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D6_PLAN.json
-          99a9fbb69decf88e9ec011462f48d9925988e15c49e840f07f6acbdf6a2d2375  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D7_PLAN.json
+          d462f2c66d03b07a54e361d0df4fa7cce929205324269fb05252ed06aa3e1a38  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D7_PLAN.json
           d375c5f235167c4b93169e87e716ceb2d44f1a2805000a0f2fcf10172245021c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_DSP_PLAN.json
           8c08d2dede2eceebc548a6d80e62694776c697999acdafe01c1cc88e52cb58b0  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
           5b99eb7ebf93a14636a0ec522b4af12bb9a7f30923cc08b02ae37a8dd3ac5598  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_LABEL_PLAN.json
@@ -312,7 +312,7 @@ jobs:
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
           test "$(sha256sum mayhem/build/firmware/baseband/NIN1.bin | cut -d' ' -f1)" = "369bd2424c61f0d3c41b7878e7ca0dddc7068ac7ccc76d5950d1844309c34d48"
           mkdir -p evidence/d7
-          for mode in e a s t we wa ws wt wk wv l wl wkl j z wz ref; do
+          for mode in e a wa we wk wv l wl wkl j z wz ref; do
             echo "D7 trial $mode"
             python3 - "$mode" <<'D7'
           import subprocess,pathlib,sys
@@ -338,7 +338,8 @@ jobs:
           if 'k' in mode:
               a='    if(skip>=total)return false;'
               replace(a,a+'\n    const unsigned retained=total-skip;')
-              s=s.replace('total-skip','retained').replace('const unsigned retained=retained;', 'const unsigned retained=total-skip;')
+              for expr in ['pcm->begin(audio_mode,dsp_rate,total-skip)','block.count=total-skip','block.count==total-skip']:
+                  replace(expr,expr.replace('total-skip','retained'))
           if 'v' in mode:
               replace('    const unsigned first_valid=', '    const volatile unsigned first_valid=')
           if 'l' in mode:
@@ -360,9 +361,9 @@ jobs:
                   assert s[lo:hi]!=new
                   s=s[:lo]+new+s[hi:]
                   a='    Block block{};'
-                  replace(a,a+'\n#if !defined(NEPTUN_RF_CAL_ROLE)\n    '+ty+' local_'+member+'=0;\n#else\n    auto& local_'+member+'=block.'+member+';\n#endif')
+                  replace(a,a+'\n    [[maybe_unused]] '+ty+' local_'+member+'=0;')
                   a='    if(rail_count)*rail_count=rails;'
-                  replace(a,'#if !defined(NEPTUN_RF_CAL_ROLE)\n    if constexpr(fractional)block.'+member+'=local_'+member+';\n#endif\n'+a)
+                  replace(a,'    if constexpr(fractional)block.'+member+'=local_'+member+';\n'+a)
           p.write_bytes(s.encode())
           D7
             dir=evidence/d7/$mode
