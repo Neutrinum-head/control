@@ -336,6 +336,9 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))
     // Keep original chunk boundaries for mixer normalization. The indexed
     // FIR visits endpoints 30,32,...,2046 without polling discarded positions.
+    // Each chunk has a first sample and ends on an exact stride boundary.
+    static_assert(fir_first<bm::chunk_count && fir_first%2==0 &&
+                  bm::chunk_count%2==0,"nonempty aligned IQ chunks");
     unsigned pos=decimate?fir_first:0;
     const unsigned stride=decimate?2:1;
     // FIR output j is at IQ position fir_first+2*j. Convert the warm-up
@@ -343,7 +346,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     const unsigned first_valid=decimate?fir_first+2*skip:skip;
     for(unsigned base=0;base<n;base+=bm::chunk_count){
         uint32_t squares=0;
-        for(;pos<base+bm::chunk_count;pos+=stride){
+        do{
             float i,q;
             if(!decimate){
                 const auto v=read(pos);
@@ -457,7 +460,11 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
                 squares+=env*env;
                 if(power>block.peak_power)block.peak_power=power;
             }
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))
+        }while((pos+=stride)<base+bm::chunk_count);
+#else
         }
+#endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(shared_hz)mixer.normalize();
 #endif
