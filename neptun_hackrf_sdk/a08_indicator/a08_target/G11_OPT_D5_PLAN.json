@@ -30,5 +30,7 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
     }
   ],
-  "trial_design": "Compare independent changes and combinations on the D4 reference in diagnostic links. No fast math. Never change sample selection, valid bounds, accumulation widths or workspace. Require exact D4 replay, successful host and UBSan and full pinned qualification after selecting the target."
+  "trial_design": "Compare independent changes and combinations on the D4 reference in diagnostic links. No fast math. Never change sample selection, valid bounds, accumulation widths or workspace. Require exact D4 replay, successful host and UBSan and full pinned qualification after selecting the target.",
+  "trials": "Run 52513472911 reference matches D4. Selected cg, 24380 bytes 269ec1aa662bd6282f5a9207e0414412301d60eba517c552a38c63a329c80d29. Static 14952, nominal heap 116120. M0 limit 41128. Physical reserve with 41100 byte M0 and checksum 52.",
+  "results": "Unicorn Cortex-M4 D4 vs D5: 1081 exact comparisons including nonfinite coefficients and exact power boundary, digest 918b0b3403a04c1a612faa36f606f8d1bf1f5a0ba36225f8177d628272ae7b47. Deferred count and ordered upper guard together saved 7235 instructions per 2048 IQ fixture direct, bin, translated and cached, 3540 FIR, 10195 wide. Count alone saved 2891 direct, guard alone 4344. Separate sums exceeded budget. Same 184 B measurement frame. Timing on hardware not tested."
 }

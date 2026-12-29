@@ -389,7 +389,13 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
             const float p=i*i+q*q;
             // A filter transient beyond the moment representation is invalid,
             // not an invented ADC rail. Continue raw diagnostics to block end.
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D5_HOST))
+            // A sum of squares cannot be negative. The ordered upper
+            // bound also rejects NaN and positive infinity.
+            if(!(p<=bm::max_power)){block.count=n;continue;}
+#else
             if(!(p>=0&&p<=bm::max_power)){block.count=n;continue;}
+#endif
             if(block.count>=n)continue;
             if constexpr(fractional){
                 // Scale by an exact power of two. Round the magnitude
@@ -407,7 +413,11 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
                 // Audio failure cannot turn valid RF moments into NoData.
                 if(pcm&&!pcm->push(i,q,p,env))pcm=nullptr;
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D5_HOST))
+                block.sum_power+=power;block.sum_envelope+=env;
+#else
                 ++block.count;block.sum_power+=power;block.sum_envelope+=env;
+#endif
                 block.sum_envelope_squared+=uint64_t(env*env);
                 if(power>block.peak_power)block.peak_power=power;
             }else{
@@ -426,6 +436,13 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D3_HOST))
     ws.first.i1=first.i1;ws.first.i2=first.i2;ws.first.q1=first.q1;ws.first.q2=first.q2;
     ws.second.i1=second.i1;ws.second.i2=second.i2;ws.second.q1=second.q1;ws.second.q2=second.q2;
+#endif
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D5_HOST))
+    if constexpr(fractional){
+        // On a valid visit the only skipped outputs are the warm-up.
+        // Keep the invalid sentinel n sticky through all remaining samples.
+        if(!block.count)block.count=total-skip;
+    }
 #endif
     if(rail_count)*rail_count=rails;
     if(diag){diag->rails=rails;diag->rate=rate;}
