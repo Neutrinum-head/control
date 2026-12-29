@@ -34,5 +34,7 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp"
     }
   ],
-  "trial_design": "Reproduce D7 and rank isolated and combined diagnostic variants on the same ARM data. Local FIR scheduling only, no global flag change. Compare noinline/noclone and always_inline, exact FIR warm-up in input coordinates, local peak or narrow endpoint traversal. Reject nominal regressions and check stack and shared memory. Full independent qualification before export."
+  "trial_design": "Reproduce D7 and rank isolated and combined diagnostic variants on the same ARM data. Local FIR scheduling only, no global flag change. Compare noinline/noclone and always_inline, exact FIR warm-up in input coordinates, local peak or narrow endpoint traversal. Reject nominal regressions and check stack and shared memory. Full independent qualification before export.",
+  "trials": "Run 52537329564 reference matches D7. Selected nw, 24348 bytes 7f2fe0775a5b281184f3a353dbef867f035e4d67e1de198fb038bf92329b6145. Static 14952, nominal heap 116120. M0 limit 41160. Physical reserve with 41100 byte M0 and checksum 84.",
+  "results": "Unicorn Cortex-M4 D7 vs D8: 1439 exact comparisons, digest cefb69e673a7af49be43d8a92c2c935b534bde17232fe70414eac01838258aeb. Includes 124 FIR impulses over 31 lags at four boundaries, ignored odd tail and 64 varied blocks. Selected n (noinline,noclone with unchanged local O3) and w (input-coordinate warm-up). D7 six VSTR and six VLDR per FIR result eliminated. Measure frame 184 to 160 B, FIR frame 40 B unchanged. Instructions per 2048 IQ block: direct 180182 to 178148, FIR 243848 to 228730, bin 205736 to 203702, translated 202819 to 200784, cached 165921 to 163886, wide 194842 to 192808. No hardware timing."
 }

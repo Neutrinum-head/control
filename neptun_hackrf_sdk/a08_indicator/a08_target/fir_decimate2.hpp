@@ -13,7 +13,8 @@ template<class Reader>
 // Keep the two Q15 accumulators out of the register-heavy IIR/mixer loop.
 // The retained output still uses the same eight symmetric pairs in order.
 #if defined(__ARM_ARCH_7EM__)
-__attribute__((noipa,optimize("O3")))
+// Keep the FIR separate but let the compiler see its register usage.
+__attribute__((noinline,noclone,optimize("O3")))
 #else
 __attribute__((noipa))
 #endif

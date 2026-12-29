@@ -338,11 +338,13 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     // FIR visits endpoints 30,32,...,2046 without polling discarded positions.
     unsigned pos=decimate?fir_first:0;
     const unsigned stride=decimate?2:1;
+    // FIR output j is at IQ position fir_first+2*j. Convert the warm-up
+    // boundary once, keeping the existing raw chunk and mixer boundaries.
+    const unsigned first_valid=decimate?fir_first+2*skip:skip;
     for(unsigned base=0;base<n;base+=bm::chunk_count){
         uint32_t squares=0;
         for(;pos<base+bm::chunk_count;pos+=stride){
             float i,q;
-            unsigned sample_pos=pos;
             if(!decimate){
                 const auto v=read(pos);
                 i=v.i;q=v.q;
@@ -368,7 +370,9 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #endif
                 const auto z=fir_decimate2::output(read,pos);
                 i=z.i;q=z.q;
+#if defined(NEPTUN_RF_CAL_ROLE) || (!defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_G11_IQ_HOST))
                 sample_pos=(pos-fir_first)/2;
+#endif
             }
 #if !defined(NEPTUN_RF_CAL_ROLE)
             if(shared_hz)mixer.apply(i,q);
@@ -399,7 +403,11 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #else
             ws.first.apply(i,q);ws.second.apply(i,q);
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))
+            if(pos<first_valid)continue;
+#else
             if(sample_pos<skip)continue;
+#endif
             const float p=i*i+q*q;
             // A filter transient beyond the moment representation is invalid,
             // not an invented ADC rail. Continue raw diagnostics to block end.
