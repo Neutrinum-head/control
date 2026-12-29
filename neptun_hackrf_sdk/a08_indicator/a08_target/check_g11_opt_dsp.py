@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix="g11-m4-") as tmp:
         if path != src:
             path.write_bytes(src.read_bytes())
         exe = path.with_suffix(".exe")
-        subprocess.run(["g++",*flags,"-DNEPTUN_G11_FIR_HOST=1","-DNEPTUN_G11_IQ_HOST=1",str(path),"-o",str(exe)],check=True)
+        subprocess.run(["g++",*flags,"-DNEPTUN_G11_FIR_HOST=1","-DNEPTUN_G11_IQ_HOST=1","-DNEPTUN_G11_D3_HOST=1",str(path),"-o",str(exe)],check=True)
         results.append(subprocess.check_output([str(exe)]))
     assert results[0] == results[1] == results[2] and len(results[0].splitlines()) == 2368
     print("G11_M4_EXACT_R1_D1_PASS", hashlib.sha256(results[0]).hexdigest())

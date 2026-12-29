@@ -278,6 +278,12 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     }else{
         ws.first.reset();ws.second.reset();
     }
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D3_HOST))
+    // Only the keyed coefficients survive a block boundary. Keep the
+    // working delays local and expose both terminal states on every result.
+    Section first{ws.first.b,ws.first.a1,ws.first.a2};
+    Section second{ws.second.b,ws.second.a1,ws.second.a2};
+#endif
     uint32_t rails=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
     // This snapshot is owned by the caller's already qualified immutable IQ source.
@@ -374,7 +380,11 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
                 if(phase&2){const float x=i;i=q;q=-x;}
                 if(phase&4){i=-i;q=-q;}
             }
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D3_HOST))
+            first.apply(i,q);second.apply(i,q);
+#else
             ws.first.apply(i,q);ws.second.apply(i,q);
+#endif
             if(sample_pos<skip)continue;
             const float p=i*i+q*q;
             // A filter transient beyond the moment representation is invalid,
@@ -413,6 +423,10 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #endif
         if constexpr(!fractional)block.sum_q4_squared+=squares;
     }
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D3_HOST))
+    ws.first.i1=first.i1;ws.first.i2=first.i2;ws.first.q1=first.q1;ws.first.q2=first.q2;
+    ws.second.i1=second.i1;ws.second.i2=second.i2;ws.second.q1=second.q1;ws.second.q2=second.q2;
+#endif
     if(rail_count)*rail_count=rails;
     if(diag){diag->rails=rails;diag->rate=rate;}
     const bool qualified=!rails&&block.count==total-skip&&valid(block);
