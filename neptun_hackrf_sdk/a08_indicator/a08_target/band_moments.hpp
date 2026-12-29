@@ -323,6 +323,11 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     }else pcm=nullptr;
 #endif
     Block block{};
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D5_HOST))
+    // One block contains at most 2048 Q8 magnitudes, each <= 46341.
+    // Keep the exact 32-bit sum local until the terminal state is stored.
+    [[maybe_unused]] uint32_t envelope_sum=0;
+#endif
 #if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D6_HOST))
     float power_limit=float(bm::max_power);
 #endif
@@ -372,10 +377,16 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
             if(center_bin){
                 // Exact Fs/8 mixer, 8 phases; no oscillator drift or table.
 #if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))
-                // Negate modulo eight locally. Keeping a second, decreasing
-                // index live also costs instructions on unmixed channels.
-                const unsigned mask=center_bin>0?0u:7u;
-                const unsigned phase=((pos^mask)-mask)&7u;
+                // The validated bin is +/-256. Bits 8..10 of the unsigned
+                // product give (+/-pos) modulo eight. Keep the multiply here:
+                // a second induction variable also costs work on direct IQ.
+#if defined(__ARM_ARCH_7EM__)
+                uint32_t phase;
+                asm("mul %0, %1, %2\n\tubfx %0, %0, #8, #3" : "=r"(phase) : "r"(pos),"r"(uint32_t(center_bin)) : "cc");
+#else
+                const uint32_t product=pos*uint32_t(center_bin);
+                const unsigned phase=(product>>8)&7u;
+#endif
 #else
                 const unsigned phase=(center_bin>0?pos:0u-pos)&7u;
 #endif
@@ -419,7 +430,7 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
                 if(pcm&&!pcm->push(i,q,p,env))pcm=nullptr;
 #endif
 #if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D5_HOST))
-                block.sum_power+=power;block.sum_envelope+=env;
+                block.sum_power+=power;envelope_sum+=env;
 #else
                 ++block.count;block.sum_power+=power;block.sum_envelope+=env;
 #endif
@@ -454,6 +465,9 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
         // Keep the invalid sentinel n sticky through all remaining samples.
         if(!block.count)block.count=total-skip;
     }
+#endif
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D5_HOST))
+    if constexpr(fractional)block.sum_envelope=envelope_sum;
 #endif
     if(rail_count)*rail_count=rails;
     if(diag){diag->rails=rails;diag->rate=rate;}
