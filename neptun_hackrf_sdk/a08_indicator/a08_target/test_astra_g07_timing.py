@@ -14,7 +14,18 @@ D=Path(tempfile.mkdtemp())
 def write(n,s): (D/n).write_text(s+'\n')
 gate=between(src,'    systime_t mark_tune()', '    rc::ReuseGroup')
 assert 'uint32_t tune_cycles_' in src and 'if(fine&&!fine_settled(tick,e.settle_ms!=0)){fail_live();return;}' in src
-issue=between(src[src.index('void kick(){'):],'        const auto tick=chTimeNow();','        const size_t j=session_.capture.index;').rsplit('#if !defined(NEPTUN_RF_CAL_ROLE)',1)[0]
+def dispatch_part(text):
+ kick=text[text.index('void kick(){'):]
+ return between(kick,'        const auto tick=chTimeNow();','        auto& rx=portapack::receiver_model;')+'#endif\n'
+root=t.parents[2]
+ref=subprocess.check_output(['git','show','be2f4dba3af33d014545994402e3dc024a486717:'+(t/'native_root.cpp').relative_to(root).as_posix()],cwd=root).decode()
+issue=dispatch_part(src)
+old_issue=dispatch_part(ref)
+assert old_issue.index('!fine_settled(')<old_issue.index('scan_center_=')
+assert issue.index('scan_center_=')<issue.index('!fine_settled(')<issue.index('if(!session_.running)return;')
+kick=between(src,'    void kick(){','    __attribute__((noipa)) bool finish_capture(')
+assert kick.index('!fine_settled(')<kick.index('cached_visit(')<kick.index('dispatch_controlled(')
+write('prior.inc',old_issue)
 prime=line(src,'if(changed){session_.capture.settle_tick=mark_tune();')
 early=line(src,'scan_tick_=mark_tune()')
 promote=line(src,'session_.capture.settle_tick=scan_tick_')
@@ -35,6 +46,8 @@ write('test.cpp',r"""
 #include "rx_cycle.hpp"
 #include "half_gate.hpp"
 namespace rc=neptun_indicator::rx_cycle;
+namespace bp=neptun_indicator::band_plan;
+using std::size_t;
 using systime_t=uint32_t;
 #define CH_FREQUENCY 1000u
 #define MS2ST(x) (((uint32_t(x)*1000u-1u)/1000u)+1u)
@@ -68,9 +81,25 @@ bool eligible(uint16_t ms,uint32_t credit,bool fresh) {
 struct Unit {
  uint32_t tune_cycles_{},scan_tick_{},lastDelay=UINT32_MAX,lastCredit=0;
  bool scan_prepared_{},fault=false,issued=false;
- struct {struct {uint32_t settle_tick{};} capture;} session_;
+ struct {
+   struct {uint32_t settle_tick{};size_t index{};bool whole_band{},shared_center{};uint8_t blocks{};} capture;
+   bool running=true;
+ } session_;
+ bool preview_{},multi{},stopDuringPlan{};
+ struct {bool audio{};} s;
+ struct State {struct {bool automatic{};} range;} state;
+ const State& rx_state(size_t)const{return state;}
+ uint64_t scan_center_{};
+ unsigned planCycles{};
+ size_t rx_count()const{return 6;}
+ size_t enabled_from(size_t j){
+   real+=planCycles;
+   if(stopDuringPlan)session_.running=false;
+   return multi?j:session_.capture.index;
+ }
+ uint64_t scan_next_center(){return 5000000000ULL;}
  struct {void clear(){}} reuse_;
- struct Entry{uint16_t settle_ms;};
+ struct Entry{uint16_t settle_ms;bp::Config rf{};};
 #include "gate.inc"
  void fail_live(){fault=true;}
  void prime(bool changed){
@@ -82,11 +111,19 @@ struct Unit {
  void finish(){
 #include "promote.inc"
  }
- void kick(Entry e){
-#include "issue.inc"
-   auto&cap=session_.capture;lastDelay=delay;lastCredit=
+ void kick(Entry e,bool prior=false){
+   if(prior){
+#include "prior.inc"
+     lastDelay=delay;lastCredit=
 #include "credit.inc"
-   ;issued=true;
+     ;
+   }else{
+#include "issue.inc"
+     lastDelay=delay;lastCredit=
+#include "credit.inc"
+     ;
+   }
+   issued=true;
  }
 };
 static void reset(unsigned f,unsigned phase,uint32_t ib,uint32_t fb){
@@ -128,6 +165,38 @@ int main(){
      assert(!w.fault&&w.issued&&w.lastDelay==(n>elapsed?n-elapsed:0)&&at==real&&fineReads==reads);
      ++integer;
    }
+ }
+ // Model only the cost of the channel walk. Identical clocks for both builds.
+ unsigned pairs=0,saved=0;
+ for(unsigned ms:{0u,1u,2u,5u,200u})for(unsigned flags=0;flags<128;++flags)
+ for(unsigned age:{0u,499u,500u,999u,1000u,1999u,2000u})
+ for(bool early:{false,true}){
+   Unit u[2];uint64_t end[2];
+   for(unsigned k=0;k<2;++k){
+     reset(12000000,11999,0xffffffffu,0xfffffff0u);
+     auto& a=u[k];a.planCycles=120;
+     a.session_.capture.whole_band=flags&1;a.multi=flags&2;
+     a.s.audio=flags&4;a.preview_=flags&8;
+     a.state.range.automatic=flags&16;a.session_.capture.shared_center=flags&32;
+     record(a,early);real+=age*12;readStep=1;
+     a.kick({uint16_t(ms),{0,0,uint8_t(flags&64?3:0)}},k==0);
+     assert(a.issued&&!a.fault);
+     if(ms<=1)assert(real-afterMark>=uint64_t(ms?12000:6000));
+     end[k]=real;
+   }
+   assert(u[0].lastDelay==u[1].lastDelay&&u[0].lastCredit==u[1].lastCredit);
+   assert(u[0].session_.capture.blocks==u[1].session_.capture.blocks);
+   assert(u[0].scan_center_==u[1].scan_center_&&end[1]<=end[0]);
+   if(ms>=2||(flags&12))assert(end[1]==end[0]);
+   if(ms<=1&&!age&&!(flags&12))assert(end[0]-end[1]==120);
+   saved+=end[1]<end[0];++pairs;
+ }
+ assert(saved>0);
+ std::printf("D12_SETTLE_MODEL_PASS pairs=%u earlier=%u\n",pairs,saved);
+ for(unsigned ms:{0u,1u,2u}){
+   reset(12000000,0,0,0);Unit stopped;record(stopped,false);
+   stopped.stopDuringPlan=true;readStep=1;stopped.kick({uint16_t(ms)});
+   assert(!stopped.issued&&!stopped.fault);
  }
  // Accepted earlier tuner state remains aged; no artificial wait per visit.
  reset(200000000,0,0,0);Unit reused;record(reused,false);

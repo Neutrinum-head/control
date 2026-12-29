@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D12 M0 SETTLE overlap and VERSION G11-OPT-D12",
+  "baseline": "be2f4dba3af33d014545994402e3dc024a486717",
+  "sdk_toolchain": "D11 52573343765 and 52576868895 successful. PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, pinned GCC 9.2.1 INFRA01. No SDK or compiler changes.",
+  "api_evidence": "R2. D11 ControllerView::kick waits on TIMER3 before computing only, solo, blocks and the next same-channel SCAN geometry. Move this existing local work into the dwell interval by checking fine_settled after planning. No RF writes, IPC, owner changes, callbacks, or data reuse during preparation. Preserve mark_tune, capture_begin, tick, half_gate, integer SETTLE, credit and order of cache checks. No changes to RF_CAL or M4.",
+  "memory_lifecycle": "ControllerView runs synchronously. Worker only enqueues. No new buffers or timers. Plan fields are local to the owner and consumed only for accepted requests. Abort on timer fault and check running before cache mutation or dispatch. Keep stop and re-prime behavior.",
+  "placement_review": "010A 010B 006L 006T. D11 M0 41100, M4 24348, checksum 4. Reserve 84 B, laboratory minimum 24 B. Retain static and full native checks, exact M4 identity and menu metadata. No added imports.",
+  "test_plan": "Extract actual dispatch preparation and gate into G07 tests. D11 vs D12 simulated work with fine timer and OS phase/wrap, early scan, reused tune, SOLO/MUX/audio, integer delay, stopped counter, preemption, donor bounds and STOP. HOST and UBSan, exact ARM, P0-P3, retained ELF and byte-identical repack. Timing model only. Device p95 and RF accuracy remain open.",
+  "rollback": "Keep G11 and n-INDICATOR11.ppma de2fffbd1b00074837577aafb286ff42accaee7e14af0e084e752d006d68a34c. Export only n-INDICATOR12.ppma. No storage device or hardware access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py"
+    }
+  ],
+  "reviews": {}
+}

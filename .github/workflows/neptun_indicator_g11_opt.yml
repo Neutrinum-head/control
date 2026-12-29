@@ -1,4 +1,4 @@
-name: INDICATOR G11-OPT D11 native qualification
+name: INDICATOR G11-OPT D12 native qualification
 on:
   # The verified Docker cache belongs to the INFRA01 base branch.
   # A standalone feature push missed that cache in run 52312961455.
@@ -28,6 +28,7 @@ jobs:
           .github/workflows/neptun_indicator_g11_opt.yml
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D10_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D11_PLAN.json
+          neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D12_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -53,6 +54,7 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py
           neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
@@ -61,6 +63,7 @@ jobs:
           sha256sum -c - <<'PINS'
           6755a48cfd0b1f19f17c09b39d2061036930c07e276435ec4bde1113be4e1dd7  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D10_PLAN.json
           6276d598d5144bd2aef5ae74f3ae3d3a48363728f60eb317e1bf5395035448ce  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D11_PLAN.json
+          5669f1737d5429ba34f4bf7a89db74ed7d658c727b46f9f2130c351d73d3776c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D12_PLAN.json
           01e47d91ffdcc67c1c6d0af56f1f7771ed91ec23070d6f61cd592975efe2ea73  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -82,11 +85,12 @@ jobs:
           e8af11dc9dc862187931fea1695e574630ddf68f87a7f348671bc21f3c36c020  neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp
           f781bf0e31cf7d0d22456c02a68841da7decdfff6f7b6af829d72d728a5962dd  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
           caec3ac62d976aeaf606500f4fd469f52ad0b7fb0087ab6a1ed949340a36e5da  neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
-          28810ca054a544cbe27cb2228fb180e351a6f932222858d71485652d1f31dad6  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          61aa85ca2c5bce99dd360d924d0585cfa875ab1ef18087db2ad3659f90fc1413  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
-          1f11a5a76eb14d922eb3361ccf2c40d33243a19c088ed4879dc8afafb2504192  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          aa145f64b9bee4262dfb0eba3dda9a3faa611c397d1921f4bd91d0f546c245da  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           5efa844cde75003c082ea10a37975c78c4e271e02b6c8427f5e9f4296b57fccc  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
-          72ff06d6baac728df05d3f7beca1765de46cc0db70039111972dc380b3d06b06  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
+          a234dbaa4670e794b873a3c5ab712ac5fac350887a06c87639131bee68d4204f  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py
+          1cff1d169a6c5cf42d39c525afd07e67d71ffd3aa8661166f60f6146d4e3330f  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
           0662863bf2fe286335c89a55d16675bbb0c49de585d1fbe5ed76d9b40edacefa  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           ae21cc83e6ddbbec682b15648653b8b99acea6d468742c1670095bd74894cb72  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
           5d8dada81cc34c265eb9b371d06c889280062f39be53b25f7db261c6579a880d  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
@@ -103,6 +107,9 @@ jobs:
           menuplan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_MENU_PLAN.json
           python3 "$tool" plan "$menuplan"
           python3 "$tool" scan "$menuplan"
+          d12plan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D12_PLAN.json
+          python3 "$tool" plan "$d12plan"
+          python3 "$tool" scan "$d12plan"
           d11plan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D11_PLAN.json
           python3 "$tool" plan "$d11plan"
           python3 "$tool" scan "$d11plan"
@@ -354,7 +361,7 @@ jobs:
               assert m4["sha256"]!="812432891665b3d4adcbf239eb87479e979dd7ac2a5499aecc6f22ae782eeb50", "SCAN15 native M4 change absent"
               assert len(image)==24348
               assert m4["sha256"]=="ef2ecefc40bbc09fea8059d967ce23954d97723af59abc95bc7c6af96f2ce4d6"
-              print("G11-OPT D11 M4 linked and audited against the exact pinned candidate")
+              print("G11-OPT D12 M4 linked and audited against the exact pinned candidate")
           else:
               # RF-CAL must remain byte-identical to the baseline CI 51124640089.
               assert len(image)==28204

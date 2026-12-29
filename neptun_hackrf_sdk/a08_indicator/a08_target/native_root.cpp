@@ -784,7 +784,6 @@ private:
         // Both small settings use the same fine timer. A single OS-tick
         // boundary alone does not prove a full millisecond has elapsed.
         const bool fine=e.settle_ms<=1;
-        if(fine&&!fine_settled(tick,e.settle_ms!=0)){fail_live();return;}
         const uint32_t required=fine?0u:uint32_t(e.settle_ms);
 #endif
         const auto delay=rc::settle_remaining(tick,session_.capture.settle_tick,required);
@@ -802,6 +801,11 @@ private:
         cap.blocks=uint8_t(solo?2:bp::visit_blocks(e.rf,cap.whole_band));
         // Do not let early preparation change the MUX visit order.
         scan_center_=rc::scan_same_turn(only,solo,muted)?scan_next_center():0;
+        // Overlap local visit planning with the original TIMER3 dwell.
+        // Keep the pre-plan tick for timeout, donor age and integer SETTLE.
+        // No reuse, RF retune or request publication before this check.
+        if(fine&&!fine_settled(tick,e.settle_ms!=0)){fail_live();return;}
+        if(!session_.running)return;
         auto& rx=portapack::receiver_model;
         const bool share=!preview_&&muted&&cap.whole_band&&cap.blocks==1&&!reset_pending_&&
             rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
