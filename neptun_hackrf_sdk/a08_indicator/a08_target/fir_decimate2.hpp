@@ -14,7 +14,7 @@ template<class Reader>
 // The retained output still uses the same eight symmetric pairs in order.
 #if defined(__ARM_ARCH_7EM__)
 // Keep the FIR separate but let the compiler see its register usage.
-__attribute__((noinline,noclone,optimize("O3")))
+__attribute__((noinline,noclone,optimize("Os")))
 #else
 __attribute__((noipa))
 #endif
@@ -24,16 +24,28 @@ inline IQ output_scalar(Reader read,unsigned last){
     const unsigned center=last-delay;
     const auto x=read(center);
     int32_t i=16384*int32_t(x.i),q=16384*int32_t(x.q);
-#if defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE)
-    // Schedule two symmetric pairs together without changing their order.
-#pragma GCC unroll 2
+#if (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_FIR_HOST)) && !defined(NEPTUN_RF_CAL_ROLE)
+    // Accumulate both symmetric pairs in their original Q15 order.
+#if defined(__ARM_ARCH_7EM__)
+#pragma GCC unroll 1
 #endif
+    for(unsigned k=0;k<8;k+=2){
+        const unsigned offset=2*k+1;
+        const auto a=read(center-offset),b=read(center+offset);
+        i+=side[k]*(int32_t(a.i)+b.i);
+        q+=side[k]*(int32_t(a.q)+b.q);
+        const auto c=read(center-offset-2),d=read(center+offset+2);
+        i+=side[k+1]*(int32_t(c.i)+d.i);
+        q+=side[k+1]*(int32_t(c.q)+d.q);
+    }
+#else
     for(unsigned k=0;k<8;++k){
         const unsigned offset=2*k+1;
         const auto a=read(center-offset),b=read(center+offset);
         i+=side[k]*(int32_t(a.i)+b.i);
         q+=side[k]*(int32_t(a.q)+b.q);
     }
+#endif
     // Worst absolute accumulator < 128*(16384+2*16838) < INT32_MAX.
     return {float(i)*(1.0f/32768),float(q)*(1.0f/32768)};
 }

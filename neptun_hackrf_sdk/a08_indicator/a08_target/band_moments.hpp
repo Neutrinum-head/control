@@ -348,7 +348,9 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
         uint32_t squares=0;
         do{
             float i,q;
-            if(!decimate){
+            // Only stride 1 reads direct IQ. Stride 2 takes the FIR path.
+            // Reuse the step already live across the loop.
+            if(stride&1u){
                 const auto v=read(pos);
                 i=v.i;q=v.q;
             }else{
