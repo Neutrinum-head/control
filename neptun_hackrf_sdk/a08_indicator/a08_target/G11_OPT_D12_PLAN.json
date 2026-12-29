@@ -26,5 +26,6 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py"
     }
   ],
-  "reviews": {}
+  "reviews": {},
+  "diagnosis": "52579326115 HOST and UBSan: 8960 timing model comparisons, 384 earlier, 0 later. Full timer, STOP, integer delay, scan and cache-credit checks passed. M4 matched. M0 41140 B. Rejected by main_layout at P1 after relocation. Main MAP sizes and symbol locations unchanged. Repeat identical source with bounded diagnostic of non-stamp differences before enforcing the same strict gate. Do not export a rejected link."
 }
