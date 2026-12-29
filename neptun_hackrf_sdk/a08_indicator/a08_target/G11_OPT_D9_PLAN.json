@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "Marked ind8.ppma, native 52538810959, package 52541989784. Verified INFRA01 GCC 9.2.1, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a. Fixed -Os and private LTO. No SDK or global flag changes.",
+  "component": "G11-OPT D9 M4 block loop and raw IQ scheduling, VERSION G11-OPT-D9",
+  "baseline": "4a1469ff8cf2fc060679918b2bcf8abdf18f363a",
+  "api_evidence": "D8 linked measure 0x335c..3360 reloads the stride and jumps to 0x31d4 for a second branch on every retained IQ pair. The four 512-pair chunks always have work. Compare post-tested loops, exact end or index, and per-mode advance. Direct visits 0..2047. FIR visits 30,32,...2046. Both align exactly at chunk boundaries. All continue paths must advance once. Also compare an isolated raw reduction (0x30ae..30e4) with local scheduling. Preserve original raw count, clipping, skip, mixer normalization, sample order, audio and FP rounding. RF_CAL unchanged. Keep n-INDICATOR in Utilities slot 1.",
+  "memory_lifecycle": "Existing lifetime and workspace. No new allocations, I/O, ownership or DSP state. Compare actual stack frames, heap and static RAM. Timer and interrupt behavior unchanged.",
+  "placement_review": "010A 010B 006L 006T. M0 41100, D8 M4 24348, checksum 4, minimum 24 B remaining in 65536. Diagnostic links only for initial screening. Rebuild selected source independently, re-pin exact M4 and require P0-P3 and retained review before packaging.",
+  "test_plan": "PRE-CODE plan and scan, normal HOST and UBSan, compare measured ARM machine code using identical D8 C8 IQ and FIR, raw, translated, cached, invalid, boundary, NaN/Inf, repeated and varied key cases. Exact serialized outcomes and FP states. Compare full-scale input cost and reject nominal regressions and oversized candidates. Verify launcher, VERSION, packaged M4 and checksum. No hardware speed claims.",
+  "rollback": "Keep G11 and ind8.ppma 52e5f3650d040fc865808e7eea7444c0f16af4f18371b41be25051dcad1437e1 intact. Export local ind9.ppma only. No hardware access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    }
+  ],
+  "trial_design": "Reproduce D8. Compare pre/post-test and index layouts with identical physical traversal. Compare fixed-cost raw statistics using original C8 read and exact integer widths, optional local optimization only. Verify mixer chunk boundaries and maximum read endpoint, first/last impulses and out-of-range transients. Require full qualification on the selected image and no nominal regressions."
+}
