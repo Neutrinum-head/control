@@ -59,7 +59,7 @@ jobs:
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
           35342322d603379575d6cb75b552e2283d4e8f02200dfd92cb172df7864e33d8  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D6_PLAN.json
-          0b87f87ed4974ce90959766b9a6fcfa8acded8af0c5a9bcdfca7e3d7d8b19220  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D7_PLAN.json
+          99a9fbb69decf88e9ec011462f48d9925988e15c49e840f07f6acbdf6a2d2375  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D7_PLAN.json
           d375c5f235167c4b93169e87e716ceb2d44f1a2805000a0f2fcf10172245021c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_DSP_PLAN.json
           8c08d2dede2eceebc548a6d80e62694776c697999acdafe01c1cc88e52cb58b0  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_IQ_PLAN.json
           5b99eb7ebf93a14636a0ec522b4af12bb9a7f30923cc08b02ae37a8dd3ac5598  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_LABEL_PLAN.json
@@ -312,7 +312,7 @@ jobs:
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
           test "$(sha256sum mayhem/build/firmware/baseband/NIN1.bin | cut -d' ' -f1)" = "369bd2424c61f0d3c41b7878e7ca0dddc7068ac7ccc76d5950d1844309c34d48"
           mkdir -p evidence/d7
-          for mode in w m wm p h x wp wh wx wmp wmh wmx ref; do
+          for mode in e a s t we wa ws wt wk wv l wl wkl j z wz ref; do
             echo "D7 trial $mode"
             python3 - "$mode" <<'D7'
           import subprocess,pathlib,sys
@@ -335,39 +335,34 @@ jobs:
               replace(a,'#if defined(NEPTUN_RF_CAL_ROLE) || (!defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_G11_IQ_HOST))\n'+a+'\n#endif')
               a='            if(sample_pos<skip)continue;'
               replace(a,guard+'\n            if(pos<first_valid)continue;\n#else\n'+a+'\n#endif')
-          if 'm' in mode:
-              a='    const unsigned stride=decimate?2:1;'
-              replace(a,a+'''
-              // Validated mix modes are disjoint: direct 0, shared 1 or bin +/-256.
-              const int32_t mix=shared_hz?1:center_bin;''')
-              a='''#if !defined(NEPTUN_RF_CAL_ROLE)
-                      if(shared_hz)mixer.apply(i,q);
-                      else
-          #endif
-                      if(center_bin){'''
-              replace(a,guard+'''
-                      if(mix==1)mixer.apply(i,q);
-                      else if(mix){
-          #else
-          '''+a+'\n#endif')
-          a='''            if(unsigned(i+127)>253u||unsigned(q+127)>253u)++rails;
-                      const uint32_t p=uint32_t(i*i+q*q);'''
-          if 'p' in mode:
-              replace(a,'''            const uint32_t p=uint32_t(i*i+q*q);
-                      // Each endpoint has magnitude at least 127. Only the exact
-                      // component tests below can register a clipped IQ pair.
-                      if(p>=127u*127u&&(unsigned(i+127)>253u||unsigned(q+127)>253u))++rails;''')
-          if 'h' in mode:
-              replace(a,'''            const uint32_t p=uint32_t(i*i+q*q);
-                      // A rail implies p >= 127^2. Screening just below that
-                      // threshold keeps the immediate encodable on Cortex-M4.
-                      if(p>0x3f00u&&(unsigned(i+127)>253u||unsigned(q+127)>253u))++rails;''')
-          if 'x' in mode:
-              replace(a,'''            // Folding the sign maps -128 and +127 to the same endpoint.
-                      const unsigned ai=unsigned(i)^(0u-unsigned(i<0));
-                      const unsigned aq=unsigned(q)^(0u-unsigned(q<0));
-                      if(ai==127u||aq==127u)++rails;
-                      const uint32_t p=uint32_t(i*i+q*q);''')
+          if 'k' in mode:
+              a='    if(skip>=total)return false;'
+              replace(a,a+'\n    const unsigned retained=total-skip;')
+              s=s.replace('total-skip','retained').replace('const unsigned retained=retained;', 'const unsigned retained=total-skip;')
+          if 'v' in mode:
+              replace('    const unsigned first_valid=', '    const volatile unsigned first_valid=')
+          if 'l' in mode:
+              replace('            if(!decimate){','            if(__builtin_expect(!decimate,0)){')
+          if 'j' in mode:
+              replace('        for(unsigned k=0;k<n;++k){','''        unsigned k=0;
+                  do{''')
+              replace('            if(p>peak)peak=p;\n        }','            if(p>peak)peak=p;\n        }while(++k!=n);')
+          if 'z' in mode:
+              replace('            if(unsigned(i+127)>253u||unsigned(q+127)>253u)++rails;', '''            const bool clipped=unsigned(i+127)>253u||unsigned(q+127)>253u;
+                      rails+=unsigned(clipped);''')
+          if mode!='ref':
+              for key,member,ty in [('e','sum_envelope','uint32_t'),('a','peak_power','uint32_t'),('s','sum_envelope_squared','uint64_t'),('t','sum_power','uint64_t')]:
+                  if key not in mode:continue
+                  lo=s.index('                // Scale by an exact power')
+                  hi=s.index('            }else{\n                const uint32_t power',lo)
+                  import re
+                  new=re.sub(r'\bblock\.'+member+r'\b','local_'+member,s[lo:hi])
+                  assert s[lo:hi]!=new
+                  s=s[:lo]+new+s[hi:]
+                  a='    Block block{};'
+                  replace(a,a+'\n#if !defined(NEPTUN_RF_CAL_ROLE)\n    '+ty+' local_'+member+'=0;\n#else\n    auto& local_'+member+'=block.'+member+';\n#endif')
+                  a='    if(rail_count)*rail_count=rails;'
+                  replace(a,'#if !defined(NEPTUN_RF_CAL_ROLE)\n    if constexpr(fractional)block.'+member+'=local_'+member+';\n#endif\n'+a)
           p.write_bytes(s.encode())
           D7
             dir=evidence/d7/$mode

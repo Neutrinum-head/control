@@ -30,5 +30,6 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
     }
   ],
-  "trial_design": "Compare D6 and combinations of invariant warm-up, mixer selector and exact raw diagnostics in private links. Check all 65536 C8 pairs, sustained high magnitude unrailed IQ and ordinary reads, cases at chunk boundaries and repeated cached scans. Require bit-exact replay and independent full qualification."
+  "trial_design": "Compare D6 and combinations of invariant warm-up, mixer selector and exact raw diagnostics in private links. Check all 65536 C8 pairs, sustained high magnitude unrailed IQ and ordinary reads, cases at chunk boundaries and repeated cached scans. Require bit-exact replay and independent full qualification. Second series: isolate individual integer moment accumulators in locals, reschedule the raw loop and test precomputed FIR warm-up indices using retained output count and alternate loop layout. Preserve exact integer widths, all guards, ordering and original sample sequence. No change to user controls or RF behavior.",
+  "screening": "52524534140. D6 reproduced. Precheck p saved 6142 ordinary instructions but added 6146 at sustained high amplitude. FIR index w saved 2015 decimated but cost 2048 direct due to spilling. Folded rail check neutral. Mixer variants oversized."
 }
