@@ -9,6 +9,9 @@ namespace w=neptun_ipc;
 // The next CORE request replaces this slot. No new shared address or ABI.
 constexpr uint8_t committed=0xa8;
 constexpr size_t size=64;
+#if defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE)
+__attribute__((noinline))
+#endif
 inline void encode(uint8_t (&p)[size],w::Identity id,uint32_t hz,bool ok){
 #if defined(NEPTUN_RF_CAL_ROLE)
     for(size_t i=0;i<size;++i)p[i]=0;
@@ -58,6 +61,19 @@ inline bool publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz
     if(overload){if(!hz||hz>2048)return false;p[2]='O';private_codec::put32(p+60,private_codec::checksum(p+1,59));p[0]=0xa9;}
     rf_diag::write_slot(b,p);return true;
 }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+// Only local work may overlap playback. Keep the final authorization
+// immediately before publication. A failed transfer needs a negative ACK.
+template<class Play>
+inline bool play_and_publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz,Play play){
+    uint8_t frame[size];
+    const bool drained=play([&]{encode(frame,id,hz,true);});
+    if(!tone_ready(b,extent,id))return false;
+    if(!drained)encode(frame,id,hz,false);
+    rf_diag::write_slot(b,frame);
+    return drained;
+}
+#endif
 inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz){
     uint8_t p[size];return rf_diag::read_slot(b,extent,committed,p)&&valid(p,id,hz);
 }

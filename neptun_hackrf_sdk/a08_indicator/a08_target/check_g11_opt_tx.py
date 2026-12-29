@@ -11,7 +11,9 @@ assert hashlib.sha256(samples).hexdigest()=="fd513fbecf0ca86b4e3d479d69608474f66
 core=original("8ef295ce422ba1d7eed1572024042e575396b7f6","neptun_hackrf_sdk/core_02b/audio_service.hpp").decode()
 src=(t/"pcm_native_output.hpp").read_text()
 before=original("b2eb1962637c520d318b11aab15af7dabd14b9b3",(t/"pcm_native_output.hpp").relative_to(root).as_posix()).decode()
-assert src[src.index("inline ToneStatus play_tone"):]==before[before.index("inline ToneStatus play_tone"):]
+tail=src[src.index("inline ToneStatus play_tone"):]
+tail=tail.replace(",Prepare prepare={}","").replace("transfer_prepared(samples,prepare)","transfer_prepared(samples)")
+assert tail==before[before.index("inline ToneStatus play_tone"):]
 assert src.count("reinterpret_cast<uint32_t>")==2
 # Only pointer width and the ARM barriers change on the 64-bit host.
 def adapt(s):
@@ -66,7 +68,7 @@ void chSemSignalI(Semaphore* sem){
     assert(locked&&sem->pending==0);++signals;++sem->pending;
 }
 int chSemWaitTimeoutS(Semaphore* sem,uint32_t ms){
-    assert(locked&&ms==30);++waits;
+    assert(locked&&ms>0&&ms<=30);++waits;
     limit=(now/1000+ms)*1000;
     chSysUnlock();
     if(!sem->pending&&terminal>now&&terminal<limit)advance(terminal);
@@ -127,6 +129,28 @@ static void verify(bool ok){
     else assert(play_tone(440,true,true)==ToneStatus::Fault&&starts==1);
 }
 int main(){
+    unsigned staged=0;
+    for(unsigned delay:{0u,1u,2u,3u,4u,5u})for(unsigned k=0;k<32;++k){
+        reset(975);
+        if(delay==0)terminal=1000;
+        if(delay==1)pattern=3;
+        if(delay==2)terminal=90000;
+        if(delay==3)fifoStuck=true;
+        if(delay==4)stayBusy=true;
+        if(delay==5)immediate=true;
+        bool prepared=false;
+        const bool ok=play_tone(100+100*k,true,true,[&]{
+            assert(!locked&&!prepared&&starts==1&&device.STATE);
+            prepared=true;
+            assert(active);advance(now+50);
+        })==ToneStatus::Complete;
+        assert(ok==(delay==0||delay==5));
+        assert(prepared==(true));
+        assert(!locked);
+        if(ok)assert(!device.STATE&&now>=drained);
+        ++staged;
+    }
+    std::printf("D15_LOCAL_PREP_PASS cases=%u\n",staged);
     unsigned cases=0,earlier=0,atAck=0;
     // Hold DMA timing constant. Exercise a still-draining FIFO and a delayed
     // interrupt already seeing an empty FIFO. These are models, not RF timing.

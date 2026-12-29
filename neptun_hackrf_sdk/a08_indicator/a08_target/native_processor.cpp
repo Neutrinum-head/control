@@ -145,12 +145,17 @@ public:
             while(played&&(LPC_I2S0->STATE&(15u<<16))&&chTimeNow()-began<MS2ST(20))
                 chThdSleepMilliseconds(1);
             const bool drained=played&&neptun_audio::released()&&!(LPC_I2S0->STATE&(15u<<16));
-#else
-            cache_.group.clear();
-            const bool drained=neptun_audio::play_tone(tone->freq,true,audio_clock_)==neptun_audio::ToneStatus::Complete&&neptun_audio::released();
-#endif
             if(!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,tone->freq,drained)||!drained)
                 fault_=true;
+#else
+            cache_.group.clear();
+            const auto hz=tone->freq;
+            if(!neptun_indicator::audio_ack::play_and_publish(shared_memory.bb_data.data,512,id,hz,
+                [&](auto prepare){
+                    return neptun_audio::play_tone(hz,true,audio_clock_,prepare)==neptun_audio::ToneStatus::Complete&&
+                           neptun_audio::released();
+                }))fault_=true;
+#endif
             return;
         }
         if(msg->id==Message::ID::RequestSignal){

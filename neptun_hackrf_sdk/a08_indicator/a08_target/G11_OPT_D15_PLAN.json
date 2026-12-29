@@ -42,5 +42,7 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
     }
   ],
-  "reviews": {}
+  "reviews": {},
+  "trials": "Run 52605455740, 24 trials and exact D14 control. Select dier for actual overlap before TC. M4 24340 bytes 5c7b22843aabb4887c95fee034f8761021a8ef5affe24a1632f6db5c22803335, static 14960, heap 116112, M0 limit 41168. Retain caller inactive check before rendering and locked recheck just before configuring TX, remove duplicate pre-lock check inside private transfer. ARM on_message stack 184 B vs 192 B. DMA enable, unlock, local encode, lock and bounded remaining wait, release and second tone_ready before write_slot. Rebuild negative frame for any failure. No hardware timing claim.",
+  "results": "Unicorn M4 D14 vs dier 1815 bit exact IQ probes with unchanged instruction counts on direct, FIR, bin, translated, cached and wide. Digest 2b555e8511edecbf555e28a0501818941abd332a03dffe3c5cc213b745530c94."
 }

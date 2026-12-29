@@ -1,4 +1,4 @@
-name: INDICATOR G11-OPT D15 TX trials
+name: INDICATOR G11-OPT D15 native qualification
 on:
   # The verified Docker cache belongs to the INFRA01 base branch.
   # A standalone feature push missed that cache in run 52312961455.
@@ -45,6 +45,7 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_MENU_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
+          neptun_hackrf_sdk/a08_indicator/a08_target/audio_ack.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py
@@ -65,6 +66,7 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp
           SCOPE
           sha256sum -c - <<'PINS'
           6755a48cfd0b1f19f17c09b39d2061036930c07e276435ec4bde1113be4e1dd7  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D10_PLAN.json
@@ -72,7 +74,7 @@ jobs:
           399ad03b11dade7643c22b75f6877dc6d418091fceda1f59f1951bea29f3e928  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D12_PLAN.json
           f7a10c41bf233c03ecd2badb1b24a540920791a016d8e9d5bb12c780d44fbd72  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D13_PLAN.json
           eb7f573f2d5858ea45a5e5b1358ebe84bfe910794663aadbe7d3a4f5da0aaf61  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D14_PLAN.json
-          a4e0fefeb65920a8c1b1ece338696f8f41dfd8e81da2b39511a15223a4e3cf55  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D15_PLAN.json
+          5285e264990483a83e55e92a1e41b53fcac71dc21b1ae4cfc2b749a092ff292e  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D15_PLAN.json
           01e47d91ffdcc67c1c6d0af56f1f7771ed91ec23070d6f61cd592975efe2ea73  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -86,26 +88,28 @@ jobs:
           132eafc6cd259860d0774b22c477259037fe1ef34f0c41eacb360c8791dd0d90  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_MENU_PLAN.json
           7bdbb3b75801d594f9d16d44ff23d19820f0a47909a132f860ade4cd0da68a4a  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_PRE_CODE_PLAN.json
           0fc992ff438d6df1d6994f3bacea3fcbff3ef05d568e627dd1a46c8e6717b6a3  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_SCAN_PLAN.json
+          74f8bb835c328f2c23b110d275cb4156c93b46fdb52cbe2f20db5babc3a066b8  neptun_hackrf_sdk/a08_indicator/a08_target/audio_ack.hpp
           a51e2d22299b7f0269d5e71017ee34c341bf67f2526fe966edac8faa6a94cb19  neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
           7e40dc0998d05878171ac0357ce43b4dbb7f672144ab7585846aa4c6b192bb47  neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
           6c97d52deb07a166556e398d7d7258ea1455d6b80e9ee3618aa0c42b51309ea8  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py
           c9345f431e2c13a1d453d58f71d0f1fefc40ccbe9b3bb178d76fb9d69177de91  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py
           e175c8414e9fc2aa5b723bc6ace4a13b08b1e4864cdb371212d1ebf8c481765e  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_gap.py
           506c8036067ec50025ec9e0887b177ae4766ce834975c53cc86605569418e7ce  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py
-          208b3a542af3d6b5969f9abdd3438a373fe55a75680c191927f0a05e8c2005f8  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py
+          d20b9817ff83bcefea8a13df03d08612058adc5ffa88f95aba2e366764f0a93f  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py
           e8af11dc9dc862187931fea1695e574630ddf68f87a7f348671bc21f3c36c020  neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp
           f781bf0e31cf7d0d22456c02a68841da7decdfff6f7b6af829d72d728a5962dd  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
-          caec3ac62d976aeaf606500f4fd469f52ad0b7fb0087ab6a1ed949340a36e5da  neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
+          eae05be2948f9fec21db4923103cff38ab485b2e78ad1e8c3ad919e64676f580  neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
           a38335dc511ec35d13ca2653b200a708d814fe37cf161ef73dc7fb7dbf045296  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
-          908e0e2eaee13e3be52d9c0742f5143ded2e646cdca84c142c2ab48e65fb1873  neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp
+          c5799240f49e25eca90a4a6a965bd0ea3ebe541a185f182ef02d1ee4e0c40178  neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp
           6227d893755521c5ffbdacdc7abfe5c1c1e2aff60de965affd6137e287cf3e93  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
-          fa25705da2daa66f3212fd1f948ec1ab68f49edf112a2811d239c7b99b9f1207  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
+          e95d062f86e69e02908efacad1f4d2b93ce10e1ce1f94405d1fab485a51eccfa  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
           a234dbaa4670e794b873a3c5ab712ac5fac350887a06c87639131bee68d4204f  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py
           d9f7a6521cea0c81fac6e35c545261151d0e858083b78b046a2a1cec4a61bc58  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
           0662863bf2fe286335c89a55d16675bbb0c49de585d1fbe5ed76d9b40edacefa  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           ae21cc83e6ddbbec682b15648653b8b99acea6d468742c1670095bd74894cb72  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
           5d8dada81cc34c265eb9b371d06c889280062f39be53b25f7db261c6579a880d  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
+          1addb25f60379a93d41aeee79ec5bbe614a4fdb61eb276ec6b5bd6e367689b52  neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp
           8da55b5e058e277246cd3f1ad79131e964e265210986723118d439f240313ff9  neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           e5cbb65865334fbeab45b22abdeca7aba8e607f611424c8c98ed30f5c797e397  .github/workflows/neptun_indicator_zero_universal_ui.yml
           PINS
@@ -231,7 +235,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        role: [indicator]
+        role: [indicator, rf_cal]
     env:
       NEPTUN_BUILD_ROLE: ${{ matrix.role }}
       NEPTUN_G06B_BENCH: "${{ matrix.role == 'indicator' && '1' || '0' }}"
@@ -360,118 +364,591 @@ jobs:
           set -euo pipefail
           docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_A09_FOCUSED=1 -e NEPTUN_BUILD_ROLE -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/migration_sdk":/validator_sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/choose_m4_size.py'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
-          test "$(sha256sum mayhem/build/firmware/baseband/NIN1.bin | cut -d' ' -f1)" = "3f45ef588b8eba7cf98ef51ae466fc096b6722a49925902cec52ce5ae1e26f00"
-          mkdir -p evidence/d15
-          for mode in d di dc de dic die dr dir dcr der dicr dier f fi fc fe fic fie fr fir fcr fer ficr fier ref; do
-            echo "D15 trial $mode"
-            python3 - "$mode" <<'D15'
-          import subprocess,pathlib,sys
-          mode=sys.argv[1]
-          def source(name):
-              p=pathlib.Path('neptun_hackrf_sdk/a08_indicator/a08_target')/name
-              return p,subprocess.check_output(['git','show','7537a44da7fa5c321a588fcadf2db482556913cb:'+p.as_posix()]).decode()
-          def replace(a,b):
-              global s
-              assert s.count(a)==1,a
-              s=s.replace(a,b)
-          p,s=source('pcm_native_output.hpp')
-          if mode!='ref':
-              prefix='''struct NoWork { void operator()()const{} };
-          template<class Prepare=NoWork>
-          '''
-              replace('static __attribute__((noinline)) ToneStatus transfer_prepared(unsigned count){',prefix+('static inline' if 'i' in mode else 'static __attribute__((noinline))')+' ToneStatus transfer_prepared(unsigned count,Prepare prepare={}){')
-              replace('inline ToneStatus play_tone(uint32_t hz,bool exclusive_audio,bool clock_ready){','''template<class Prepare=NoWork>
-          inline ToneStatus play_tone(uint32_t hz,bool exclusive_audio,bool clock_ready,Prepare prepare={}){''')
-              replace('return transfer_prepared(samples);','return transfer_prepared(samples,prepare);')
-              if 'r' in mode:
-                  replace('    if(!inactive()){sticky_fault=true;return ToneStatus::Fault;}\n    const hw::','    const hw::')
-              if mode[0]=='d':
-                  a=s.index('    // Wait and disable')
-                  b=s.index('    channel.disable()',a)
-                  s=s[:a]+'''    // Prepare only local data during TX2. An early IRQ remains latched.
-              if constexpr(!std::is_same_v<Prepare,NoWork>){
-                  const auto start=chTimeNow();
-                  chSysUnlock();
-                  prepare();
-                  chSysLock();
-                  const uint32_t elapsed=chTimeNow()-start;
-                  if(elapsed<MS2ST(30))(void)chSemWaitTimeoutS(&output.signal,MS2ST(30)-elapsed);
-              }else (void)chSemWaitTimeoutS(&output.signal,MS2ST(30));
-          '''+s[b:]
-                  replace('#pragma once','#pragma once\n#include <type_traits>')
-              else:
-                  a='    const auto began=chTimeNow();'
-                  replace(a,a+'''
-              // The I2S FIFO continues transmitting while we form the private reply.
-              prepare();''')
-          p.write_bytes(s.encode())
-          p,s=source('audio_ack.hpp')
-          if mode!='ref':
-              a='inline bool collect(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz){'
-              body='''#if !defined(NEPTUN_RF_CAL_ROLE)
-          // Only local work may overlap playback. Keep the final authorization
-          // immediately before publication. A failed transfer needs a negative ACK.
-          template<class Play>
-          inline bool play_and_publish(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t hz,Play play){
-              uint8_t frame[size];
-              const bool drained=play([&]{encode(frame,id,hz,true);});
-              if(!tone_ready(b,extent,id))return false;
-              if(!drained)encode(frame,id,hz,false);
-              rf_diag::write_slot(b,frame);
-              return drained;
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          ev=Path("evidence")
+          m4=json.loads((ev/"m4_linked.json").read_text())
+          raw=json.loads((ev/"root_preflight.json").read_text())
+          assert m4["status"]=="A08_M4_LINKED_IMAGE_PASS"
+          assert raw["status"]=="PRELINK_PASS"
+          image=Path("mayhem/build/firmware/baseband/NIN1.bin").read_bytes()
+          assert len(image)==m4["image_bytes"] and len(image)%4==0
+          assert hashlib.sha256(image).hexdigest()==m4["sha256"]
+          # Keep existing 32 KiB acceptance gate unchanged; this is diagnostic.
+          # F18 linked size is historical, not a measurement of this build.
+          physical=65536
+          import os
+          reserve=int(os.environ["NEPTUN_ZERO6_BENCH_RESERVE"])
+          assert reserve==(24 if os.environ["NEPTUN_BUILD_ROLE"]=="indicator" else 2048)
+          assert all(os.environ["NEPTUN_"+v+"_BENCH"]=="0" for v in ("G01","G08","G09")) and os.environ["NEPTUN_G10_BENCH"]==("1" if os.environ["NEPTUN_BUILD_ROLE"]=="indicator" else "0")
+          if os.environ["NEPTUN_BUILD_ROLE"]=="indicator":
+              # SCAN15 intentionally changes M4. Preserve independent image audit,
+              # actual digest equality, ABI/stock/P0-P3 and resource verification.
+              assert m4["sha256"]!="812432891665b3d4adcbf239eb87479e979dd7ac2a5499aecc6f22ae782eeb50", "SCAN15 native M4 change absent"
+              assert len(image)==24340
+              assert m4["sha256"]=="5c7b22843aabb4887c95fee034f8761021a8ef5affe24a1632f6db5c22803335"
+              print("G11-OPT D15 M4 linked and audited against the exact pinned candidate")
+          else:
+              # RF-CAL must remain byte-identical to the baseline CI 51124640089.
+              assert len(image)==28204
+              assert m4["sha256"]=="5415e63864e7e493a9a85e5c7c724bcf8b05c139d0f37f009cbd6849ebf5477e"
+          historical_m0=34924
+          max_m0=physical-len(image)-4-reserve
+          report={
+              "status":"PRO_P0_BUDGET_MEASURED",
+              "scope":"independent NIN1 link; no extended PPMA or hardware claim",
+              "physical_code_bytes":physical,
+              "current_raw_m0_bytes":raw["raw_target_bytes"],
+              "historical_f18_linked_m0_bytes":historical_m0,
+              "m4_image_bytes":len(image),
+              "m4_sha256":m4["sha256"],
+              "m4_nominal_heap":m4["m4_nominal_heap"],
+              "m4_static_ram":m4["m4_static_ram"],
+              "checksum_accounted_bytes":4,
+              "preferred_shared_reserve_bytes":2048,
+              "target_shared_reserve_bytes":reserve,
+              "max_m0_with_reserve_bytes":max_m0,
+              "projected_shared_reserve_f18_bytes":physical-len(image)-historical_m0-4,
+              "f18_fits_target_reserve":historical_m0<=max_m0,
+              "stock_m0_link_limit_bytes":32768,
+              "extended_linker_changed":False,
+              "release_allowed":False
           }
-          #endif
-          '''
-              if 'c' in mode:
-                  body=body.replace('    const bool drained=play([&]{encode(frame,id,hz,true);});','''    const auto build=[&](bool ok) __attribute__((noinline)){encode(frame,id,hz,ok);};
-              const bool drained=play([&]{build(true);});''').replace('if(!drained)encode(frame,id,hz,false);','if(!drained)build(false);')
-              if 'e' in mode:
-                  replace('inline void encode(uint8_t (&p)[size],w::Identity id,uint32_t hz,bool ok){','''#if defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE)
-          __attribute__((noinline))
-          #endif
-          inline void encode(uint8_t (&p)[size],w::Identity id,uint32_t hz,bool ok){''')
-              replace(a,body+a)
-          p.write_bytes(s.encode())
-          p,s=source('native_processor.cpp')
-          if mode!='ref':
-              a=s.index('#else\n            cache_.group.clear();\n            const bool drained=neptun_audio::play_tone')
-              b=s.index('            return;',a)
-              s=s[:a]+'''            if(!neptun_indicator::audio_ack::publish(shared_memory.bb_data.data,512,id,tone->freq,drained)||!drained)
-                          fault_=true;
-          #else
-                      cache_.group.clear();
-                      const auto hz=tone->freq;
-                      if(!neptun_indicator::audio_ack::play_and_publish(shared_memory.bb_data.data,512,id,hz,
-                          [&](auto prepare){
-                              return neptun_audio::play_tone(hz,true,audio_clock_,prepare)==neptun_audio::ToneStatus::Complete&&
-                                     neptun_audio::released();
-                          }))fault_=true;
-          #endif
-          '''+s[b:]
-          p.write_bytes(s.encode())
-          D15
-            dir=evidence/d15/$mode
-            mkdir -p "$dir"
-            python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D15_PLAN.json --report "$dir/scan.json" >/dev/null
-            touch mayhem/firmware/baseband/proc_neptun_indicator.cpp
-            docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_A09_FOCUSED=1 -e NEPTUN_BUILD_ROLE -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/migration_sdk":/validator_sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec '
-              cd /havoc
-              cmake --build build --target baseband_neptun_indicator.elf -- -j2
-              cd build/firmware/baseband
-              arm-none-eabi-objcopy -O binary baseband_neptun_indicator.elf NIN1.bin
-              arm-none-eabi-objdump -d -C baseband_neptun_indicator.elf > /evidence/d15-disasm.txt
-            '
-            python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
-            cp evidence/m4_linked.json mayhem/build/firmware/baseband/NIN1.bin "$dir/"
-            cp evidence/d15-disasm.txt "$dir/m4_selected_disassembly.txt"
-          done
-          cmp <(git show HEAD:neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp) neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
-          cmp <(git show HEAD:neptun_hackrf_sdk/a08_indicator/a08_target/audio_ack.hpp) neptun_hackrf_sdk/a08_indicator/a08_target/audio_ack.hpp
-          cmp <(git show HEAD:neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp) neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp
-          test "$(sha256sum mayhem/build/firmware/baseband/NIN1.bin | cut -d' ' -f1)" = "3f45ef588b8eba7cf98ef51ae466fc096b6722a49925902cec52ce5ae1e26f00"
+          (ev/"pro_p0_budget.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report,indent=2))
+          PY
+      - name: Select actual bounded M0 link footprint
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_ZERO6_BENCH_RESERVE -e NEPTUN_G01_BENCH -e NEPTUN_G08_BENCH -e NEPTUN_G09_BENCH -e NEPTUN_G10_BENCH -e NEPTUN_BUILD_ROLE -e NEPTUN_G06B_BENCH -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && python3 /sdk/a08_indicator/a08_target/root_preflight.py select_linked'
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          ev=Path("evidence")
+          selection=ev/"m0_linked_trials.json"
+          if selection.exists():
+              report=json.loads(selection.read_text())
+              p=ev/"pro_p0_budget.json"
+              budget=json.loads(p.read_text())
+              root=json.loads((ev/"root_preflight.json").read_text())
+              assert root["status"]=="PRELINK_PASS" and report["limit"]==budget["max_m0_with_reserve_bytes"]
+              assert root["raw_target_bytes"]==report["selected"]["raw"]
+              import os
+              selected_flags=tuple(report["selected"]["flags"])
+              if os.environ["NEPTUN_BUILD_ROLE"]=="indicator":
+                  assert os.environ["NEPTUN_G06B_BENCH"]=="1" and selected_flags==("-DNEPTUN_A09_SPARSE_ENTRY=1","-fno-tree-dominator-opts","-fipa-sra","-fipa-cp","-finline-limit=512")
+              else:
+                  assert os.environ["NEPTUN_G06B_BENCH"]=="0" and "-finline-limit=512" not in selected_flags
+              budget["current_raw_m0_bytes"]=root["raw_target_bytes"]
+              budget["selected_linked_m0_bytes"]=report["selected"]["linked_bytes"]
+              p.write_text(json.dumps(budget,indent=2)+"\n")
+          PY
+      - name: PRO P1/P2/P3 bounded Pro static qualification
+        id: pro_link
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, shutil, struct, subprocess, sys
+          ev=pathlib.Path("evidence")
+          root=pathlib.Path("mayhem")
+          budget=json.loads((ev/"pro_p0_budget.json").read_text())
+          assert budget["status"]=="PRO_P0_BUDGET_MEASURED"
+          image=(root/"build/firmware/baseband/NIN1.bin").read_bytes()
+          assert len(image)==budget["m4_image_bytes"]
+          assert hashlib.sha256(image).hexdigest()==budget["m4_sha256"]
+          sys.path.insert(0,"neptun_hackrf_sdk/a08_indicator/a08_target")
+          from pro_p2_package import region_limit, extended_link_applicable
+          limit=region_limit(len(image))
+          assert limit==budget["max_m0_with_reserve_bytes"], "P0/P1 physical budget mismatch"
+          report={"status":"PRO_P1_NOT_RUN","m4_bytes":len(image),"m0_link_region_bytes":limit,
+                  "historical_f18_linked_m0_bytes":budget["historical_f18_linked_m0_bytes"],
+                  "historical_f18_fits":budget["historical_f18_linked_m0_bytes"]<=limit,
+                  "scope":"PRALINE diagnostic ELF only; stock release gates unchanged",
+                  "release_allowed":False}
+          rp=ev/"pro_p1_extended_link.json"
+          def save():
+              rp.write_text(json.dumps(report,indent=2)+"\n")
+              print(json.dumps(report,indent=2))
+          # Historical F18 is retained in the report only. The actual
+          # linker must test today's candidate against the exact physical
+          # limit; all subsequent relocation/reserve/ABI gates are unchanged.
+          if not extended_link_applicable(len(image)):
+              report["status"]="PRO_P1_EXTENDED_NOT_APPLICABLE"
+              save()
+              sys.exit(0)
+          # A role that fits the original linker uses every original
+          # stock qualification gate. Do not demand an artificial overflow.
+          if budget.get("selected_linked_m0_bytes",65536)<=32768:
+              report["status"]="PRO_P1_STOCK_LINK_APPLICABLE"
+              save()
+              sys.exit(0)
+          assert 32768<limit<65536 and limit%4==0
+          cache=(root/"build/CMakeCache.txt").read_text()
+          assert re.search(r"^BOARD:[^=]+=PRALINE$",cache,re.M), "not PRALINE"
+          ld=root/"build/firmware/application/external/external.ld"
+          original=ld.read_text()
+          reg=re.compile(r"^(\s*ram_external_app_\w+\s+\(rwx\)\s*:\s*org\s*=\s*)(0x[0-9A-Fa-f]+)(,\s*len\s*=\s*)(\d+)k\s*$",re.M)
+          regions=list(reg.finditer(original))
+          matches=[m for m in regions if re.search(r"\bram_external_app_neptun_indicator\b",m[1])]
+          assert len(matches)==1 and int(matches[0][4])==32
+          m=matches[0]
+          vma=int(m[2],16)
+          assert all(vma+limit<int(x[2],16) or int(x[2],16)+int(x[4])*1024<=vma
+                     for x in regions if x is not m), "virtual region overlap"
+          assert original[m.end(4)]=='k'
+          changed=original[:m.start(4)]+str(limit)+original[m.end(4)+1:]
+          assert changed!=original
+          appdir=root/"build/firmware/application"
+          elf=appdir/"application.elf"
+          mapfile=appdir/"application.map"
+          # Docker creates generated files as root; host Python owns the
+          # diagnostic orchestration. Repair only explicit generated paths.
+          build=(root/"build").resolve()
+          def writable_generated(path):
+              p=path.resolve(strict=True)
+              assert p==path.absolute() and (p==build or build in p.parents)
+              assert not path.is_symlink()
+              if not os.access(p,os.W_OK):
+                  subprocess.run(["sudo","-n","chown",f"{os.getuid()}:{os.getgid()}","--",str(p)],check=True)
+              assert os.access(p,os.W_OK), f"generated path not writable: {p}"
+          # No stale ELF may be treated as a successful diagnostic.
+          assert not elf.exists(), "unexpected existing application ELF"
+          (ev/"pro_p1_linker_before.ld").write_text(original)
+          (ev/"pro_p1_linker_after.ld").write_text(changed)
+          modified=False
+          try:
+              for path in (root/"build",appdir,ld.parent,ld):
+                  writable_generated(path)
+              report["generated_permissions"]="PASS"
+              # Arm rollback before the first write, including partial writes.
+              modified=True
+              ld.write_text(changed)
+              assert ld.read_text()==changed
+              cmd=["docker","run","--rm","--network","none","-e","VERSION_STRING=n_261211",
+                   "-v",str(root.resolve())+":/havoc",
+                   "-v",str(pathlib.Path("neptun_hackrf_sdk").resolve())+":/sdk:ro",
+                   "-v","/tmp/a08-core-pin:/core_pin:ro","--entrypoint","/bin/sh",
+                   "neptun-toolchain:infra01","-ec",
+                   "cd /havoc && cmake --build build --target application.elf -- -j2"]
+              with (ev/"pro_p1_link.log").open("w") as log:
+                  result=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT)
+              report["link_returncode"]=result.returncode
+              if result.returncode:
+                  report["status"]="PRO_P1_LINK_ERROR"
+                  print((ev/"pro_p1_link.log").read_text(errors="replace")[-12000:],flush=True)
+                  raise RuntimeError("extended link failed")
+              assert ld.read_text()==changed,"linker regenerated or changed"
+              sys.path.insert(0,"migration_sdk/p04")
+              import audit_veneer as arm
+              import validate_m0 as m0
+              ref=pathlib.Path("reference/mayhem/build/firmware/application/application.elf")
+              assert hashlib.sha256(ref.read_bytes()).hexdigest()==m0.REF_SHA
+              a,b=arm.ELF(ref),arm.ELF(elf)
+              section=".external_app_neptun_indicator"
+              base,raw,_,veneers,calls,issues,_=arm.inspect(b,section)
+              assert base==vma and 84<=len(raw)<=limit and len(raw)%4==0
+              if "selected_linked_m0_bytes" in budget:
+                  assert len(raw)==budget["selected_linked_m0_bytes"],"selected link footprint not reproducible"
+              assert len(raw)+len(image)+4+budget["target_shared_reserve_bytes"]<=65536,"physical reserve"
+              assert raw[76:80]==b"NIN1" and raw[80:84]==bytes(4)
+              report.update(status="PRO_P1_LINK_PASS",m0_bytes=len(raw),
+                            shared_reserve_bytes=65536-len(raw)-len(image)-4,
+                            elf_sha256=hashlib.sha256(elf.read_bytes()).hexdigest())
+              assert not issues,"branch target mismatch"
+              idx=b.idx[section]
+              refs={(name,val,size,info,a.names[si]) for name,val,size,info,si in a.syms
+                    if 0<si<len(a.sh) and a.sh[si][2]&2 and not a.names[si].startswith(".external_app")}
+              seen=set()
+              local=imports=0
+              realbase=0x10080000+len(image)
+              for addr,t,sym in b.rel(section):
+                  name,val,size,info,si=sym
+                  o=addr-base
+                  assert t in (2,10) and 0<=o<=len(raw)-4 and o not in seen
+                  seen.add(o)
+                  assert 0<si<len(b.sh)
+                  if si==idx:
+                      local+=1
+                      assert base<=(val&~1)<base+len(raw)
+                      if t==2:
+                          ptr=struct.unpack_from("<I",raw,o)[0]
+                          assert base<=(ptr&~1)<base+len(raw)
+                          relocated=realbase+ptr-base
+                          assert realbase<=(relocated&~1)<realbase+len(raw)
+                      else:
+                          dest=arm.bltarget(raw,o,base)
+                          assert dest not in (base+i for i in veneers)
+                          assert arm.bltarget(raw,o,realbase)==realbase+dest-base
+                  else:
+                      imports+=1
+                      sn=b.names[si]
+                      assert (name,val,size,info,sn) in refs
+                      assert b.sh[si][2]&2 and not sn.startswith(".external_app")
+                      if t==2:
+                          ptr=struct.unpack_from("<I",raw,o)[0]
+                          sv,ss=b.sh[si][3],b.sh[si][5]
+                          assert sv<=(ptr&~1)<sv+ss
+                      else:
+                          dest=arm.bltarget(raw,o,base)
+                          assert dest-base in veneers
+                          assert arm.bltarget(raw,o,realbase)==realbase+dest-base
+              for i,h in enumerate(b.sh):
+                  if h[1]!=9 or h[7]==idx or h[7]>=len(b.sh) or not b.sh[h[7]][2]&2: continue
+                  for _,info in struct.iter_unpack("<II",b.data(i)):
+                      assert b.syms[info>>8][4]!=idx,"incoming relocation"
+              used={target for _,target,is_veneer in calls.values() if is_veneer}
+              assert all(target&~1 in used for _,target in veneers.values())
+              report.update(status="PRO_P1_RELOCATION_PASS",local_relocations=local,
+                            baseline_imports=imports,veneers=len(veneers),runtime_m0_base=hex(realbase))
+              # Diagnose rejected P1 images without altering the stock comparison.
+              if os.environ["NEPTUN_BUILD_ROLE"]=="indicator":
+                  begin,stock,si=a.sec(".text")
+                  at,linked,_=b.sec(".text")
+                  if begin==at and len(stock)==len(linked):
+                      ranges=[]
+                      for offs,(left,right) in enumerate(zip(stock,linked)):
+                          va=begin+offs
+                          if left==right or any(addr<=va<addr+n for addr,n,_ in m0.STAMPS): continue
+                          if ranges and ranges[-1][1]==offs: ranges[-1][1]+=1
+                          else: ranges.append([offs,offs+1])
+                      details=[]
+                      for lo,hi in ranges[:64]:
+                          names=[name for name,v,sz,kind,sect in a.syms if sect==si and (v&~1)<=begin+lo<(v&~1)+sz]
+                          def context(buf):
+                              return buf[max(0,lo-8):min(hi,lo+16)+8].hex()
+                          details.append([hex(begin+lo),hi-lo,names,context(stock),context(linked)])
+                      (ev/"D15_main_text_review.json").write_text(json.dumps(dict(count=len(ranges),ranges=details)))
+                      print("D15_P1_TEXT_RANGES",len(ranges),details[:4])
+              m0.main_layout(a,b,ref,elf)
+              regress=[arm.compare(a,b,".external_app_"+n) for n in m0.APPS]
+              assert all(x["pass"] for x in regress),"stock external app regression"
+              report.update(status="PRO_P1_DIAGNOSTIC_PASS",regression_apps=len(regress))
+              subprocess.run([sys.executable,"neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py","--limit",str(limit)],check=True)
+              subprocess.run([sys.executable,"neptun_hackrf_sdk/a08_indicator/a08_target/pro_p3_qualify.py","--limit",str(limit)],check=True)
+              # Preserve the exact qualified ELF/MAP for independent review before stock linker cleanup.
+              if os.environ["NEPTUN_BUILD_ROLE"]=="indicator":
+                  shutil.copyfile(elf,ev/"ZERO_UI_exact_extended_application.elf")
+                  shutil.copyfile(root/"build/firmware/baseband/baseband_neptun_indicator.elf",ev/"ZERO_UI_exact_baseband.elf")
+                  assert hashlib.sha256((ev/"ZERO_UI_exact_extended_application.elf").read_bytes()).hexdigest()==report["elf_sha256"]
+              report["status"]="PRO_P3_STATIC_PASS"
+          except Exception as exc:
+              report["last_passed_stage"]=report["status"]
+              report["status"]="PRO_P1_REJECTED"
+              report["error"]=str(exc)
+              raise
+          finally:
+              try:
+                  if modified:
+                      # Docker can recreate the script during a build.
+                      writable_generated(ld)
+                      ld.write_text(original)
+                  assert ld.read_text()==original,"stock linker restoration"
+                  report["linker_restore"]="PASS"
+                  # Force stock link to run independently. Never package this ELF.
+                  if elf.exists():
+                      writable_generated(appdir)
+                      elf.unlink()
+                  if mapfile.exists():
+                      shutil.copyfile(mapfile,ev/"pro_p1_application.map")
+              except Exception as cleanup:
+                  report["last_passed_stage"]=report["status"]
+                  report["status"]="PRO_P1_CLEANUP_ERROR"
+                  report["cleanup_error"]=str(cleanup)
+                  raise
+              finally:
+                  save()
+          PY
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=json.loads(Path("evidence/pro_p1_extended_link.json").read_text())
+          if p["status"]=="PRO_P3_STATIC_PASS":
+              assert p["linker_restore"]=="PASS"
+              with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("qualified=true\n")
+          PY
+      - name: Pro stock linker negative control and preserve static development package
+        if: steps.pro_link.outputs.qualified == 'true'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,pathlib,re,shutil,subprocess
+          ev=pathlib.Path("evidence")
+          p=json.loads((ev/"pro_p3_static.json").read_text())
+          q=json.loads((ev/"pro_p1_extended_link.json").read_text())
+          assert p["status"]=="PRO_P3_STATIC_PASS" and q["status"]=="PRO_P3_STATIC_PASS" and q["linker_restore"]=="PASS"
+          cmd=["docker","run","--rm","--network","none","-e","VERSION_STRING=n_261211",
+               "-v",str(pathlib.Path("mayhem").resolve())+":/havoc",
+               "-v",str(pathlib.Path("neptun_hackrf_sdk").resolve())+":/sdk:ro",
+               "-v","/tmp/a08-core-pin:/core_pin:ro","--entrypoint","/bin/sh",
+               "neptun-toolchain:infra01","-ec","cd /havoc && cmake --build build --target application.elf -- -j2"]
+          result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+          (ev/"pro_stock_negative.log").write_text(result.stdout)
+          expected=p["combined"]["m0_bytes"]-32768
+          assert expected>0 and result.returncode!=0
+          assert re.search(r"region .ram_external_app_neptun_indicator. overflowed by "+str(expected)+r" bytes",result.stdout),"unexpected stock failure"
+          assert not pathlib.Path("mayhem/build/firmware/application/application.elf").exists()
+          blob=(ev/"pro_p2_candidate.ppma.unqualified").read_bytes()
+          digest=hashlib.sha256(blob).hexdigest()
+          assert digest==p["combined"]["sha256"] and len(blob)==p["combined"]["ppma_bytes"]
+          reserve=int(__import__("os").environ["NEPTUN_ZERO6_BENCH_RESERVE"])
+          assert len(blob)+reserve<=65536
+          if 65536-len(blob)<2048:
+              print(f"::warning::MUX bench reserve {65536-len(blob)} B (preferred 2048 B)")
+          out=pathlib.Path("pro_static_candidate")
+          out.mkdir()
+          name="neptun_indicator_a09_internal.ppma"
+          (out/"SHA256SUMS.txt").write_text(digest+"  "+name+"\n")
+          p["candidate_sha256"]=digest
+          p["candidate_bytes"]=len(blob)
+          p["hardware_audit_allowed"]=False
+          p["stock_link_negative"]="PASS"
+          target=json.loads(pathlib.Path("reference/TARGET.json").read_text())
+          target.update(role=__import__("os").environ["NEPTUN_BUILD_ROLE"],candidate_sha256=digest,candidate_bytes=len(blob),candidate_commit=__import__("subprocess").check_output(["git","rev-parse","HEAD"],text=True).strip(),hardware_audit_allowed=False)
+          (out/"TARGET.json").write_text(json.dumps(target,indent=2)+"\n")
+          (out/"PRO_STATIC_REPORT.json").write_text(json.dumps(p,indent=2)+"\n")
+          (out/"READ_ME.txt").write_text("NEPTUN INDICATOR PRO A09 INTERNAL QUALIFICATION — PPMA NOT INCLUDED\nPRALINE n_261211 only. NOT HARDWARE QUALIFIED. NOT a release.\nNo physical RX, audio, lifecycle or alternative-image ownership qualification.\nFunctional completeness and device compatibility beyond the pinned build remain unverified.\n")
+          print("PRO_STATIC_CANDIDATE_PASS",len(blob),digest)
+          PY
+      - name: Upload Pro static development candidate
+        if: steps.pro_link.outputs.qualified == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_A09_n_261211_STATIC_EVIDENCE_${{ matrix.role }}-attempt-${{ github.run_attempt }}
+          path: pro_static_candidate/
+          if-no-files-found: error
+      - name: Full link of PRELINK-qualified internal M0 root
+        if: steps.pro_link.outputs.qualified != 'true'
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e VERSION_STRING=n_261211 -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro neptun-toolchain:infra01 -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -j2 2>&1 | tee evidence/root_full_build.log
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_link_audit.py
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/m4_link_audit.py
+      - name: Preserve M0 linker map including failed link
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          ev=Path("evidence")
+          ev.mkdir(exist_ok=True)
+          maps=sorted(Path("mayhem/build").rglob("application.map"))
+          if not maps:
+              print("A08_M0_LINK_MAP_NOT_AVAILABLE")
+          else:
+              for i,p in enumerate(maps):
+                  data=p.read_text(errors="replace")
+                  (ev/f"m0_application_{i}.map").write_text(data)
+                  lines=data.splitlines()
+                  start=next((j for j,l in enumerate(lines) if l.split()[:1]==[".external_app_neptun_indicator"] and l.startswith(".")),None)
+                  if start is None:
+                      print("A08_M0_LINK_MAP_SECTION_NOT_FOUND",p)
+                      continue
+                  end=next((j for j in range(start+1,len(lines)) if lines[j].startswith(".") and lines[j][1:2].isalpha()),len(lines))
+                  excerpt=lines[start:end]
+                  (ev/f"m0_indicator_{i}.map.txt").write_text("\n".join(excerpt)+"\n")
+                  print("A08_M0_LINK_MAP_SECTION", "\n".join(excerpt[:4]))
+                  for line in excerpt:
+                      if "*fill*" in line or "stub" in line.lower() or "veneer" in line.lower():
+                          print(line)
+          PY
+      - name: Collect linked NIN1 symbol-size evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          if test -f mayhem/build/firmware/baseband/baseband_neptun_indicator.elf; then
+            docker run --rm --network none -v "$PWD/mayhem":/havoc:ro --entrypoint arm-none-eabi-nm neptun-toolchain:infra01 -S --size-sort --radix=d -C /havoc/build/firmware/baseband/baseband_neptun_indicator.elf > evidence/m4_ranked_symbols.txt
+            tail -80 evidence/m4_ranked_symbols.txt
+          fi
+
+      - name: Read-only main ELF layout attribution (diagnostic only)
+        if: steps.pro_link.outputs.qualified != 'true'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'neptun_hackrf_sdk/p04')
+          from compare_main_elf import load, compare
+          ref = Path('reference/mayhem/build/firmware/application/application.elf')
+          candidate = Path('mayhem/build/firmware/application/application.elf')
+          report = compare(load('readelf', ref), load('readelf', candidate))
+          Path('evidence/main_layout_attribution.json').write_text(json.dumps(report, indent=2) + '\n')
+          print(json.dumps({k: report[k] for k in ('status', 'symbol_counts', 'section_differences', 'watch_symbols')}, indent=2))
+          for key in ('changed_symbols', 'missing_symbols', 'added_symbols'):
+              value = report[key]
+              sample = dict(list(value.items())[:30]) if isinstance(value, dict) else value[:30]
+              print(key, json.dumps(sample, indent=2))
+          PY
+          # Diagnostic only; the original mandatory P04/P05 acceptance gates below remain unchanged.
+      - name: P05 stock firmware gate
+        if: steps.pro_link.outputs.qualified != 'true'
+        run: python3 migration_sdk/p05/firmware_qa.py A08_root_firmware_qa.json
+      - name: Reproduce qualified common ABI and actual candidate TU ABI
+        if: steps.pro_link.outputs.qualified != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/abi_common evidence/abi_candidate
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/migration_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence/abi_common":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/a08_indicator/a08_target/common_abi.py'
+          docker run --rm --network none -v "$PWD/mayhem":/havoc -v "$PWD/migration_sdk/p06e4b":/abi_sdk:ro -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v /tmp/a08-core-pin:/core_pin:ro -v "$PWD/evidence/abi_candidate":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /sdk/a08_indicator/a08_target/candidate_abi.py'
+      - name: Combined P04 main/import/regression and independent PPMA gate
+        if: steps.pro_link.outputs.qualified != 'true'
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/a08_indicator/a08_target/validate_candidate.py
+          echo COMBINED_STATIC_ONLY_HARDWARE_NOT_TESTED_NO_RELEASE
+      - name: Preserve exact static-qualified combined hardware audit candidate
+        if: steps.pro_link.outputs.qualified != 'true'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, shutil, os
+          from pathlib import Path
+          role=os.environ["NEPTUN_BUILD_ROLE"]
+          assert role in ("indicator","rf_cal")
+          report = json.loads(Path("evidence/A08_combined_report.json").read_text())
+          assert report["status"] == "A08_COMBINED_STATIC_PASS"
+          src = Path("mayhem/build/firmware/application/neptun_indicator.ppma")
+          blob = src.read_bytes()
+          digest = hashlib.sha256(blob).hexdigest()
+          assert digest == report["combined"]["sha256"]
+          assert len(blob) == report["combined"]["ppma_bytes"] <= 65536-2048
+          out = Path("hardware_audit")
+          out.mkdir()
+          name = "n-RF-CAL.static.ppma" if role=="rf_cal" else "n-INDICATOR.static.ppma"
+          assert __import__("struct").unpack_from("<II",blob,8)==(3,0xf30eccf7)
+          (out/name).write_bytes(blob)
+          target=json.loads(Path("reference/TARGET.json").read_text())
+          target.update(role=role,candidate_sha256=digest,candidate_bytes=len(blob),candidate_commit=__import__("subprocess").check_output(["git","rev-parse","HEAD"],text=True).strip(),hardware_audit_allowed=False)
+          (out/"TARGET.json").write_text(json.dumps(target,indent=2)+"\n")
+          (out/"SHA256SUMS.txt").write_text(digest+"  "+name+"\n")
+          shutil.copyfile("evidence/A08_combined_report.json", out/"A08_combined_report.json")
+          (out/"READ_ME.txt").write_text(
+            "NEPTUN SEPARATE ROLE STATIC DEVELOPMENT CANDIDATE: "+role+"\n"
+            "NOT FOR HARDWARE AUDIT; no release.\n"
+            "Mayhem PRALINE n_261211 only; stock static qualification.\n"
+            "RF-CAL requires a genuinely measured RF response plan and confirmed 50 ohm termination.\n"
+            "INDICATOR still requires the shared calibration consumer and remaining AUTO/GUARD/AR integration.\n"
+            "Both roles must be launched independently from the stock menu; never overlay a live app.\n")
+          print("A08_F17_DEV_STATIC_PACKAGE",len(blob),digest)
+          PY
+      - name: Upload static development evidence (not hardware audit release)
+        if: steps.pro_link.outputs.qualified != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_ROLE_n_261211_STATIC_NOT_FOR_HW_${{ matrix.role }}-attempt-${{ github.run_attempt }}
+          path: hardware_audit/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: D15-M4-trials
-          path: evidence/d15
+          name: a08-n261211-native-component-evidence-${{ matrix.role }}-attempt-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: ignore
+
+  retained_elf_review:
+    needs: [source, native]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select exact matching producer-attempt evidence IDs (retry-safe)
+        id: select_evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/g05-artifacts.json"
+          python3 - "$RUNNER_TEMP/g05-artifacts.json" <<'PY'
+          import json,os,re,sys
+          from pathlib import Path
+          pages=json.loads(Path(sys.argv[1]).read_text())
+          rows=[a for page in pages for a in page["artifacts"]]
+          prefixes={"native":"a08-n261211-native-component-evidence-indicator","static":"NEPTUN_A09_n_261211_STATIC_EVIDENCE_indicator"}
+          groups={}
+          for kind,prefix in prefixes.items():
+              matches={}
+              for artifact in rows:
+                  m=re.fullmatch(re.escape(prefix)+r"-attempt-([1-9][0-9]*)",artifact["name"])
+                  if not m: continue
+                  attempt=int(m[1])
+                  assert attempt<=int(os.environ["GITHUB_RUN_ATTEMPT"]),"future producer attempt"
+                  assert attempt not in matches,(kind,attempt,"duplicate artifact")
+                  matches[attempt]=artifact
+              assert matches,kind+" missing"
+              groups[kind]=matches
+          attempt=max(groups["native"])
+          assert attempt==max(groups["static"]),"partial/mismatched producer attempt; do not fall back silently"
+          chosen={k:v[attempt] for k,v in groups.items()}
+          assert all(not a["expired"] for a in chosen.values()),"producer evidence expired"
+          assert len({a["id"] for a in chosen.values()})==2,"distinct artifact IDs required"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              for kind,a in chosen.items():
+                  out.write(f"{kind}={a['id']}\n")
+              out.write(f"producer_attempt={attempt}\n")
+          print("G05_EXACT_PRODUCER_ARTIFACT_IDS",attempt,{k:a["id"] for k,a in chosen.items()})
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.select_evidence.outputs.native }}
+          merge-multiple: true
+          path: native_evidence
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.select_evidence.outputs.static }}
+          merge-multiple: true
+          path: static_evidence
+      - name: Reconcile exact ZERO/UI linked evidence
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          NATIVE_ARTIFACT_ID: ${{ steps.select_evidence.outputs.native }}
+          STATIC_ARTIFACT_ID: ${{ steps.select_evidence.outputs.static }}
+          PRODUCER_ATTEMPT: ${{ steps.select_evidence.outputs.producer_attempt }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,re,struct,os
+          from pathlib import Path
+          ev=Path("native_evidence"); static=Path("static_evidence")
+          def j(path): return json.loads(path.read_text())
+          def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          def checks(condition,label):
+              if not condition: raise ValueError(label)
+              print("PASS",label)
+          p0,p1,p2,p3=[j(ev/n) for n in ("pro_p0_budget.json","pro_p1_extended_link.json","pro_p2_package.json","pro_p3_static.json")]
+          report=j(static/"PRO_STATIC_REPORT.json")
+          target=j(static/"TARGET.json")
+          elf=ev/"ZERO_UI_exact_extended_application.elf"
+          m4elf=ev/"ZERO_UI_exact_baseband.elf"
+          mp=ev/"pro_p1_application.map"
+          checks(target["candidate_commit"]==os.environ["CANDIDATE_SHA"],"exact candidate source")
+          checks(target["candidate_bytes"]<=65512 and target["sdk"]=="n_261211" and target["board"]=="PRALINE" and target["commit"]=="5a2d755e436bfb364c1058334e7387ba322cc96a","target pin")
+          checks(p1["status"]==p3["status"]=="PRO_P3_STATIC_PASS" and p2["status"]=="PRO_P2_DIAGNOSTIC_PASS","P1 P2 P3")
+          checks(elf.read_bytes()[:6]==b"\x7fELF\x01\x01" and sha(elf)==p1["elf_sha256"],"retained exact extended ELF")
+          checks(m4elf.read_bytes()[:6]==b"\x7fELF\x01\x01","retained M4 ELF")
+          checks(p1["linker_restore"]=="PASS" and report["stock_link_negative"]=="PASS" and ("overflowed by "+str(p2["m0_bytes"]-32768)+" bytes") in (ev/"pro_stock_negative.log").read_text(),"stock negative and restoration")
+          checks(p3["stock_firmware"]=="PASS" and p3["root_object"]=="PASS" and p3["regression_apps"]==5 and p3["main"]["normalized_main_sections"]=="PASS","stock and regressions")
+          checks(p3["abi"]["entries"]==p3["candidate_tu_abi"]==393 and p3["abi"]["shared_size"]==6728 and p3["abi"]["negative_fixtures_prior_run"]==12,"ABI")
+          checks(p2["negative_fixtures"]==10 and p3["negative_fixtures"]==12 and p3["loader"]["loader_model"]=="PASS","package model & negatives")
+          checks(not target["hardware_audit_allowed"] and not p3["release_allowed"] and p3["hardware"]=="NOT_TESTED","original diagnostic labels unchanged")
+          image=ev/"pro_p2_candidate.ppma.unqualified"
+          checks(sha(image)==p2["sha256"]==target["candidate_sha256"],"exact diagnostic SHA")
+          b=image.read_bytes()
+          checks(len(b)==target["candidate_bytes"] and p0["target_shared_reserve_bytes"]==24 and 65536-len(b)>=24 and sum(struct.unpack("<"+"I"*(len(b)//4),b))&0xffffffff==0,"size reserve checksum")
+          checks(65536-len(b)>=24 and p2["shared_reserve_bytes"]==65536-len(b),"G10 indicator-only reserve floor")
+          checks(p2["m0_bytes"]+p2["m4_bytes"]+4==len(b) and p2["m4_bytes"]==24340 and hashlib.sha256(b[p2["m0_bytes"]:-4]).hexdigest()==p0["m4_sha256"]=="5c7b22843aabb4887c95fee034f8761021a8ef5affe24a1632f6db5c22803335","identical M4 extent/hash")
+          m=mp.read_text()
+          match=re.search(r"^\.external_app_neptun_indicator\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)",m,re.M)
+          checks(match and int(match[2],16)==p2["m0_bytes"],"exact final MAP")
+          startup=(ev/"m4_size_selected.startup.txt").read_text()
+          def sym(n):
+              return int(re.search(r"^([0-9a-f]{8})\s+\w\s+"+re.escape(n)+r"$",startup,re.M)[1],16)
+          checks(sym("_textend")==24340 and sym("__fini_array_start")==sym("__fini_array_end"),"M4 runtime extent and zero finalizers")
+          out=Path("review");out.mkdir()
+          (out/"ZERO_UI_review.json").write_text(json.dumps({"scope":"pre-hardware evidence review, not a release or device permission","source":target["candidate_commit"],"run_id":os.environ["GITHUB_RUN_ID"],"native_artifact_id":int(os.environ["NATIVE_ARTIFACT_ID"]),"static_artifact_id":int(os.environ["STATIC_ARTIFACT_ID"]),"producer_attempt":int(os.environ["PRODUCER_ATTEMPT"]),"status":"ZERO_UI_RETAINED_ELF_EVIDENCE_PASS","diagnostic_sha256":sha(image),"extended_application_elf_sha256":sha(elf),"baseband_elf_sha256":sha(m4elf),"map_sha256":sha(mp),"hardware":"NOT_TESTED","release_allowed":False},indent=2)+"\n")
+          PY
+      - name: Upload pre-hardware review evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEPTUN_ZERO_UI_RETAINED_ELF_REVIEW-attempt-${{ github.run_attempt }}
+          path: review/
           if-no-files-found: error

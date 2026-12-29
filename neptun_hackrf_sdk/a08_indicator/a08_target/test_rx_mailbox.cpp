@@ -60,6 +60,30 @@ int main(){
         assert(client.collect(true,actual,status)&&status==expected);
         if(variant<2){
             assert(audio_ack::tone_ready(b,sizeof b,id));
+#if !defined(NEPTUN_RF_CAL_ROLE)
+            for(bool drained:{false,true})for(bool armed:{false,true}){
+                if(drained&&!armed)continue;
+                uint8_t trial[512],old[512];
+                std::memcpy(trial,b,sizeof b);std::memcpy(old,b,sizeof b);
+                assert(audio_ack::publish(old,sizeof old,id,900,drained));
+                const bool ok=audio_ack::play_and_publish(trial,sizeof trial,id,900,[&](auto prepare){
+                    if(armed)prepare();
+                    assert(!std::memcmp(trial,b,sizeof b));
+                    return drained;
+                });
+                assert(ok==drained&&!std::memcmp(trial,old,sizeof old));
+            }
+            // Invalidate the retired record during output. No success or error
+            // receipt may overwrite a changed transaction.
+            uint8_t invalid[512];std::memcpy(invalid,b,sizeof b);
+            assert(!audio_ack::play_and_publish(invalid,sizeof invalid,id,900,[&](auto prepare){
+                prepare();
+                invalid[window_offset+request_offset]^=1;
+                return true;
+            }));
+            invalid[window_offset+request_offset]^=1;
+            assert(!std::memcmp(invalid,b,sizeof b));
+#endif
             assert(audio_ack::publish(b,sizeof b,id,900,true)&&audio_ack::collect(b,sizeof b,id,900));
         }else assert(!audio_ack::tone_ready(b,sizeof b,id));
         assert(!std::memcmp(b,prefix,sizeof prefix));
