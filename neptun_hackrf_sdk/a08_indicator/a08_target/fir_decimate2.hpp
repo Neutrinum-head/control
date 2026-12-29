@@ -12,13 +12,21 @@ template<class Reader>
 #if (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_FIR_HOST)) && !defined(NEPTUN_RF_CAL_ROLE)
 // Keep the two Q15 accumulators out of the register-heavy IIR/mixer loop.
 // The retained output still uses the same eight symmetric pairs in order.
+#if defined(__ARM_ARCH_7EM__)
+__attribute__((noipa,optimize("O3")))
+#else
 __attribute__((noipa))
+#endif
 #endif
 inline IQ output_scalar(Reader read,unsigned last){
     // last >= taps-1; center is last-delay. Evaluate only retained output.
     const unsigned center=last-delay;
     const auto x=read(center);
     int32_t i=16384*int32_t(x.i),q=16384*int32_t(x.q);
+#if defined(__ARM_ARCH_7EM__) && !defined(NEPTUN_RF_CAL_ROLE)
+    // Schedule two symmetric pairs together without changing their order.
+#pragma GCC unroll 2
+#endif
     for(unsigned k=0;k<8;++k){
         const unsigned offset=2*k+1;
         const auto a=read(center-offset),b=read(center+offset);

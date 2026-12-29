@@ -323,6 +323,9 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
     }else pcm=nullptr;
 #endif
     Block block{};
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D6_HOST))
+    float power_limit=float(bm::max_power);
+#endif
     static_assert(n%bm::chunk_count==0,"complete bounded chunks");
     // Widen once per chunk; no modulo or first-sample branch per IQ.
 #if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_IQ_HOST))
@@ -389,14 +392,16 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
             const float p=i*i+q*q;
             // A filter transient beyond the moment representation is invalid,
             // not an invented ADC rail. Continue raw diagnostics to block end.
-#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D5_HOST))
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D6_HOST))
             // A sum of squares cannot be negative. The ordered upper
             // bound also rejects NaN and positive infinity.
-            if(!(p<=bm::max_power)){block.count=n;continue;}
+            // After the first invalid power, no squared norm can pass.
+            // Still advance both filters and finish the invalid visit.
+            if(!(p<=power_limit)){power_limit=-1.0f;block.count=n;continue;}
 #else
             if(!(p>=0&&p<=bm::max_power)){block.count=n;continue;}
-#endif
             if(block.count>=n)continue;
+#endif
             if constexpr(fractional){
                 // Scale by an exact power of two. Round the magnitude
                 // independently from the power; do not sqrt rounded power.
@@ -418,7 +423,13 @@ bool measure(Workspace& ws,Reader read,uint64_t width,Block& out,int32_t center_
 #else
                 ++block.count;block.sum_power+=power;block.sum_envelope+=env;
 #endif
+#if !defined(NEPTUN_RF_CAL_ROLE) && (defined(__ARM_ARCH_7EM__) || defined(NEPTUN_G11_D6_HOST))
+                // The Q8 envelope is at most 46341. Widen first so the
+                // M4 can multiply and accumulate the same square in one UMLAL.
+                block.sum_envelope_squared+=uint64_t(env)*env;
+#else
                 block.sum_envelope_squared+=uint64_t(env*env);
+#endif
                 if(power>block.peak_power)block.peak_power=power;
             }else{
                 const uint32_t power=uint32_t(p+0.5f);
