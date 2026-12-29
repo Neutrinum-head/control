@@ -1,4 +1,4 @@
-name: NEPTUN INDICATOR G11-OPT D3 Utilities AUDIT laboratory candidate packaging
+name: NEPTUN INDICATOR G11-OPT D4 Utilities AUDIT laboratory candidate packaging
 on:
   pull_request:
     branches: [experiment/neptun-hackrf-sdk-infra01]
@@ -15,17 +15,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b4e4a8079d3b6c13b0b88d5f611b5c1f0ccbb36a
+          ref: 6008aeb70709825ec5a8d642ea677248dfc6a2c0
           persist-credentials: false
           fetch-depth: 0
       - name: Recheck pinned source plan and scan before independent export
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = b4e4a8079d3b6c13b0b88d5f611b5c1f0ccbb36a
+          test "$(git rev-parse HEAD)" = 6008aeb70709825ec5a8d642ea677248dfc6a2c0
           tool=neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py
           label=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_LABEL_PLAN.json
           python3 "$tool" plan "$label"
           python3 "$tool" scan "$label"
+          d4plan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
+          python3 "$tool" plan "$d4plan"
+          python3 "$tool" scan "$d4plan"
           menuplan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_MENU_PLAN.json
           python3 "$tool" plan "$menuplan"
           python3 "$tool" scan "$menuplan"
@@ -49,19 +52,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = b4e4a8079d3b6c13b0b88d5f611b5c1f0ccbb36a
+          test "$(git rev-parse HEAD)" = 6008aeb70709825ec5a8d642ea677248dfc6a2c0
           mkdir -p input
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52469723043" > input/run.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52469723043/jobs" > input/jobs.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18123168460/zip" > input/native.zip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18123673210/zip" > input/static.zip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18123813767/zip" > input/review.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52481005540" > input/run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52481005540/jobs" > input/jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18129440337/zip" > input/native.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18129780233/zip" > input/static.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18128099456/zip" > input/review.zip
           (
             cd input
             sha256sum -c <<'SUM'
-          f63d44f60eed28efcb52c46b1dac3bd03c8bd29cd765eb67e0d7e194dc6361b9  native.zip
-          2fabde4c718228a08c805acf60bdec24b3fe911c7f29b65d10ea2b7484255593  static.zip
-          a6b357b390ef60eb8cda0f2bc83c4a4da1dbba121b70046a7887e57d5fc347e6  review.zip
+          2cd82c2243a20115df1653ebda77685c2df1719a279eb2b4d8efdb571eae7153  native.zip
+          e16a2c6b59365c513777fe1bc31f1132e3209554f7cb498c01c2828f3975853c  static.zip
+          dc220985a4c4ca2f762032f8207b508099fcda8f29a0370558f70ee58b5cbb15  review.zip
           SUM
             unzip -q native.zip -d native
             unzip -q static.zip -d static
@@ -81,14 +84,14 @@ jobs:
           n=Path("input/native")
           run=j("input/run.json")
           jobs=j("input/jobs.json")
-          need(run["id"]==52469723043 and run["status"]=="completed" and run["conclusion"]=="success" and run["head_sha"]=="b4e4a8079d3b6c13b0b88d5f611b5c1f0ccbb36a","pinned successful upstream workflow")
+          need(run["id"]==52481005540 and run["status"]=="completed" and run["conclusion"]=="success" and run["head_sha"]=="6008aeb70709825ec5a8d642ea677248dfc6a2c0","pinned successful upstream workflow")
           need({v["name"]:v["conclusion"] for v in jobs["jobs"]}==dict.fromkeys(("source","native (indicator)","native (rf_cal)","retained_elf_review"),"success"),"all upstream jobs")
           p0,p1,p2,p3=[j(n/i) for i in ("pro_p0_budget.json","pro_p1_extended_link.json","pro_p2_package.json","pro_p3_static.json")]
           review=j("input/review/ZERO_UI_review.json")
           target=j("input/static/TARGET.json")
           static=j("input/static/PRO_STATIC_REPORT.json")
-          need(review["status"]=="ZERO_UI_RETAINED_ELF_EVIDENCE_PASS" and review["run_id"]=="52469723043" and review["source"]==target["candidate_commit"]=="b4e4a8079d3b6c13b0b88d5f611b5c1f0ccbb36a","exact pre-hardware review")
-          need(review["native_artifact_id"]==18123168460 and review["static_artifact_id"]==18123673210 and review["producer_attempt"]==1,"exact producer attempt and artifact IDs")
+          need(review["status"]=="ZERO_UI_RETAINED_ELF_EVIDENCE_PASS" and review["run_id"]=="52481005540" and review["source"]==target["candidate_commit"]=="6008aeb70709825ec5a8d642ea677248dfc6a2c0","exact pre-hardware review")
+          need(review["native_artifact_id"]==18129440337 and review["static_artifact_id"]==18129780233 and review["producer_attempt"]==1,"exact producer attempt and artifact IDs")
           need(target["sdk"]=="n_261211" and target["board"]=="PRALINE" and target["commit"]=="5a2d755e436bfb364c1058334e7387ba322cc96a" and target["gcc"]=="9.2.1","target and compiler pin")
           need(p0["status"]=="PRO_P0_BUDGET_MEASURED" and p1["status"]==p3["status"]=="PRO_P3_STATIC_PASS" and p2["status"]=="PRO_P2_DIAGNOSTIC_PASS","all original static gates")
           need(p1["linker_restore"]=="PASS" and static["stock_link_negative"]=="PASS" and "overflowed by 8332 bytes" in (n/"pro_stock_negative.log").read_text(),"stock negative control and restored linker")
@@ -96,11 +99,11 @@ jobs:
           need(p3["abi"]["entries"]==p3["candidate_tu_abi"]==393 and p3["abi"]["shared_size"]==6728 and p3["abi"]["negative_fixtures_prior_run"]==12,"ABI")
           need(p2["negative_fixtures"]==10 and p3["negative_fixtures"]==12 and p3["loader"]["loader_model"]=="PASS","negative tests and loader model")
           need(not target["hardware_audit_allowed"] and not p2["release_allowed"] and not p3["release_allowed"] and not review["release_allowed"] and review["hardware"]==p3["hardware"]=="NOT_TESTED","original diagnostic status preserved")
-          need(sha(n/"ZERO_UI_exact_extended_application.elf")==p1["elf_sha256"]==review["extended_application_elf_sha256"]=="8e523ea0782c5390c5ce45765326ad1e108f77f28fda340da8c70ec5fd569bfa","exact M0 ELF")
-          need(sha(n/"ZERO_UI_exact_baseband.elf")==review["baseband_elf_sha256"]=="907beeb49352762bc5621fc3147b1ef8969adf13fb5935617e322d28f7811ebb","exact M4 ELF")
-          need(sha(n/"pro_p1_application.map")==review["map_sha256"]=="c211d1b4d840f30d22f43986155e8002a003ab90c812716c35e36ee6ebcdb991","final MAP")
-          need(sha(n/"pro_p2_candidate.ppma.unqualified")==review["diagnostic_sha256"]==p2["sha256"]==target["candidate_sha256"]=="62a981a9c7b0566d2766182607904142a4cc52428a5e8c3cb7cfc9ddb2e4a7a8","qualified diagnostic comparison only")
-          need(p0["target_shared_reserve_bytes"]==24 and p0["max_m0_with_reserve_bytes"]==41160 and p2["m0_bytes"]==41100 and p2["m4_bytes"]==24348 and p2["ppma_bytes"]==target["candidate_bytes"]==65452 and p2["shared_reserve_bytes"]==84 and p2["shared_reserve_bytes"]>=24,"approved physical geometry")
+          need(sha(n/"ZERO_UI_exact_extended_application.elf")==p1["elf_sha256"]==review["extended_application_elf_sha256"]=="d47ebccfaefe7ee2baff9b3fd891cafb19f50a6c8099342a525ca0cbf4432f79","exact M0 ELF")
+          need(sha(n/"ZERO_UI_exact_baseband.elf")==review["baseband_elf_sha256"]=="9a8629fcac9c42113ef7b5b52a15ce97d400c7e415049156be0dcc3082e41785","exact M4 ELF")
+          need(sha(n/"pro_p1_application.map")==review["map_sha256"]=="5472874caeeac90e61fc52215b07b9e2ae2908a8358199a4d8bb3f44732e2abb","final MAP")
+          need(sha(n/"pro_p2_candidate.ppma.unqualified")==review["diagnostic_sha256"]==p2["sha256"]==target["candidate_sha256"]=="80b0b0f620d95149955da6306b1a26aa7abbd2183f10abaa7ba7e7e33730c14d","qualified diagnostic comparison only")
+          need(p0["target_shared_reserve_bytes"]==24 and p0["max_m0_with_reserve_bytes"]==41120 and p2["m0_bytes"]==41100 and p2["m4_bytes"]==24388 and p2["ppma_bytes"]==target["candidate_bytes"]==65492 and p2["shared_reserve_bytes"]==44 and p2["shared_reserve_bytes"]>=24,"approved physical geometry")
           PY
       - uses: actions/cache/restore@v4
         id: image_cache
@@ -146,11 +149,11 @@ jobs:
           from validate_m4_baseline import inspect_elf
           p=Path("input/native")
           b,loads=inspect_elf((p/"ZERO_UI_exact_baseband.elf").read_bytes())
-          assert len(b)==24348
-          assert hashlib.sha256(b).hexdigest()=="b8e3f0a695527daae6715e6d08004408d6935be4eb2ed6dd2223c56f9d0dc9dd"
+          assert len(b)==24388
+          assert hashlib.sha256(b).hexdigest()=="32c9ac4bee7450cbba7c2350db12f7eedcfa3089e3129c088d06646ddf638f04"
           (Path("stage/firmware/baseband")/"NIN1.bin").write_bytes(b)
           limit=65536-len(b)-4-24
-          assert limit==41160
+          assert limit==41120
           original=(p/"pro_p1_linker_before.ld").read_text()
           extended=(p/"pro_p1_linker_after.ld").read_text()
           pattern=r"(^\s*ram_external_app_neptun_indicator\s+\(rwx\)\s*:\s*org\s*=\s*0x[0-9a-fA-F]+,\s*len\s*=\s*)32k([ \t]*$)"
@@ -180,37 +183,35 @@ jobs:
           b=source.read_bytes()
           sha=hashlib.sha256(b).hexdigest()
           verified=Path("input/native/pro_p2_candidate.ppma.unqualified").read_bytes()
-          assert b==verified and sha=="62a981a9c7b0566d2766182607904142a4cc52428a5e8c3cb7cfc9ddb2e4a7a8"
-          assert len(b)==65452 and 65536-len(b)==84 and sum(x[0] for x in struct.iter_unpack("<I",b))&0xffffffff==0
+          assert b==verified and sha=="80b0b0f620d95149955da6306b1a26aa7abbd2183f10abaa7ba7e7e33730c14d"
+          assert len(b)==65492 and 65536-len(b)==44 and sum(x[0] for x in struct.iter_unpack("<I",b))&0xffffffff==0
           base,entry,version,md5=struct.unpack_from("<4I",b,0)
           # pro_p2_package.py rebases M0 immediately after the pinned M4.
-          assert base==0x10080000+24348==0x10085f1c and entry&1 and base<=entry&~1<base+41100
+          assert base==0x10080000+24388==0x10085f44 and entry&1 and base<=entry&~1<base+41100
           assert version==3 and md5==0xf30eccf7 and b[76:80]==b"NIN1" and struct.unpack_from("<I",b,80)[0]==41100
           assert b[41100:-4]==Path("stage/firmware/baseband/NIN1.bin").read_bytes()
           out=Path("candidate");out.mkdir()
           assert b[16:32]==b"n-INDICATOR".ljust(16,b"\x00") and struct.unpack_from("<ii",b,68)==(0,1)
-          assert b[84:41100].count(b"G11-OPT-D3\x00")==1
-          previous=bytearray(b)
-          previous[16:32]=b"G11-OPT-D3".ljust(16,b"\x00")
-          struct.pack_into("<i",previous,72,-1)
-          struct.pack_into("<I",previous,len(previous)-4,-sum(x[0] for x in struct.iter_unpack("<I",previous[:-4]))&0xffffffff)
-          assert hashlib.sha256(previous).hexdigest()=="dbafaca67c994fe075bb5a95a97c872b0bc6422f7cde1599827e216308bcd34e"
-          name="ind3.ppma"
+          assert b[84:41100].count(b"G11-OPT-D4\x00")==1
+          # D4 moves both M0 addresses by 40 bytes. Preserve the verified D3 launcher fields.
+          assert hashlib.sha256(b[8:84]).hexdigest()=="793713e5cbd4171feca4561b5f96a1d185f348b46f511c02e9055f88f3b860f5"
+          assert hashlib.sha256(b[84:41100]).hexdigest()=="28ae581500f2f7972f13ce31d65be0a512fb6b24aa9d2e47e42f11e241fac73e"
+          name="ind4.ppma"
           (out/name).write_bytes(b)
           assert hashlib.sha256((out/name).read_bytes()).hexdigest()==sha
           report={"status":"HARDWARE AUDIT CANDIDATE","hardware":"NOT_TESTED","release_allowed":False,
-                  "scope":"Controlled laboratory audit on PRALINE Mayhem n_261211 only; owner-authorized G11-OPT indicator-only 24 B static/final minimum, actual 84 B reserve; not a stock 32 KiB link or production release.",
-                  "source":"b4e4a8079d3b6c13b0b88d5f611b5c1f0ccbb36a","sdk":"5a2d755e436bfb364c1058334e7387ba322cc96a",
-                  "board":"PRALINE","firmware":"n_261211","gcc":"9.2.1","pre_hw_run":52469723043,
-                  "pre_hw_review_artifact":18123813767,"pre_hw_native_artifact":18123168460,
-                  "pre_hw_static_artifact":18123673210,"package_run":os.environ["GITHUB_RUN_ID"],
+                  "scope":"Controlled laboratory audit on PRALINE Mayhem n_261211 only; owner-authorized G11-OPT indicator-only 24 B static/final minimum, actual 44 B reserve; not a stock 32 KiB link or production release.",
+                  "source":"6008aeb70709825ec5a8d642ea677248dfc6a2c0","sdk":"5a2d755e436bfb364c1058334e7387ba322cc96a",
+                  "board":"PRALINE","firmware":"n_261211","gcc":"9.2.1","pre_hw_run":52481005540,
+                  "pre_hw_review_artifact":18128099456,"pre_hw_native_artifact":18129440337,
+                  "pre_hw_static_artifact":18129780233,"package_run":os.environ["GITHUB_RUN_ID"],
                   "package_workflow_commit":os.environ["GITHUB_SHA"],"repack":"BYTE_IDENTICAL",
-                  "bytes":len(b),"m0_bytes":41100,"m4_bytes":24348,"checksum_bytes":4,"reserve_bytes":84,
+                  "bytes":len(b),"m0_bytes":41100,"m4_bytes":24388,"checksum_bytes":4,"reserve_bytes":44,
                   "file":name,"sha256":sha,"rollback":"G05, CI 51805143242, owner confirmed hardware operation and SETTLE 1 ms",
                   "rollback_sha256":"97275c0f91a22979af5cae21d1065f966034d11638d2cf6e93a7c30993c2c59c"}
           (out/"TARGET.json").write_text(json.dumps(report,indent=2)+"\n")
           (out/"SHA256SUMS.txt").write_text(sha+"  "+name+"\n")
-          (out/"READ_ME.txt").write_text("G11-OPT D3 Utilities AUDIT: HARDWARE AUDIT CANDIDATE / HARDWARE NOT TESTED.\nPRALINE / Mayhem n_261211 only. Production release not approved.\nUtilities slot 1, n-INDICATOR. VERSION G11-OPT-D3. Additional file only. Hardware visibility unverified. D3 uses block-local filter values with the exact geometry key. D2 computes raw IQ diagnostics once per physical block and visits only retained FIR endpoints. D1 isolates the M4 narrow-band FIR with unchanged coefficients and accumulation order. G11-OPT preserves G11 painter output and optimizes the meter display and measurement scan planning paths. Audit scope: separate 0.5/1 ms TIMER3 settings, integer readouts, range label without tilde, AVG/ACT display HI expands from +3 to +30 dB (not physical ADC range). Temporary ZERO replaces G08 LED-offset REL: selected enabled MANUAL channel in START uses current valid AVG/ACT to rebase both displayed scales, keeps HI, zero reference divisions, and red peak history restarts in the temporary scale. The second Select restores standard display; STOP/profile change cancels the reference; invalid/stale readings suspend presentation without cancelling R; incompatible gain context suspends comparisons until explicit off/on. This behavior is not hardware-qualified. Numerical dB remains absolute; no change to RF or profile storage. Slot 0 explicitly represents 0.5 ms, slot 1 again means 1 ms. Legacy G06B slot 1 maps to 1 ms; reselect 0.5 if desired. Back up profiles before testing; older G05/G06B reject slot 0. Physical RF adequacy at 0.5 ms is NOT TESTED; no performance claim.\nPrior diagnostic artifacts retain their original status. The PPMA here is freshly exported from the exact retained ELF pair and byte-matched against that evidence.\n")
+          (out/"READ_ME.txt").write_text("G11-OPT D4 Utilities AUDIT: HARDWARE AUDIT CANDIDATE / HARDWARE NOT TESTED.\nPRALINE / Mayhem n_261211 only. Production release not approved.\nUtilities slot 1, n-INDICATOR. VERSION G11-OPT-D4. Additional file only. Hardware visibility unverified. D4 uses function-local O2 on the M4 measurement wrapper. D3 uses block-local filter values with the exact geometry key. D2 computes raw IQ diagnostics once per physical block and visits only retained FIR endpoints. D1 isolates the M4 narrow-band FIR with unchanged coefficients and accumulation order. G11-OPT preserves G11 painter output and optimizes the meter display and measurement scan planning paths. Audit scope: separate 0.5/1 ms TIMER3 settings, integer readouts, range label without tilde, AVG/ACT display HI expands from +3 to +30 dB (not physical ADC range). Temporary ZERO replaces G08 LED-offset REL: selected enabled MANUAL channel in START uses current valid AVG/ACT to rebase both displayed scales, keeps HI, zero reference divisions, and red peak history restarts in the temporary scale. The second Select restores standard display; STOP/profile change cancels the reference; invalid/stale readings suspend presentation without cancelling R; incompatible gain context suspends comparisons until explicit off/on. This behavior is not hardware-qualified. Numerical dB remains absolute; no change to RF or profile storage. Slot 0 explicitly represents 0.5 ms, slot 1 again means 1 ms. Legacy G06B slot 1 maps to 1 ms; reselect 0.5 if desired. Back up profiles before testing; older G05/G06B reject slot 0. Physical RF adequacy at 0.5 ms is NOT TESTED; no performance claim.\nPrior diagnostic artifacts retain their original status. The PPMA here is freshly exported from the exact retained ELF pair and byte-matched against that evidence.\n")
           (out/"ZERO_UI_review.json").write_bytes(Path("input/review/ZERO_UI_review.json").read_bytes())
           print("G11_OPT_CANDIDATE_PACKAGE_PASS",len(b),sha)
           PY
