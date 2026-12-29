@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "Marked ind4.ppma, native 52481005540, package 52512260266. Verified INFRA01 GCC 9.2.1, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a. Fixed -Os and private LTO. No SDK or global flag changes.",
+  "component": "G11-OPT D5 finite IQ moment reduction, VERSION G11-OPT-D5",
+  "baseline": "6008aeb70709825ec5a8d642ea677248dfc6a2c0",
+  "api_evidence": "D4 linked measure 0x3318..0x339c reads and updates count and spills sums for each retained sample. A valid fractional visit has exactly total-skip outputs. Compare deferred count with sticky invalidation, scalar moment sums and a single ordered upper comparison for nonnegative squared norm (rejects NaN and Inf). Preserve audio rejection, warm-up, timing, RF_CAL, rails, FP order, rounding, M0 slot 1 n-INDICATOR.",
+  "memory_lifecycle": "Existing lifetime and workspace. No new allocations, I/O, ownership or DSP state. Compare actual stack frames, heap and static RAM. Timer and interrupt behavior unchanged.",
+  "placement_review": "010A 010B 006L 006T. M0 41100, D4 M4 24388, checksum 4, minimum 24 B remaining in 65536. Diagnostic links only for initial screening. Rebuild selected source independently, re-pin exact M4 and require P0-P3 and retained review before packaging.",
+  "test_plan": "PRE-CODE plan and scan, normal HOST and UBSan, compare measured ARM machine code using identical D4 C8 IQ and FIR, raw, translated, cached, invalid, boundary, NaN/Inf, repeated and varied key cases. Exact serialized outcomes and FP states. Reject slower paths and oversized candidates. Verify launcher, VERSION, packaged M4 and checksum. No hardware speed claims.",
+  "rollback": "Keep G11 and ind4.ppma 80b0b0f620d95149955da6306b1a26aa7abbd2183f10abaa7ba7e7e33730c14d intact. Export local ind5.ppma only. No hardware access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    }
+  ],
+  "trial_design": "Compare independent changes and combinations on the D4 reference in diagnostic links. No fast math. Never change sample selection, valid bounds, accumulation widths or workspace. Require exact D4 replay, successful host and UBSan and full pinned qualification after selecting the target."
+}
