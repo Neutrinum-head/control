@@ -577,25 +577,27 @@ private:
         const auto* entries=rx_entries_;
         const unsigned n=rx_count();
         const bool all=bool(preview_);
-        uint8_t mask=0;
-        bool uniform=true;
+        const uint8_t divider=bp::bank_rate(entries,n,all)&3u;
+        unsigned mask=0,different=0;
         if(!all){
+            static_assert(neptun_indicator::native_storage::channel_slots<=8,"live mask capacity");
             const auto* first=entries;
             using Range=decltype(first->settings.range);
             static_assert(sizeof(Range)==16&&std::has_unique_object_representations<Range>::value,
                           "compare only the two exact 64-bit endpoints");
-            for(unsigned j=0;j<n;++j){
-                const auto& e=entries[j];
-                if(!e.enabled)continue;
-                if(!mask)first=&e;
-                if(e.settle_ms!=first->settle_ms||
-                   std::memcmp(&e.settings.range,&first->settings.range,sizeof(Range)))uniform=false;
-                mask|=uint8_t(1u<<j);
+            const auto* e=entries;
+            const unsigned end=1u<<n;
+            for(unsigned bit=1;bit<end;bit<<=1,++e){
+                if(!e->enabled)continue;
+                if(!mask)first=e;
+                different|=e->settle_ms^first->settle_ms;
+                different|=unsigned(std::memcmp(&e->settings.range,&first->settings.range,sizeof(Range)));
+                mask|=bit;
             }
         }
-        live_mask_=mask;
-        uniform_band_=uniform;
-        return bp::bank_rate(entries,n,all)&3u;
+        live_mask_=uint8_t(mask);
+        uniform_band_=different==0;
+        return divider;
     }
     // One prepared geometry for nomination and actual dispatch.
     // No change to whole-band eligibility or translated-source admission.
