@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D20 M0 avoid redundant group scoring on equal bands and use live mask for SOLO. VERSION G11-OPT-D20",
+  "baseline": "f1b831a80e05310a50f53036abd1d027a4ae35ee",
+  "sdk_toolchain": "D19 native 52712263819 and repack 52715085428, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a and INFRA01 GCC 9.2.1. Keep exact SDK, flags, ABI and stock guards.",
+  "api_evidence": "D19 group_leader requires a strict coverage superset including the anchor. Equal active range endpoints and SETTLE imply any peer covering that anchor must have same analog and rate including DC, hence same center and coverage. An ineligible anchor cannot move either. No change to gain, audio or translation eligibility. Recheck at membership refresh after drain and at START. For valid active visits, SOLO equals a one-hot live mask at the issued index. Preview and ZERO have zero live mask. Retain unrelated split-band path, guards, readbacks, timestamp and per-channel results. No new imports.",
+  "memory_lifecycle": "Single bounded predicate on M0 alongside live_mask_. No per-channel storage, retained geometry, new shared state, callbacks or memory allocations. Membership edits serialized after drain. Filters, timers, IPC, M4, settings, profile persistence and device unchanged.",
+  "placement_review": "010A 010B 006L 006T. D19 M0 41068 M4 24388 and checksum 4. Keep physical size 65536, M0 limit 41120, minimum reserve 24 bytes, exact M4 pin, full ARM import, section, stock and ELF gates.",
+  "test_plan": "Compare actual D19/D20 selector under varying pending, enabled, gain, DC, SETTLE, cursor, audio, reset, identical and mixed banks with live changes. Check SOLO equivalence, STOP, clock boundaries and fallback. Extend gated IQ tests from 10 ms to shorter bursts at varied positions. HOST UBSan, exact ARM, P0-P3, retained ELF, byte-identical repack. RF acquisition cadence and all-six detection require hardware.",
+  "rollback": "Keep G11 and D19 ad16271ada45f8ea137a5882268bf3fae2846c11600f42ce2a927bbdb14e4cbf. Export only n-INDICATOR20.ppma. No card access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp"
+    }
+  ],
+  "reviews": {}
+}

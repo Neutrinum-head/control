@@ -112,6 +112,17 @@ struct Unit {
 #include "promote.inc"
  }
  void kick(Entry e,bool prior=false){
+   // Charge the same conservative test cost at the mask read, after the
+   // captured tick. This also injects STOP at the old planning boundary.
+   struct Mask {
+     Unit& u;
+     operator unsigned()const{
+       if(u.preview_)return 0;
+       real+=u.planCycles;
+       if(u.stopDuringPlan)u.session_.running=false;
+       return u.multi?3u:1u<<u.session_.capture.index;
+     }
+   } live_mask_{*this};
    if(prior){
 #include "prior.inc"
      lastDelay=delay;lastCredit=

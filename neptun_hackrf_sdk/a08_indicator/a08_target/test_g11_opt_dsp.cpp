@@ -130,22 +130,24 @@ struct Group {
 };
 static void pulses(){
     unsigned groups=0,active=0;
-    // 10 ms rectangular gate. Move a 2048-IQ window over both edges and
+    // Move a 2048-IQ window across 1, 2, 5 and 10 ms rectangular gates
     // through the interior. No model of the hardware revisit interval.
     for(auto rate:{5000000u,10000000u,20000000u})
     for(auto width:{rate/64,rate/5,rate/2})
-    for(int pos:{-2048,-1024,0,int(rate/1000),int(rate/200),int(rate/1000)*9,
-                 int(rate/100)-1024,int(rate/100),int(rate/100)+2048}){
+    for(int ms:{10,5,2,1}){
+    const int length=int(rate/1000)*ms;
+    for(int pos:{-2048,-1024,0,length/10,length/2,length*9/10,
+                 length-1024,length,length+2048}){
         for(int i=0;i<2048;++i){
             const int t=i+pos;
             const double phase=6.283185307179586*(t%256)/256.;
-            x[i]=t>=0&&t<int(rate/100)?
+            x[i]=t>=0&&t<length?
                 IQ8{int8_t(44*std::cos(phase)),int8_t(44*std::sin(phase))}:IQ8{1,2};
         }
         Group g;
         assert(g.visit(0,0,rate,width));
-        if(pos>=0&&pos+2048<=int(rate/100))++active;
-        if(pos+2048<=0||pos>=int(rate/100))assert(g.result.peak_power<50u*65536u);
+        if(pos>=0&&pos+2048<=length)++active;
+        if(pos+2048<=0||pos>=length)assert(g.result.peak_power<50u*65536u);
         else assert(g.result.peak_power>1000u*65536u);
         for(unsigned j=1;j<6;++j){
             g.now_us+=100;
@@ -162,6 +164,8 @@ static void pulses(){
         assert(!g.visit(1,13,rate,width));
         ++groups;
     }
+    }
+    assert(groups==324);
     constexpr unsigned r=20000000,w=2000000;
     Group g;
     assert(g.visit(0,0,r,w));
@@ -181,7 +185,7 @@ static void pulses(){
     }
     x[4].i=127;
     assert(!g.visit(0,0,r,w)&&!g.cache_.group.source&&!g.visit(1,13,r,w));
-    std::fprintf(stderr,"D18_10MS_WINDOW_PASS groups=%u full=%u channels=6 filters=1/6\n",groups,active);
+    std::fprintf(stderr,"D20_WINDOW_PASS ms=10,5,2,1 groups=%u full=%u channels=6 filters=1/6\n",groups,active);
 }
 }
 #endif

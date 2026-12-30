@@ -276,6 +276,7 @@ private:
     uint64_t scan_center_{},scan_stop_{};
     systime_t scan_tick_{};
     uint8_t bank_divider_{},live_mask_{};
+    bool uniform_band_{};
     uint32_t tune_cycles_{};
     // Same physical tuner for prime_next and speculative SCAN. Mark only after
     // successful RF readback. No TIMER/RIT reconfiguration, locks, or M4 changes.
@@ -574,12 +575,22 @@ private:
     // Preview and ZERO use their own selection paths, never a live round.
     __attribute__((noipa)) void refresh_membership(){
         uint8_t mask=0;
+        bool uniform=true;
         if(!preview_){
             const unsigned n=rx_count();
-            for(unsigned j=0;j<n;++j)
-                if(rx_enabled(j))mask|=uint8_t(1u<<j);
+            const auto* first=rx_entries_;
+            for(unsigned j=0;j<n;++j){
+                const auto& e=rx_entries_[j];
+                if(!e.enabled)continue;
+                if(!mask)first=&e;
+                if(e.settle_ms!=first->settle_ms||
+                   e.settings.range.start!=first->settings.range.start||
+                   e.settings.range.stop!=first->settings.range.stop)uniform=false;
+                mask|=uint8_t(1u<<j);
+            }
         }
         live_mask_=mask;
+        uniform_band_=uniform;
     }
     // One prepared geometry for nomination and actual dispatch.
     // No change to whole-band eligibility or translated-source admission.
@@ -665,7 +676,10 @@ private:
         // A tiled anchor cannot be replaced. Keep the plan local to this
         // attempt so a rejected translation never leaks into the next one.
         auto plan=visit_geometry(j,rx_state(j).cursor);
-        if(!translated&&plan.whole&&rc::multiple_pending(pending)){
+        // A replacement must cover the anchor and strictly more peers.
+        // For equal ranges and SETTLE any such peer has matching analog
+        // (including DC), common Fs and thus identical center and coverage.
+        if(!translated&&!uniform_band_&&plan.whole&&rc::multiple_pending(pending)){
             const auto anchor=j;
             j=group_leader(anchor,count,pending,plan);
             if(j!=anchor)plan=visit_geometry(j,rx_state(j).cursor);
@@ -826,7 +840,7 @@ private:
         auto& cap=session_.capture;
         // Both SOLO and early SCAN require mute. A sounding channel
         // cannot use either path, so it needs no second channel walk.
-        const bool only=!preview_&&muted&&enabled_from((j+1)==rx_count()?0:j+1)==j;
+        const bool only=muted&&live_mask_==(1u<<j);
         const bool solo=rc::solo_pair(only,
             cap.whole_band&&!cap.shared_center,muted,!rx_state(j).range.automatic,!e.rf.average);
         // Recompute on each dispatch, including when the tuned context is reused.

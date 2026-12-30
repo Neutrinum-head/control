@@ -67,8 +67,13 @@ struct D18: Mock<bp::Config>{
     uint8_t bank_divider_=2;
 #include "d18.inc"
 };
+struct D19: Mock<bp::Config>{
+    uint8_t bank_divider_=2,live_mask_=0;
+#include "d19.inc"
+};
 struct Test: Mock<bp::Config>{
     uint8_t bank_divider_=2,live_mask_=0;
+    bool uniform_band_=false;
     const Entry* rx_entries_=e;
     unsigned cleared=0;
     void clear_channel(unsigned i){cleared|=1u<<i;}
@@ -81,9 +86,14 @@ static unsigned rnd(){
 }
 static unsigned before=0,after=0,promotions=0;
 static unsigned compare(now::Test& b){
+    for(unsigned i=0;i<b.n;++i)b.e[i].enabled=b.enabled&(1u<<i);
     b.refresh_membership();
     assert(b.live_mask_==(b.preview_?0:b.enabled));
     now::D18 prev;
+    now::D19 prior;
+    static_cast<Mock<now::bp::Config>&>(prior)=b;
+    prior.bank_divider_=b.bank_divider_;
+    prior.refresh_membership();
     static_cast<Mock<now::bp::Config>&>(prev)=b;
     prev.bank_divider_=b.bank_divider_;
     now::D16 d;
@@ -91,7 +101,13 @@ static unsigned compare(now::Test& b){
     d.bank_divider_=b.bank_divider_;
     const auto v=b.visits;
     const auto x=d.nominate(),y=b.nominate();
-    assert(prev.nominate()==y&&prev.visits==b.visits);
+    assert(prev.nominate()==y&&prev.visits>=b.visits);
+    assert(prior.nominate()==y&&prior.visits==prev.visits);
+    assert(prior.selected.center==b.selected.center&&prior.selected.rate==b.selected.rate);
+    assert(prior.selected.width==b.selected.width&&prior.selected.whole==b.selected.whole);
+    assert(prior.selected.slice.start==b.selected.slice.start&&prior.selected.slice.stop==b.selected.slice.stop);
+    assert(prior.visit_round_.visited==b.visit_round_.visited&&prior.reuse_.source==b.reuse_.source);
+    if(y<b.n)for(bool muted:{false,true})assert(b.solo_test(y,muted)==prior.solo_test(y,muted));
     assert(prev.checks>=b.checks&&prev.searches>=b.searches);
     assert(prev.reuse_.source==b.reuse_.source&&prev.reuse_.seen==b.reuse_.seen);
     assert(prev.visit_round_.visited==b.visit_round_.visited);
@@ -146,11 +162,16 @@ struct RadioMock {
 static void six(){
     now::Test cur;
     now::D18 prev;
+    now::D19 prior;
     for(unsigned j=0;j<6;++j){
         cur.e[j].settings.range={2401000000ULL,2403000000ULL};
+        cur.e[j].enabled=true;
         cur.e[j].rf={0,0,0};
     }
     static_cast<Mock<now::bp::Config>&>(prev)=cur;
+    static_cast<Mock<now::bp::Config>&>(prior)=cur;
+    prior.bank_divider_=0;
+    prior.refresh_membership();
     cur.bank_divider_=prev.bank_divider_=0;
     cur.refresh_membership();
     cur.checks=0;
@@ -160,9 +181,14 @@ static void six(){
         cur.reuse_.source=prev.reuse_.source=i?1:0;
         cur.reuse_.seen=prev.reuse_.seen=mask;
         cur.session_.next=prev.session_.next=i?1:0;
+        prior.visit_round_.visited=mask;prior.reuse_.source=i?1:0;
+        prior.reuse_.seen=mask;prior.session_.next=cur.session_.next;
+        assert(prior.nominate()==i);
         assert(cur.nominate()==i&&prev.nominate()==i);
     }
     assert(cur.checks==6&&prev.checks==42&&cur.searches==6&&prev.searches==11);
+    assert(cur.uniform_band_&&cur.visits==6&&prior.visits==11&&prev.visits==11);
+    std::printf("D20_SIX_GEOMETRY_PASS D19=%u D20=%u\n",prior.visits,cur.visits);
     std::printf("D19_ROUND_PASS checks=%u/%u searches=%u/%u\n",prev.checks,cur.checks,prev.searches,cur.searches);
     cur.preview_=true;
     cur.refresh_membership();
@@ -178,7 +204,35 @@ static void six(){
     }
     std::puts("D19_RF_PASS paths=64 unchanged_reads=12/7");
 }
+static void uniform_cases(){
+    unsigned cases=0;
+    for(unsigned mask=1;mask<64;++mask)for(unsigned visited=0;visited<64;++visited)
+    for(unsigned start=0;start<6;++start)for(unsigned mode=0;mode<9;++mode){
+        now::Test b;
+        b.enabled=mask;b.session_.next=start;b.visit_round_.visited=visited;
+        b.bank_divider_=mode%3;
+        for(unsigned j=0;j<6;++j){
+            auto& e=b.e[j];
+            e.settings.range={5300000000ULL,5300900000ULL};
+            e.rf={0,uint8_t(mode==1?j%3:0),0};
+            e.amp=mode==2&&j%2;
+            e.settings.audio=mode==3&&j%2;
+            e.settle_ms=mode==4?j:1;
+            if(mode==5&&j==2)e.settings.range.start-=1ULL<<32;
+            if(mode==6&&j==3)e.settings.range.stop+=1;
+        }
+        b.reset_pending_=mode==7;
+        b.reuse_.source=mode==8;b.reject=mode==8;
+        compare(b);
+        if(mode<4||mode>=7)assert(b.uniform_band_);
+        if(mode==4&&rc::multiple_pending(mask))assert(!b.uniform_band_);
+        ++cases;
+    }
+    std::printf("D20_D19_EQUIVALENCE_PASS cases=%u\n",cases);
+}
 int main(){
+    uniform_cases();
+    before=after=0;
     six();
     now::Test profile;
     profile.enabled=0;

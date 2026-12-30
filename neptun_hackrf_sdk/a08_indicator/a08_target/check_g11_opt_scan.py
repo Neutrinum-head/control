@@ -48,13 +48,17 @@ with tempfile.TemporaryDirectory(prefix="g11-scan-") as tmp:
     for kind, src in (("base",original("native_root.cpp")),
                       ("d16",original("native_root.cpp","2e634656b847b79979f7bbaabc21df48e86daceb")),
                       ("d18",original("native_root.cpp","7baae1570c7e79bdcc46b88d56d2e86ef1c2eda4")),
+                      ("d19",original("native_root.cpp","f1b831a80e05310a50f53036abd1d027a4ae35ee")),
                       ("opt",(t/"native_root.cpp").read_text(encoding="utf-8"))):
         extra = ""
-        if kind == "opt":
+        if kind in ("opt","d19"):
+            only = extract(src,"const bool only=", "const bool solo=rc::solo_pair")
+            extra = "bool solo_test(unsigned j,bool muted){"+only+"return only;}\n"
             assert src.count("refresh_membership();")==2
             assert "refresh_membership();" in extract(src,"bank_divider_=bp::bank_rate", "reset_channels(Reset::Start)")
-            extra = extract(src,"void refresh_membership()", "// One prepared geometry")
-            extra += extract(src,"void invalidate_rx(unsigned j)", "    __attribute__((noipa)) void refresh_and_resume()")
+            extra += extract(src,"void refresh_membership()", "// One prepared geometry")
+            if kind == "opt":
+                extra += extract(src,"void invalidate_rx(unsigned j)", "    __attribute__((noipa)) void refresh_and_resume()")
         if kind in ("opt","d18"):
             rf = extract(src[src.index("void prime_next(){"):],
                          "if(!reset_gain(j)){fail_live();return;}\n" + ("        // An exact match" if kind=="opt" else "#endif\n        // Fixed"),
