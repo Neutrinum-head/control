@@ -168,6 +168,36 @@ int main(){
         assert(d::candidate_valid(v|0x10000u)==(v<=100||v>=63536u));
         assert(!d::coverage_valid(v|0x10000u));
     }
+    // D22: compare the actual validator to the D21 expression, including
+    // partial, legacy and out-of-range records independently of the encoder.
+    unsigned checks=0;
+    auto compare=[&](const d::Stats& s){
+        const bool before=uint32_t(s.sum_i)+262144u<=522240u&&uint32_t(s.sum_q)+262144u<=522240u&&
+            s.peak_power<=32768&&s.sum_power<=2048u*s.peak_power&&s.rails<=2048&&
+            d::candidate_valid(s.noise_candidate)&&(!s.rails||!s.noise_candidate)&&
+            (!s.coverage||(d::coverage_valid(s.coverage)&&(!s.noise_candidate||d::full_coverage(s.coverage))))&&
+            ((!s.noise_candidate&&!s.noise_bw_hz)||(s.noise_candidate&&s.noise_bw_hz&&s.noise_bw_hz<=2u*s.rate))&&
+            (s.rate==5000000||s.rate==10000000||s.rate==20000000);
+        assert(d::valid(s)==before);
+        ++checks;
+    };
+    d::Stats probe{};
+    probe.rate=20000000;
+    for(uint32_t c=0;c<65536u;++c)for(unsigned active:{0u,1u}){
+        probe.noise_candidate=active?d::candidate(-1100):0u;
+        probe.noise_bw_hz=active;
+        probe.coverage=c;compare(probe);
+        probe.coverage=c|0x10000u;compare(probe);
+    }
+    for(uint32_t rate:{0u,4999999u,5000000u,10000000u,20000000u,20000001u,0xffffffffu})
+    for(uint32_t c:{0u,0x101u,0x104u,0x404u,0x808u,0x809u,0xffffffffu})
+    for(uint32_t candidate:{0u,1u,65536u,65636u,65637u,129071u,129072u,131071u,131072u})
+    for(uint32_t rails:{0u,1u,2048u,2049u,0xffffffffu})
+    for(uint32_t bw:{0u,1u,rate*2u,rate*2u+1u,0xffffffffu}){
+        probe.rate=rate;probe.coverage=c;probe.rails=rails;
+        probe.noise_candidate=candidate;probe.noise_bw_hz=bw;compare(probe);
+    }
+    std::printf("D22_DIAG_MATCH=%u\n",checks);
     // Replay varied canonical diagnostic records through the actual
     // publisher and decoder; independent LE oracle checks every byte.
     uint32_t payload_rng=0x601599u;

@@ -82,12 +82,24 @@ inline void retain_capture_peak(Stats& last,uint32_t& maximum){
 __attribute__((noipa))
 #endif
 inline bool valid(const Stats& s){
+#if !defined(NEPTUN_RF_CAL_ROLE) && !defined(__ARM_ARCH_7EM__)
+    if(uint32_t(s.sum_i)+262144u>522240u||uint32_t(s.sum_q)+262144u>522240u||
+       s.peak_power>32768||s.sum_power>2048u*s.peak_power||
+       (s.rate!=5000000&&s.rate!=10000000&&s.rate!=20000000))return false;
+    // A full F1 code already proves a legal block count. Legacy D has
+    // no coverage word. Neither path confers Complete status by itself.
+    if(!s.noise_candidate)
+        return !s.noise_bw_hz&&s.rails<=2048&&(!s.coverage||coverage_valid(s.coverage));
+    return !s.rails&&s.noise_bw_hz-1u<2u*s.rate&&candidate_valid(s.noise_candidate)&&
+        (!s.coverage||full_coverage(s.coverage));
+#else
     return uint32_t(s.sum_i)+262144u<=522240u&&uint32_t(s.sum_q)+262144u<=522240u&&
         s.peak_power<=32768&&s.sum_power<=2048u*s.peak_power&&s.rails<=2048&&
         candidate_valid(s.noise_candidate)&&(!s.rails||!s.noise_candidate)&&
         (!s.coverage||(coverage_valid(s.coverage)&&(!s.noise_candidate||full_coverage(s.coverage))))&&
         ((!s.noise_candidate&&!s.noise_bw_hz)||(s.noise_candidate&&s.noise_bw_hz&&s.noise_bw_hz<=2u*s.rate))&&
         (s.rate==5000000||s.rate==10000000||s.rate==20000000);
+#endif
 }
 #if defined(__ARM_ARCH_6M__) || (defined(__ARM_ARCH_7EM__) && (defined(NEPTUN_A09_SHARED) || !defined(NEPTUN_RF_CAL_ROLE)))
 __attribute__((noipa))
