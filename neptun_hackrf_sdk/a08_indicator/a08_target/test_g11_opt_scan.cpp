@@ -27,7 +27,7 @@ template<class Config> struct Mock {
     unsigned n=6,enabled=63,reset_pending_=0;
     mutable unsigned visits=0;
     unsigned walks=0;
-    bool preview_=false;
+    bool preview_=false,reject=false;
     struct {unsigned next;bool owned,tuned;} session_{};
     struct {unsigned visited;unsigned pending(unsigned m){return m&~visited;}
         void clear(){visited=0;}} visit_round_{};
@@ -57,6 +57,10 @@ struct Test: Mock<bp::Config>{
 namespace now {
 namespace ns=neptun_indicator::native_storage;
 namespace bp=neptun_indicator::band_plan;
+struct D16: Mock<bp::Config>{
+    uint8_t bank_divider_=2;
+#include "d16.inc"
+};
 struct Test: Mock<bp::Config>{
     uint8_t bank_divider_=2;
     const Entry* rx_entries_=e;
@@ -69,7 +73,42 @@ static unsigned rnd(){
     static uint32_t s=0xa330a78du;
     s^=s<<13;s^=s>>17;return s^=s<<5;
 }
+static unsigned before=0,after=0,promotions=0;
+static unsigned compare(now::Test& b){
+    now::D16 d;
+    static_cast<Mock<now::bp::Config>&>(d)=b;
+    d.bank_divider_=b.bank_divider_;
+    const auto v=b.visits;
+    const auto x=d.nominate(),y=b.nominate();
+    assert(x==y&&d.visit_round_.visited==b.visit_round_.visited);
+    assert(d.reuse_.source==b.reuse_.source&&d.reuse_.seen==b.reuse_.seen);
+    assert(b.visits<=d.visits);
+    before+=d.visits-v;after+=b.visits-v;
+    const auto& g=d.selected;
+    const auto& h=b.selected;
+    assert(g.slice.start==h.slice.start&&g.slice.stop==h.slice.stop&&g.center==h.center);
+    assert(g.rate==h.rate&&g.width==h.width&&g.whole==h.whole);
+    return y;
+}
 int main(){
+    now::Test profile;
+    profile.enabled=0;
+    assert(compare(profile)==6&&profile.visits==0);
+    const uint64_t lo8[]={2401000000ULL,2425000000ULL,2479000000ULL,2400000000ULL,2400000000ULL,2400000000ULL};
+    for(unsigned j=0;j<6;++j){
+        auto& e=profile.e[j];
+        e.settings.range={lo8[j],lo8[j]+(j<3?2000000:100000000)};
+        e.rf={0,0,0};
+    }
+    profile.bank_divider_=0;
+    for(unsigned mask=1;mask<64;++mask)for(unsigned j=0;j<6;++j){
+        if(!rc::multiple_pending(mask)||!(mask&(1u<<j)))continue;
+        profile.enabled=mask;profile.session_.next=j;
+        assert(compare(profile)==j);
+    }
+    assert(after<before);
+    std::printf("D17_PROFILE8_GEOMETRY_CALLS D16=%u D17=%u\n",before,after);
+    before=after=0;
     old::Test a;
     now::Test b;
     unsigned tiles=0;
@@ -172,12 +211,31 @@ int main(){
             a.e[j].amp=b.e[j].amp=rnd()%2;
         }
         const auto v0=a.visits,v1=b.visits;
-        const auto x=a.nominate(),y=b.nominate();
+        const auto x=a.nominate(),y=compare(b);
         assert(x==y&&a.visit_round_.visited==b.visit_round_.visited);
         assert(a.reuse_.source==b.reuse_.source&&a.reuse_.seen==b.reuse_.seen);
         assert(b.visits-v1<=a.visits-v0);
         ++decisions;
     }
+    assert(after<before);
+    std::printf("D17_NOMINATION_GEOMETRY_CALLS D16=%u D17=%u\n",before,after);
+    for(unsigned mask=1;mask<64;++mask)for(unsigned j=0;j<6;++j)
+    for(uint8_t rate=0;rate<3;++rate)for(unsigned mode=0;mode<8;++mode){
+        now::Test c;
+        c.enabled=mask;c.session_.next=j;c.bank_divider_=rate;
+        c.reuse_.source=mode&1;c.reject=true;
+        for(unsigned i=0;i<6;++i){
+            auto& e=c.e[i];
+            e.rf={rate,uint8_t((mode>>1)%3),0};
+            const uint64_t lo=4300000000ULL+i*350000;
+            e.settings.range={lo,lo+100000+(mode==6?i:0)};
+            e.settle_ms=i+1;
+        }
+        const auto anchor=c.first_pending(j,6,mask);
+        if(compare(c)!=anchor)++promotions;
+    }
+    assert(promotions);
+    std::printf("D17_PROMOTIONS_PASS %u\n",promotions);
     assert(b.visits<a.visits&&b.walks<a.walks);
     std::printf("G11_SCAN_PASS tiles=%u nominations=%u geometry=%u/%u walks=%u/%u\n",
         tiles,decisions,a.visits,b.visits,a.walks,b.walks);

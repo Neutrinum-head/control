@@ -583,7 +583,8 @@ private:
         const auto p=bp::plan_visit(slice,rf,false);
         return {slice,p.center,p.rate,p.width,whole};
     }
-    __attribute__((noipa)) unsigned group_leader(unsigned anchor,unsigned count,uint8_t pending)const{
+    __attribute__((noipa)) unsigned group_leader(unsigned anchor,unsigned count,uint8_t pending,
+                                                 const VisitGeometry& anchor_plan)const{
         if(reset_pending_||count>neptun_indicator::native_storage::channel_slots)return anchor;
         rc::GroupOffer offers[neptun_indicator::native_storage::channel_slots];
         uint8_t eligible=0;
@@ -591,10 +592,15 @@ private:
             if(!(pending&(1u<<j)))continue;
             const auto& e=rx_entry(j);const auto& st=e.settings;
             if(!st.audio&&!rx_state(j).cursor){
-                const auto plan=visit_geometry(j,0);
-                if(plan.whole){
+                VisitGeometry peer;
+                const VisitGeometry* plan=&anchor_plan;
+                if(j!=anchor){
+                    peer=visit_geometry(j,0);
+                    plan=&peer;
+                }
+                if(plan->whole){
                     const auto gain=applied_gain(j);
-                    offers[j]={plan.center,plan.width,plan.rate,
+                    offers[j]={plan->center,plan->width,plan->rate,
                         uint32_t(e.rf.dc)|(uint32_t(gain.lna)<<8)|(uint32_t(gain.vga)<<16)|(uint32_t(e.amp)<<24),e.settle_ms};
                     eligible|=uint8_t(1u<<j);
                     continue;
@@ -647,15 +653,21 @@ private:
         const size_t fallback=pending?first_pending(session_.next,count,pending):enabled_from(session_.next);
         for(;;){
         const bool translated=candidates!=0;
-        const size_t j=translated?
-            first_pending(session_.next,count,candidates):
-            rc::multiple_pending(pending)?group_leader(fallback,count,pending):fallback;
+        size_t j=translated?first_pending(session_.next,count,candidates):fallback;
+        if(!rx_enabled(j))return;
+        // A tiled anchor cannot be replaced. Keep the plan local to this
+        // attempt so a rejected translation never leaks into the next one.
+        auto plan=visit_geometry(j,rx_state(j).cursor);
+        if(!translated&&plan.whole&&rc::multiple_pending(pending)){
+            j=group_leader(fallback,count,pending,plan);
+            if(j!=fallback)plan=visit_geometry(j,rx_state(j).cursor);
+        }
 #else
         const size_t j=fallback;
 #endif
         const auto& e=rx_entry(j);
-        if(!rx_enabled(j))return;
 #if defined(NEPTUN_RF_CAL_ROLE)
+        if(!rx_enabled(j))return;
         if(!reset_gain(j)){fail_live();return;}
 #endif
         const auto& st=e.settings;
@@ -669,7 +681,6 @@ private:
         const auto rate=bp::sample_rate(rf);
 #else
         const auto g=applied_gain(j);
-        const auto plan=visit_geometry(j,rx_state(j).cursor);
         const auto slice=plan.slice;
         const bool fast_visit=plan.whole;
         const auto rate=plan.rate;

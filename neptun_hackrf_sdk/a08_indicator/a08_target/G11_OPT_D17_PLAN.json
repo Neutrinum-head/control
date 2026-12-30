@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D17 R1 reuse selected visit geometry within one M0 selection, VERSION G11-OPT-D17",
+  "baseline": "2e634656b847b79979f7bbaabc21df48e86daceb",
+  "sdk_toolchain": "D16 qualified runs 52632756125 and 52635467419. Exact PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, INFRA01 GCC 9.2.1. Keep SDK, stock and global compiler flags unchanged.",
+  "api_evidence": "R1 of agreed plan. D16 computes full visit_geometry while creating offers and again on dispatch even when the anchor wins. Prepare once on the M0 inside prime_next. Reject a tiled anchor before evaluating peers. Use the original group scoring and live eligibility. Keep translated retries independent, recompute promoted plans as necessary. No new firmware calls or RF controls. Same bank Fs, AUTO for solo, ZERO, preview, gain reset, cursors, actual tuner readback, age and IPC checks.",
+  "memory_lifecycle": "Only automatic visit geometry during synchronous selection. No persistent cache, new shared memory, thread, heap, DMA, state or wire changes. Retain the six bounded offers and the same lifetime. Review ARM stack evidence.",
+  "placement_review": "010A 010B 006L 006T. D16 M0 40976 M4 24332 with checksum 224 bytes left. Respect existing 24 byte reserve and exact ARM ABI, import, section and P0-P3 gates. Require identical M4 and independent repack.",
+  "test_plan": "Compare actual nomination, selected geometry and calls against frozen D16 over combinations of enable, cursor, reset, audio, offsets and reuse. Include profile 8, group promotions, translated retry and old G11 oracle. Run HOST, UBSan, ARM, static and package checks. No claim of hardware timing or acceptance.",
+  "rollback": "Preserve G11 and n-INDICATOR16.ppma 8920d940063be935721dfbd9d9bfdc08248375c7de948c2ad874c48d256dd06c. Export n-INDICATOR17.ppma only, no card access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp"
+    }
+  ],
+  "reviews": {}
+}

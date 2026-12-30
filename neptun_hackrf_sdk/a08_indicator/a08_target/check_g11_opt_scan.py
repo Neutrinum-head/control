@@ -10,8 +10,8 @@ root = t.parents[2]
 base = "6291e384e0d367fe3a4dfe6443c3ede5045185db"
 
 
-def original(name):
-    return subprocess.check_output(["git", "show", base + ":" +
+def original(name, rev=base):
+    return subprocess.check_output(["git", "show", rev + ":" +
         (t/name).relative_to(root).as_posix()], cwd=root).decode()
 
 
@@ -27,7 +27,16 @@ def code(src):
     part = part.replace(sig, sig + "++visits;")
     prime = extract(src, "void prime_next(){", "const auto& e=rx_entry(j);")
     prime = prime.replace("void prime_next(){", "unsigned nominate(){")
-    return part + "\n" + prime + "return j;}}\n"
+    prime = prime.replace("if(!rx_enabled(j))return;", "if(!rx_enabled(j))return 6;")
+    if "auto plan=visit_geometry(j,rx_state(j).cursor);" not in prime:
+        assert "const auto plan=visit_geometry(j,rx_state(j).cursor);" in src
+        prime += "if(!rx_enabled(j))return 6;\nconst auto plan=visit_geometry(j,rx_state(j).cursor);\n"
+    return part + "\nVisitGeometry selected{};\n" + prime + """
+        if(translated && reject){
+            candidates&=uint8_t(~(1u<<j));continue;
+        }
+        selected=plan;return j;}}
+    """
 
 
 with tempfile.TemporaryDirectory(prefix="g11-scan-") as tmp:
@@ -37,6 +46,7 @@ with tempfile.TemporaryDirectory(prefix="g11-scan-") as tmp:
     for f in ("band_plan.hpp","adaptive_rate.hpp","rx_cycle.hpp"):
         (ref/f).write_text(original(f), encoding="utf-8")
     for kind, src in (("base",original("native_root.cpp")),
+                      ("d16",original("native_root.cpp","2e634656b847b79979f7bbaabc21df48e86daceb")),
                       ("opt",(t/"native_root.cpp").read_text(encoding="utf-8"))):
         extra = ""
         if kind == "opt":
