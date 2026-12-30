@@ -130,6 +130,9 @@ inline bool read_control(volatile uint8_t* b,size_t extent,w::Identity id,uint8_
 #if defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_7EM__)
 __attribute__((noipa))
 #endif
+#if defined(NEPTUN_D16_LOCAL) && defined(__ARM_ARCH_6M__) && !defined(NEPTUN_RF_CAL_ROLE)
+__attribute__((optimize("no-tree-sra")))
+#endif
 inline unsigned read_command(volatile uint8_t* b,size_t extent,w::Identity id,uint8_t marker,bool pcm){
     const bool request=marker==(pcm?0xae:0xab);
     if(!request&&marker!=(pcm?0xaf:0xac))return 0;

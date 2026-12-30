@@ -64,6 +64,7 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py
           neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/gain_step.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/ipc_display.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
@@ -102,7 +103,7 @@ jobs:
           de39559c1410731248c6eca43e03e37ab6a6613774affea48013784f3598e5ba  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D20_PLAN.json
           996eac6bdc6e25e9af82acf7788e038d0d1ff5f414594a27fdbb75dff7b90a5a  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D21_PLAN.json
           529756b0f762d0f50dc88d2c8a754aef567cede2c2d1a71017aafe6eca1e2cd1  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D22_PLAN.json
-          4f396295dbcda95f4fdba5ba4de4fea784e8ee2170fa7d5eab5728e41dd67b5a  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D23_PLAN.json
+          bdd21843e022730b41d6b7efbfc0bbd8391a61bde7a3bc973184a3a53e9bdc5a  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D23_PLAN.json
           01e47d91ffdcc67c1c6d0af56f1f7771ed91ec23070d6f61cd592975efe2ea73  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -127,12 +128,13 @@ jobs:
           d20b9817ff83bcefea8a13df03d08612058adc5ffa88f95aba2e366764f0a93f  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py
           e8af11dc9dc862187931fea1695e574630ddf68f87a7f348671bc21f3c36c020  neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp
           4aaf925a10a9f11a481bc8e6fbbba06cb659d1de04d2aa3128c1446454e2a007  neptun_hackrf_sdk/a08_indicator/a08_target/gain_step.hpp
+          7b9e26126e4f976ba5f4358663a194d5f58f12df379617ee93c542430a053e1f  neptun_hackrf_sdk/a08_indicator/a08_target/ipc_display.hpp
           f781bf0e31cf7d0d22456c02a68841da7decdfff6f7b6af829d72d728a5962dd  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
           8fb48e3c20c3bf25fc62d0ecb14c991219a2d0a83756d53534e72ad600bdeb4b  neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
-          a8c7637bfdc9214a2336cc88557f26d09141142d46f71d0059aeb530586a4b16  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
+          e266c5063b49d23c9842f9473a3cb1fa8acd2685ea272b1660190d3c7534e4d3  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
           c5799240f49e25eca90a4a6a965bd0ea3ebe541a185f182ef02d1ee4e0c40178  neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp
-          377d6c1e60e5979525ac6c25290f4dab35823bbb88ceb98798a0ddb9116856cc  neptun_hackrf_sdk/a08_indicator/a08_target/rf_diag.hpp
+          0ce2185d5d3dc2c2d350dc269a507ecbc0b173e798b450ed54ed83695155eef9  neptun_hackrf_sdk/a08_indicator/a08_target/rf_diag.hpp
           2798874bedec717d2e3f9abeb8e181d211fe3bee15dcadf8ca64d29907cbde42  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           ebdc6aa736b4570e2b8dba287662419f0a5fceb14e05bbd3c57645bf334b86ef  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
           388ccc50d91bba267b08ed0a2dcc5899247f535b3d40d821196c7bc94beb30de  neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp
@@ -415,29 +417,12 @@ jobs:
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/prepare_m4.py
           docker run --rm --network none -e VERSION_STRING=n_261211 -e NEPTUN_M0_SIZE_SWEEP=1 -e NEPTUN_A09_FOCUSED=1 -e NEPTUN_BUILD_ROLE -e NEPTUN_G06B_BENCH -v "$PWD/mayhem":/havoc -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence -v /tmp/a08-core-pin:/core_pin:ro --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 /sdk/a08_indicator/a08_target/root_preflight.py compile'
           python3 neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py audit
-          if [ "$NEPTUN_BUILD_ROLE" = indicator ]; then
-            docker run -i --rm --network none -v "$PWD/mayhem":/havoc:ro -v "$PWD/neptun_hackrf_sdk":/sdk:ro -v "$PWD/evidence":/evidence:ro -v /tmp/a08-core-pin:/core_pin:ro --entrypoint python3 neptun-toolchain:infra01 - <<'D23PROBE' > evidence/d23-local.json
-          import json,subprocess,os
-          os.chdir('/havoc')
-          c=json.load(open('/evidence/m0_size_trials.json'))['trials'][-1]['command']
-          c[c.index('-o')+1]='/tmp/inspect.o'
-          def sizes(path):
-              rows=subprocess.check_output(['arm-none-eabi-nm','--defined-only','-S',path]).decode().splitlines()
-              return {r[3]:int(r[1],16) for r in map(str.split,rows) if len(r)==4 and r[2] in 'tTwW' and 'neptun_indicator' in r[3]}
-          report={'base':sizes('/evidence/m0_size_trial_21.o')}
-          for opt in ['-fno-tree-forwprop -fno-move-loop-invariants','-fno-tree-forwprop','-fno-move-loop-invariants','-fno-tree-pre','-fno-tree-sra','-fno-reorder-blocks','-fno-tree-tail-merge','-fno-tree-fre','-fno-guess-branch-probability','-fno-tree-ter','-fno-split-wide-types','-fno-ipa-cp','-fno-if-conversion','-fno-tree-loop-optimize','-fno-tree-dce','-fno-cse-follow-jumps','-fno-tree-forwprop -fno-move-loop-invariants -fno-tree-pre']:
-              if not subprocess.run(c+opt.split(),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
-                  report[opt]=sizes('/tmp/inspect.o')
-          print(json.dumps(report))
-          D23PROBE
-          fi
       - name: Preserve exact indicator compact object for early comparison with G11
         if: matrix.role == 'indicator'
         uses: actions/upload-artifact@v4
         with:
           name: G11-OPT-prelink-attempt-${{ github.run_attempt }}
           path: |
-            evidence/d23-local.json
             evidence/m0_size_trial_21.o
             evidence/m0_size_trial_2.o
             evidence/m0_size_trials.json

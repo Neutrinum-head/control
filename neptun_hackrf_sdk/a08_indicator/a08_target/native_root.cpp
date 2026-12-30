@@ -94,6 +94,9 @@ public:
 #if defined(NEPTUN_RF_CAL_ROLE)
     void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false,uint8_t guard=0);
 #else
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     void present_metadata(unsigned slot,std::string_view name,std::string_view range,bool enabled,bool audio,bool automatic=false,uint8_t guard=0,bool initialized=true);
 #endif
     void clear(unsigned slot);
@@ -127,6 +130,9 @@ private:
     uint8_t bank_{};
 #endif
 public:
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE) && (NEPTUN_D16_LOCAL & 8)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     __attribute__((noipa)) explicit ControllerView(NavigationView& nav)
 #if defined(NEPTUN_RF_CAL_ROLE)
         :NativeView(Actions{this,request}),nav_(nav),storage_(true)
@@ -341,6 +347,9 @@ private:
         self.timing_.audio_ticks=chTimeNow()-began;
         return true;
     }
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-split-wide-types")))
+#endif
     __attribute__((noipa)) bool clock_now(uint64_t& value){
         static_assert(CH_FREQUENCY==1000,"M0 millisecond clock");
         const auto tick=chTimeNow();
@@ -405,10 +414,16 @@ private:
         set_profile(message,running,update_bank?storage_.bank():10);
 #endif
     }
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     __attribute__((noipa)) bool report_resources(bool done){
         const uint8_t live=done?0:resources,quiet=done?resources:0;
         return controller_.observe({controller_.epoch(),resources,live,quiet,quiet});
     }
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     void start_live(){
         if(session_.running||session_.owned||!source_ready()||!controller_.editable()||
            !image_idle()||!ps::Window(shared_memory.bb_data.data,512).empty()||
@@ -471,6 +486,9 @@ private:
         if(!controller_.pending())stop_live();
         else status("STOPPING",true,true);
     }
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     __attribute__((noipa)) void stop_live(){
         if(!session_.owned)return;
         session_.running=false;timing_.next_queued=false;
@@ -541,6 +559,9 @@ private:
 #endif
         return j;
     }
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     __attribute__((noipa)) bool reset_gain(size_t j){
         if(!(reset_pending_&(1u<<j)))return true;
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -602,6 +623,9 @@ private:
     // One prepared geometry for nomination and actual dispatch.
     // No change to whole-band eligibility or translated-source admission.
     struct VisitGeometry {bp::Slice slice;uint64_t center;uint32_t rate,width;bool whole;};
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-cse-follow-jumps")))
+#endif
     __attribute__((noipa)) VisitGeometry visit_geometry(unsigned j,uint64_t cursor)const{
         const auto& e=rx_entry(j);const auto& st=e.settings;
         const uint64_t lo=st.range.start,start=cursor?cursor:lo;
@@ -613,6 +637,9 @@ private:
         const auto p=bp::plan_visit(slice,rf,false);
         return {slice,p.center,p.rate,p.width,whole};
     }
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-tree-forwprop","no-move-loop-invariants")))
+#endif
     __attribute__((noipa)) unsigned group_leader(unsigned anchor,unsigned count,uint8_t pending,
                                                  const VisitGeometry& anchor_plan)const{
         if(reset_pending_||count>neptun_indicator::native_storage::channel_slots)return anchor;
@@ -659,6 +686,9 @@ private:
         return !k.hi&&k.lo==uint64_t(rx.target_frequency())&&k.rate==rx.sampling_rate()&&
             k.bandwidth==rx.baseband_bandwidth()&&k.analog==reuse_analog(j);
     }
+#endif
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-split-wide-types")))
 #endif
     __attribute__((noipa)) void prime_next(){
 #if defined(NEPTUN_RF_CAL_ROLE)

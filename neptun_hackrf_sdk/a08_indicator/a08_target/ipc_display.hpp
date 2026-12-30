@@ -84,6 +84,9 @@ inline Outcome map_compact(bool transaction_ok,wire::Status status,const wire::I
 }
 #else
 #if defined(__ARM_ARCH_6M__)
+#if defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+__attribute__((optimize("no-split-wide-types")))
+#endif
 __attribute__((noipa))
 #endif
 inline Outcome map_compact(bool transaction_ok,wire::Status status,const wire::IndicatorResult& r,

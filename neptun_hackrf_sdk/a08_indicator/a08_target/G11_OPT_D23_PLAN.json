@@ -8,7 +8,16 @@
   "placement_review": "010A 010B 006L 006T. M0 41096 M4 24388, checksum 4 B. Enforce 41120 limit and 24 B minimum. Measure local M0 size variants, use only qualified app-owned functions and flags. Isolate diagnostic objects from release. Verify stock, RF CAL and exact M4. No global options.",
   "test_plan": "Six-channel 1/2/5/10 ms capture replay, real UI handler after automatic transition and recovery, clipping, expiry, REL suspension, stop and restart. All gain combinations. ZERO multi-tile order statistic, outliers, invalid and timeout. HOST UBSan exact ARM, ELF and byte-identical repack. No hardware claim.",
   "rollback": "Keep G11 and D22 n-INDICATOR22.ppma 07d627ff63ebff3992fcdc9b3d70b420b118bf4ad95aad1a8190b632c9c6175d. Only n-INDICATOR23.ppma for operator, no card access.",
+  "size_review": "D23 run 52762699253 trial 21 raw 39653 vs 39501 D22. Only 24 extra bytes available. Isolated GCC pass probes in read-only container measured reduction on controller init, metadata, start/stop, timing, planning, RF command and IPC display. Apply only function-local attributes to M0 INDICATOR, preserving actual bodies, exact readback and independent checks. No compiler, SDK, ABI or M4 change. Check prelink, out-of-target symbols and imports, ELF and linked size, MCU timing remains unverified.",
   "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/ipc_display.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/ipc_display.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_diag.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_diag.hpp"
+    },
     {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/auto_range.hpp",
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/auto_range.hpp"
