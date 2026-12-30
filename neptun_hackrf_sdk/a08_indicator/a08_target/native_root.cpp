@@ -29,6 +29,7 @@
 #include "lpc43xx_cpp.hpp"
 #include "portapack_dma.hpp"
 #include <cstring>
+#include <type_traits>
 #include <cstdint>
 #include <cstddef>
 #include <memory>
@@ -454,8 +455,7 @@ private:
         rfctl::start(rx,session_.saved_rf);session_.rx_enabled=true;
         session_.running=true;session_.tuned=false;session_.next=0;reset_pending_=0;timing_.have_finish=false;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        bank_divider_=bp::bank_rate(rx_entries_,count,preview_!=nullptr)&3u;
-        refresh_membership();
+        bank_divider_=refresh_membership();
         session_.capture.rate=0; // first prime must establish a new settle origin
         reuse_.clear();visit_round_.clear();requested_source_=0;
 #endif
@@ -573,24 +573,29 @@ private:
     }
     // Live membership changes only on START or after a drained edit.
     // Preview and ZERO use their own selection paths, never a live round.
-    __attribute__((noipa)) void refresh_membership(){
+    __attribute__((noipa)) uint8_t refresh_membership(){
+        const auto* entries=rx_entries_;
+        const unsigned n=rx_count();
+        const bool all=bool(preview_);
         uint8_t mask=0;
         bool uniform=true;
-        if(!preview_){
-            const unsigned n=rx_count();
-            const auto* first=rx_entries_;
+        if(!all){
+            const auto* first=entries;
+            using Range=decltype(first->settings.range);
+            static_assert(sizeof(Range)==16&&std::has_unique_object_representations<Range>::value,
+                          "compare only the two exact 64-bit endpoints");
             for(unsigned j=0;j<n;++j){
-                const auto& e=rx_entries_[j];
+                const auto& e=entries[j];
                 if(!e.enabled)continue;
                 if(!mask)first=&e;
                 if(e.settle_ms!=first->settle_ms||
-                   e.settings.range.start!=first->settings.range.start||
-                   e.settings.range.stop!=first->settings.range.stop)uniform=false;
+                   std::memcmp(&e.settings.range,&first->settings.range,sizeof(Range)))uniform=false;
                 mask|=uint8_t(1u<<j);
             }
         }
         live_mask_=mask;
         uniform_band_=uniform;
+        return bp::bank_rate(entries,n,all)&3u;
     }
     // One prepared geometry for nomination and actual dispatch.
     // No change to whole-band eligibility or translated-source admission.
@@ -1388,8 +1393,7 @@ private:
     __attribute__((noipa)) void invalidate_rx(unsigned j){
         if(!session_.owned)return;
         // This runs after drain_capture; never change either core mid-request.
-        refresh_membership();
-        const uint8_t next=bp::bank_rate(rx_entries_,rx_count(),false)&3u;
+        const uint8_t next=refresh_membership();
         for(unsigned i=0;i<ns::channel_slots;++i){
             if(!rx_enabled(i))reset_pending_&=uint8_t(~(1u<<i));
             else if(i==j||bank_divider_!=next){

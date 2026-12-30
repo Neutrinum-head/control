@@ -55,8 +55,9 @@ with tempfile.TemporaryDirectory(prefix="g11-scan-") as tmp:
             only = extract(src,"const bool only=", "const bool solo=rc::solo_pair")
             extra = "bool solo_test(unsigned j,bool muted){"+only+"return only;}\n"
             assert src.count("refresh_membership();")==2
-            assert "refresh_membership();" in extract(src,"bank_divider_=bp::bank_rate", "reset_channels(Reset::Start)")
-            extra += extract(src,"void refresh_membership()", "// One prepared geometry")
+            assert "refresh_membership();" in extract(src,"bank_divider_=", "reset_channels(Reset::Start)")
+            ret = "uint8_t" if kind == "opt" else "void"
+            extra += extract(src,ret+" refresh_membership()", "// One prepared geometry")
             if kind == "opt":
                 extra += extract(src,"void invalidate_rx(unsigned j)", "    __attribute__((noipa)) void refresh_and_resume()")
         if kind in ("opt","d18"):

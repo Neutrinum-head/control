@@ -2,6 +2,8 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
+#include <type_traits>
 #include <initializer_list>
 #include "rx_cycle.hpp"
 #include "rf_lifecycle.hpp"
@@ -87,7 +89,7 @@ static unsigned rnd(){
 static unsigned before=0,after=0,promotions=0;
 static unsigned compare(now::Test& b){
     for(unsigned i=0;i<b.n;++i)b.e[i].enabled=b.enabled&(1u<<i);
-    b.refresh_membership();
+    assert(b.refresh_membership()==(now::bp::bank_rate(b.e,b.n,b.preview_)&3u));
     assert(b.live_mask_==(b.preview_?0:b.enabled));
     now::D18 prev;
     now::D19 prior;
