@@ -10,6 +10,10 @@
   "rollback": "Keep G11 and D17 a18bff7cacf81fd80a8651a0aa6774d12aa531bac3ca3d229f5fa489ec48f60c intact. Only export n-INDICATOR18.ppma locally. No device access.",
   "files": [
     {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
     },
@@ -30,6 +34,7 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp"
     }
   ],
+  "preflight": "Run 52707539026 reproduced D18 P0 size and digest but the second guard in root_preflight.py:281 still requires D16. Bind it to the independently measured 24388 byte M4 and SHA256 from 52706330124 and 52707539026. Keep 65536 physical, 4 checksum, 24 lab reserve, exact M0 cap 41120, all eligibility and RF CAL gates unchanged.",
   "reviews": {},
   "sizing": "P0-only 52706330124. Measured M4 24388 SHA256 25fa1a95b698800b146e80193577e5b27cc18d49c840ce8f25c220272a9b812b, static 14960, nominal heap 116112 before dynamic allocations. Keep the exact production implementation. Preliminary projected reserve 112 bytes with D17 M0. Require final linked proof.",
   "host": "Probe the real M4 acquisition lambda with 81 groups of six, 10 ms gated tone sampled at 5, 10 and 20 MS/s in nine window positions and three widths. Compare all moments to direct calculation, including partial edges and quiet windows. One measurement per eligible group. Exercise expiry before and after, wrong source, geometry, RF, ownership, duplicate slot and clipping. This measures CPU work on sampled data only."
