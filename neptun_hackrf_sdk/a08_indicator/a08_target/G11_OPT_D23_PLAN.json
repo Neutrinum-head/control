@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "component": "G11-OPT joint D23-D24, retain measured peaks across automatic gain changes, adaptive recovery and robust terminated ZERO. VERSION G11-OPT-D23",
+  "baseline": "2528b16ae83a51d84c7f4064abf5776e3fd2e2c3",
+  "sdk_toolchain": "D22 verified 52754958572, package 52757949094. PRALINE Mayhem n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a INFRA01 GCC 9.2.1. Use unchanged SDK, M4, stock linker and ABI.",
+  "api_evidence": "native_root finish_capture observes measured peaks then clear_channel currently erases them on AR changes. Reuse decaying peak overlay only, never reuse a reading as fresh, clear flash and band, invalidate REL scale on gain transition. Preserve ADC overload as separate short edge warning, never synthesize in-band dB. AR remains MANUAL only, step capped by LNA/VGA profile. Multiple rails request up to 16 dB, isolated rail or peak >=8192 keeps 8 dB. Valid fresh weak streak gets double credit <=32, standard <=128. No HI changes. ADC peaks cannot measure RF compression ahead of ADC. ZERO uses second largest of 11 complete sweep maxima per metric and channel. IID continuous next-sweep exceedance 2/12 vs 1/5 previously. Monte Carlo 16000 each Gaussian and Gumbel 1/10/100 tiles with one +20 scale outlier. Bias 0.27..0.97 vs 18.6..19.6. Not a hardware noise or false-alarm guarantee. All six slots, same fixed profile gains and HI. No new imports.",
+  "memory_lifecycle": "Bounded per-channel scratch in existing controller allocation. Budget up to 48 B extra ZERO and 64 B extra peak history. No new allocation owner. No changes to DMA, IPC, radio range or persistent format. Reset on START/STOP/profile/manual context change. Same 20s progress guard. ZERO alone takes 11 instead of 4 passes. No added sampling delay in START.",
+  "placement_review": "010A 010B 006L 006T. M0 41096 M4 24388, checksum 4 B. Enforce 41120 limit and 24 B minimum. Measure local M0 size variants, use only qualified app-owned functions and flags. Isolate diagnostic objects from release. Verify stock, RF CAL and exact M4. No global options.",
+  "test_plan": "Six-channel 1/2/5/10 ms capture replay, real UI handler after automatic transition and recovery, clipping, expiry, REL suspension, stop and restart. All gain combinations. ZERO multi-tile order statistic, outliers, invalid and timeout. HOST UBSan exact ARM, ELF and byte-identical repack. No hardware claim.",
+  "rollback": "Keep G11 and D22 n-INDICATOR22.ppma 07d627ff63ebff3992fcdc9b3d70b420b118bf4ad95aad1a8190b632c9c6175d. Only n-INDICATOR23.ppma for operator, no card access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/auto_range.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/auto_range.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/visual_peak.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/visual_peak.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_routes.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_routes.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_zero_universal.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_zero_universal.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp"
+    }
+  ],
+  "reviews": {}
+}

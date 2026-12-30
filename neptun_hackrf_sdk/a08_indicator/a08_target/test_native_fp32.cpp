@@ -97,7 +97,7 @@ int main(){
         namespace cal=scale_calibration;
         cal::ZeroChannel zero[6];
         for(auto& z:zero)z.reset();
-        for(unsigned visit=0;visit<4;++visit){
+        for(unsigned visit=0;visit<11;++visit){
             for(unsigned j=0;j<6;++j){
                 presentation::Row row{};
                 assert(!zero[j].observe(row,true)&&zero[j].sweeps==visit);
@@ -107,7 +107,7 @@ int main(){
                 assert(zero[j].observe(row,false)&&zero[j].sweeps==visit);
                 row.primary-=10;row.secondary-=5;
                 assert(zero[j].observe(row,true));
-                assert(zero[j].ready()==(visit==3));
+                assert(zero[j].ready()==(visit==10));
             }
         }
         for(unsigned j=0;j<6;++j){
@@ -129,11 +129,11 @@ int main(){
         for(auto& z:zero){
             z.reset();
             presentation::Row row{};
-            assert(!z.observe(row,false)&&!z.seen&&!z.ready());
+            assert(!z.observe(row,false)&&z.tile_avg==INT16_MIN&&!z.ready());
             row.flags=presentation::Fresh;row.primary=-790;row.secondary=-720;
-            assert(z.observe(row,false)&&z.avg==-790&&z.act==-720&&z.sweeps==0);
+            assert(z.observe(row,false)&&z.tile_avg==-790&&z.tile_act==-720&&z.sweeps==0);
             row.primary=-800;row.secondary=-700;
-            assert(z.observe(row,true)&&z.avg==-790&&z.act==-700&&z.sweeps==1);
+            assert(z.observe(row,true)&&z.top_avg==-790&&z.top_act==-700&&z.sweeps==1);
         }
         cal::ZeroRun<6> run;
         using Run=decltype(run);
@@ -146,9 +146,9 @@ int main(){
         run.start();
         assert(!run.capture(0,presentation::Row{},false,false)&&run.stop()==Run::Retry);
         run.start();
-        for(unsigned i=0;i<4;++i)for(unsigned j=0;j<6;++j){
+        for(unsigned i=0;i<11;++i)for(unsigned j=0;j<6;++j){
             assert(run.capture(j,row,false,false));
-            assert(run.capture(j,row,true,false)==(i!=3||j!=5));
+            assert(run.capture(j,row,true,false)==(i!=10||j!=5));
         }
         assert(run.stop()==Run::Ready&&run.stop()==Run::Idle);
         std::puts("SIX_CHANNEL_TERMINATED_ZERO_PASS");

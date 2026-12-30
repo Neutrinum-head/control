@@ -16,7 +16,7 @@ static unsigned complete(const std::array<Range,6>& ranges,bp::Config rf,bool br
     std::array<uint64_t,6> cursor{};
     std::array<unsigned,6> wrapped{};
     unsigned elapsed=0,visits=0,j=0;
-    static_assert(sizeof(sc::ZeroChannel)==6,"no per-channel RAM increase");
+    static_assert(sizeof(sc::ZeroChannel)==14&&sc::ZeroChannel::required==11,"six bounded streaming ranks");
     while(zero.state==Run::Collect){
         const auto slice=bp::slice(ranges[j].lo,ranges[j].hi,cursor[j],rf);
         assert(slice.start<slice.stop);
@@ -35,7 +35,7 @@ static unsigned complete(const std::array<Range,6>& ranges,bp::Config rf,bool br
     }
     assert(zero.state==Run::Ready&&zero.remaining==0);
     for(unsigned i=0;i<6;++i) {
-        assert(zero.channels[i].ready()&&wrapped[i]>=4);
+        assert(zero.channels[i].ready()&&wrapped[i]==11);
         neptun_indicator::Scale scale{-90,1.5,0.5,60};
         // The result is independent of the previously adjusted LO when HI is held fixed.
         assert(sc::zero_two(scale,zero.channels[i].avg));

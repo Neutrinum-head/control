@@ -160,23 +160,42 @@ inline bool zero_two(Scale& s,int16_t code){
     return bounds(s,floor+(floor-hi)*(1.0/29.0),hi);
 }
 struct ZeroChannel {
-    int16_t avg{},act{};
+    // Second largest of eleven whole-sweep maxima. One contaminated
+    // sweep cannot set the reference even when it spans several tiles.
+    // For IID continuous sweeps P(next > reference) = 2/12 (was 1/5).
+    int16_t avg{},act{},top_avg{},top_act{},tile_avg{},tile_act{};
     uint8_t sweeps{};
-    bool seen{};
-    static constexpr uint8_t required=4;
-    void reset(){sweeps=0;seen=false;}
+    static constexpr uint8_t required=11;
+    void reset(){
+        sweeps=0;
+        avg=act=top_avg=top_act=tile_avg=tile_act=INT16_MIN;
+    }
+#if defined(__ARM_ARCH_6M__)
+    __attribute__((noipa))
+#endif
+    static void rank(int16_t& second,int16_t& first,int16_t& current){
+        const auto v=current;
+        if(v>second){
+            second=v<first?v:first;
+            if(v>first)first=v;
+        }
+        current=INT16_MIN;
+    }
     bool observe(const pv::Row& row,bool wrap){
         if(sweeps==required)return true;
         if(!(row.flags&pv::Fresh)||!pv::finite(row.primary)||!pv::finite(row.secondary))return false;
-        if(!seen||row.primary>avg)avg=row.primary;
-        if(!seen||row.secondary>act)act=row.secondary;
-        seen=true;
-        if(wrap)++sweeps;
+        if(row.primary>tile_avg)tile_avg=row.primary;
+        if(row.secondary>tile_act)tile_act=row.secondary;
+        if(wrap){
+            rank(avg,top_avg,tile_avg);
+            rank(act,top_act,tile_act);
+            ++sweeps;
+        }
         return true;
     }
     bool ready()const{return sweeps==required;}
 };
-static_assert(sizeof(ZeroChannel)==6,"ZERO state must fit existing allocation");
+static_assert(sizeof(ZeroChannel)==14,"bounded rank state per channel");
 template<unsigned N> struct ZeroRun {
     static_assert(N>0&&N<=8,"one bit per channel");
     enum State : uint8_t { Idle, Collect, Retry, Ready };

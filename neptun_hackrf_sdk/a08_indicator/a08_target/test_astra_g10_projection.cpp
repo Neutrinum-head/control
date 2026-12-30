@@ -42,19 +42,33 @@ static void gain_and_scales(){
    assert(ar.step==step-1);
   }
   assert(ar.observe(l,v,false,false,1,0)==bool(limit));
+  ar.mode(true);
+  for(unsigned n=0;n<limit+2;++n){
+   const auto next=std::min(limit,n*2u+2);
+   const auto old=ar.step;
+   const bool change=ar.observe(l,v,false,false,2,0);
+   assert(change==(old!=next)&&ar.step==next&&!ar.weak);
+  }
+  for(unsigned n=limit;n;n--){
+   assert(!ar.observe(l,v,true,true,0,32)&&ar.weak==2);
+   assert(!ar.observe(l,v,true,false,0,32)&&!ar.weak);
+   assert(!ar.observe(l,v,true,true,0,33)&&ar.weak==1);
+   assert(!ar.observe(l,v,true,true,0,32)&&ar.weak==3);
+   assert(ar.observe(l,v,true,true,0,128)&&!ar.weak&&ar.step==n-1);
+  }
   ar.mode(false);assert(!ar.step&&!ar.weak);
  }
  cal::ZeroRun<6> z;z.start();
- for(unsigned sweep=0;sweep<4;++sweep)for(unsigned j=0;j<6;++j)
+ for(unsigned sweep=0;sweep<11;++sweep)for(unsigned j=0;j<6;++j)
  for(unsigned tile=0;tile<=j;++tile){
   auto r=row(-900+int(j)+int(tile)+int(sweep),-700+int(j)-int(tile)-int(sweep));
   const bool more=z.capture(j,r,tile==j,false);
-  assert(more==!(sweep==3&&j==5&&tile==j));
+  assert(more==!(sweep==10&&j==5&&tile==j));
  }
  assert(z.state==z.Ready&&!z.remaining);
  for(int j=0;j<6;++j){
   const auto& b=z.channels[j];
-  assert(b.sweeps==4&&b.avg==-897+2*j&&b.act==-700+j);
+  assert(b.sweeps==11&&b.avg==-891+2*j&&b.act==-701+j);
   ni::channel::Settings s{};
   for(auto* scale:{&s.avg_scale,&s.act_scale}){
    assert(cal::bounds(*scale,-100,0));
@@ -75,7 +89,16 @@ static void gain_and_scales(){
   r=row(-600,-500,23,31);assert(!rel.update(r)&&rel.suspended());
   rel.restore(r);assert(!rel.active()&&r.primary_count==23&&r.secondary_count==31);
  }
- std::printf("D21_GAIN_ZERO_REL_PASS pairs=%u channels=6 sweeps=4\n",pairs);
+ for(int fault=0;fault<11;++fault){
+  z.start();
+  for(int i=0;i<11;i++)for(int j=0;j<6;j++)for(int tile=0;tile<3;tile++){
+   const int delta=i==fault?300:0;
+   auto v=row(-850+j+tile+delta,-670-j-tile+delta);
+   z.capture(j,v,tile==2,false);
+  }
+  for(int j=0;j<6;j++)assert(z.channels[j].avg==-848+j&&z.channels[j].act==-670-j);
+ }
+ std::printf("D23_GAIN_ZERO_REL_PASS pairs=%u channels=6 sweeps=11 contaminated=11\n",pairs);
 }
 int main(){
  gain_and_scales();

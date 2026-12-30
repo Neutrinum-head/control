@@ -44,10 +44,12 @@ struct Pair {
     Peak avg,act;
 #if !defined(NEPTUN_RF_CAL_ROLE)
     Flash flash{};
+    // A single red edge tick for ADC clipping, never a measured level.
+    Peak clip{};
 #endif
     void reset(){avg.reset();act.reset();
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        flash.reset();
+        flash.reset();clip.reset();
 #endif
     }
     NEPTUN_PEAK_SHARED uint16_t packed(uint32_t now)const{

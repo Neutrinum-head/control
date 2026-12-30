@@ -14,7 +14,7 @@ def extract(s,sig):
 assert all(x in v for x in ('bind(row.name,wl::channel_name(i),int16_t(i*3));','bind(row.audio,wl::channel_audio(i),int16_t(i*3+1),bank_rotated);','bind(row.enable,wl::channel_enable(i),int16_t(i*3+2),bank_rotated);'))
 for sig,mode in [('void stop_live()', 'Stop'),('void start_live()', 'Start'),('bool change_bank(int delta)','Profile'),('static void finished(void* p,bool applied)','Profile')]:
  assert 'reset_channels(Reset::'+mode+');' in extract(c,sig)
-assert 'if(changed){clear_channel(j);reset_pending_|=uint8_t(1u<<j);}' in extract(c,'bool finish_capture(')
+assert 'if(changed){clear_channel(j,true);reset_pending_|=uint8_t(1u<<j);}' in extract(c,'bool finish_capture(')
 assert '~ControllerView() {stop_live();stop_watchdog();}' in c
 assert ':nav_((init_view(Actions{this,request}),nav))' in c
 assert c.index('    Row rows_[geom::visible_rows];') < c.index('    NavigationView& nav_;')
@@ -198,6 +198,40 @@ struct ControllerView:View {
 };
 #include "native.inc"
 int main(){
+ for(unsigned ms:{1u,2u,5u,10u}){
+  ControllerView o;tick=0xfffffff0u;o.start_live();
+  for(unsigned j=0;j<6;j++){
+   auto& s=o.runtime_[j];s.range.mode(true);
+   o.feed(j,21+j,39+j);
+   assert(s.range.observe(24,20,true,true,0,8192));o.clear_channel(j,true);
+  }
+  tick+=ms+40;o.sample();
+  for(unsigned j=0;j<6;j++){
+   auto& m=o.rows_[j].meter;Painter p;screen(m,p);
+   auto& s=o.runtime_[j];
+   assert(!m.desired_.available&&m.desired_.peaks==((21+j)|((39+j)<<8)));
+   for(unsigned k=0;k<2;k++){
+    o.feed(j,1,2);
+    const bool changed=s.range.observe(24,20,true,true,0,32);
+    assert(changed==(k==1));if(changed)o.clear_channel(j,true);
+   }
+   o.feed(j,1,2);o.sample();screen(m,p);
+   assert(m.desired_.available&&m.desired_.count[1]==2&&m.desired_.peaks==((21+j)|((39+j)<<8)));
+   o.feed(j,0,0,0,0,false);
+   assert(s.range.observe(24,20,false,false,3,0));o.clear_channel(j,true);
+   o.sample();screen(m,p);assert(m.desired_.rails==3&&!m.desired_.available);
+   o.feed(j,1,2);o.sample();screen(m,p);assert(m.desired_.guard==60&&!m.desired_.rails);
+  }
+  tick+=4000;o.sample();
+  for(unsigned j=0;j<6;j++){
+   auto& m=o.rows_[j].meter;
+   assert(!m.desired_.guard&&!m.desired_.peaks);
+   o.feed(j,20,34);o.clear_channel(j,true);
+  }
+  o.request_stop();
+  for(auto& r:o.rows_)assert(!r.meter.desired_.peaks);
+ }
+ std::puts("D23_SIX_AR_CAPTURE_UI_PASS peak,clip,recovery,expiry,stop,tick_wrap");
  for(unsigned j=0;j<6;++j){
   ControllerView o;auto& row=o.rows_[j];auto& btn=row.name;auto& m=row.meter;auto& state=o.runtime_[j];Painter p;tick=100;
   assert(!btn.on_key(KeyEvent::Other));btn.on_key(KeyEvent::Select);assert(o.edits==1&&o.last_edit==j);

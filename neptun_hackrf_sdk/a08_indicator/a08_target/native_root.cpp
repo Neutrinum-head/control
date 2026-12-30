@@ -949,13 +949,15 @@ private:
         // remain absolute. Reuse the original visual history and Painter.
         bool visible=fresh;
         if(state.relative.active()&&(!fresh||!state.relative.update(state.record.row))){
-            visible=false;state.relative.suspend();state.peaks.reset();
+            visible=false;state.relative.suspend();
+            if(state.relative.scale[0].gain)state.peaks.reset();
         }
 #endif
         const auto& row=state.record.row;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(visible&&(row.flags&neptun_indicator::presentation::Fresh))observe_visual(state,row,chTimeNow());
         else state.peaks.flash.reset();
+        if(state.rails&&state.range.automatic)state.peaks.clip.observe(1,chTimeNow());
 #else
         if(fresh&&(row.flags&neptun_indicator::presentation::Fresh)){
             const uint32_t tick=chTimeNow();
@@ -973,7 +975,11 @@ private:
             !zero_.active()&&
 #endif
             state.range.observe(e.lna,e.vga,state.diag.rate==rate,fresh,state.rails,state.diag.peak_power);
+#if defined(NEPTUN_RF_CAL_ROLE)
         if(changed){clear_channel(j);reset_pending_|=uint8_t(1u<<j);}
+#else
+        if(changed){clear_channel(j,true);reset_pending_|=uint8_t(1u<<j);}
+#endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
         if(!fresh||changed)reuse_.clear();
         else if(reuse_.seen&&!requested_source_)reuse_.source=id.transaction;
@@ -1116,7 +1122,7 @@ private:
     __attribute__((noipa)) void clear_reading(size_t j,bool peak=false){
         auto& state=rx_state(j);state.record=empty_record();state.rails=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(state.relative.active()){state.relative.suspend();peak=true;}
+        if(state.relative.active()){state.relative.suspend();if(state.relative.scale[0].gain)peak=true;}
 #endif
         if(peak)state.peaks.reset();
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -1124,12 +1130,21 @@ private:
         state.guard.active=false;
 #endif
     }
-    __attribute__((noipa)) void clear_channel(size_t j){
+    __attribute__((noipa)) void clear_channel(size_t j
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        ,bool automatic=false
+#endif
+    ){
         auto& state=rx_state(j);state.diag.rate=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         state.relative.scale[0].gain=0; // incompatible gain context: no implicit re-reference
-#endif
+        // OVL already has an empty record, actual rail count and capture
+        // timestamp. Never substitute an amplitude for clipped samples.
+        if(automatic&&state.rails)return;
+        clear_reading(j,!automatic);state.band=neptun_indicator::presentation::unavailable;
+#else
         clear_reading(j,true);state.band=neptun_indicator::presentation::unavailable;
+#endif
     }
     // Keep last stopped diagnostics, clear all observations for a new
     // session, and reset gain policy only when the active profile changes.
@@ -1359,7 +1374,8 @@ private:
             const auto& e=banks_.active()[j];const auto& state=runtime_[j];
             if(metadata)refresh_metadata(i,j);
             update_meter(i,e.enabled&&!state.relative.suspended()?state.record:empty_record(),
-                e.enabled?state.rails:0,e.enabled?state.peaks.display(tick):0,state.relative.active()?255:state.guard.level);
+                e.enabled?state.rails:0,e.enabled?state.peaks.display(tick):0,
+                e.enabled&&state.peaks.clip.value(tick)?60:state.relative.active()?255:state.guard.level);
         }
     }
     __attribute__((noipa)) void refresh_metadata(unsigned i,size_t j){
