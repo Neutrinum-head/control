@@ -85,8 +85,8 @@ static void gain_and_scales(){
   assert(r.primary==b.avg+100&&r.secondary==b.act+120&&s.avg_scale.low==lo);
   rel.restore(r);assert(r.primary_count==8&&r.secondary_count==12&&!rel.active());
   assert(rel.start(s,r));
-  rel.scale[0].gain=0;rel.suspend(); // clear_channel on AR gain change
-  r=row(-600,-500,23,31);assert(!rel.update(r)&&rel.suspended());
+  rel.suspend(); // ordinary missing measurement
+  r=row(-600,-500,23,31);assert(rel.update(r)&&rel.available());
   rel.restore(r);assert(!rel.active()&&r.primary_count==23&&r.secondary_count==31);
  }
  for(int fault=0;fault<11;++fault){
@@ -102,20 +102,41 @@ static void gain_and_scales(){
 }
 int main(){
  gain_and_scales();
+ ni::Scale boundary{};
+ for(int lo=-120;lo<=2;lo++){
+  assert(cal::bounds(boundary,lo,8));
+  assert(cal::zero_two(boundary,22)&&std::abs(boundary.low-2.)<1e-12);
+  assert(!cal::zero_two(boundary,23));
+ }
+ assert(cal::bounds(boundary,-120,0)&&cal::zero_two(boundary,-1160));
+ assert(std::abs(boundary.low+120.)<1e-12&&!cal::zero_two(boundary,-1161));
+ assert(cal::bounds(boundary,-120,30));
+ unsigned exact=0;
+ for(int span=1;span<=1500;++span){
+  rz::Projection p;assert(p.prepare(boundary,int16_t(300-span)));
+  for(int x=0;x<=span;++x){
+   const int n=(120*x+span)/(2*span);
+   assert(p.count(int16_t(300-span+x))==n);
+   ++exact;
+  }
+ }
+ std::printf("D25_REL_Q23_EXACT_PASS %u\n",exact);
  unsigned long long cases=0,scales=0;unsigned worst=0;
  for(int hi=-100;hi<=30;hi+=2)for(int oldlo=-120;oldlo<=2;oldlo+=3){
   ni::Scale orig{-60,1,.5,60};if(!cal::bounds(orig,oldlo,hi))continue;
   for(int floor=-1200;floor<=hi*10;floor+=13){
    ni::Scale tmp=orig;rz::Projection p{};
    const bool ok=cal::zero_two(tmp,int16_t(floor));
-   assert(p.prepare(orig,int16_t(floor))==ok);
+   assert(p.prepare(orig,int16_t(floor))==(floor<hi*10));
+   if(ok)assert(floor<hi*10); // no formerly legal projection lost
    if(!ok)continue;
    assert(p.count(int16_t(floor))==0);
    assert(std::abs(cal::high(tmp)-cal::high(orig))<1e-10);
    for(int v=-1250;v<=350;v+=17){
-    const auto expected=unsigned(std::clamp((0.1*v-0.1*floor)/(tmp.step*(29.0/30.0)),0.,60.)+0.5);
+    const int span=hi*10-floor;
+    const auto expected=unsigned(std::clamp((120*(v-floor)+span)/(2*span),0,60));
     const unsigned got=p.count(int16_t(v)),err=got>expected?got-expected:expected-got;
-    assert(got<=60&&err<=1);worst=std::max(worst,err);++cases;
+    assert(got<=60&&!err);worst=std::max(worst,err);++cases;
    }
    assert(p.count(pv::finite_min)==0&&p.count(pv::finite_max)==60);
    ++scales;

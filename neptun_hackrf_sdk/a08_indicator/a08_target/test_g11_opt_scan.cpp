@@ -74,6 +74,7 @@ struct D19: Mock<bp::Config>{
 #include "d19.inc"
 };
 struct Test: Mock<bp::Config>{
+    struct {uint8_t remaining=0;} zero_;
     uint8_t bank_divider_=2,live_mask_=0;
     bool uniform_band_=false;
     const Entry* rx_entries_=e;
@@ -295,6 +296,12 @@ int main(){
             count++;
         }
         const auto result=now::bp::bank_rate(b.e,6,false);
+        b.preview_=true;
+        const auto calibration=b.refresh_membership();
+        assert(b.zero_.remaining==mask&&b.live_mask_==(count==1?mask:0));
+        b.preview_=false;
+        const auto live=b.refresh_membership();
+        assert(b.live_mask_==mask&&calibration==live&&live==(result&3u));
         if(count>1)assert(result==(expected|4));
         else{
             const auto& e=b.e[__builtin_ctz(mask)];
@@ -310,6 +317,11 @@ int main(){
         ++checked;
     }
     std::printf("D16_FS_GROUP_PASS %u\n",checked);
+    for(auto& entry:b.e)entry.enabled=false;
+    b.preview_=true;b.refresh_membership();
+    assert(!b.zero_.remaining&&!b.live_mask_);
+    b.preview_=false;
+    std::printf("D25_ZERO_START_MASK_PASS %u plus empty\n",checked);
     unsigned transitions=0;
     b.session_.owned=true;
     for(unsigned mask=1;mask<64;++mask)for(unsigned bit=0;bit<6;++bit){

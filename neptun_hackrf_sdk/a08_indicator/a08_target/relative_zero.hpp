@@ -5,26 +5,30 @@ namespace neptun_indicator::relative_zero {
 namespace pv=presentation;
 namespace cal=scale_calibration;
 // Temporary display projection only; never published to setup, SD or DSP.
-// Use the calibrated ZERO span to keep HI fixed, but the selected reference is zero.
+// Use the displayed HI directly. Temporary R does not need the two
+// reserve cells or the saved LO constraints of terminated calibration.
 struct Projection {
     int16_t floor{};
-    uint16_t gain{}; // Q12 LED / dB10, rounded once on explicit reference.
+    uint16_t span{};
+    uint32_t gain{};
     bool prepare(const Scale& original,int16_t level){
-        Scale tmp=original;
-        if(!cal::zero_two(tmp,level))return false;
-        int q;
-        if(!cal::checked_trunc(423.7241379310345/tmp.step+0.5,q)||q<=0||q>25425)return false;
-        floor=level;gain=uint16_t(q);return true;
+        int16_t hi;
+        if(level<-1200||!cal::display_db10(cal::high(original),true,hi)||hi>300||hi<=level)return false;
+        floor=level;span=uint16_t(hi-level);
+        gain=((60u<<23)+span-1u)/span;
+        return true;
     }
 #if defined(__ARM_ARCH_6M__)
     __attribute__((noipa))
 #endif
     uint8_t count(int16_t level)const{
-        // |level-floor| <= 65533; gain<=25425. All intermediates fit int32.
-        const int32_t x=2048+(int32_t(level)-floor)*gain;
-        if(x<=0)return 0;
-        const unsigned n=unsigned(x)>>12;
-        return uint8_t(n>60?60:n);
+        if(level<=floor)return 0;
+        const unsigned delta=unsigned(level-floor);
+        if(delta>=span)return 60;
+        // Round half up exactly. Below a half-step the nearest rational
+        // is >=1/(2*span) away. Reciprocal error is <delta/2^23,
+        // with 2*delta*span <= 2*1499*1500 < 2^23. Ties round up.
+        return uint8_t((delta*gain+(1u<<22))>>23);
     }
 };
 struct State {
@@ -49,8 +53,7 @@ struct State {
     __attribute__((noipa))
 #endif
     bool start(const channel::Settings& s,pv::Row& row){
-        // prepare() calls the original zero_two() which independently
-        // rejects each non-finite code. Do not repeat those two tests.
+        // prepare() admits only finite in-range references below HI.
         // A failed preparation does not arm the display or alter row.
         if((row.flags&7)!=7||row.primary_count>60||row.secondary_count>60||!scale[0].prepare(s.avg_scale,row.primary)||!scale[1].prepare(s.act_scale,row.secondary))return false;
         remember(row);row.primary_count=row.secondary_count=0;return true;
@@ -59,9 +62,9 @@ struct State {
     __attribute__((noipa))
 #endif
     bool update(pv::Row& row){
-        if(!valid(row)||!scale[0].gain)return false;
+        if(!valid(row))return false;
         remember(row);row.primary_count=scale[0].count(row.primary);row.secondary_count=scale[1].count(row.secondary);return true;
     }
 };
-static_assert(sizeof(State)==10,"separate compact UI projection");
+static_assert(sizeof(State)==20,"two bounded integer projections");
 }

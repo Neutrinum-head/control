@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D25, D26 and D27, match enabled ZERO and START and make REL gain-safe. VERSION G11-OPT-D25.",
+  "baseline": "c3d58690909fccc9fc9c0fc527d1f20562069c35",
+  "sdk_toolchain": "D23 runs 52764055935 and 52767230047. PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a INFRA01 GCC 9.2.1. Retain exact SDK, wire, M4 and controls.",
+  "api_evidence": "refresh_membership chooses all when preview_, which also covers ZERO. For ZERO reuse bank_rate and actual enabled mask of START, freeze Fs through 11 sweeps, skip disabled entries in write_zero. Keep standalone single draft preview, silent ZERO, no cross-visit donations for ZERO. Use matching SOLO block criteria. Reject no active channels before RX. On successful calibration initialize AR attenuation at profile gain, preserve AR mode. On incompatible context reset REL to absolute without auto-zero, preserve automatic peak event. Expiry stays suspended. Use calibrated HI at display dB10 precision for temporary projection, round 60*x/span exactly with precomputed ceiling Q23. Stabilize ZERO two-cell formula near legal LO boundary. No new APIs or changed RF limits.",
+  "memory_lifecycle": "Controller-owned per-channel projection only, at most 12 extra bytes per runtime slot, no new owner, DMA, allocation or persistent fields. Retain verified A/B readback before applying ZERO, select only enabled scales. No extra work per IQ. No rebase across gain or Fs changes.",
+  "placement_review": "010A 010B 006L 006T. D23 M0 41088 M4 24388, 4 checksum and 56 B reserve. Retain 41120 M0 limit and 24 B minimum, RF-CAL reference and firmware checks. Verify exact ELF and byte-identical export.",
+  "test_plan": "All 63 active combinations and 729 clock settings, all disabled guard, all single edits, forced outliers, nominal gains, exact REL rounding for all valid spans through 1500 tenths, invalid levels, boundaries, six-channel AR gain change/reset, clip and visual expiry. HOST UBSan ARM P0-P3. Model only, no physical guarantee for pulse timing or noise.",
+  "rollback": "Keep G11 and n-INDICATOR23.ppma 7b71d4193e81d078c568491f1b4d03007b93774d8c7ec6e41af791add3fff2cd. Export only n-INDICATOR25.ppma. No card access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/relative_zero.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/relative_zero.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_routes.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_routes.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp"
+    }
+  ],
+  "reviews": {}
+}

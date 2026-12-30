@@ -15,7 +15,13 @@ constexpr int ui_hi_max=30;
 __attribute__((noipa))
 #endif
 inline double high(const Scale& s){
+#if !defined(NEPTUN_RF_CAL_ROLE) && !defined(__ARM_ARCH_6M__)
+    // Match the M0 soft-double sequence on hosts with fused multiply-add.
+    const volatile double width=s.step*s.segments;
+    const double hi=s.low+width;
+#else
     const double hi=s.low+s.step*s.segments;
+#endif
 #if !defined(NEPTUN_RF_CAL_ROLE)
     // LO + (HI-LO)/60*60 can reconstruct 30 a few binary64 ulps above
     // its exact legal endpoint. Canonicalize only that rounding residue;
@@ -156,8 +162,13 @@ __attribute__((noipa))
 #endif
 inline bool zero_two(Scale& s,int16_t code){
     if(!pv::finite(code))return false;
-    const double floor=0.1*code,hi=high(s);
-    return bounds(s,floor+(floor-hi)*(1.0/29.0),hi);
+    // 30 * (code/10) is integral. Avoid rounding the reference before
+    // checking the legal LO endpoints, including +2 at HI=8, code=22.
+    const double hi=high(s);
+    const double low=(double(3*code)-hi)*(1.0/29.0);
+    // Reconstructing HI from step can put a legal +2 exactly one
+    // binary64 ULP above the limit (e.g. original LO -115, HI +8).
+    return bounds(s,settings_validation::bits(low)==0x4000000000000001ULL?2.:low,hi);
 }
 struct ZeroChannel {
     // Second largest of eleven whole-sweep maxima. One contaminated

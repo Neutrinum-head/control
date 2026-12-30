@@ -435,7 +435,11 @@ private:
         bool any=false;
         for(size_t j=0;j<count;++j){
             const auto& e=rx_entry(j);
+#if defined(NEPTUN_RF_CAL_ROLE)
             if(!preview_&&!e.enabled)continue;
+#else
+            if(count!=1&&!e.enabled)continue; // only a draft preview can ignore ON/OFF
+#endif
             const auto& range=e.settings.range;
             const auto width=range.stop-range.start;
             if(width<=0||!bp::valid(e.rf)){status("INVALID PROFILE",false);return;}
@@ -597,7 +601,7 @@ private:
     __attribute__((noipa)) uint8_t refresh_membership(){
         const auto* entries=rx_entries_;
         const unsigned n=rx_count();
-        const bool all=bool(preview_);
+        const bool all=n==1&&preview_;
         const uint8_t divider=bp::bank_rate(entries,n,all)&3u;
         unsigned mask=0,different=0;
         if(!all){
@@ -615,6 +619,12 @@ private:
                 different|=unsigned(std::memcmp(&e->settings.range,&first->settings.range,sizeof(Range)));
                 mask|=bit;
             }
+        }
+        // A bank preview is ZERO. Freeze the START divider and mask once.
+        // Multiple independent sweeps use remaining, never live nominations.
+        if(preview_&&!all){
+            zero_.remaining=uint8_t(mask);
+            if(rc::multiple_pending(mask))mask=0;
         }
         live_mask_=uint8_t(mask);
         uniform_band_=different==0;
@@ -879,7 +889,7 @@ private:
         // cannot use either path, so it needs no second channel walk.
         const bool only=muted&&live_mask_==(1u<<j);
         const bool solo=rc::solo_pair(only,
-            cap.whole_band&&!cap.shared_center,muted,!rx_state(j).range.automatic,!e.rf.average);
+            cap.whole_band&&!cap.shared_center,!s.audio,!rx_state(j).range.automatic,!e.rf.average);
         // Recompute on each dispatch, including when the tuned context is reused.
         // Enabling another channel during LIVE must not keep the prior batch size.
         cap.blocks=uint8_t(solo?2:bp::visit_blocks(e.rf,cap.whole_band));
@@ -980,7 +990,7 @@ private:
         bool visible=fresh;
         if(state.relative.active()&&(!fresh||!state.relative.update(state.record.row))){
             visible=false;state.relative.suspend();
-            if(state.relative.scale[0].gain)state.peaks.reset();
+            state.peaks.reset();
         }
 #endif
         const auto& row=state.record.row;
@@ -1152,7 +1162,7 @@ private:
     __attribute__((noipa)) void clear_reading(size_t j,bool peak=false){
         auto& state=rx_state(j);state.record=empty_record();state.rails=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        if(state.relative.active()){state.relative.suspend();if(state.relative.scale[0].gain)peak=true;}
+        if(state.relative.active()){state.relative.suspend();peak=true;}
 #endif
         if(peak)state.peaks.reset();
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -1167,7 +1177,8 @@ private:
     ){
         auto& state=rx_state(j);state.diag.rate=0;
 #if !defined(NEPTUN_RF_CAL_ROLE)
-        state.relative.scale[0].gain=0; // incompatible gain context: no implicit re-reference
+        // Never freeze the display or learn a new reference after an RF change.
+        state.relative.reset();
         // OVL already has an empty record, actual rail count and capture
         // timestamp. Never substitute an amplitude for clipped samples.
         if(automatic&&state.rails)return;
@@ -1186,7 +1197,7 @@ private:
         for(size_t j=0;j<(preview_?rx_count():capacity);++j){
             auto& state=rx_state(j);
 #if !defined(NEPTUN_RF_CAL_ROLE)
-            state.relative.reset();
+            if(mode==Reset::Stop)state.relative.reset();
 #endif
             if(mode==Reset::Stop){clear_reading(j,true);continue;}
             clear_channel(j);state.timing_valid=false;
@@ -1335,6 +1346,7 @@ private:
         ++pending.revision;
         pe::copy_entries(pending.entries,active_.entries,active_.count);
         for(size_t j=0;j<ns::channel_slots;++j){
+            if(!pending.entries[j].enabled)continue;
             auto& e=pending.entries[j].settings;
             if(!cal::zero_two(e.avg_scale,zero_.channels[j].avg)||!cal::zero_two(e.act_scale,zero_.channels[j].act))return false;
         }
@@ -1342,6 +1354,8 @@ private:
         // A failed write or decode cannot modify the live profile.
         if(!storage_.save(pending,pending.entries))return false;
         for(size_t j=0;j<ns::channel_slots;++j){
+            if(!active_.entries[j].enabled)continue;
+            runtime_[j].range.step=0; // match the calibrated nominal gain on START
             auto& e=active_.entries[j].settings;
             const auto& v=pending.entries[j].settings;
             e.avg_scale.low=v.avg_scale.low;e.avg_scale.step=v.avg_scale.step;
@@ -1517,7 +1531,7 @@ private:
             refresh_and_resume();return;
         }
         if(c==Command::Enable){
-            e.enabled=!e.enabled;clear_reading(j,true);
+            e.enabled=!e.enabled;clear_channel(j);
             // Any membership change restarts nomination at the changed slot.
             // The existing complete drain above has retired the old capture.
             session_.next=j;
