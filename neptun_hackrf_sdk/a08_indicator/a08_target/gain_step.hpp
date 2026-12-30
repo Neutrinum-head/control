@@ -16,8 +16,17 @@ inline uint8_t adjust(unsigned lna,unsigned vga,unsigned steps,bool more){
 }
 struct Applied {uint8_t lna,vga;};
 inline Applied applied(unsigned lna,unsigned vga,unsigned steps){
+#if !defined(NEPTUN_RF_CAL_ROLE)
+    // The validated LNA and the requested cut are multiples of eight.
+    // Until LNA is exhausted the VGA value passes through unchanged.
+    const unsigned cut=steps*8u;
+    if(cut<=lna)return {uint8_t(lna-cut),uint8_t(vga)};
+    const unsigned rest=cut-lna;
+    return {0,uint8_t(rest<vga?vga-rest:0u)};
+#else
     const unsigned a=attenuation(lna,vga,steps);
     const unsigned l=(a&~7u)<lna?(a&~7u):lna;
     return {uint8_t(lna-l),uint8_t(vga-(a-l))};
+#endif
 }
 }

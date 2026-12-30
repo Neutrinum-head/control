@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Isolated UI projection from already accepted laboratory display records.
 #include "relative_zero.hpp"
+#include "auto_range.hpp"
 #include "visual_peak.hpp"
 #include <cassert>
 #include <cstdio>
@@ -13,7 +14,71 @@ namespace pv=ni::presentation;
 static pv::Row row(int a,int b,unsigned x=0,unsigned y=0){
  return {x,y,int16_t(a),int16_t(b),int16_t(a),7};
 }
+static void gain_and_scales(){
+ unsigned pairs=0;
+ for(unsigned l=0;l<=40;l+=8)for(unsigned v=0;v<=62;v+=2){
+  for(unsigned k=0;k<256;++k){
+   const unsigned a=std::min(k*8,l+v),used=std::min(a&~7u,l);
+   const auto actual=ni::gain_step::applied(l,v,k);
+   assert(actual.lna==l-used&&actual.vga==v-(a-used));
+   ++pairs;
+  }
+  ni::auto_range::State ar;
+  assert(!ar.observe(l,v,true,true,1,32768));
+  ar.mode(true);
+  const unsigned limit=(l+v+7)/8;
+  for(unsigned step=0;step<limit;++step){
+   assert(!ar.observe(l,v,true,true,0,8191));
+   assert(ar.observe(l,v,true,true,0,8192)&&ar.step==step+1);
+  }
+  assert(!ar.observe(l,v,false,false,1,0)&&ar.step==limit);
+  for(unsigned step=limit;step;--step){
+   for(unsigned interrupt=0;interrupt<3;++interrupt){
+    for(unsigned i=0;i<3;++i)assert(!ar.observe(l,v,true,true,0,128));
+    assert(!ar.observe(l,v,interrupt!=0,interrupt!=1,0,interrupt==2?129:128));
+    assert(ar.weak==0&&ar.step==step);
+   }
+   for(unsigned i=0;i<4;++i)assert(ar.observe(l,v,true,true,0,128)==(i==3));
+   assert(ar.step==step-1);
+  }
+  assert(ar.observe(l,v,false,false,1,0)==bool(limit));
+  ar.mode(false);assert(!ar.step&&!ar.weak);
+ }
+ cal::ZeroRun<6> z;z.start();
+ for(unsigned sweep=0;sweep<4;++sweep)for(unsigned j=0;j<6;++j)
+ for(unsigned tile=0;tile<=j;++tile){
+  auto r=row(-900+int(j)+int(tile)+int(sweep),-700+int(j)-int(tile)-int(sweep));
+  const bool more=z.capture(j,r,tile==j,false);
+  assert(more==!(sweep==3&&j==5&&tile==j));
+ }
+ assert(z.state==z.Ready&&!z.remaining);
+ for(int j=0;j<6;++j){
+  const auto& b=z.channels[j];
+  assert(b.sweeps==4&&b.avg==-897+2*j&&b.act==-700+j);
+  ni::channel::Settings s{};
+  for(auto* scale:{&s.avg_scale,&s.act_scale}){
+   assert(cal::bounds(*scale,-100,0));
+   const auto code=scale==&s.avg_scale?b.avg:b.act;
+   assert(cal::zero_two(*scale,code));
+   assert(std::abs(cal::high(*scale))<1e-10);
+   assert(std::abs((code*.1-scale->low)/scale->step-2)<1e-10);
+  }
+  const auto lo=s.avg_scale.low;
+  rz::State rel;auto r=row(b.avg,b.act,2,2);
+  assert(rel.start(s,r)&&!r.primary_count&&!r.secondary_count);
+  r=row(b.avg+100,b.act+120,8,12);
+  assert(rel.update(r)&&r.primary_count&&r.secondary_count);
+  assert(r.primary==b.avg+100&&r.secondary==b.act+120&&s.avg_scale.low==lo);
+  rel.restore(r);assert(r.primary_count==8&&r.secondary_count==12&&!rel.active());
+  assert(rel.start(s,r));
+  rel.scale[0].gain=0;rel.suspend(); // clear_channel on AR gain change
+  r=row(-600,-500,23,31);assert(!rel.update(r)&&rel.suspended());
+  rel.restore(r);assert(!rel.active()&&r.primary_count==23&&r.secondary_count==31);
+ }
+ std::printf("D21_GAIN_ZERO_REL_PASS pairs=%u channels=6 sweeps=4\n",pairs);
+}
 int main(){
+ gain_and_scales();
  unsigned long long cases=0,scales=0;unsigned worst=0;
  for(int hi=-100;hi<=30;hi+=2)for(int oldlo=-120;oldlo<=2;oldlo+=3){
   ni::Scale orig{-60,1,.5,60};if(!cal::bounds(orig,oldlo,hi))continue;

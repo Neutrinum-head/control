@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D21 shorten M0 gain computation across all active channels. Verify ZERO, REL and AR. VERSION G11-OPT-D21",
+  "baseline": "a3380ea232f53035bd4fb88c588487225fb6fd09",
+  "sdk_toolchain": "D20 52720703378 and 52723658647. PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a. INFRA01 GCC 9.2.1. Same global settings, device firmware and ABI.",
+  "api_evidence": "ControllerView::applied_gain is called for RF readback at issue and retirement, planning and group scoring. profile_editor.hpp valid_gain requires LNA 0..40 multiples of 8 and VGA 0..62 even. Each AR step consumes eight LNA units then VGA, clamping at zero. For attenuation below LNA the rounded value already equals requested. For higher cuts the remaining amount applies to VGA only. Retain existing RF CAL formula, step policy, ZERO bypass of AR, REL projection and invalidation, IPC and M4. No new API, clock, gain limits or filter changes.",
+  "memory_lifecycle": "No new object, DMA, allocation, IPC, system or persistent data. Keep readbacks, stale and rail rejection, per-channel history, released ownership and resets. Only alter integer arithmetic for validated gain tuples.",
+  "placement_review": "010A 010B 006L 006T. D20 M0 41120 M4 24388 and checksum leave 24 B. No relaxation of any gate. Verify the exact ARM code size and image, retain protected CAL and NIN1. Inspect actual function against D20.",
+  "test_plan": "Exhaustive D20 gain equivalence for all 192 legal pairs and 256 stored steps. Check threshold/weak streak/rails, ZERO maxima over four full wraps on six channels, REL display-only and suspend/restore with gain transition. Existing scan, shorter 1/2/5/10 ms IQ window suite, HOST UBSan, ARM ABI, stock, ELF and byte-identical export. No hardware cadence guarantee.",
+  "rollback": "Keep G11 and n-INDICATOR20.ppma 3321b319a6194d80c9a65a8204bc80362c9c7c0ae75c67e7b224bceb3bd53810. Deliver n-INDICATOR21.ppma only. No card access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/gain_step.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/gain_step.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp"
+    }
+  ],
+  "reviews": {}
+}

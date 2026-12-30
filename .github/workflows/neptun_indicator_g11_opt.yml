@@ -1,4 +1,4 @@
-name: INDICATOR G11-OPT D20 native qualification
+name: INDICATOR G11-OPT D21 native qualification
 on:
   # The verified Docker cache belongs to the INFRA01 base branch.
   # A standalone feature push missed that cache in run 52312961455.
@@ -37,6 +37,7 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D18_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D19_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D20_PLAN.json
+          neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D21_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -59,6 +60,7 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py
           neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py
           neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp
+          neptun_hackrf_sdk/a08_indicator/a08_target/gain_step.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
@@ -69,6 +71,7 @@ jobs:
           neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp
           neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py
           neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
+          neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
@@ -87,6 +90,7 @@ jobs:
           003d3aee368b883de68ee41f9fb269b79e260243e550854cac18ecb672959b23  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D18_PLAN.json
           ac53595fd79fc4d92d85379e9a9f0908f724be064bf4d4c81064de7c7aa60ab2  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D19_PLAN.json
           de39559c1410731248c6eca43e03e37ab6a6613774affea48013784f3598e5ba  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D20_PLAN.json
+          9d6b0e7601d6a9090ff3f1335d417411f1c460a4df3698248aa30b8c31d000ed  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D21_PLAN.json
           01e47d91ffdcc67c1c6d0af56f1f7771ed91ec23070d6f61cd592975efe2ea73  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D3_PLAN.json
           a8ea49c6ec4eca8bdf901b27554e58df9f29930cb41a131ff9fa9dd51e0f689c  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D4_PLAN.json
           0f7c9aa1b576e57eea22ac63f32b0a6e4f196548589f4e745939347c3ee5dabc  neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D5_PLAN.json
@@ -109,16 +113,18 @@ jobs:
           3b9ef25379d6b8bad5540b09fd6b32e2e2ce4d5c427c0fef6ccc61d7721ca867  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py
           d20b9817ff83bcefea8a13df03d08612058adc5ffa88f95aba2e366764f0a93f  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py
           e8af11dc9dc862187931fea1695e574630ddf68f87a7f348671bc21f3c36c020  neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp
+          ab0fc5ca762b9d6a983f79b3c308320f4ef2effa4bfdf7088456442d719a2f8d  neptun_hackrf_sdk/a08_indicator/a08_target/gain_step.hpp
           f781bf0e31cf7d0d22456c02a68841da7decdfff6f7b6af829d72d728a5962dd  neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp
           8fb48e3c20c3bf25fc62d0ecb14c991219a2d0a83756d53534e72ad600bdeb4b  neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp
           d7a2980f18badd0f5d08db4aa5f8058570bee36533d274598e65b9feb0a1c566  neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp
           e825811cc841c9a499ef4dbe99228e34edaccc737e350bc9aa10f056e6050a63  neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp
           c5799240f49e25eca90a4a6a965bd0ea3ebe541a185f182ef02d1ee4e0c40178  neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp
-          9ff77a41e21981dd0b5702c377185986182972c9071424a8fa68d55b416c3596  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
+          71da2fe2d97ffe3a783bc92208739d5d07997e7c0e59eeaeb8e09bab25848233  neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp
           ebdc6aa736b4570e2b8dba287662419f0a5fceb14e05bbd3c57645bf334b86ef  neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py
           388ccc50d91bba267b08ed0a2dcc5899247f535b3d40d821196c7bc94beb30de  neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp
           b66d060127cbc6a273228568408720c10f177532c986c3fe6454abed83d4ca09  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py
-          3a3e511d40160c110fe88f5ca074c29d0c6172f6447f62f5697a2f92174307ab  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
+          0db2c58abc98d538f281d8e526b1b79496f45f9db69771ea93b5c299efd91382  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py
+          7be94a52662fbb93cc7f5a5fc501696f5dea9905216a77f54ab65ad1ebe8a1cf  neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp
           584567cd8cfa258856123ac6b64ae1e30fbef333c6e72cc0871f5abf461a9839  neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp
           0662863bf2fe286335c89a55d16675bbb0c49de585d1fbe5ed76d9b40edacefa  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
           72515b47e987f9df495e5fe100391c5a26bd0028902d17d6a7d197aff5a1212c  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
@@ -137,6 +143,9 @@ jobs:
           menuplan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_MENU_PLAN.json
           python3 "$tool" plan "$menuplan"
           python3 "$tool" scan "$menuplan"
+          d21plan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D21_PLAN.json
+          python3 "$tool" plan "$d21plan"
+          python3 "$tool" scan "$d21plan"
           d20plan=neptun_hackrf_sdk/a08_indicator/a08_target/G11_OPT_D20_PLAN.json
           python3 "$tool" plan "$d20plan"
           python3 "$tool" scan "$d20plan"
@@ -417,7 +426,7 @@ jobs:
               assert m4["sha256"]!="812432891665b3d4adcbf239eb87479e979dd7ac2a5499aecc6f22ae782eeb50", "SCAN15 native M4 change absent"
               assert len(image)==24388
               assert m4["sha256"]=="25fa1a95b698800b146e80193577e5b27cc18d49c840ce8f25c220272a9b812b"
-              print("G11-OPT D20 M4 linked and audited against the exact pinned candidate")
+              print("G11-OPT D21 M4 linked and audited against the exact pinned candidate")
           else:
               # RF-CAL must remain byte-identical to the baseline CI 51124640089.
               assert len(image)==28204
@@ -648,8 +657,8 @@ jobs:
                           def context(buf):
                               return buf[max(0,lo-8):min(hi,lo+16)+8].hex()
                           details.append([hex(begin+lo),hi-lo,names,context(stock),context(linked)])
-                      (ev/"D20_main_text_review.json").write_text(json.dumps(dict(count=len(ranges),ranges=details)))
-                      print("D20_P1_TEXT_RANGES",len(ranges),details[:4])
+                      (ev/"D21_main_text_review.json").write_text(json.dumps(dict(count=len(ranges),ranges=details)))
+                      print("D21_P1_TEXT_RANGES",len(ranges),details[:4])
               m0.main_layout(a,b,ref,elf)
               regress=[arm.compare(a,b,".external_app_"+n) for n in m0.APPS]
               assert all(x["pass"] for x in regress),"stock external app regression"
