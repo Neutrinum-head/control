@@ -45,10 +45,18 @@ with tempfile.TemporaryDirectory(prefix="g11-m4-") as tmp:
     native = (target/"native_processor.cpp").read_text()
     start = native.index("struct IQSource {")
     (p/"iq_source.inc").write_text(native[start:native.index("} cache_;",start)+9])
-    start = native.index("bt::Stamp measured{};")
+    start = native.index("const bool share=kind==3")
     body = native[start:native.index("\n#endif",start)]
     assert body.count("cache_.group.fresh(")==2 and "cache_.moments=b;" in body
     (p/"acquire.inc").write_text(body)
+    root_src = (target/"native_root.cpp").read_text()
+    start = root_src.index("if(st.audio||",root_src.index("if(translated){"))
+    (p/"tile_gate.inc").write_text(root_src[start:root_src.index("{",start)]+"return false;")
+    start = native.index("const bool geometry=!source")
+    (p/"tile_geometry.inc").write_text(native[start:native.index(";",start)+1])
+    for text,guard,step in ((native,"if(!source||last_diag_.rate)","selected->cursor=bp::advance"),
+                            (root_src,"if(!requested_source_||state.diag.rate)","state.cursor=bp::advance")):
+        assert "".join(text.split()).replace("#endif","").count(guard+step)==1
     results = []
     for path in (*refs,src):
         if path != src:

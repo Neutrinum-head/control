@@ -127,7 +127,7 @@ jobs:
           a51e2d22299b7f0269d5e71017ee34c341bf67f2526fe966edac8faa6a94cb19  neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp
           988fde7f0f5272e713887e7460b948553e7bcd36ad1ef3f33825e74e755910e9  neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp
           6c97d52deb07a166556e398d7d7258ea1455d6b80e9ee3618aa0c42b51309ea8  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py
-          a8e1c02e8cfa6a7bc390a8bb16ce86706031b194e512553d5e77d5803373a0a1  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py
+          7ba15797b34739ef01c6edb4a332f189b78942fa3e63b4dc2170f01aa08e287b  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py
           e175c8414e9fc2aa5b723bc6ace4a13b08b1e4864cdb371212d1ebf8c481765e  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_gap.py
           3b9ef25379d6b8bad5540b09fd6b32e2e2ce4d5c427c0fef6ccc61d7721ca867  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py
           d20b9817ff83bcefea8a13df03d08612058adc5ffa88f95aba2e366764f0a93f  neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py
@@ -152,7 +152,7 @@ jobs:
           5097c3c7c69b06ae175ab851463afeddbfcfeaf676598dcf01d93bfdaecf62fc  neptun_hackrf_sdk/a08_indicator/a08_target/test_audio_ack.cpp
           584567cd8cfa258856123ac6b64ae1e30fbef333c6e72cc0871f5abf461a9839  neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp
           0662863bf2fe286335c89a55d16675bbb0c49de585d1fbe5ed76d9b40edacefa  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt.cpp
-          72515b47e987f9df495e5fe100391c5a26bd0028902d17d6a7d197aff5a1212c  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
+          139ee7939b401d7ea75e067bca6c704e37219e3a1b8ad114cd8528e676cb69b6  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp
           d9d427d0bdd5be18a3914cdacb754efbbf2fb1284ef416eecc0b38d99ce1476a  neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp
           1afdd378ed9ab9d5dd0b3e61f6878067d344dff91dfaa97989c8d7e27846b399  neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp
           952e225f69375204dcf771ee9294dec5b77ca905394bbd7b0b97605ae66ef75c  neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp

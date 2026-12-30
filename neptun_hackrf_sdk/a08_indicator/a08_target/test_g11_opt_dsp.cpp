@@ -99,14 +99,14 @@ struct Group {
     Block result{};
     bt::Stamp stamp(){const auto t=now_us;now_us+=step;return {true,t};}
     bool visit(unsigned index,uint32_t source,uint32_t rate,uint32_t width,
-               int32_t shift=0,int32_t offset_hz=0,bool share=true,bool geometry=true){
+               int32_t shift=0,int32_t offset_hz=0,unsigned kind=3,bool geometry=true,unsigned blocks=1,
+               uint64_t center=2400000000ULL){
         Channel item;auto* selected=&item;
         d::Workspace band{};
         const band_plan::Config rf{0,uint8_t(shift?2:0),0};
         const bool decimate=!offset_hz&&d::can_decimate(width,rate,shift);
-        const unsigned blocks=1;
-        const bool scan=false;
-        const struct {uint64_t center;} plan{2400000000ULL};
+        const bool scan=kind==5;
+        const struct {uint64_t center;} plan{center};
         uint32_t rails=0;
         last_diag_={};
         auto measure_buffer=[&](Channel&,d::Workspace& w,const IQ8*,uint32_t width,uint32_t rate,
@@ -128,13 +128,76 @@ struct Group {
         return true;
     }
 };
+static bool gate(const band_plan::Visit& plan,uint64_t center,bool fast_visit,
+                 bool audio=false,bool actual=true,bool cached=true){
+    const struct {bool audio;} st{audio};
+    const struct {band_plan::Config rf;} e{plan.rf};
+    unsigned j=0,rate=plan.rate;
+    uint64_t source_now=1000;
+    auto cached_visit=[&](unsigned,uint64_t){return cached;};
+    int32_t offset=0;
+#include "tile_gate.inc"
+    return true;
+}
+static bool fits(const band_plan::Visit& plan,uint64_t center,bool fast){
+    const struct {uint64_t center;} cache_{center};
+    const unsigned source=13,rate=plan.rate,width=plan.width;
+    const int shift=plan.bins;
+    int32_t offset_hz=0;
+#include "tile_geometry.inc"
+    return geometry;
+}
+static void sweeps(){
+    namespace bp=band_plan;
+    constexpr uint64_t lo=6900000000ULL,hi=7000000000ULL;
+    unsigned captures=0,visits=0;
+    for(unsigned mask=1;mask<64;mask++){
+        uint64_t cursor[6]={};
+        for(unsigned tile=0;tile<7;++tile){
+            for(unsigned i=0;i<2048;++i)
+                x[i]=IQ8{int8_t((i%4==0)?40:1),int8_t(tile)};
+            Group g;
+            for(unsigned j=0;j<6;++j)if(mask&(1u<<j)){
+                const auto s=bp::slice(lo,hi,cursor[j],{0,0,0});
+                auto p=bp::plan_visit(s,{0,0,0},false);
+                assert(p.width==(tile<5?15000000u:12500000u));
+                const auto c=p.center;
+                assert(gate(p,c,false)&&fits(p,c,false));
+                assert(!gate(p,c+1,false)&&!fits(p,c+1,false));
+                assert(!gate(p,c,false,true)&&!gate(p,c,false,false,false)&&!gate(p,c,false,false,true,false));
+                assert(g.visit(j,g.calls?13:0,p.rate,p.width,0,0,3,true,1,c));
+                Block ref{};d::Workspace clean{};diag::Stats raw{};uint32_t rails=0;
+                assert(d::measure(clean,read_iq,p.width,ref,0,&rails,p.rate,&raw,d::can_decimate(p.width,p.rate,0)));
+                assert(!std::memcmp(&ref,&g.result,sizeof ref));
+                p.rf.average=1;
+                assert(!gate(p,c,false));
+                cursor[j]=bp::advance(s,hi);
+                assert((cursor[j]==0)==(tile==6));
+                ++visits;g.now_us+=100;
+            }
+            assert(g.calls==1&&g.cache_.group.seen==mask);
+            ++captures;
+        }
+    }
+    assert(captures==441&&visits==1344);
+    auto tail=bp::plan_visit({lo,lo+8000000},{0,0,0},false);
+    assert(!gate(tail,tail.center+1,false)&&!fits(tail,tail.center+1,false));
+    assert(gate(tail,tail.center+1,true)&&fits(tail,tail.center+1,true));
+    for(unsigned mode:{1,3,4,5}){
+        Group g;
+        assert(g.visit(0,0,20000000,15000000));
+        assert(!g.visit(1,13,20000000,15000000,0,0,mode,true,mode==3?2:1));
+    }
+    std::fprintf(stderr,"D28_TILE_PASS masks=63 visits=%u groups=%u six=7/42\n",visits,captures);
+}
 static void pulses(){
     unsigned groups=0,active=0;
     // Move a 2048-IQ window across 1, 2, 5 and 10 ms rectangular gates
     // through the interior. No model of the hardware revisit interval.
     for(auto rate:{5000000u,10000000u,20000000u})
-    for(auto width:{rate/64,rate/5,rate/2})
+    for(auto width:{rate/64,rate/5,rate/2,12500000u,15000000u})
     for(int ms:{10,5,2,1}){
+    if(width>rate/2&&rate!=20000000u)continue;
     const int length=int(rate/1000)*ms;
     for(int pos:{-2048,-1024,0,length/10,length/2,length*9/10,
                  length-1024,length,length+2048}){
@@ -165,7 +228,7 @@ static void pulses(){
         ++groups;
     }
     }
-    assert(groups==324);
+    assert(groups==324+72);
     constexpr unsigned r=20000000,w=2000000;
     Group g;
     assert(g.visit(0,0,r,w));
@@ -180,18 +243,19 @@ static void pulses(){
         a.step=fault==1?20000:0;
         neptun_rx::ownership_fault=fault==2;
         gpio.CTRL_ENABLE=fault==3;
-        assert(!a.visit(1,fault==4?14:13,fault==5?r/2:r,w,fault==6?256:0,0,fault!=7,fault!=8));
+        assert(!a.visit(1,fault==4?14:13,fault==5?r/2:r,w,fault==6?256:0,0,fault==7?1:3,fault!=8));
         assert(!a.cache_.group.source);
     }
     x[4].i=127;
     assert(!g.visit(0,0,r,w)&&!g.cache_.group.source&&!g.visit(1,13,r,w));
-    std::fprintf(stderr,"D20_WINDOW_PASS ms=10,5,2,1 groups=%u full=%u channels=6 filters=1/6\n",groups,active);
+    std::fprintf(stderr,"D20_WINDOW_PASS ms=10,5,2,1 groups=%u full=%u channels=6 filters=1/6 wide=72\n",groups,active);
 }
 }
 #endif
 int main(){
 #if defined(NEPTUN_D18_PROBE)
     probe::pulses();
+    probe::sweeps();
 #endif
     unsigned pairs=0;
     for(int i=-128;i<=127;++i)for(int q=-128;q<=127;++q){
