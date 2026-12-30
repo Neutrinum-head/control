@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D30 cyclic ready-mask selection G11-OPT-D30",
+  "baseline": "45d31e995f4b39ee965eb07053631fb3d643d80d",
+  "sdk_toolchain": "D28 local reference 3a2cf8aeeec3962fbb4ca57e6bd4cae2113aa385eb289280d16242cb362454c1. Pinned n_261211 GCC 9.2.1 PRALINE. GitHub 52823937330 still queued. Same local workflow.",
+  "api_evidence": "Avoid walking already consumed lower channels for each successive shared request. Authorized internal M0 optimization. First valid set bit from start, skip empty suffix in constant time. Existing callers only supply pending live subsets or ZERO remaining channels within count. Preserve empty sentinel. No change to timing gates, gains or order.",
+  "memory_lifecycle": "One shifted unsigned 32-bit working mask from uint8_t membership. No tables, heap, shared ABI or new callbacks. Keep 64-bit RF endpoints.",
+  "placement_review": "010A 010B 006L 006T. D28 M0 41088, exact unchanged 24412 M4, 4 checksum. Maintain 24 byte minimum reserve and RF CAL.",
+  "test_plan": "Exhaustive production selection vs bounded walk across starts, valid subsets and empty masks. HOST UBSan, 396 pulse windows, full ARM, P0-P3 retained ELF and independent repack. Bench timing not verified.",
+  "rollback": "Keep G11 and D28. Export n-INDICATOR30.ppma only. No card.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py"
+    }
+  ],
+  "reviews": {}
+}

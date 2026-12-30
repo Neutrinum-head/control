@@ -73,3 +73,18 @@ with tempfile.TemporaryDirectory(prefix="g11-scan-") as tmp:
     subprocess.run(["g++","-std=c++17","-Wall","-Wextra","-Werror",*flags,
                     "-I"+str(t),"-I"+str(p),str(t/"test_g11_opt_scan.cpp"),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+    body=extract((t/"native_root.cpp").read_text(), "static unsigned first_pending(", "    __attribute__((noipa)) uint32_t reuse_analog")
+    probe=p/"pending.cpp"
+    probe.write_text("#include <cstdint>\n#include <cassert>\n"+body+"""
+int main(){
+    for(unsigned n=1;n<=6;n++)for(unsigned start=0;start<n;start++)
+    for(unsigned mask=0;mask<(1u<<n);mask++){
+        unsigned expected=n;
+        for(unsigned i=0;i<n;i++)if(mask&(1u<<((start+i)%n))){expected=(start+i)%n;break;}
+        assert(first_pending(start,n,mask)==expected);
+    }
+}
+""")
+    subprocess.run(["g++","-std=c++17","-Wall","-Wextra","-Werror",*flags,str(probe),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+    print("D30_PENDING_PASS")
