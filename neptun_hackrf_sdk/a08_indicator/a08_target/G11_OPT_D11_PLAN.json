@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "Marked ind10.ppma, native 52557491681, package 52560673357. Verified INFRA01 GCC 9.2.1, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a. Fixed -Os and private LTO. No SDK or global flag changes.",
+  "component": "G11-OPT D11 M4 paired FIR weights and measurement loop, VERSION G11-OPT-D11",
+  "baseline": "e2231effe089e37af420610b64dcf3c3f6081271",
+  "api_evidence": "D10 M4 reads two adjacent signed weights per iteration of the symmetric FIR. Compare packed constant weights, halfword MAC and dual MAC. Pair sums in [-256,254], bound 128*(16384+2*16838) for each path. Also examine invariant mixer dispatch for zero, signed offset and translated. Keep exact sample order, stride, FP math, RF_CAL, ABI, VERSION placement and Utilities slot 1 n-INDICATOR.",
+  "memory_lifecycle": "Existing lifetime and workspace. No new allocations, I/O, ownership or DSP state. Compare actual stack frames, heap and static RAM. Timer and interrupt behavior unchanged.",
+  "placement_review": "010A 010B 006L 006T. D10 M0 41100, D10 M4 24372, checksum 4, minimum 24 B remaining in 65536. Verify final M0 size from the independent link with the updated version label. Diagnostic links only for initial screening. Rebuild selected source independently, re-pin exact M4 and require P0-P3 and retained review before packaging.",
+  "test_plan": "PRE-CODE plan and scan, normal HOST and UBSan, compare measured ARM machine code using identical D10 C8 IQ and FIR, raw, translated, cached, invalid, boundary, NaN/Inf, repeated and varied key cases. Exact serialized outcomes and FP states. Compare full-scale input cost and reject nominal regressions and oversized candidates. Verify launcher, VERSION, packaged M4 and checksum. No hardware speed claims.",
+  "rollback": "Keep G11 and ind10.ppma 1672f2b8c172bb12661f0a39a47606c963a2811be1e7f9455c983bf8e012ee6f intact. Export only n-INDICATOR11.ppma. No hardware access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp"
+    }
+  ],
+  "trial_design": "Require exact D10 reference binary and differential ARM output. Retain only improvements meeting all space and regression checks.",
+  "screening": "Run 52569844466. All 14 candidates tested for direct, FIR, bin, translated, cache, wide and high amplitudes. Mixer tags added instructions. Only l saved 1009 instructions for FIR and preserved all others. Disassembly shows a redundant per-iteration shift to index paired[], then separate convert and scale. Compare four-word indexing and incrementing the aligned weights pointer. Test fixed-point VCVT.F32.S32 #15 for exact Q15 conversion on M4F. Maximum magnitude 6407680 below 2^24 so both forms exact. No arithmetic or ABI change.",
+  "trials": "Run 52571486290 reference matches D10. Selected iv, 24348 bytes ef2ecefc40bbc09fea8059d967ce23954d97723af59abc95bc7c6af96f2ce4d6. Static 14952, nominal heap 116120. M0 limit 41160. Projected reserve with D10 M0 size and checksum 84.",
+  "results": "Unicorn Cortex M4 D10 vs D11 iv: 1815 paired cases bit identical, digest 2b555e8511edecbf555e28a0501818941abd332a03dffe3c5cc213b745530c94. Includes input read coverage, cache, clipping, invalid and boundary cases, 96 new signed full scale FIR patterns. Decimated block 215603 to 204504 instructions (-11099, 5.148%). Direct 174041, bin 199595, translated 196678, cached 159780, wide 188701 and high amplitude probes unchanged. Measure/FIR frames 160/40 B unchanged. Postincrement LDR, SMLABB/SMLABT, VCVT fixed #15 verified. pv tied, iv avoids a separate source pointer. No device timing."
+}

@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D2. Separate exact raw C8 statistics from the M4 INDICATOR filter loop. Advance directly over FIR endpoints.",
+  "baseline": "70ce36d0b622858ef135c3448ef41de621cdaff0",
+  "sdk_toolchain": "D1 run 52377241799, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, verified INFRA01 GCC 9.2.1. Keep D1 LTO flags, RF_CAL pin, P0-P3 and heap gates.",
+  "api_evidence": "Linked D1 measure_buffer 30de-310e and 33e8: per-sample raw snapshot check, diagnostic loads and stores, decimation checks. Only enable for immutable indexed sample_t in INDICATOR on M4 and the host oracle. No new imports. Preserve exact C8 rails, sums and peak for every pair, including FIR omissions, and existing snapshot bypass. Keep FP32 operation order and oscillator cadence.",
+  "memory_lifecycle": "D1 native_processor.cpp measure_buffer uses a stable input pointer with read-only IQ8 conversion for a completed finite acquisition or cache reuse. Same source lifetime as FIR, no DMA changes, no new persistent data, heap, ISR or buffer. Review linked stack. No changes to M0 policy, timing, calibration or RF.",
+  "placement_review": "010A and 010B single NIN1, no new APIs. 006L inspect machine code, 006T verify exact pins. D1 M4 24348, M0 41092, checksum 4. Measure before exact repin. Keep 65536 hard limit and laboratory floor 24. Preserve previous releases and stock SDK.",
+  "test_plan": "PRE-CODE plan and scan. Require bit-exact field and state comparisons with D1 and R1, every C8 pair, rails, direct and decimated measurements, shared raw, translated channels, normal and UBSan. Review linked hot loop, re-pin measured image and verify native builds, retained ELF and independent byte-identical PPMA export. Hardware timing and absolute accuracy unverified.",
+  "rollback": "G11 and D1 preserved. D1 PPMA ad6dccc50314756eafb860c1389df5db73c4d2557318f8aa9a0643b17494c0eb. No flash.",
+  "link_review": "Measurement 52382591883 rejected. GCC emitted an out-of-line two-byte sample reader at 0x5a0 called from both passes and the FIR. On deterministic C8 replay this increased executed instructions. Require always_inline on the existing INDICATOR lambda only. Same sample_t interpretation, input lifetime and ABI. Recheck exact machine code, emulated output and dynamic instruction counts before promotion.",
+  "phase_review": "Run 52383697897, D1 and D2 match on 1032 ARM replays. 0x338a..0x3390 updates a second negated position on every IQ even when the fixed mixer is inactive. Cached replay 236512 to 239988 instructions. Express signed modulo-8 phase by conditional unsigned complement/subtract within the Fs/8 branch. Exhaustively compare all 2048 positions and both signs. Keep RF_CAL and generic code intact.",
+  "mixer_review": "Run 52384847946 passed 1032 ARM comparisons but cached offset still needs 237933 vs 236512 instructions. Check shared_hz directly before center_bin, avoiding a redundant aggregate translation check for every cached IQ pair. Both flags are mutually exclusive by validation. Keep oscillator setup, FP expressions, normalization and FIR unchanged. Recheck all paths before pinning.",
+  "measurement": "Run 52386133966 artifact 18087354212. M4 24300 B 0f2f8b5a9872223e532fdf89bb4c5f4a2f50506c550a61520ff3e4b29c4fd2fc, nominal heap 116120, static 14952. Raw diagnostics 0x308a..0x30be accumulate in registers with paired stores after the loop. ARM measure_buffer frame 128 B plus FIR 40 B vs D1 136+40, partial only. Pinned M0 ceiling 41208 with 24 B laboratory minimum. Full link and export required.",
+  "arm_replay": "Unicorn 2.1.4 Cortex-M4, D1 vs linked D2 measure_buffer. 1032 exact matches including all C8 pairs, warm-up and discarded rails, invalid, cached, mixed and repeated blocks. Result SHA256 811bd20a1edb70be83197070adb2b080c85cdb98d537cd24e536c7b0fdcf56b3. Dynamic instruction samples, deterministic C8 Python Random(2213) randrange(-35,36), rate 20 MHz, width 200 kHz except wide 15 MHz. Direct 252809 to 241964, FIR 296296 to 262124, bin -256 289628 to 271614, +12345 Hz 283635 to 264602, cached -12345 Hz 236512 to 225655, wide 274573 to 264320. Emulation only. Hardware cycles, RF accuracy and scan times not tested.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    }
+  ]
+}

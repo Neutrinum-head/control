@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "INDICATOR ACT rise between comparable finite observations; existing audio and AVG unchanged",
+  "baseline": "eede4a5791e2d57b60046a8f143377f086078fbf",
+  "sdk_toolchain": "PRALINE Mayhem n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a ARM GCC 9.2.1 CORE 8ef295ce and audio pinned 60def1",
+  "api_evidence": "Reuse M4 filtered Q8 sum_envelope/count, existing ACT projection, policy and M0 flash. No shared ABI, public SDK imports, scheduler, RF ownership, or new sample work.",
+  "memory_lifecycle": "12 bytes logical history per M4 state: previous envelope, offset and DSP rate; reuse existing accepted timestamp and invalid sentinel, reset on invalid/gap/start/stop or gain. Only whole-band visits, no timing or heap allocation change. Prototype uses +3 dB rise deadband; not a physical threshold claim.",
+  "placement_review": "Use existing arithmetic, same conversion in MUT, extra projection only if ACT or MIX audio needs old value; first compare exact M4 native links. Shared reserve >=2048 B; confirm full P0-P3 gates before any delivery.",
+  "test_plan": "First observation inert; same update full-block onset incl AVG8; stable/fall/noise; cached/physical comparable geometry; changed offset/rate, duplicate time, gap, bad block, start/stop, independence across six; identical AVG and audio; pinned ARM resource delta, conservative no hardware claim.",
+  "rollback": "Exact ACT/MIX DIAG eede4a5 and HW #774. No GitHub writes or device changes for this local experiment.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp"
+    }
+  ],
+  "reviews": {}
+}

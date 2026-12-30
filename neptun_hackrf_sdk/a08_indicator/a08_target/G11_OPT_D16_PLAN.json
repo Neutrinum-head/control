@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D16 fixed group Fs and single-channel AUTO RATE, VERSION G11-OPT-D16",
+  "baseline": "87111952ceb1c884cbc576fcdcdc44115cb46a74",
+  "sdk_toolchain": "Qualified D15 runs 52607126873 and 52610210068. Exact PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, INFRA01 GCC 9.2.1. No SDK, stock, global compiler or device changes.",
+  "api_evidence": "Profile 8 audit: 49/57 multi masks mix rates on G11 and D15. Resolve once on START or drained membership change. Use smallest active configured MAX (largest divider) when multi. Keep full-bank ZERO constant across remaining masks. Preview and sole channel use original whole-band selection. Same explicit rate on both cores via bounded checksummed private request, verified before use. Never alter NIP fields. Use existing ReceiverModel setters, no combined change necessary on steady Fs. Preserve physical block count, DC, filter width, averaging, audio, GUARD, RX ownership and diagnostics. No new firmware calls.",
+  "memory_lifecycle": "Reuse existing finite DMA and private checksummed 32-byte slot. Preserve drain, live re-nomination, invalidate histories on rate change, same cursors on M0 and M4. No new thread, heap, shared region, or persistent format. Verify actual stack/heap and image.",
+  "placement_review": "010A 010B 006L 006T. D15 41156 M0 and 24340 M4 with checksum leaves 36 B. Screen size variants using qualified imports, retain 24 B reserve minimum and all P0-P3 gates. Pin D16 trial image and verify independent repack.",
+  "test_plan": "Check all enabled masks, mixed ceilings, DC, widths including narrow minimum, CLOCK and ZERO, solo entry/exit, scheduling, checksums and stale reuse. Retain reference geometry tests in original AUTO mode, HOST UBSan plus production code coverage and narrow filter probes, ABI/import, exact retained ELF and package. No claim of physical RF acceptance.",
+  "rollback": "Preserve G11 and n-INDICATOR15.ppma 8c400f4e0a0aceb9563f963f72bbc2cdeeb801d2c46bf2efab4da33dbb5b10cb. Export only n-INDICATOR16.ppma. Do not touch card.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_routes.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_routes.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_timing.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_host.sh",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g07_host.sh"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp"
+    }
+  ],
+  "reviews": {},
+  "trials": "Initial 52628394987 prelink raw M0 39641 M4 24252. Reject experimental flat 19532 floor: narrow filter warmup can exceed one block. Keep original validated min Fs/256 on both cores, show MIN BW when padded. Operator prioritizes group speed. Rate selection independent of profile number. Run local per-TU compiler option measurements on the same M0 source. No global flags, placement rules or stock firmware changes. Verify final compact option via exact prelink and full link. 52631060816 screened out no-tree-forwprop: M0 emitted a separate Widget constructor and three new imports. Reject before packaging. Use independent 39545 trial only if eligible. Isolate the local rate copy in the INDICATOR path only. Earlier trial copied the original RF CAL config unnecessarily, which changed code generation from 28204 to 28268 bytes. Restore the exact original direct selection for CAL and recheck the pinned baseline hash. 52632029237 alternate TU flags changed .init_array and were rejected. Return to D15 flags. Screen the two pass options locally on the four controller methods only. Exclude constructor and SDK, no global or TU-wide pass changes. Require scope_eligible and eligible plus all normal final link and verification gates.",
+  "results": "D16 measured ARM run 52629569275: M4 24332 SHA256 1cae0aedff8b70031537bc87b7f6b5705dc1469d329ab987cda976ae29cb0c1c static 14960 heap 116112. M0 indicator local flags -finline-limit=512 with a measured combination of four local function annotations. D16 retains standard Fs/256 filter admission, physical IQ and UI MIN BW. HOST 45,927 enabled-set/limit cases, 378 enable transitions, 54 in-window 4/12/32 us bursts across 1/2/5/10/12.5/15 MHz. No device test, no claim about bursts outside the sampled interval."
+}

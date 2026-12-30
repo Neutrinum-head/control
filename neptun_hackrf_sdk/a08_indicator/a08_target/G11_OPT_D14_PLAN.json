@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D14 M4 A1 finite audio TX completion and VERSION G11-OPT-D14",
+  "baseline": "b2eb1962637c520d318b11aab15af7dabd14b9b3",
+  "sdk_toolchain": "D13 verified source 52591208681 and package 52594777153. Exact PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a with INFRA01 GCC 9.2.1, fixed LTO and SDK. D13 M4 equals D11 iv, ef2ecefc40bbc09fea8059d967ce23954d97723af59abc95bc7c6af96f2ce4d6.",
+  "api_evidence": "D13 M4 Vector48 at 0x13a8 calls both TC and error handlers inside dbg_check_lock_from_isr before dbg_check_unlock_from_isr and port epilogue. TX2 uses this table at 0x100027f0+16. Finite RX already uses chSemSignalI and bounded wait. Compare a distinct TX semaphore and timed wait including S-class under the lock if available in pinned ChibiOS. Use first-terminal notification while retaining both flags. No change to CORE, RX, DMA config, sample format, tone, ACK, FIFO-empty, sticky fault, timeout limits, STOP, clock or RF_CAL. No continuous polling.",
+  "memory_lifecycle": "Only serialized owner arms TX2 after quiet. Independent semaphore initialized under lock before handler installation. Preserve early completion, error priority, 30 ms TX and 20 ms shutdown/drain bounds, detach only on quiet. Never free an ISR target on failed shutdown. Compare RAM and stack. No allocation or additional audio buffer.",
+  "placement_review": "010A 010B 006L 006T. D13 M0 41156, M4 24348, checksum 4, 28 B free. Require 24 B minimum, M4 <=24352 unless independently recovering M0 space. Diagnostic links for size, flag and IRQ inspection. Pin selected M4 and rebuild with strict gates.",
+  "test_plan": "Compare TX strategies after link. Exercise actual selected code in mock HAL under HOST and UBSan for early/late TC, repeated and simultaneous errors, timeout, busy hardware, FIFO drain, stopped DMA, wrap and rearm. Keep 240 samples at 24 kHz. Compare M4 measurement replay against D13. Inspect ISR, static RAM and stack. Retain native controls and independent PPMA export. No hardware timing claims.",
+  "rollback": "Keep G11 and n-INDICATOR13.ppma 267dc130f2a335fb698277ca6280989e99b1fcfaf10fa0ef7826e210c5180af1. Export only n-INDICATOR14.ppma. No card or device access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/pcm_native_output.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_tx.py",
+      "reference": null
+    }
+  ],
+  "reviews": {},
+  "trials_a": "Run 52597151545 linked 20 candidates plus exact D13 reference. Smallest 24364 above target by 12 B. Individual done and failed globals require distinct address literals and a 64 B callback group. Trial a per-transfer two-bit volatile TX latch next to the static semaphore, set by OR in the locked TC/error callbacks. Wake once on first nonzero, error always dominates. CORE play() not used by INDICATOR. Keep sticky_fault, phase, inactive/released, TX2 descriptor and bounded FIFO checks unchanged. Prefer retaining all guards.",
+  "trials_b": "Run 52598690166 exact D13 reference. Selected ns, independent TX semaphore with S-class wait and two-bit latch, all inactive guards. 24324 bytes 3f45ef588b8eba7cf98ef51ae466fc096b6722a49925902cec52ce5ae1e26f00. Static 14960, nominal heap 116112, 8 B RAM cost. M0 limit 41184, projected 52 B free. Vector48 0x1424 both callbacks under ISR lock. tx_terminal 0x1320 ORs event before first-only signal. Transfer 0x1954 keeps 56 B frame, chSemWaitTimeoutS 16 B frame. No hardware HWM claim.",
+  "results": "Unicorn M4 D13 vs ns, 1815 bit exact cases, digest 2b555e8511edecbf555e28a0501818941abd332a03dffe3c5cc213b745530c94. Direct, FIR, bin, translated, cached, wide and high amplitude measured instruction counts identical. Timer phase and IRQ latency tested separately in model, actual RF and sound timing unmeasured."
+}

@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "G02 local ARM candidate: exact renderer span and cold UI compact evaluation",
+  "baseline": "1835c93497c0a20aba9bfb3cebda0674307e04a7",
+  "sdk_toolchain": "Pinned 5a2d755e/3088846e and GCC ARM 9.2.1, exact CI flags, source headers; baseline symbol sizes reproduced.",
+  "api_evidence": "No new SDK calls or imports. Preserve all renderer, buttons, text, menu routes and PREVIEW/APPLY/CANCEL semantics. Reuse computed title and diagnostic state; no removal of features or checks. Existing display-only status call sites all use fixed NUL-terminated literals; share conversion at one call boundary.",
+  "memory_lifecycle": "Frame unchanged, row summary transient only. No new allocation, owner, persistent buffers or initialization changes. Footer indices 1/2 private and no other user; child insertion, id, focus and rendering unchanged. All 10-char frequency buffer bytes are consumed strictly within returned span.",
+  "placement_review": "Baseline failed link by 108 B at 468 B reserve; local object deltas, followed by actual full link/ABI/import/stock/RF-CAL gates. Preserve M4 exact SHA.",
+  "test_plan": "Local GCC ARM 9.2.1 exact flags and pinned SDK. Baseline all allocated PROGBITS section hashes matched artifact. New target object ALLOC -152 B and RF-CAL ALLOC exact same. Retain all previous gates; verify row_word and pixel against independent oracle, profile text exact returned lengths, G02 regressions HOST/UBSan. Actual link/PPMA still requires CI; reserve floor 468 B unchanged.",
+  "rollback": "Exact immutable G02 1835c93497c0a20aba9bfb3cebda0674307e04a7 or G01 rollback; no deployment in local audit.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g02_compact.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

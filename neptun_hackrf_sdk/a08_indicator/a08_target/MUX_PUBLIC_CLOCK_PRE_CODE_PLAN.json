@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "INDICATOR separate public clock API combined rate + center proof (source-only)",
+  "baseline": "ff3afb0af3a477f6b6eef0623d96090ce34b3380",
+  "sdk_toolchain": "Exact PRALINE Mayhem 5a2d755e436bfb364c1058334e7387ba322cc96a, n_261211 GCC 9.2.1 reference ELF SHA256 504df8b8fe0fa18d6144abc65b177ca1af34e1b7797359b942e40bff3d2a3f98. ARM qualification pending.",
+  "api_evidence": "ReceiverModel::settings() declared public explicitly for deferred update; ClockManager::set_sampling_frequency(uint32_t,bool) and portapack::clock_manager GLOBAL DEFAULT in exact reference ELF. Stock receiver delegates clock rate to this implementation with RX timing. No hidden setter, no LTO clone, no hardcoded addresses. Candidate uses new public imports and inline getters; exact ABI and placement still require qualification.",
+  "memory_lifecycle": "Only normal live owned idle RX when both sampling rate and center change and previous physical visit established; maintain existing gain and target setter, fast and SETTLE policy and ownership checks; exclude RF-CAL, ZERO, preview, audio. No allocation or additional state. Clock model check is software readback only, not PLL lock proof.",
+  "placement_review": "Do not alter existing workflows, stock image or guards; public ClockManager import and ReceiverModel settings inline layout require exact compiler reference checks. No weakening reserve 1164 B.",
+  "test_plan": "HOST mock checks unchanged stock paths, combined both-change path, readback mismatch and state equality; preserve all existing HOST/UBSan; ARM exact import/placement and subsequent P0-P3 mandatory; hardware only after separate authorization.",
+  "rollback": "TWO SAFE ff3afb0af3a477f6b6eef0623d96090ce34b3380 64252 bytes, hardware regression reported 2026-12-22.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_lifecycle.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_lifecycle.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp"
+    }
+  ],
+  "reviews": {}
+}

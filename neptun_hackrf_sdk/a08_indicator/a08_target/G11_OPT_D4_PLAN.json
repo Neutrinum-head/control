@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "Marked ind3.ppma, native 52469723043, package 52472453047. Verified INFRA01 GCC 9.2.1, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a. Fixed -Os and private LTO. No SDK or global flag changes.",
+  "component": "G11-OPT D4 function-local M4 optimization trials after LTO and VERSION G11-OPT-D4",
+  "baseline": "b4e4a8079d3b6c13b0b88d5f611b5c1f0ccbb36a",
+  "api_evidence": "D3 emulated IQ block 201026 instructions, 252056 with FIR. Linked D3 0x30a2 raw loop over 2048 IQ, 0x5c8 FIR loop over 8 pairs per retained narrow output and 0x2df0 measure_buffer. Compare one function-local O2/O3 at a time. For raw diagnostics also compare the isolated Os loop. No reassociation, fast math, coefficient, mixer, rail, channel, RF or sample order changes. Retain n-INDICATOR in Utilities slot 1.",
+  "memory_lifecycle": "Existing lifetime and workspace. No new allocations, I/O, ownership or DSP state. Compare actual stack frames, heap and static RAM. Timer and interrupt behavior unchanged.",
+  "placement_review": "010A 010B 006L 006T. M0 41100, D3 M4 24348, checksum 4, minimum 24 B remaining in 65536. Diagnostic links only for initial screening. Rebuild selected source independently, re-pin exact M4 and require P0-P3 and retained review before packaging.",
+  "test_plan": "PRE-CODE plan and scan, normal HOST and UBSan, compare measured ARM machine code using identical D3 C8 IQ and FIR, raw, translated, cached, invalid, boundary, NaN/Inf, repeated and varied key cases. Exact serialized outcomes and FP states. Reject slower paths and oversized candidates. Verify launcher, VERSION, packaged M4 and checksum. No hardware speed claims.",
+  "rollback": "Preserve G11 and ind3.ppma 62a981a9c7b0566d2766182607904142a4cc52428a5e8c3cb7cfc9ddb2e4a7a8. Produce local ind4.ppma only. No device access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/fir_decimate2.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    }
+  ],
+  "trial_design": "With candidate selection isolated from deployment, test the same -Os LTO link, one function at a time. FIR O2/O3 and bounded two-iteration unrolling of eight symmetric pairs under Os/O2/O3. No reassociation. Compare measure_buffer O2/O3. Compare standalone integer diagnostic reduction at Os/O2/O3. Only a selected source passing the full independent CI and replay can be exported.",
+  "trials": "Run 52479696799, artifact 18126874888. Original Os LTO restored byte-identically. One local O2 on INDICATOR measure_buffer, O3 generated identical image. Selected 24388 bytes 32c9ac4bee7450cbba7c2350db12f7eedcfa3089e3129c088d06646ddf638f04. Tail branch into measure with 184 B frame plus 40 B FIR, no added nesting. Static 14952, nominal heap 116120, M0 limit 41120. No change to RF_CAL or FP rules.",
+  "results": "Unicorn M4 D3 vs block_O2 1037 exact cases, digest 5cf3adaff3bb45978ea0a80dc74f892043b33838cc107fa820a2f61cb011e724. Deltas on successful 2048-pair fixture: direct and wide -2023, FIR -3, bin -6119, oscillator -2024. Cached projection +25 instructions per block (0.014 percent). One physical translated block plus five cached projections saves 1899 instructions in aggregate. FIR O3 unbounded trial exceeded budget. Two-pair O3 only helped FIR. Isolated raw O2 saved 2038 on physical inputs, cached +5. No measured hardware timing."
+}

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "D3 run 52464460721, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, verified INFRA01 GCC 9.2.1. Preserve native and retained gates.",
+  "component": "G11-OPT D3 independent Utilities menu visibility test ind3.ppma",
+  "baseline": "b43ad1d2f8199c7a7de49e6245b6d92136477182",
+  "api_evidence": "Mayhem ui_external_items_menu_loader.cpp reads app_name and desired_menu_position. ui_navigation.cpp add_external_items and UtilitiesMenuView use two columns and insert nonnegative positions. ui_btngrid.cpp inserts at index 1 or appends to a shorter list, respecting blacklist. Original D3 digest verified, disappearance cause unknown. Restore n-INDICATOR and request second slot. VERSION remains G11-OPT-D3.",
+  "memory_lifecycle": "Only fixed header metadata, no resource or API change. RF_CAL remains at -1.",
+  "placement_review": "010A 010B 006L 006T. M4 24348, M0 41100, checksum 4, reserve 84 B. No new stack, heap, sections or imports.",
+  "test_plan": "PRE-CODE plan and scan, HOST UBSan, native both roles, retained ELF, fresh export. Require byte equality to D3 except app_name, desired_menu_position and checksum. Predicted SHA256 62a981a9c7b0566d2766182607904142a4cc52428a5e8c3cb7cfc9ddb2e4a7a8. No inference about hardware.",
+  "rollback": "Preserve the previous files and G11. User authorized one additional file named ind3.ppma only. No flashing or deployment changes elsewhere.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    }
+  ]
+}

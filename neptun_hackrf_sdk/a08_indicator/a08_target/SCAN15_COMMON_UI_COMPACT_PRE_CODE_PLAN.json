@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "INDICATOR SCAN15 COMMON UI-only compact correction (owned laboratory instrument)",
+  "baseline": "dc5044bbe7f0838a85ff0e050de86de7ab8ec841",
+  "sdk_toolchain": "Unchanged SDK 5a2d755e436bfb364c1058334e7387ba322cc96a, GCC 9.2.1, exact stock reference. No new imports, no firmware or ABI changes.",
+  "api_evidence": "BAND FIT text classification equivalent to prior effective_visit result for valid profile configuration; extracted stopped menu title helper preserves code and order. No new SDK calls. The actual RX, 15 MHz width, DSP, MUX and ENBW role remain unchanged.",
+  "memory_lifecycle": "No new storage or DSP work. Menu title helper keeps same local line buffer, no change to input, persistence, validation, or owner lifetime.",
+  "placement_review": "Exact diagnostic ARM M0 reproduces 40524 B red, corrected M0 40448 B, unchanged imported symbols and 1552 B veneers. With red M4 24340 B and checksum 4 B predicted PPMA 64792 B, reserve 744 B vs min 740. Full CI and hardware audit still required. RF-CAL reserve 2048 B unchanged.",
+  "test_plan": "62/62 HOST and UBSan standard runs; 148302 BAND FIT equivalence cases each mode, 4/4 targeted RF-CAL, wire layout fixture identical. All original source and native CI gates remain mandatory.",
+  "rollback": "SCAN SAME TURN COMPACT CI 51124640089 SHA256 6a6d2a033c99815cf2ed591446f9aaa6b85557655a43e52f78c49e0083c261ee. Source only, not PPMA.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp"
+    }
+  ],
+  "reviews": {}
+}

@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "INDICATOR PROFILE RF/DSP per-channel editor R724",
+  "baseline": "c884ce63003f1c8f932c498be6aac87d6f2de61f",
+  "sdk_toolchain": "Unchanged Mayhem SDK 5a2d755e436bfb364c1058334e7387ba322cc96a, GCC 9.2.1, existing native stock and ABI gates.",
+  "api_evidence": "Reuse existing RF scalar editor and existing profile fields. Profile RF page edits DC and settle; next DSP page keeps AVG MAX and read-only BAND FIT. SET route and storage serialization unchanged.",
+  "memory_lifecycle": "No new allocation, no profile wire layout change; 724 B approved INDICATOR floor and 2048 B RF-CAL floor unchanged. No lifecycle, DSP, MUX or audio changes.",
+  "placement_review": "Retain exact ARM PRELINK/P0-P3 and all stock, ABI, negative and integrity checks. New CI runs against exact branch; prior R724 source gates preserved.",
+  "test_plan": "HOST and UBSan: 22 local format regression groups, 1908 targeted per-channel/SET isolation and 614 profile editor checks. Exact source delta, actual candidate ARM and pre-code audit.",
+  "rollback": "Unchanged R724 c884ce63003f1c8f932c498be6aac87d6f2de61f; no branch merge or production change.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_profile_rf_extra.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

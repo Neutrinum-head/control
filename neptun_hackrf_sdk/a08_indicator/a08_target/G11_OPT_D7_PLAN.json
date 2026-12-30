@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "Marked ind6.ppma, native 52520651586, package 52523392172. Verified INFRA01 GCC 9.2.1, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a. Fixed -Os and private LTO. No SDK or global flag changes.",
+  "component": "G11-OPT D7 finite scan IQ indexing and raw reduction, VERSION G11-OPT-D7",
+  "baseline": "81edb0570f273612ac196a87ac28337babe0e55f",
+  "api_evidence": "D6 at 0x3212/0x3236 reconstructs the FIR index at each retained endpoint. Map warm-up once to the original IQ position (30+2*skip or skip). Test a common mixer selector (0 direct, 1 shared, +/-256 bin). D6 raw loop checks each component against [-127,126]. Evaluate a safe squared norm precheck because either rail implies p>=16129, plus exact folded sign checks and alternative integer scheduling. Keep the original rail count once per pair including warm-up. No RF_CAL, FIR coefficients, phase, order, sample selection or rounding changes. Retain n-INDICATOR in Utilities slot 1.",
+  "memory_lifecycle": "Existing lifetime and workspace. No new allocations, I/O, ownership or DSP state. Compare actual stack frames, heap and static RAM. Timer and interrupt behavior unchanged.",
+  "placement_review": "010A 010B 006L 006T. M0 41100, D6 M4 24380, checksum 4, minimum 24 B remaining in 65536. Diagnostic links only for initial screening. Rebuild selected source independently, re-pin exact M4 and require P0-P3 and retained review before packaging.",
+  "test_plan": "PRE-CODE plan and scan, normal HOST and UBSan, compare measured ARM machine code using identical D6 C8 IQ and FIR, raw, translated, cached, invalid, boundary, NaN/Inf, repeated and varied key cases. Exact serialized outcomes and FP states. Compare full-scale input cost and reject nominal regressions and oversized candidates. Verify launcher, VERSION, packaged M4 and checksum. No hardware speed claims.",
+  "rollback": "Keep G11 and ind6.ppma 1b21f16007405f5df2372fb67ec1229fb2e6a5c5f8861a64b56cbd0715e5fcec intact. Export local ind7.ppma only. No hardware access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    }
+  ],
+  "trial_design": "Compare D6 and combinations of invariant warm-up, mixer selector and exact raw diagnostics in private links. Check all 65536 C8 pairs, sustained high magnitude unrailed IQ and ordinary reads, cases at chunk boundaries and repeated cached scans. Require bit-exact replay and independent full qualification. Second series: isolate individual integer moment accumulators in locals, reschedule the raw loop and test precomputed FIR warm-up indices using retained output count and alternate loop layout. Preserve exact integer widths, all guards, ordering and original sample sequence. No change to user controls or RF behavior.",
+  "screening": "52524534140. D6 reproduced. Precheck p saved 6142 ordinary instructions but added 6146 at sustained high amplitude. FIR index w saved 2015 decimated but cost 2048 direct due to spilling. Folded rail check neutral. Mixer variants oversized.",
+  "trial_correction": "Run 52526056913 stopped during diagnostic wk. Generated retained expression escaped measure into the separate noise integral at line 191. Restrict changes to the three measurement expressions. Omit four local 64-bit accumulator variants beyond the physical budget. Screen each generated variant for unchanged prefix through noise integral. No export from diagnostic links.",
+  "second_series": "52527593360: local Q8 sum saves 2893 direct instructions, 1415 FIR but regresses Fs/8 by 1203. Disassembly 0x3272 and 0x3274 reload sign mask twice per sample. Other candidates neutral or slower on some modes. Keep original D6 baseline.",
+  "phase_design": "For validated center_bin +/-256, unsigned pos * uint32_t(center_bin) has bits 8..10 equal to signed phase mod 8. Compare direct product, signed unit step, conditional phase and register-local envelope on the same exact complex inputs. No change to FP rotation. Check all 2048 positions for both directions and full retained comparisons. Require no regression on any of six ordinary fixtures.",
+  "phase_schedule": "52529280649: the compiler strength-reduced the product into a second induction variable even on unmixed channels (0x3398 load and 0x339a add in ed). Constrain the multiply to the bin branch with either a bounded phase index or a target-local register-only MUL on M4, portable equivalent on host, no memory effects or changed flags. Recheck fixed-point phases, ELF and arm comparison against ind6.",
+  "trials": "Run 52530766459 reference matches D6. Selected eb, 24372 bytes 9c9b8581410f4283c3b793c07a577515ef02fba13107a4f6374e4fc15bafebb0. Static 14952, nominal heap 116120. M0 limit 41136. Physical reserve with 41100 byte M0 and checksum 60.",
+  "results": "Unicorn Cortex-M4 D6 vs D7, 1249 exact comparisons, digest 335e20ceb354ff979dcf59e2f87ef40876cabaef83d1de20ee9871ffcca2b225. Retain 32-bit local envelope sum and exact phase at 0x3266 MUL and 0x326a UBFX. Both directions across 4096 phase positions checked. Same frames 184+40 B. Instructions per 2048 IQ test block D6 to D7: direct 183081 to 180182, decimated 245269 to 243848, bin 208635 to 205736, translated 205718 to 202819, cached 168820 to 165921, wide 198925 to 194842. High amplitude (126,125) 182928 to 180029. These counts do not establish physical scan timing."
+}

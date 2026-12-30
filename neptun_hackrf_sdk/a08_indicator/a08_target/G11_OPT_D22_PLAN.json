@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D22 simplify M0 per-capture diagnostic validation. VERSION G11-OPT-D22",
+  "baseline": "2555345807c06597d5dc66fd7f4e2d79342797e3",
+  "sdk_toolchain": "D21 runs 52727494969 and 52753639550. PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a INFRA01 GCC 9.2.1. No SDK or global flag changes.",
+  "api_evidence": "audio_ack::collect_retired invokes rf_diag::decode_stats and valid for each F diagnostic. For nonzero noise_candidate full_coverage already implies coverage_valid. For zero candidate only coverage_valid is needed. Preserve legacy zero coverage in both cases. Branch once by noise_candidate, retain all rail, power, bandwidth, rate and candidate bounds. Independent status_matches remains mandatory. No new API, changes to DSP, IQ acquisition, scan order, timing limits, alarm policy or user controls.",
+  "memory_lifecycle": "No new RAM, owner or persistent state. Validate local Stats after snapshot, identity and checksum checks. Retain every transport guard, status and stale check. Existing CAL and M4 paths unchanged.",
+  "placement_review": "010A 010B 006L 006T. D21 M0 41108 M4 24388 checksum 4 reserve 36. Keep 41120 limit 24 min reserve all stock RF CAL and ARM gates. Compare exact linked validation routine.",
+  "test_plan": "D21 differential for all 65536 coverage encodings with and without noise candidates, high bits, rates, rails, bandwidth and candidate boundaries. HOST UBSan including test_audio_ack, existing scan windows, exact ARM and P0-P3 ELF and repack. 1/2/5/10 ms synthetic data only, no hardware guarantee.",
+  "rollback": "Keep G11 and D21 n-INDICATOR21.ppma 8eabaebe23514428d85c240478ba1ab9b0f27e63c6204a74adebd99fed3f7eed. Export n-INDICATOR22.ppma only. No card access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_diag.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_diag.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_audio_ack.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_audio_ack.cpp"
+    }
+  ],
+  "reviews": {}
+}

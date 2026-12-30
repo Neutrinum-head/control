@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "component": "INDICATOR M0 reserve, shared exact native ownership, codec and UI helpers",
+  "baseline": "3881eb430899e0d11f3ddcc9a13fe8c073a3e07c",
+  "sdk_toolchain": "Mayhem n_261211 5a2d755e, PRALINE, pinned arm-none-eabi GCC 9.2.1. Local map-backed M0 diagnostic baseline matches CI 50855198155 size and stub bytes; no changes to qualification workflow.",
+  "api_evidence": "One Controller::observe call site for START/STOP, with exactly the same epoch and acquired/ready/quiet/retired masks. One transport_matches helper checks volatile bool readiness, message, panic and performance register in unchanged order; native transport retains prior barrier. Shared wrappers and UI transformations preserve route, caption, text limits, SD path, current profile, and exact state transitions. No new SDK APIs.",
+  "memory_lifecycle": "Keep the existing owner, audio release, DMA/IPC retirement, controller stop and restoration in the same order. The physical grouping, timings, radio settings, AVG/ACT, ZERO, sound algorithm and stored profile format are unchanged.",
+  "placement_review": "Do not suppress or handcraft veneers or edit allowlists. Isolated diagnostic link uses exact public baseline map symbols only for measured compare and is never installable. Keep PRELINK, qualified invariant final checks and ABI gates.",
+  "test_plan": "Compare production snippets for all legal readiness and toggle states, ownership report inputs, UI integer bounds with extreme deltas and button labels. Full 62-case HOST/UBSan matrix and map-backed exact diagnostic link. CI P0\u2013P3 remains mandatory with restored 1164 B INDICATOR floor and unchanged RF-CAL floor.",
+  "rollback": "Keep exact current tested 3881eb4 and ZIP; no push or replacement.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/local_button.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/local_button.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    }
+  ],
+  "reviews": {}
+}

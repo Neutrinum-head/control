@@ -1,0 +1,37 @@
+name: NEPTUN A08.4A channel state host qualification
+on:
+  push:
+    branches: [work/neptun-indicator-a08-4]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_4/**', '.github/workflows/neptun_a08_4_host.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE and immutable baseline
+        run: |
+          set -euo pipefail
+          git diff --exit-code a441bc6d0a25eb445fda285501b6f8863ba0db46 -- . ':!neptun_hackrf_sdk/a08_indicator/a08_4/**' ':!.github/workflows/neptun_a08_4_host.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_4/PRE_CODE_PLAN.json
+      - name: Candidate and reference HOST regressions
+        run: |
+          set -euo pipefail
+          root=neptun_hackrf_sdk/a08_indicator
+          p=$root/a08_4
+          if [ ! -f "$p/channel_state.hpp" ] && [ ! -f "$p/test_channel_state.cpp" ]; then
+            echo PLAN_ONLY_NOT_IMPLEMENTED
+            exit 0
+          fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan "$p/PRE_CODE_PLAN.json"
+          for src in "$root/test_indicator_math.cpp" "$root/a08_3/test_block_moments.cpp" "$root/a08_3c/test_benchmark.cpp" "$root/a08_3d/test_display_policy.cpp" "$p/test_channel_state.cpp"; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror $flags "$src" -o /tmp/a08_4
+              /tmp/a08_4
+            done
+          done
+          echo HOST_ONLY_NO_PPMA

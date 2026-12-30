@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "D1 run 52377241799, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, verified INFRA01 GCC 9.2.1. Keep D1 LTO flags, RF_CAL pin, P0-P3 and heap gates.",
+  "component": "G11-OPT-D3 M4 filter coefficient and state access plus launcher and VERSION",
+  "baseline": "dd3f6acba06d2d2c7b9f4d2b9a32783effacec63",
+  "api_evidence": "D2 ARM direct 241964 cold vs 241887 warm. Same key repeated only calls setup once, channel PreparedCoefficients already restores width and DSP rate. At 3228..32ec reloads six coefficients and delay state and stores delays each output. Localize sections to the finite block. Keep identical FP32 operations, reset and write back terminal states, no API changes.",
+  "memory_lifecycle": "Only automatic scalar state. No persistent data or allocations. Check stack and heap from actual ARM link. No RF_CAL, ownership or scheduling changes.",
+  "placement_review": "010A 010B 006L 006T. PRALINE n_261211 unchanged. Measure M4 before pinning. Require P0-P3 and 24 B reserve under 65536 B.",
+  "test_plan": "PRE-CODE plan and scan. HOST UBSan, compare D2 and D3 linked Cortex M4 output fields and filters on cold and repeated blocks, including rate and width changes. Retain ELF and verify both labels in independent PPMA export. Hardware not tested.",
+  "rollback": "Keep G11 and marked D2 PPMA. No deployment.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    }
+  ],
+  "measurement": "Run 52463385770. P0 selected 24348 bytes, b8e3f0a695527daae6715e6d08004408d6935be4eb2ed6dd2223c56f9d0dc9dd, static RAM 14952 and nominal heap 116120 unchanged. M0 ceiling 41160, reserve minimum 24. Section update 0x3288..0x32fc uses FPU registers instead of repeated coefficient and delay traffic. M4 measure_buffer frame 184 B versus D2 128 B, plus 40 B FIR. Partial static comparison only, not stack watermark.",
+  "replay": "Unicorn 2.1.4 Cortex-M4, measure_buffer on same inputs as D2 run 52386133966. D2 vs D3 instruction counts for 2048 IQ: direct 241964 to 201026, FIR 262124 to 252056, bin 271614 to 230676, translated 264602 to 223664, cached 225655 to 184717, wide 264320 to 223382. Repeated 200,200,250,250,200 kHz direct sequence: 3 key misses, 2 hits, 77 instructions difference within each width. 1037 exact results including workspace, diagnostics and moments. Digest 5cf3adaff3bb45978ea0a80dc74f892043b33838cc107fa820a2f61cb011e724. HOST and UBSan 72 interleaved channel cases. No hardware timing claim."
+}

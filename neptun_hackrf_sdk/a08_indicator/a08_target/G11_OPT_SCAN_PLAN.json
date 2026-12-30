@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "G11-OPT R1 measurement visit and scan scheduler, M0 INDICATOR only",
+  "baseline": "5a42205bfab15dc2cde76ae3a8b76cc7c301945b",
+  "sdk_toolchain": "G11-OPT run 52363800813, native 18079962761, review 18080301190, export 52367452923. PRALINE Mayhem n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, existing INFRA01 GCC 9.2.1 only. Keep compiler flags, image and pins.",
+  "api_evidence": "Inspect ControllerView::prime_next, enabled_from, visit_geometry, group_leader, kick and finish_capture. rc::group_leader returns anchor whenever its eligibility bit is clear. enabled_from and first_pending are read-only. Reuse bp::max_width, plan_visit, preserve exact balanced split. No new SDK API per 010A. Retain 010B one image and all IPC, cache-age, timing, gain and DMA checks.",
+  "memory_lifecycle": "Same stack-local offers and VisitGeometry, no stored plan, allocation, callbacks or extra visit state. No change to M4, RF_CAL path, hardware lifecycle, persistent settings or DSP. Endpoint and remaining distance stay uint64_t. Narrow span only after proving <= 2 * 15000000 Hz.",
+  "placement_review": "Prior UI attempts overflowed by over 90 bytes. Verified baseline 41148 M0 + 24340 M4 + 4 checksum has 44 bytes free under hard cap 65536. Keep laboratory floor 24, no waiver. No new data tables, flags or imports per 006L. Validate workflow hashes against git blobs per 006T.",
+  "test_plan": "Compare extracted real M0 methods to immutable G11-OPT and G11 for full trips and group choices, including 64-bit wrap boundaries of 32-bit low word, 1..6 channels, mixed modes, cursor, resets and rejected offers. Require fewer geometry calls for ineligible anchors, exact planning outputs, existing HOST/UBSan, G01, G07, G10, RX/SCAN tests, both early ARM import/placement gates, M4 identity, unchanged full ELF, ABI/stock qualification and independent package verification. No physical acceptance claim.",
+  "rollback": "G11 6291e384 and G11-OPT PPMA e5a992eee8af5dd4af71e4167cb4826a005f72291964f6704348741905087df2 stay available separately. Never deploy automatically.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

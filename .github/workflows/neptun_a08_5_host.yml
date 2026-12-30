@@ -1,0 +1,37 @@
+name: NEPTUN A08.5A presentation integration host qualification
+on:
+  push:
+    branches: [work/neptun-indicator-a08-5]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_5/**', '.github/workflows/neptun_a08_5_host.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE and immutable scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code 1114ba5a26a3ac803446b9f8bce4db376f63a81d -- . ':!neptun_hackrf_sdk/a08_indicator/a08_5/**' ':!.github/workflows/neptun_a08_5_host.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_5/PRE_CODE_PLAN.json
+      - name: Candidate and reference HOST regressions
+        run: |
+          set -euo pipefail
+          r=neptun_hackrf_sdk/a08_indicator
+          p=$r/a08_5
+          if [ ! -f "$p/presentation_adapter.hpp" ] && [ ! -f "$p/layout.hpp" ] && [ ! -f "$p/test_presentation_adapter.cpp" ]; then
+            echo PLAN_ONLY_NOT_IMPLEMENTED
+            exit 0
+          fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan "$p/PRE_CODE_PLAN.json"
+          for src in "$r/test_indicator_math.cpp" "$r/a08_3/test_block_moments.cpp" "$r/a08_3c/test_benchmark.cpp" "$r/a08_3d/test_display_policy.cpp" "$r/a08_4/test_channel_state.cpp" "$r/a08_4c/test_compact_view.cpp" "$r/a08_4c_f1/test_compact_numeric.cpp" "$p/test_presentation_adapter.cpp"; do
+            for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+              g++ -std=c++17 -Wall -Wextra -Werror $flags "$src" -o /tmp/a08_5
+              /tmp/a08_5
+            done
+          done
+          echo HOST_ONLY_NO_PPMA

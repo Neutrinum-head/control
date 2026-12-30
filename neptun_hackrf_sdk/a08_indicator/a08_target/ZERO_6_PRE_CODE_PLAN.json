@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "component": "INDICATOR terminated ZERO for six profile channels",
+  "baseline": "956b0940547046e00f77dd4e83c311837a936053",
+  "sdk_toolchain": "Same PRALINE Mayhem n_261211 SDK, GCC 9.2.1 and validated cache as CI 50751571454.",
+  "api_evidence": "Uses existing serialized ControllerView RX startup, quiet STOP, preview muting, CAL widget and SD A/B Store::save with verified readback. No new SDK APIs. Compact-flow iteration shares the existing preview callback/start and publishes only in the retired STOP path.",
+  "memory_lifecycle": "One RX owner, no additional IQ buffer or heap. Existing inactive profile bank stages all twelve scales and receives verified SD readback after encoding is complete. Live profile remains unchanged until readback succeeds and RX ownership has retired.",
+  "placement_review": "Keep PRELINK, import audit, P0-P3, stock QA and combined reserve 2048 unchanged; exact new linked size pending. CI 50779002890 rejected an anonymous 6-byte .rodata aggregate. Reset with existing memset and initialize extrema on first valid sample, preserving 6-byte state; verify exact ARM PRELINK again. Previous follow-up CI 50794706512 passed PRELINK but exceeded M0 limit by 1076 B. Reuse existing inactive bank and shared scale arithmetic; no allowlist, linker, or threshold edits. CI 50804420483 passed PRELINK and measured 39792 B M0 against 38840 B; MAP attributed 528 B to duplicated ZERO start/step and 296 B to save. Reuse local code, all native flags/gates unchanged.",
+  "test_plan": "Run complete existing HOST and UBSan matrix; six-channel accumulation, two-cell projection and legacy AUTO to MANUAL normalization. Verify same released ARM pipeline and preserve RF-CAL check. No bench admission. Verify invalid first sample, a maximum before first sweep wrap, first valid sample with negative levels, and calibration restart. Test the production Store with aliased candidate/readback scratch and an injected storage failure, plus preserve scale HI/segments/hysteresis. Observe six independent channels, mask tracks completed sweeps, invalid/timed-out/cancelled runs never authorize a save.",
+  "rollback": "Keep previously tested SOLO RX PPMA from CI 50751571454; draft only, do not merge.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/menu_routes.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_profile.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_profile.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_storage.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/scale_calibration.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_local_format.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_storage.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_storage.cpp"
+    }
+  ],
+  "reviews": {}
+}

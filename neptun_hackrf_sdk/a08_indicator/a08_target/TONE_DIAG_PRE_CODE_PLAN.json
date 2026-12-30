@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "component": "INDICATOR #793 ACT/MIX unquantized projection and audio diagnostic",
+  "baseline": "a9bb8e9bddb9092d9503ff5758e31007216a8751",
+  "sdk_toolchain": "PRALINE Mayhem n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a ARM GCC 9.2.1 CORE 8ef295ce and audio pinned 60def1",
+  "api_evidence": "Reuse native Config32 pitch, existing level/squelch and existing 10 ms tone audio owner, CORE ABI/stock unchanged. Private diagnostic packs only bounded timing and M4 mode/pitch in existing diagnostic word; M0 ACK is same retired tone transaction.",
+  "memory_lifecycle": "One optional output argument and in-place private diagnostic packing; no heap, no additional capture, no change to radio or filters. Preserve raw SND and MUT computation guards, RX and ALC paths.",
+  "placement_review": "No new external imports or section exceptions; character writes and existing numeric formatting. Exact ELF relocation and checksum; preserve mandatory 2KiB reserve. Confirm unchanged RF-CAL compile.",
+  "test_plan": "Exact native old SND and non-audio projections, ACT within sub-LED range, MIX fallback, MUT silence, wire diagnostics round trip and not played without verified ACK. Normal and UBSan. Prelink/positive and negative imports/placement fixtures, bounded combined PRALINE P0 to P3 and stock firmware. Hardware only by operator on own generator, stop on fault.",
+  "rollback": "Original CI #793, retained known HW fallback #774; no publishing, no firmware updates.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_fp32.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_diag.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_diag.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp"
+    }
+  ],
+  "reviews": {}
+}

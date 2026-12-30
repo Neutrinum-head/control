@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "component": "G02 ASTRA independent optimization: exact display delta, shared codecs and bounded nomination",
+  "baseline": "37ac00fafa6275c462871ed113b26b68f2eaeced",
+  "sdk_toolchain": "Pinned Mayhem 5a2d755e436bfb364c1058334e7387ba322cc96a, GCC 9.2.1, immutable NIN1; no global flags changed. Baseline G01 target ELF/MAP verified.",
+  "api_evidence": "Re-use exact pinned neptun_ipc put/get32,64/checksum; no new native ABI. Same two meter colors and marker precedence; full redraw on parent invalidation preserved. Multi-offer nominations preserve original leader and first-wins ties. VERSION=G02 only identifies the distinct optimized candidate.",
+  "memory_lifecycle": "Frame shape and size unchanged: byte-safe comparison only under unique representations assertion. No allocations or persistent new buffers. Unchanged IRQ/DMA, IPC volatile readbacks and M4.",
+  "placement_review": "Target-local INDICATOR only. All new executable helpers in the existing namespace and translation unit; must check registered ARM and exact linked PPMA, map, relocations and role isolation before promotion.",
+  "test_plan": "Compare renderer deltas against full 120-cell oracle, unchanged G01 GUARD and ZERO, all group decisions vs baseline, packed codec roundtrips including unaligned offsets. Run optimized host plus UBSan; target CI and hardware separate. Preserve G01 and rollback, restore reserve floor 468 B (G01 320 B scope not extended), no waiver.",
+  "rollback": "Keep G01 commit 37ac00fafa6275c462871ed113b26b68f2eaeced, PPMA 8ab25e44a548340aa9350d4ecd7ea0339d77997e8414c49f3a568eb61293da6c",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/private_codec.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/private_codec.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g01.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    }
+  ],
+  "reviews": {}
+}

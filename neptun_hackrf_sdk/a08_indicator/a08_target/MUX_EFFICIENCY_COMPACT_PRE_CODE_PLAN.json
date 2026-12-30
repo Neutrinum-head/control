@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "component": "INDICATOR MUX efficiency compact resource-only requalification",
+  "baseline": "27bdc83d50bd4834d8753c7eaafc3a86ed35e31c",
+  "sdk_toolchain": "Pinned Mayhem 5a2d755e436bfb364c1058334e7387ba322cc96a PRALINE n_261211 GCC 9.2.1. Failed CI 51004736102 M0 40616 M4 24756; local exact diagnostic links and M4 SHA reproduce.",
+  "api_evidence": "No new SDK API or RF setting. One shared visit geometry invokes unchanged slice, fast_visit and plan_visit; group source admission, fresh context, retune and raw diagnostic reuse preserved. Entry and ChannelRuntime are private typed layouts; NIP1 explicit serialization and named fields unchanged.",
+  "memory_lifecycle": "RF header fields made contiguous, runtime fields reordered, no extra allocations, no shared IQ owner, no changes to persistence or wire bytes. RF-CAL retains original layout and compiled allocated sections identical.",
+  "placement_review": "Keep original CPP placement, stock ABI/ELF checks, reserve 1164 B (RF-CAL 2048). Add only exact native compiler variant and trial with existing scope and vector/startup/thread-exit checks; no target/ABI, fast-math or relaxed linker changes. Sparse entry proof still compares every byte against independent typed reference, with exact role-specific object size.",
+  "test_plan": "Unchanged host suites and UBSan; sparse/direct default tests for both roles; synthetic 120 profile NIP1 byte equality against exact parent (223680 bytes SHA256 59ff7573a40dfabc119f277160db0b766170f25784b05fb66362df2fd09ca22e). Shared prepared geometry equivalence at cap boundaries. Full GitHub qualification mandatory before bench.",
+  "rollback": "Preserve cf6efebffe25e2f13d52e1e844bba0781fff6675 working PPMA, failed PR30 commit and existing workflow; no release or installation.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/choose_m4_size.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/choose_m4_size.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/profile_editor.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/profile_editor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/profile_storage.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/profile_storage.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_profile_wire_layout.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

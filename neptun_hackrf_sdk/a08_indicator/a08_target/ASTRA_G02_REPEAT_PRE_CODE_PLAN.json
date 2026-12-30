@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "component": "G03: G02 repeat independent audit integrated without RF/DSP/threshold/guard/ZERO/M4/SDK changes",
+  "baseline": "40486d3b91e211cf497c425b86a10e18f4f9ebc6",
+  "sdk_toolchain": "Mayhem 5a2d755e and pinned GCC 9.2.1. Local G02 baseline allocated sections/relocs/imports match retained CI. No changes to SDK, ABI, loader, FPGA or M4.",
+  "api_evidence": "Only general-purpose display formatting and profile persistence storage. New peak_span is exact old/new visual checks over a smaller interval when the retained peak alone changes. No GUARD mark generation or interpretation changed. Retain all legacy current paths and callbacks; NIP1 generation/revision little-endian contiguous byte evidence encoded via static assert and memcpy. All CRC/checksum, capacity, metadata and readback checks remain. VERSION changes exactly G02\u2192G03 in its existing read-only menu field; no other menu changes.",
+  "memory_lifecycle": "Frame representation unchanged, all visible colors and invalidation preserved. Only disjoint/same live Entry arrays with validated bounds are copied as one trivially copyable byte span. Encode/decode reuse header storage after synchronous write or metadata read and checksum consumption. No extra heap, no persistent new buffers, unchanged transactional ownership, revisions, CRC/checksum gates and file layout.",
+  "placement_review": "Actual GCC 9.2.1 compiler verified byte-identical allocated baseline and relocation metadata. Selected local object 39055->39001; no changes outside app, only removed imports, exact RF-CAL allocated bytes/imports/relocations. Linked candidate and new hardware result require separate qualification. Preserve the existing hard 468 B bench reserve gate; independently require final retained G03 evidence to match or improve G02 actual 516 B reserve. Do not change allowed selectors or any historical build protection.",
+  "test_plan": "Retain existing G02 HOST/UBSan suites, new independent exact UI/frame/text tests and old-vs-new storage wire callback corrupt/failure matrix; both O2 and UBSan. Test all uint16 division values, exact pixel decisions, finite/invalid display formatting. No firmware, loader, SDK or M4 changes. G03 historical G02 gates remain on exact G02 ancestor; current G03 runs all G02 source regression plus both new repeat test entry points O2/UBSan and exact profile wire hash comparison.",
+  "rollback": "G02 exact source 40486d3b91e211cf497c425b86a10e18f4f9ebc6, PPMA 7f857e865dd3514a2a17637457cf1ac607a95c90a9515486d00d7806164a468f targeted HW 6/6 by owner; 516 B reserve.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_view.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/local_format.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/local_format.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/profile_editor.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/profile_editor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/profile_storage.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/profile_storage.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g02_repeat_ui.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g02_repeat_storage.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    }
+  ],
+  "reviews": {}
+}

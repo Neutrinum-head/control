@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "sdk_toolchain": "D1 run 52377241799, PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, verified INFRA01 GCC 9.2.1. Keep D1 LTO flags, RF_CAL pin, P0-P3 and heap gates.",
+  "component": "G11-OPT-D2 identification in launcher and VERSION only",
+  "baseline": "47ecb564262f5c22b2d3659fe5a92957ddb13d3a",
+  "api_evidence": "Existing application_information_t name field and ConfigMenu read-only VERSION button. Ten ASCII characters fit header and value. No new API.",
+  "memory_lifecycle": "Only static text. No buffers, allocation or lifecycle changes. RF_CAL unchanged.",
+  "placement_review": "010A 010B 006L 006T. PRALINE n_261211 unchanged, M4 24300 pinned. Require P0-P3 and 24 B reserve under 65536 B.",
+  "test_plan": "PRE-CODE plan and scan. Compare ConfigMenu with expected label, HOST UBSan and exact native M4, retained ELF and independent PPMA export with both strings. No hardware claim.",
+  "rollback": "Keep unmarked D2 and G11. No device changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    }
+  ]
+}
