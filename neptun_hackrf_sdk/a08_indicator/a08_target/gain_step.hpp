@@ -15,6 +15,9 @@ inline uint8_t adjust(unsigned lna,unsigned vga,unsigned steps,bool more){
     return uint8_t(steps);
 }
 struct Applied {uint8_t lna,vga;};
+#if defined(__ARM_ARCH_6M__) && !defined(NEPTUN_RF_CAL_ROLE)
+__attribute__((always_inline))
+#endif
 inline Applied applied(unsigned lna,unsigned vga,unsigned steps){
 #if !defined(NEPTUN_RF_CAL_ROLE)
     // The validated LNA and the requested cut are multiples of eight.

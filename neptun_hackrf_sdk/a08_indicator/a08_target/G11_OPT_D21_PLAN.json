@@ -26,5 +26,6 @@
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_projection.cpp"
     }
   ],
-  "reviews": {}
+  "reviews": {},
+  "trial": "52725446235 overflow 12. ARM emitted gain_step::applied out of line plus aggregate return. Force inline on indicator M0 only. Keep all guards."
 }
