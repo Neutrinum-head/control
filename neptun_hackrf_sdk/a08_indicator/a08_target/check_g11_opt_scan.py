@@ -47,10 +47,21 @@ with tempfile.TemporaryDirectory(prefix="g11-scan-") as tmp:
         (ref/f).write_text(original(f), encoding="utf-8")
     for kind, src in (("base",original("native_root.cpp")),
                       ("d16",original("native_root.cpp","2e634656b847b79979f7bbaabc21df48e86daceb")),
+                      ("d18",original("native_root.cpp","7baae1570c7e79bdcc46b88d56d2e86ef1c2eda4")),
                       ("opt",(t/"native_root.cpp").read_text(encoding="utf-8"))):
         extra = ""
         if kind == "opt":
-            extra = extract(src,"void invalidate_rx(unsigned j)", "    __attribute__((noipa)) void refresh_and_resume()")
+            assert src.count("refresh_membership();")==2
+            assert "refresh_membership();" in extract(src,"bank_divider_=bp::bank_rate", "reset_channels(Reset::Start)")
+            extra = extract(src,"void refresh_membership()", "// One prepared geometry")
+            extra += extract(src,"void invalidate_rx(unsigned j)", "    __attribute__((noipa)) void refresh_and_resume()")
+        if kind in ("opt","d18"):
+            rf = extract(src[src.index("void prime_next(){"):],
+                         "if(!reset_gain(j)){fail_live();return;}\n" + ("        // An exact match" if kind=="opt" else "#endif\n        // Fixed"),
+                         "session_.capture.slice=slice;")
+            rf = "#if !defined(NEPTUN_RF_CAL_ROLE)\n"+rf.split("\n",1)[1]
+            assert "rfctl::frequency_matches" in rf
+            (p/(kind+"_rf.inc")).write_text(rf,encoding="utf-8")
         (p/(kind+".inc")).write_text(code(src)+extra, encoding="utf-8")
     flags = ["-O1","-fsanitize=undefined","-fno-sanitize-recover=all"] if "--ubsan" in sys.argv else ["-O2"]
     exe = p/"scan.exe"

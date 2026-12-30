@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include "rx_cycle.hpp"
+#include "rf_lifecycle.hpp"
 #define neptun_indicator reference
 #include "g11/rx_cycle.hpp"
 #undef neptun_indicator
@@ -25,7 +26,7 @@ template<class Config> struct Mock {
     } e[6]{};
     State states[6]{};
     unsigned n=6,enabled=63,reset_pending_=0;
-    mutable unsigned visits=0;
+    mutable unsigned visits=0,checks=0,searches=0;
     unsigned walks=0;
     bool preview_=false,reject=false;
     struct {unsigned next;bool owned,tuned;} session_{};
@@ -36,9 +37,10 @@ template<class Config> struct Mock {
     unsigned rx_count()const{return n;}
     const Entry& rx_entry(unsigned j)const{assert(j<n);return e[j];}
     const State& rx_state(unsigned j)const{assert(j<n);return states[j];}
-    bool rx_enabled(unsigned j)const{return enabled&(1u<<j);}
+    bool rx_enabled(unsigned j)const{++checks;return enabled&(1u<<j);}
     Gain applied_gain(unsigned j)const{return {8,uint8_t(e[j].amp?12:16)};}
     unsigned first_pending(unsigned j,unsigned count,uint8_t mask)const{
+        ++searches;
         return rc::scan_round(j,count,mask,[](unsigned){return true;});
     }
     unsigned enabled_from(unsigned j){
@@ -61,8 +63,12 @@ struct D16: Mock<bp::Config>{
     uint8_t bank_divider_=2;
 #include "d16.inc"
 };
-struct Test: Mock<bp::Config>{
+struct D18: Mock<bp::Config>{
     uint8_t bank_divider_=2;
+#include "d18.inc"
+};
+struct Test: Mock<bp::Config>{
+    uint8_t bank_divider_=2,live_mask_=0;
     const Entry* rx_entries_=e;
     unsigned cleared=0;
     void clear_channel(unsigned i){cleared|=1u<<i;}
@@ -75,11 +81,22 @@ static unsigned rnd(){
 }
 static unsigned before=0,after=0,promotions=0;
 static unsigned compare(now::Test& b){
+    b.refresh_membership();
+    assert(b.live_mask_==(b.preview_?0:b.enabled));
+    now::D18 prev;
+    static_cast<Mock<now::bp::Config>&>(prev)=b;
+    prev.bank_divider_=b.bank_divider_;
     now::D16 d;
     static_cast<Mock<now::bp::Config>&>(d)=b;
     d.bank_divider_=b.bank_divider_;
     const auto v=b.visits;
     const auto x=d.nominate(),y=b.nominate();
+    assert(prev.nominate()==y&&prev.visits==b.visits);
+    assert(prev.checks>=b.checks&&prev.searches>=b.searches);
+    assert(prev.reuse_.source==b.reuse_.source&&prev.reuse_.seen==b.reuse_.seen);
+    assert(prev.visit_round_.visited==b.visit_round_.visited);
+    assert(prev.selected.center==b.selected.center&&prev.selected.rate==b.selected.rate);
+    assert(prev.selected.slice.start==b.selected.slice.start&&prev.selected.slice.stop==b.selected.slice.stop);
     assert(x==y&&d.visit_round_.visited==b.visit_round_.visited);
     assert(d.reuse_.source==b.reuse_.source&&d.reuse_.seen==b.reuse_.seen);
     assert(b.visits<=d.visits);
@@ -90,7 +107,79 @@ static unsigned compare(now::Test& b){
     assert(g.rate==h.rate&&g.width==h.width&&g.whole==h.whole);
     return y;
 }
+namespace rfctl=neptun_indicator::rf_lifecycle;
+namespace radio {
+static unsigned trace;
+static void set_fast_retune(bool on){trace=trace*10+(on?6:7);}
+}
+struct RadioMock {
+    unsigned reads=0;
+    uint64_t freq=2400000000ULL;
+    uint32_t fs=20000000;
+    uint8_t l=24,v=20;
+    bool amp=false,failed=false,stuck=false;
+    uint64_t target_frequency(){++reads;return freq;}
+    unsigned sampling_rate(){++reads;return fs;}
+    uint8_t lna(){++reads;return l;}
+    uint8_t vga(){++reads;return v;}
+    bool rf_amp(){++reads;return amp;}
+    void set_sampling_rate(unsigned x){fs=x;radio::trace=10*radio::trace+1;}
+    void set_rf_amp(bool x){amp=x;radio::trace=10*radio::trace+2;}
+    void set_lna(uint8_t x){l=x;radio::trace=10*radio::trace+3;}
+    void set_vga(uint8_t x){v=x;radio::trace=10*radio::trace+4;}
+    void set_target_frequency(uint64_t x){if(!stuck)freq=x;radio::trace=10*radio::trace+5;}
+    void fail_live(){failed=true;}
+    void adjust(unsigned m,bool old){
+        auto& rx=*this;
+        const unsigned rate=m&1?5000000:20000000;
+        const uint64_t center=m&2?4400000000ULL:2400000000ULL;
+        const Gain g{uint8_t(m&4?8:24),uint8_t(m&8?10:20)};
+        const struct {bool amp;} e{bool(m&16)};
+        const auto actual=rfctl::matches(rx,center,rate,{g.lna,g.vga,e.amp});
+        if(old){
+#include "d18_rf.inc"
+        }else{
+#include "opt_rf.inc"
+        }
+    }
+};
+static void six(){
+    now::Test cur;
+    now::D18 prev;
+    for(unsigned j=0;j<6;++j){
+        cur.e[j].settings.range={2401000000ULL,2403000000ULL};
+        cur.e[j].rf={0,0,0};
+    }
+    static_cast<Mock<now::bp::Config>&>(prev)=cur;
+    cur.bank_divider_=prev.bank_divider_=0;
+    cur.refresh_membership();
+    cur.checks=0;
+    for(unsigned i=0;i<6;++i){
+        const unsigned mask=(1u<<i)-1;
+        cur.visit_round_.visited=prev.visit_round_.visited=mask;
+        cur.reuse_.source=prev.reuse_.source=i?1:0;
+        cur.reuse_.seen=prev.reuse_.seen=mask;
+        cur.session_.next=prev.session_.next=i?1:0;
+        assert(cur.nominate()==i&&prev.nominate()==i);
+    }
+    assert(cur.checks==6&&prev.checks==42&&cur.searches==6&&prev.searches==11);
+    std::printf("D19_ROUND_PASS checks=%u/%u searches=%u/%u\n",prev.checks,cur.checks,prev.searches,cur.searches);
+    cur.preview_=true;
+    cur.refresh_membership();
+    assert(!cur.live_mask_);
+    for(unsigned m=0;m<64;++m){
+        RadioMock a,b;
+        a.stuck=b.stuck=m&32;
+        radio::trace=0;a.adjust(m,true);const auto trace=radio::trace;
+        radio::trace=0;b.adjust(m,false);
+        assert(trace==radio::trace&&a.freq==b.freq&&a.fs==b.fs&&a.l==b.l&&a.v==b.v&&a.amp==b.amp);
+        assert(a.failed==b.failed&&a.failed==bool((m&32)&&(m&2)));
+        assert((m&31)?a.reads==b.reads:(a.reads==12&&b.reads==7));
+    }
+    std::puts("D19_RF_PASS paths=64 unchanged_reads=12/7");
+}
 int main(){
+    six();
     now::Test profile;
     profile.enabled=0;
     assert(compare(profile)==6&&profile.visits==0);
@@ -179,6 +268,7 @@ int main(){
         b.enabled=mask^(1u<<bit);
         b.session_.tuned=true;b.cleared=0;b.reset_pending_=0;
         b.invalidate_rx(bit);
+        assert(b.live_mask_==b.enabled);
         const bool changed=rate(mask)!=rate(b.enabled);
         assert(!b.session_.tuned&&b.bank_divider_==rate(b.enabled));
         assert(b.cleared==(changed?b.enabled:0));

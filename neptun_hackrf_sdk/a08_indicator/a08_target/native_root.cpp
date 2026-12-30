@@ -275,7 +275,7 @@ private:
     bool scan_prepared_{};
     uint64_t scan_center_{},scan_stop_{};
     systime_t scan_tick_{};
-    uint8_t bank_divider_{};
+    uint8_t bank_divider_{},live_mask_{};
     uint32_t tune_cycles_{};
     // Same physical tuner for prime_next and speculative SCAN. Mark only after
     // successful RF readback. No TIMER/RIT reconfiguration, locks, or M4 changes.
@@ -454,6 +454,7 @@ private:
         session_.running=true;session_.tuned=false;session_.next=0;reset_pending_=0;timing_.have_finish=false;
 #if !defined(NEPTUN_RF_CAL_ROLE)
         bank_divider_=bp::bank_rate(rx_entries_,count,preview_!=nullptr)&3u;
+        refresh_membership();
         session_.capture.rate=0; // first prime must establish a new settle origin
         reuse_.clear();visit_round_.clear();requested_source_=0;
 #endif
@@ -569,6 +570,17 @@ private:
         auto& rx=portapack::receiver_model;
         return uint32_t(rx_entry(j).rf.dc)|(uint32_t(rx.lna())<<8)|(uint32_t(rx.vga())<<16)|(uint32_t(rx.rf_amp())<<24);
     }
+    // Live membership changes only on START or after a drained edit.
+    // Preview and ZERO use their own selection paths, never a live round.
+    __attribute__((noipa)) void refresh_membership(){
+        uint8_t mask=0;
+        if(!preview_){
+            const unsigned n=rx_count();
+            for(unsigned j=0;j<n;++j)
+                if(rx_enabled(j))mask|=uint8_t(1u<<j);
+        }
+        live_mask_=mask;
+    }
     // One prepared geometry for nomination and actual dispatch.
     // No change to whole-band eligibility or translated-source admission.
     struct VisitGeometry {bp::Slice slice;uint64_t center;uint32_t rate,width;bool whole;};
@@ -639,28 +651,24 @@ private:
         uint8_t candidates=0,pending=0;
         uint64_t source_now=0;
         const unsigned count=rx_count();
-        if(!preview_&&count>1){
-            uint8_t enabled=0;
-            for(unsigned j=0;j<count;++j)
-                if(rx_enabled(j))enabled|=uint8_t(1u<<j);
-            if(rc::multiple_pending(enabled)){
-                pending=visit_round_.pending(enabled);
-                if(!pending){visit_round_.clear();reuse_.clear();pending=enabled;}
-                if(reuse_.source&&!reset_pending_&&rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis&&
-                   clock_now(source_now))candidates=uint8_t(pending&~reuse_.seen);
-            }
+        if(rc::multiple_pending(live_mask_)){
+            pending=visit_round_.pending(live_mask_);
+            if(!pending){visit_round_.clear();reuse_.clear();pending=live_mask_;}
+            if(reuse_.source&&!reset_pending_&&rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis&&
+               clock_now(source_now))candidates=uint8_t(pending&~reuse_.seen);
         }
-        const size_t fallback=pending?first_pending(session_.next,count,pending):enabled_from(session_.next);
         for(;;){
         const bool translated=candidates!=0;
-        size_t j=translated?first_pending(session_.next,count,candidates):fallback;
+        const auto choices=translated?candidates:pending;
+        size_t j=choices?first_pending(session_.next,count,choices):enabled_from(session_.next);
         if(!rx_enabled(j))return;
         // A tiled anchor cannot be replaced. Keep the plan local to this
         // attempt so a rejected translation never leaks into the next one.
         auto plan=visit_geometry(j,rx_state(j).cursor);
         if(!translated&&plan.whole&&rc::multiple_pending(pending)){
-            j=group_leader(fallback,count,pending,plan);
-            if(j!=fallback)plan=visit_geometry(j,rx_state(j).cursor);
+            const auto anchor=j;
+            j=group_leader(anchor,count,pending,plan);
+            if(j!=anchor)plan=visit_geometry(j,rx_state(j).cursor);
         }
 #else
         const size_t j=fallback;
@@ -696,6 +704,9 @@ private:
         session_.capture.shared_center=translated;
         const bool changed=!session_.capture.rate||!actual;
         if(!reset_gain(j)){fail_live();return;}
+        // An exact match already proves that every setter would be idle.
+        // Keep the final readback and both transaction boundary checks.
+        if(!actual){
 #endif
         // Fixed within a bank. A membership change uses the stock RX setter.
         if(rx.sampling_rate()!=rate)rx.set_sampling_rate(rate);
@@ -707,6 +718,9 @@ private:
             rx.set_target_frequency(center);
             if(fast)radio::set_fast_retune(false);
         }
+#if !defined(NEPTUN_RF_CAL_ROLE)
+        }
+#endif
         if(!rfctl::frequency_matches(rx,center,rate)){fail_live();return;}
         session_.capture.slice=slice;session_.capture.center=center;session_.capture.rate=rate;
         session_.capture.index=j;session_.tuned=true;
@@ -1360,6 +1374,7 @@ private:
     __attribute__((noipa)) void invalidate_rx(unsigned j){
         if(!session_.owned)return;
         // This runs after drain_capture; never change either core mid-request.
+        refresh_membership();
         const uint8_t next=bp::bank_rate(rx_entries_,rx_count(),false)&3u;
         for(unsigned i=0;i<ns::channel_slots;++i){
             if(!rx_enabled(i))reset_pending_&=uint8_t(~(1u<<i));

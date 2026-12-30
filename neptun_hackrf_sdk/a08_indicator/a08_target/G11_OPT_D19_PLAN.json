@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D19 M0 scan scheduling and unchanged receiver path, VERSION G11-OPT-D19",
+  "baseline": "7baae1570c7e79bdcc46b88d56d2e86ef1c2eda4",
+  "sdk_toolchain": "D18 native 52708607036 and independent package 52710883140. PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, INFRA01 GCC 9.2.1. No global flags, SDK or firmware changes.",
+  "api_evidence": "D18 walks all enabled flags for every prime_next, searches both candidate and fallback masks on reuse, and re-enters the RF adjustment path after full receiver equality. Derive the live mask once at session start and on drained membership changes. Preview including ZERO bypasses grouping. Search only the mask needed in each attempt. Skip redundant receiver setter preparation for an exact match, preserve gain reset, final frequency check and both pre-IPC and post-retirement readbacks. Keep SETTLE, STOP, retries, acquisition order, clock, UI, per-channel decisions and D18 M4.",
+  "memory_lifecycle": "One bounded six-bit membership mask on existing M0 controller. Active bank edits occur after drain or stop. Rebuild from current flags at START and invalidate_rx. Keep live eligibility guard and existing stale-data checks. No new owner, allocation, thread, DMA, retained IQ, persistent setting or API.",
+  "placement_review": "010A 010B 006L 006T. D18 41032 M0 and 24388 M4, 112 bytes free with checksum. Keep 41120 M0 limit, 24-byte reserve, ABI section gates, exact M4 hash, no changes to RF-CAL. Check final ELF, stack and package.",
+  "test_plan": "Exercise production selector against D18 and earlier baselines, six-channel full rounds and mixed masks, live enable/disable, ZERO, preview, changed context, stale shared visit fallback. Compare getter counts, exact setter sequence and outputs. HOST UBSan including D18 gated 10 ms IQ, ARM, P0-P3, ELF and byte-identical repack. Live 10 ms and shorter detection remain hardware goals, not a guarantee.",
+  "rollback": "Keep G11 and D18 a6795524c1361d8e3a092fffde1f3320d62a3edd822320a5a761e4e04954d1ee. Only export n-INDICATOR19.ppma. No card or device operations.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_scan.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_scan.cpp"
+    }
+  ],
+  "reviews": {}
+}
