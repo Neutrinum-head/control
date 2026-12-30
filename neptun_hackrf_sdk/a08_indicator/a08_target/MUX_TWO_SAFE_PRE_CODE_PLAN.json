@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "INDICATOR two MUX efficiency optimizations, stock retune and explicit RF-CAL CI role",
+  "baseline": "a26b3db3514dce79fee08b32c131e8ef9412e71b",
+  "sdk_toolchain": "Pinned Mayhem PRALINE n_261211 GCC 9.2.1, exact prior CI P1 reference; no firmware/linker changes.",
+  "api_evidence": "Return to the exact qualified stock ReceiverModel API sequence from cf6efebf. Remove the new direct persistent_memory setter import, which changed stock LTO placement. Entire undefined symbol set equals prior green M0. Retain group selection and immutable raw statistics reuse; third combined retune separately deferred by owner.",
+  "memory_lifecycle": "No new allocation, runtime state, IQ data ownership, or persistence change. RF-CAL role explicitly passed to compile and diagnostic link; same typed defaults and role-specific byte equivalence checked.",
+  "placement_review": "All original gates retained, new workflow only. Exact import identity, physical limit and minimum 1164 B/2048 B remain. Local diagnostic link reproduces previous CI M0; candidate 39884 B and unchanged prior M4 24364 B, projected reserve 1284 B. Full CI required for actual stock ABI proof.",
+  "test_plan": "62 HOST/UBSan tests; group coverage cases 378, stock retune model 6 cases. Exact RF-CAL allocated sections unchanged, both role sparse defaults byte proof, candidate M0 outside scope/added imports checks. Old three-optimization test and failed evidence remain immutable in parent.",
+  "rollback": "Hardware-tested cf6efebf remains rollback. Preserve PR #31 and previous workflows unchanged. No release or installation.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_lifecycle.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_lifecycle.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp"
+    }
+  ],
+  "reviews": {}
+}

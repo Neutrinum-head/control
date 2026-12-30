@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "INDICATOR SCAN SAME TURN source qualification for own controlled lab",
+  "baseline": "7f283f8aa1b482d5d5b00c06c0f29c9155a67aed",
+  "sdk_toolchain": "PRALINE n_261211 Mayhem 5a2d755e436bfb364c1058334e7387ba322cc96a, GCC 9.2.1, exact CI 51057900224 qualified stock and CORE pin 8ef295ce422ba1d7eed1572024042e575396b7f6 with local-copy header.",
+  "api_evidence": "Restore IPC LOCAL COPY multi-channel scheduling: early SCAN preparation only when the ordinary circular next enabled channel is the current channel. No retune API, proof, native processor, mailbox, ABI, or external SDK changes.",
+  "memory_lifecycle": "No new stored state or allocation. A newly enabled peer after a drained partial SCAN discards the prepared tuned state and returns selection to the normal scheduler. Keep independent completion and identity validation, DMA quiet proof, RF context, and all guard and settling checks.",
+  "placement_review": "Exact SDK and toolchain unchanged. 65536 physical ceiling, retain 740 byte bench reserve and all full CI checks. Baseline reserve 764 B; actual candidate size unknown until ARM link.",
+  "test_plan": "Preserve all previous checks; exhaustively verify same-turn permission and round coverage for 63 active masks and all current channel positions and flags. Run HOST and UBSan regression suites. Review live-enable path against the existing serialized drain. Full CI and hardware validation separately required.",
+  "rollback": "IPC LOCAL COPY 64356 B reserve 1180 B SHA256 d045573517282a6914f2dd27a7f21c942759221b80ebd23d16b21c026358000c; SCAN SND COMPACT 64772 B reserve 764 B SHA256 0146718e70b26117da4af6af918e6a7397d1d6e51b2db9aa8a88f83df9d09d97 (multi-channel visual regression).",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp"
+    }
+  ],
+  "reviews": {}
+}

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "component": "INDICATOR bounded solo RX/DSP overlap using existing FinitePair",
+  "baseline": "c38baaf8029144d5f87d8aa0e00461f0959ebdcf",
+  "sdk_toolchain": "PRALINE Mayhem n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a; ARM GCC 9.2.1; accepted CI 50617924909",
+  "api_evidence": "Use already imported CORE dispatch and private 32-byte mailbox; one silent-only new privately checksummed dialect; reuse existing FinitePair arm/finish/release and independent full transaction identity, measured coverage and stop gates. No new SDK import or API.",
+  "memory_lifecycle": "Existing 2 immutable IQ slots and single DMA owner. One bounded two-block transaction only for one enabled, fixed-gain, whole-band, silent AVG1 channel; all other modes remain unchanged. First block checked before arming second; during its DSP only the other slot can be written. Preserve filter reset across the finite DMA gap and the existing averaging, guard and audio policies. No more allocations, changes to firmware, or new owners.",
+  "placement_review": "Target-local only. Run exact ARM/ELF/ABI/P0-P3 and shared reserve 2048 at qualification. No gate overrides.",
+  "test_plan": "HOST and UBSan tests for policy, new mailbox dialect, bad combinations, bit corruption, legacy transport, stop/error ownership and aggregate AVG/ACT for a pulse in either block versus carrier; PRE-CODE plan/scan; separate exact Arm qualification before PPMA. No operator measurements during implementation.",
+  "rollback": "Unmodified n-INDICATOR.ppma from CI 50617924909 verified on hardware; no merge or upload of a candidate build.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_ipc.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_mailbox.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_mailbox.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_native_fp32.cpp"
+    }
+  ],
+  "reviews": {}
+}

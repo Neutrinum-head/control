@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "INDICATOR SCAN15 COMMON source qualification for owned laboratory signals",
+  "baseline": "b13f5766fd033952087b1ba7bdc6127078d66a59",
+  "sdk_toolchain": "Exact PRALINE Mayhem n_261211 SDK 5a2d755e436bfb364c1058334e7387ba322cc96a and GCC 9.2.1, pinned CORE with verified local-copy header.",
+  "api_evidence": "Shared centered 20 MS/s width limit 15 MHz, original 5/10 MS/s and OFFSET limits, unchanged RF-CAL role. Existing plan/filter/transaction code, no new private mailbox kinds, stock calls or wire fields. Translated block reuse remains limited to original central half; wide reuse is identical center only. The nominal edge response is not analog hardware calibration.",
+  "memory_lifecycle": "No new state, allocations, buffers, DSP passes or publication mechanism. Existing DMA completion, identity, fresh data, settle, and MUX visit ordering unchanged.",
+  "placement_review": "Baseline SCAN SAME TURN COMPACT is 64772 B with 764 B reserve. Physical limit 65536 B, minimum reserve 740 B, RF-CAL 2048 B. Full ARM link and exact sizes still required.",
+  "test_plan": "All 62 original standard HOST/UBSan runs, 12 synthetic wide filter checks per run, independent width limits for all rate/DC configurations, same-center shared geometry and translation rejection, four RF-CAL TARGETED HOST/UBSan runs and both unchanged wire layout hashes. Full original CI and bench confirmation required.",
+  "rollback": "Same turn compact CI 51124640089 SHA256 6a6d2a033c99815cf2ed591446f9aaa6b85557655a43e52f78c49e0083c261ee. Source only, not PPMA.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/band_plan.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_band_moments.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_rx_cycle.cpp"
+    }
+  ],
+  "reviews": {}
+}

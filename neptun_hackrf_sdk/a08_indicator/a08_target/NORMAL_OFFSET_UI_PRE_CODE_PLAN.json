@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "component": "INDICATOR NORMAL/OFFSET COMPACT R724 menu-only static qualification",
+  "baseline": "2ce549e03011d904343ee8c4697f18a30dc0c3ea",
+  "sdk_toolchain": "Unchanged Mayhem SDK 5a2d755e436bfb364c1058334e7387ba322cc96a and GCC 9.2.1, existing stock, import and ABI gates.",
+  "api_evidence": "Only menu rendering and values selected by the existing signed encoder handler; old AUTO/OFF encodings remain valid and are not changed on read. No RX, DSP, MUX or RF-CAL change.",
+  "memory_lifecycle": "No new persistent storage or allocation. Operator-approved 724 B INDICATOR reserve (16 B from previous 740 B budget); RF-CAL floor 2048 B unchanged; physical 65536 B bound and independent validations unchanged.",
+  "placement_review": "Existing exact ARM PRELINK/P0-P3, ABI, stock and independent package integrity gates unchanged. Static evidence only; no hardware audit release.",
+  "test_plan": "3145824 UI mapping cases each HOST and UBSan; exact source delta and descriptor assertions. Full historical source checks reproduced on the exact accepted base. Actual new menu-only candidate native builds and gates retained. R724 same independent geometry and one-word overflow oracle; previous 740 B result remains FAIL.",
+  "rollback": "SCAN15 COMMON reference 2ce549e, CI 51185541669. No working branch changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/root_preflight.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/pro_p2_package.py"
+    }
+  ],
+  "reviews": {}
+}

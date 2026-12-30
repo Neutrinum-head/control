@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "component": "G04: local LCD interval equivalence, exact G03 baseline and explicit owner-approved qualification",
+  "baseline": "d434ac6b328c625ebb9faa81ef1480939de915b1",
+  "sdk_toolchain": "Exact retained G03 CI 51758987382 registered-root M0 baseline and RF-CAL reference reproduced. Pinned GCC ARM 9.2.1 archive SHA bcd840f839d5bf49279638e9f67890b2ef3a7c9c7a9b25271e83ec4ff41d177a, SDK 5a2d755e and HackRF 3088846e; unchanged flags, pinned headers and all original gates.",
+  "api_evidence": "Only the precisely audited indicator-only peak_span display-cell bounding interval is changed. Existing actual Meter::paint calls exactly the same pixel_word, draw-string, rectangle and style APIs in identical order; the old/new state projection and all fallback behavior remain. VERSION read-only field G03 to G04. No RF/DSP/sensing/scan/coverage/tuning, threshold/GUARD/ZERO/classification, M4, hardware interface, SDK, ABI, loader, firmware or FPGA changes.",
+  "memory_lifecycle": "No new persistent state, allocations, callbacks or data lifetime. Frame layout and stack size unchanged; full redraw and static-overlay fallback unchanged. Only source-local display code. Exact ordered mock Painter stream independent baseline/candidate equivalence.",
+  "placement_review": "Audited local raw M0 39001 to 39033 (+32 bytes), only Meter::paint 528 to 560, outside/other sections, imports and RF-CAL exact. Version literal expected one byte. Preserve hard reserve 468 bytes with 320 G01-only unavailable, final retained evidence require >=516 bytes, only estimate 536 if linker overhead unchanged. Retain all historical source, native, import, placement, ABI, stock, linker, negative and retained-ELF qualification gates unchanged.",
+  "test_plan": "Retain G03 exact-delta at immutable d434ac6b328c625ebb9faa81ef1480939de915b1, historical G02 checks and all G03 source tests on current candidate. Add O2/UBSan exact synthetic mock row tests, 27691682 valid pairs and 21000000 pixel decisions each. Additionally compile the verbatim unchanged Meter::paint from native_view.cpp with independent stub Painter for exact old and candidate headers; compare 18000 calls in both modes and pin exact output stream SHA. No device time or RF speed claims. Full linked and physical hardware results remain separate.",
+  "rollback": "Exact G03 tree b113d618370e2827a28bc4fee7d2182ec92ece08, user-confirmed hardware base PPMA 64968 B, reserve 568 B, SHA 2bc402474407ca558b9ebc090ed69f403c5feb0338bfbef02a0102d11190a4a2 remains unchanged.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/meter_render.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g03_ui_mock_counts.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g03_actual_native_paint.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "74c6f84a05e0a04d616bcd14f2a3f2df1290eb95d18a786387a8130933b8e36b": "Exact reviewed host-only static labels for the synthetic test CSV; this standalone test source is never included or registered by the ARM application. Pointer table cannot contribute to the target object/placement; exact retained ARM comparison independently verifies it."
+  }
+}

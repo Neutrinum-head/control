@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "component": "A08 LIVE candidate: controlled cable-fed laboratory finite capture bridge to shared C8 moments, no deployable PPMA yet",
+  "baseline": "9b0a7b41d24883fff060c5f477ed46e00e2c553d",
+  "sdk_toolchain": "Existing host C++17 and previous exact GCC9.2.1 Mayhem 834076356ef40c1cd5160a920ce6d912e83db427. No new dependencies, downloads or firmware changes. Native integration build remains separate full gates.",
+  "api_evidence": "Read exact F7-F3 d51286a8056d064b92606024ef27b9e99b9fff3b CI47148710847 artifact15747063809 available, proc_neptun_memory.cpp and immutable a04_f6_f2/rx_m4_adapter.hpp. Pinned firmware/common/baseband.hpp sample_t=complex8_t; complex.hpp signed int8 real()/imag(), sizeof 2. Reuse capture only from already-owned serialized M4 processor context and only for controlled external laboratory signal over cable; do not alter driver, RF configuration, DMA, IPC, tuning, audio or monitoring. Consume actual complete finite block, never substitute synthetic or stale data. Source-level native bridge; not yet linked into processor. Shared collect refactored to reader callback with existing pointer wrapper, exactly same loop; native typed adapter avoids aliasing and additional sample buffer. No new shared CORE ABI.",
+  "memory_lifecycle": "No extra I/Q block, no heap, no worker or device ownership changes. Existing capture returns Complete only after quiet and callbacks retired. Caller owns M4 image and supplies explicit ownership authorization; wrapper does not establish ownership. Clear output on failure. No cross-core transfer or live scheduling.",
+  "placement_review": "New stage-local native bridge, generic reader test and exact minimal bounded header change in isolated branch; historical baseline/driver unchanged, source scan and immutable scope. Native wrapper requires actual SDK full TU/link/placement/ABI gate; HOST tests validate math adapter only, not capture. No installable PPMA.",
+  "test_plan": "Source review native type, no reinterpret cast; HOST original regression normal/UBSan plus compare typed C8 source to original collect both paths over constant, variable and rail data, 2048 samples, null/empty/oversized inputs. Validate no mutation on invalid input at generic level; target bridge invalidates output on failed capture. Actual generator acceptance after full build; no simulated hardware PASS.",
+  "rollback": "Isolated branch; preserve prior INDICATOR and F7-F3/CORE. No merge, device operation or interim PPMA.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_3/block_moments.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_3/block_moments.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_live/native_samples.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_live/lab_capture.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_live/test_native_samples.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

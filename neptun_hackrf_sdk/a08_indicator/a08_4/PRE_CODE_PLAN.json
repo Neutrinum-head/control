@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "A08.4A HOST channel state and publication contract for synthetic measurement blocks; no RF scheduler or hardware integration",
+  "baseline": "a441bc6d0a25eb445fda285501b6f8863ba0db46",
+  "sdk_toolchain": "Existing C++17 normal/UBSan. Prior exact GCC9.2.1 image and ARM standalone evidence preserved. No new SDK or dependencies. Target portability and ARM full link pending.",
+  "api_evidence": "Read CORE frequency_range.hpp at inherited tree (Hz signed 64-bit, valid_range), A08.2 indicator_math.hpp, A08.3A bounded block_moments.hpp, A08.3D display_policy.hpp. Reuse exact CORE range type and bounded variance, existing level/LED/response and scalar policy. No shared changes. CORE proposed branch not found; integration HEAD unchanged. Caller supplies already-separated synthetic block, positive observed duration, monotonic publication time, continuity and explicit qualification; no tuner, RF scheduling, raw hardware, IPC serialization, decoder or audio. Distinguish finite/zero/stale/rail states. Ticket epoch per channel changes on lifecycle transitions, monotonic sequence rejects late duplicate publications; generation reset on configuration; STOP and disable invalidate display, reset continuity, preserve learned reference only for same configuration. No actual simultaneous RX claim.",
+  "memory_lifecycle": "Caller-owned fixed channel state; no heap. Profile controller operates over caller-owned array, no hard channel count. Epoch exhaustion fails closed; timestamps monotonic, bounded max age supplied by caller, no wall-clock access. Valid zero stays distinct from no data; invalid/rail mark unavailable for display. Qualification flag only for controlled background samples; policy learns explicitly. No persistent storage, threads or interrupts; serialized caller contract; target adapter must qualify ownership. No target resource claim.",
+  "placement_review": "New stage-local header and tests, prior scopes immutable. No SDK imports or target placement claim. Source scan + immutable diff, HOST/UBSan and previous regressions. Exact ARM full-link/IPC/ownership later.",
+  "test_plan": "Six caller-owned channels, independent on/off, global start/stop, range validation via CORE, stale/duplicate/wrong-epoch publication rejection, zero and rail validity, time reversal, gaps, independent state, bounded C8 statistics adapter, AVG/ACT/LED composition, qualified baseline learn/freeze and preserved reference across stop/start, reset on configuration, no hidden learning, invalid config atomicity. Regression A08.2/3A/3C/3D. No RF or target tests.",
+  "rollback": "Separate stage branch; no changes to prior accepted branches, F7-F3, shared CORE or historical workflows. No merge/PPMA/hardware writes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_4/channel_state.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_4/test_channel_state.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

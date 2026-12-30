@@ -1,0 +1,44 @@
+name: NEPTUN A08.3A bounded statistics host qualification
+on:
+  push:
+    branches: [work/neptun-indicator-a08-3a]
+    paths: ['neptun_hackrf_sdk/a08_indicator/a08_3/**', '.github/workflows/neptun_a08_3_host.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE and A08.2 immutable baseline
+        run: |
+          set -euo pipefail
+          git diff --exit-code c66df51c7eeafd9be625ada59c9240476b0557c0 -- . ':!neptun_hackrf_sdk/a08_indicator/a08_3/**' ':!.github/workflows/neptun_a08_3_host.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/a08_indicator/a08_3/PRE_CODE_PLAN.json
+      - name: Immutable A08.2 regression
+        run: |
+          set -euo pipefail
+          p=neptun_hackrf_sdk/a08_indicator
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan "$p/PRE_CODE_PLAN.json"
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan "$p/PRE_CODE_PLAN.json"
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags "$p/test_indicator_math.cpp" -o /tmp/neptun_a08_2
+            /tmp/neptun_a08_2
+          done
+      - name: Source review and host tests
+        run: |
+          set -euo pipefail
+          p=neptun_hackrf_sdk/a08_indicator/a08_3
+          if [ ! -f "$p/block_moments.hpp" ] && [ ! -f "$p/test_block_moments.cpp" ]; then
+            echo A08_3_PLAN_ONLY_NOT_IMPLEMENTED
+            exit 0
+          fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan "$p/PRE_CODE_PLAN.json"
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags "$p/test_block_moments.cpp" -o /tmp/neptun_a08_3
+            /tmp/neptun_a08_3
+          done
+          echo HOST_ONLY_NO_PPMA
