@@ -64,7 +64,131 @@ static void run(uint32_t rate,uint32_t width,bool dec,int bin=0,int offset=0,boo
     }
     std::puts("");++blocks;
 }
+#if defined(NEPTUN_D18_PROBE)
+#include "rx_cycle.hpp"
+#include <cmath>
+namespace probe {
+namespace rc=rx_cycle;
+namespace diag=rf_diag;
+using Block=fractional_moments::Block;
+namespace bt {
+struct Stamp {bool qualified;uint64_t end_us;};
+enum class Capture {Complete,NoData};
+}
+namespace neptun_rx {
+static auto& samples=x;
+static bool ownership_fault=false;
+static bool dma_inactive(){return true;}
+static bool disable_asserted(){return true;}
+}
+struct Registers {unsigned CTRL_ENABLE{};} gpio;
+static auto* LPC_SGPIO=&gpio;
+static unsigned chTimeNow(){return 0;}
+struct Channel {
+    struct State {
+        uint64_t max_age_us=20000;
+        State& settings(){return *this;}
+    } state;
+};
+struct Group {
+#include "iq_source.inc"
+    unsigned calls=0;
+    uint32_t transaction_=12;
+    uint64_t now_us=1000,step=0;
+    diag::Stats last_diag_{};
+    Block result{};
+    bt::Stamp stamp(){const auto t=now_us;now_us+=step;return {true,t};}
+    bool visit(unsigned index,uint32_t source,uint32_t rate,uint32_t width,
+               int32_t shift=0,int32_t offset_hz=0,bool share=true,bool geometry=true){
+        Channel item;auto* selected=&item;
+        d::Workspace band{};
+        const band_plan::Config rf{0,uint8_t(shift?2:0),0};
+        const bool decimate=!offset_hz&&d::can_decimate(width,rate,shift);
+        const unsigned blocks=1;
+        const bool scan=false;
+        const struct {uint64_t center;} plan{2400000000ULL};
+        uint32_t rails=0;
+        last_diag_={};
+        auto measure_buffer=[&](Channel&,d::Workspace& w,const IQ8*,uint32_t width,uint32_t rate,
+                int32_t shift,bool dec,uint32_t& r,Block& b,int32_t hz,const diag::Stats* raw){
+            ++calls;
+            return d::measure(w,read_iq,width,b,shift,&r,rate,&last_diag_,dec,nullptr,
+                              simple_demod::Mode::Off,hz,raw);
+        };
+        auto acquire_finite=[&](Channel& c,d::Workspace& w,band_plan::Config,uint32_t rate,
+                uint32_t width,int32_t shift,bool dec,uint32_t& r,Block& b,unsigned,bool){
+            const bool ok=measure_buffer(c,w,x,width,rate,shift,dec,r,b,0,nullptr);
+            last_diag_.capture_ms=4;
+            return ok?bt::Capture::Complete:bt::Capture::NoData;
+        };
+#include "acquire.inc"
+        if(acquire(result)!=bt::Capture::Complete)return false;
+        assert(measured.end_us==cache_.stamp.end_us&&measured.qualified);
+        if(source)assert(!last_diag_.capture_ms&&last_diag_.coverage==diag::coverage(1,1));
+        return true;
+    }
+};
+static void pulses(){
+    unsigned groups=0,active=0;
+    // 10 ms rectangular gate. Move a 2048-IQ window over both edges and
+    // through the interior. No model of the hardware revisit interval.
+    for(auto rate:{5000000u,10000000u,20000000u})
+    for(auto width:{rate/64,rate/5,rate/2})
+    for(int pos:{-2048,-1024,0,int(rate/1000),int(rate/200),int(rate/1000)*9,
+                 int(rate/100)-1024,int(rate/100),int(rate/100)+2048}){
+        for(int i=0;i<2048;++i){
+            const int t=i+pos;
+            const double phase=6.283185307179586*(t%256)/256.;
+            x[i]=t>=0&&t<int(rate/100)?
+                IQ8{int8_t(44*std::cos(phase)),int8_t(44*std::sin(phase))}:IQ8{1,2};
+        }
+        Group g;
+        assert(g.visit(0,0,rate,width));
+        if(pos>=0&&pos+2048<=int(rate/100))++active;
+        if(pos+2048<=0||pos>=int(rate/100))assert(g.result.peak_power<50u*65536u);
+        else assert(g.result.peak_power>1000u*65536u);
+        for(unsigned j=1;j<6;++j){
+            g.now_us+=100;
+            assert(g.visit(j,13,rate,width));
+            d::Workspace clean{};Block ref{};diag::Stats raw{};uint32_t rails=0;
+            assert(d::measure(clean,read_iq,width,ref,0,&rails,rate,&raw,d::can_decimate(width,rate,0)));
+            static_assert(sizeof(Block)==32);
+            assert(!std::memcmp(&ref,&g.result,sizeof ref));
+            const auto& q=g.last_diag_;
+            assert(q.sum_i==raw.sum_i&&q.sum_q==raw.sum_q&&q.sum_power==raw.sum_power);
+            assert(q.peak_power==raw.peak_power&&q.rate==raw.rate&&!q.rails);
+        }
+        assert(g.calls==1&&g.cache_.group.seen==63);
+        assert(!g.visit(1,13,rate,width));
+        ++groups;
+    }
+    constexpr unsigned r=20000000,w=2000000;
+    Group g;
+    assert(g.visit(0,0,r,w));
+    assert(g.visit(1,13,r,w/2)&&g.calls==2);
+    assert(g.visit(2,13,r,w,0,100000)&&g.calls==3);
+    assert(g.visit(3,13,r,w)&&g.calls==3);
+    assert(g.visit(0,0,r,w,256)&&g.visit(1,13,r,w,256)&&g.calls==4);
+    assert(g.visit(2,13,r,w,-256)&&g.calls==5);
+    for(unsigned fault=0;fault<9;++fault){
+        Group a;assert(a.visit(0,0,r,w));
+        a.now_us=fault==0?21001:1100;
+        a.step=fault==1?20000:0;
+        neptun_rx::ownership_fault=fault==2;
+        gpio.CTRL_ENABLE=fault==3;
+        assert(!a.visit(1,fault==4?14:13,fault==5?r/2:r,w,fault==6?256:0,0,fault!=7,fault!=8));
+        assert(!a.cache_.group.source);
+    }
+    x[4].i=127;
+    assert(!g.visit(0,0,r,w)&&!g.cache_.group.source&&!g.visit(1,13,r,w));
+    std::fprintf(stderr,"D18_10MS_WINDOW_PASS groups=%u full=%u channels=6 filters=1/6\n",groups,active);
+}
+}
+#endif
 int main(){
+#if defined(NEPTUN_D18_PROBE)
+    probe::pulses();
+#endif
     unsigned pairs=0;
     for(int i=-128;i<=127;++i)for(int q=-128;q<=127;++q){
         assert((unsigned(i+127)>253u||unsigned(q+127)>253u)==(i==-128||i==127||q==-128||q==127));

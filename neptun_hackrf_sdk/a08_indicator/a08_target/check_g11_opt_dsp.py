@@ -41,12 +41,21 @@ with tempfile.TemporaryDirectory(prefix="g11-m4-") as tmp:
     flags += ["-O1","-fsanitize=undefined,float-cast-overflow","-fno-sanitize-recover=all"] if "--ubsan" in sys.argv else ["-O2"]
     src = p/"probe.cpp"
     src.write_bytes((target/"test_g11_opt_dsp.cpp").read_bytes())
+    # Compile the production source admission and retirement body verbatim.
+    native = (target/"native_processor.cpp").read_text()
+    start = native.index("struct IQSource {")
+    (p/"iq_source.inc").write_text(native[start:native.index("} cache_;",start)+9])
+    start = native.index("bt::Stamp measured{};")
+    body = native[start:native.index("\n#endif",start)]
+    assert body.count("cache_.group.fresh(")==2 and "cache_.moments=b;" in body
+    (p/"acquire.inc").write_text(body)
     results = []
     for path in (*refs,src):
         if path != src:
             path.write_bytes(src.read_bytes())
         exe = path.with_suffix(".exe")
-        subprocess.run(["g++",*flags,"-DNEPTUN_G11_FIR_HOST=1","-DNEPTUN_G11_IQ_HOST=1","-DNEPTUN_G11_D3_HOST=1","-DNEPTUN_G11_D5_HOST=1","-DNEPTUN_G11_D6_HOST=1",str(path),"-o",str(exe)],check=True)
+        extra = ["-DNEPTUN_D18_PROBE=1"] if path == src else []
+        subprocess.run(["g++",*flags,*extra,"-DNEPTUN_G11_FIR_HOST=1","-DNEPTUN_G11_IQ_HOST=1","-DNEPTUN_G11_D3_HOST=1","-DNEPTUN_G11_D5_HOST=1","-DNEPTUN_G11_D6_HOST=1",str(path),"-o",str(exe)],check=True)
         results.append(subprocess.check_output([str(exe)]))
     assert results[0] == results[1] == results[2] == results[3] == results[4] == results[5] == results[6] == results[7] == results[8] == results[9] == results[10] and len(results[0].splitlines()) == 2368
     print("G11_M4_EXACT_R1_D1_D3_D4_D5_D6_D7_D8_D9_D10_PASS", hashlib.sha256(results[0]).hexdigest())
