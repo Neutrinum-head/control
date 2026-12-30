@@ -602,7 +602,7 @@ private:
         const auto* entries=rx_entries_;
         const unsigned n=rx_count();
         const bool all=n==1&&preview_;
-        const uint8_t divider=bp::bank_rate(entries,n,all)&3u;
+        const uint8_t choice=bp::bank_rate(entries,n,all);
         unsigned mask=0,different=0;
         if(!all){
             static_assert(neptun_indicator::native_storage::channel_slots<=8,"live mask capacity");
@@ -619,16 +619,16 @@ private:
                 different|=unsigned(std::memcmp(&e->settings.range,&first->settings.range,sizeof(Range)));
                 mask|=bit;
             }
-        }
-        // A bank preview is ZERO. Freeze the START divider and mask once.
-        // Multiple independent sweeps use remaining, never live nominations.
-        if(preview_&&!all){
-            zero_.remaining=uint8_t(mask);
-            if(rc::multiple_pending(mask))mask=0;
+            // A bank preview is ZERO. Freeze the START divider and mask.
+            // Multi-channel ZERO uses remaining, never live nominations.
+            if(preview_){
+                zero_.remaining=uint8_t(mask);
+                if(choice&4u)mask=0;
+            }
         }
         live_mask_=uint8_t(mask);
         uniform_band_=different==0;
-        return divider;
+        return choice&3u;
     }
     // One prepared geometry for nomination and actual dispatch.
     // No change to whole-band eligibility or translated-source admission.
@@ -1353,13 +1353,12 @@ private:
         // The inactive bank is also the readback scratch, after encode.
         // A failed write or decode cannot modify the live profile.
         if(!storage_.save(pending,pending.entries))return false;
+        // Publish the complete validated readback, like Editor::commit.
+        // The staged copy changed only the enabled channels' scale pairs.
+        pe::copy_entries(active_.entries,pending.entries,active_.count);
         for(size_t j=0;j<ns::channel_slots;++j){
             if(!active_.entries[j].enabled)continue;
             runtime_[j].range.step=0; // match the calibrated nominal gain on START
-            auto& e=active_.entries[j].settings;
-            const auto& v=pending.entries[j].settings;
-            e.avg_scale.low=v.avg_scale.low;e.avg_scale.step=v.avg_scale.step;
-            e.act_scale.low=v.act_scale.low;e.act_scale.step=v.act_scale.step;
         }
         active_.revision=pending.revision;
         return true;
