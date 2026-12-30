@@ -81,7 +81,7 @@ void show_owned(NavigationView&,View*);
 #if !defined(NEPTUN_RF_CAL_ROLE)
 // Keep VERSION independent of suffix merging in the firmware string pool.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.version"),used,aligned(1)))
-static constexpr char indicator_version[]="G11-OPT-D25";
+static constexpr char indicator_version[]="G11-OPT-D28";
 #endif
 // Explicit app-owned bytes, not a compiler-generated pointer table.
 __attribute__((section(".rodata.ui.external_app.neptun_indicator.rf_labels"),used))

@@ -757,8 +757,9 @@ private:
         const auto actual=rfctl::matches(rx,center,rate,{g.lna,g.vga,e.amp});
         if(translated){
             int32_t offset=0;
-            if(!fast_visit||st.audio||!actual||!cached_visit(j,source_now)||
-               (center!=plan.center&&(e.rf.dc==2||!rc::covers(center,plan.center,rate,plan.width,offset)))){
+            // A tiled recipient must use its native LO and exactly one block.
+            if(st.audio||(!fast_visit&&e.rf.average)||!actual||!cached_visit(j,source_now)||
+               (center!=plan.center&&(!fast_visit||e.rf.dc==2||!rc::covers(center,plan.center,rate,plan.width,offset)))){
                 candidates&=uint8_t(~(1u<<j));continue;
             }
         }
@@ -901,7 +902,7 @@ private:
         if(fine&&!fine_settled(tick,e.settle_ms!=0)){fail_live();return;}
         if(!session_.running)return;
         auto& rx=portapack::receiver_model;
-        const bool share=!preview_&&muted&&cap.whole_band&&cap.blocks==1&&!reset_pending_&&
+        const bool share=!preview_&&muted&&!only&&cap.blocks==1&&!reset_pending_&&
             rx.modulation()==ReceiverModel::Mode::SpectrumAnalysis;
         requested_source_=0;
         if(share&&!delay&&cached_visit(j,timing_.capture_begin)){
@@ -1009,6 +1010,9 @@ private:
         const bool whole_band=slice.start==uint64_t(s.range.start)&&slice.stop==uint64_t(s.range.stop);
 #else
         const bool whole_band=capture.whole_band;
+        // A refused source has an empty retirement. Retry the same tile
+        // physically. Advance before an AR change can clear the stats.
+        if(!requested_source_||state.diag.rate)state.cursor=bp::advance(slice,s.range.stop);
 #endif
         const bool changed=
 #if !defined(NEPTUN_RF_CAL_ROLE)
@@ -1030,8 +1034,9 @@ private:
             if(visits<=UINT32_MAX-added)visits+=added;
         }
 #endif
+#if defined(NEPTUN_RF_CAL_ROLE)
         state.cursor=bp::advance(slice,s.range.stop);
-#if !defined(NEPTUN_RF_CAL_ROLE)
+#else
         const bool scan_chain=scan_prepared_&&fresh&&!changed&&state.cursor&&rx_enabled(j);
         if(!scan_chain&&!preview_&&(!requested_source_||fresh))visit_round_.mark(j);
         if(!requested_source_)

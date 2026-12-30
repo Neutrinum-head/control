@@ -528,7 +528,7 @@ private:
         int32_t offset_hz=0;
         // A native visit fits by construction. OFFSET retains the exact
         // Fs/8 mixer and can only reuse its own physical tuning.
-        const bool geometry=!source||(shift?plan.center==cache_.center:
+        const bool geometry=!source||((shift||!fast)?plan.center==cache_.center:
             rc::covers(cache_.center,plan.center,rate,width,offset_hz));
         const bool decimate=!offset_hz&&neptun_indicator::band_moments::can_decimate(width,rate,shift);
 #else
@@ -565,7 +565,7 @@ private:
         // reuse. M4 independently checks geometry, source transaction,
         // channel uniqueness and its own clock. Never restamp cached data.
         const unsigned index=unsigned(selected-states_.get());
-        const bool share=fast&&muted&&blocks==1;
+        const bool share=kind==3&&blocks==1;
         bt::Stamp measured{};
         auto acquire=[&](neptun_indicator::fractional_moments::Block& b){
             if(source){
@@ -640,8 +640,10 @@ private:
         }
 #if !defined(NEPTUN_RF_CAL_ROLE)
         last_diag_.dsp_ms=diag::tone_diag(last_diag_.dsp_ms,context.sound_mode,tone_hz);
+        // Match the M0 cursor on an empty retirement after failed reuse.
+        if(!source||last_diag_.rate)
 #endif
-        selected->cursor=bp::advance(slice,logical.stop);
+            selected->cursor=bp::advance(slice,logical.stop);
         ++transaction_;
     }
     cfg::Window setup_{shared_memory.bb_data.data,sizeof(shared_memory.bb_data.data)};
