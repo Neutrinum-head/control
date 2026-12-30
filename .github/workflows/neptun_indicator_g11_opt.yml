@@ -12,7 +12,7 @@ permissions:
 jobs:
   source:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-indicator-g11-opt'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
         with:
@@ -310,7 +310,7 @@ jobs:
           echo G11_SOURCE_HOST_UBSAN_AND_SCOPE_PASS
   native:
     needs: source
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 65
     strategy:
       fail-fast: false
@@ -931,7 +931,7 @@ jobs:
 
   retained_elf_review:
     needs: [source, native]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - name: Select exact matching producer-attempt evidence IDs (retry-safe)
         id: select_evidence
