@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory(prefix="g11-scan-") as tmp:
     probe.write_text("#include <cstdint>\n#include <cassert>\n"+body+"""
 int main(){
     for(unsigned n=1;n<=6;n++)for(unsigned start=0;start<n;start++)
-    for(unsigned mask=0;mask<(1u<<n);mask++){
+    for(unsigned mask=0;mask<64;mask++){
         unsigned expected=n;
         for(unsigned i=0;i<n;i++)if(mask&(1u<<((start+i)%n))){expected=(start+i)%n;break;}
         assert(first_pending(start,n,mask)==expected);

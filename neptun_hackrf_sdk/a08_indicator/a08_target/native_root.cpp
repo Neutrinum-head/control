@@ -590,14 +590,11 @@ private:
     }
 #if !defined(NEPTUN_RF_CAL_ROLE)
     __attribute__((noipa)) static unsigned first_pending(unsigned start,unsigned count,uint8_t mask){
-        // Both callers supply a subset of [0,count). Wrap once, outside
-        // the bit scan. A zero mask retains the no-channel sentinel.
-        unsigned bits=unsigned(mask)>>start;
-        if(!bits){
-            if(!mask)return count;
-            start=0;bits=mask;
-        }
-        while(!(bits&1u)){bits>>=1;++start;}
+        // Ignore unused slots even for a partial ZERO bank. Wrap once.
+        const unsigned bits=mask&((1u<<count)-1u);
+        if(!bits)return count;
+        if(!(bits>>start))start=0;
+        while(!(bits&(1u<<start)))++start;
         return start;
     }
     __attribute__((noipa)) uint32_t reuse_analog(unsigned j)const{
