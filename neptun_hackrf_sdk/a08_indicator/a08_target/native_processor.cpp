@@ -577,11 +577,19 @@ private:
                    !cache_.group.fresh(index,now.end_us,selected->state.settings().max_age_us)){
                     cache_.group.clear();return bt::Capture::NoData;
                 }
-                // Completed single finite DMA transfer into rx::samples.
-                // No rearm until the group is invalidated. Every requested
-                // channel gets its own filter and moments.
+                // One immutable DMA block. With rate/DC already matched,
+                // zero translation, width and signed shift fully determine
+                // the finite filter, decimation and warm-up. Only the input
+                // to each channel's independent state machine is shared.
                 const auto started=chTimeNow();
-                const bool ok=measure_buffer(*selected,band,neptun_rx::samples,width,rate,shift,decimate,rails,b,offset_hz,&cache_.raw);
+                bool ok=true;
+                if(!offset_hz&&cache_.width==width&&cache_.shift==shift){
+                    b=cache_.moments;
+                    last_diag_=cache_.raw;
+                    last_diag_.capture_ms=0;
+                }else{
+                    ok=measure_buffer(*selected,band,neptun_rx::samples,width,rate,shift,decimate,rails,b,offset_hz,&cache_.raw);
+                }
                 last_diag_.dsp_ms=uint32_t(chTimeNow()-started);
                 last_diag_.coverage=diag::coverage(1,1);
                 const auto ended=stamp();
@@ -600,6 +608,7 @@ private:
                     cache_.group.oldest=measured.end_us;cache_.group.mark(index);
                     cache_.group.source=transaction_+1;
                     cache_.stamp=measured;cache_.raw=last_diag_;
+                    cache_.width=width;cache_.shift=shift;cache_.moments=b;
                 }
             }
             return result;
@@ -653,6 +662,9 @@ private:
         uint8_t dc{};
         bt::Stamp stamp{};
         diag::Stats raw{};
+        uint32_t width{};
+        int32_t shift{};
+        neptun_indicator::fractional_moments::Block moments{};
     } cache_;
 #endif
     uint64_t epoch_{},profile_{},sequence_{};

@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "G11-OPT D18 reuse exact finite M4 moments for coincident whole-band visits, VERSION G11-OPT-D18",
+  "baseline": "733c6a111397a57b836b96a3f39f637b8e2cf54a",
+  "sdk_toolchain": "D17 runs 52702527371 and 52704636143. Exact PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, INFRA01 GCC 9.2.1. Keep SDK, stock and global compiler flags unchanged.",
+  "api_evidence": "Operator D16 reports 5/6 at 15 ms and 6/6 at 38 ms. Target 10 ms, not guaranteed by software tests. D17 recomputes measure_buffer on a shared immutable 2048-IQ block even at exactly matching filter geometry. Use only a qualified, rail-free whole-band muted single-block source, matched rate and DC, zero translation, identical filter width and signed shift (hence identical decimation). Never reuse per-channel decisions. Independent M0 and M4 pre/post age, source, membership, ownership and RF checks remain. Keep all per-channel state, thresholds, rolling averages, gain reset, separate timing and original stamp. No new API, channel restriction or clock changes.",
+  "memory_lifecycle": "One additional 32-byte fractional block and two 32-bit key fields inside existing Processor IQSource. No new allocation, queue, DMA, buffers for IQ or threads. Source invalidation still gates all fields. No data pointer escapes. No changes to shared memory, profile or IPC.",
+  "placement_review": "010A 010B 006L 006T. D17 M0 41032 M4 24332 with checksum leaves 168 bytes. Measure P0 M4 size and digest first, pin exact candidate for independent P0-P3 checks, require 24-byte final reserve and unaffected RF-CAL. No release from sizing jobs.",
+  "test_plan": "Exercise actual shared acquisition with synthetic 10 ms in-band pulses at varying phase versus direct processing, all six channels, off-band/shifted/translated fallback, rails and stale rejection. No assumed RF schedule. HOST UBSan, exact ARM import, section, stack, static, retained ELF and independent repack. Hardware timing and 6/6 need physical verification.",
+  "rollback": "Keep G11 and D17 a18bff7cacf81fd80a8651a0aa6774d12aa531bac3ca3d229f5fa489ec48f60c intact. Only export n-INDICATOR18.ppma locally. No device access.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_processor.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rf_menu.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_astra_g10_lifecycle.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/check_g11_opt_dsp.py"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/test_g11_opt_dsp.cpp"
+    }
+  ],
+  "reviews": {}
+}
