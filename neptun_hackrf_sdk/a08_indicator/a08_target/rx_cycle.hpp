@@ -109,6 +109,9 @@ inline bool multiple_pending(uint8_t mask){return (mask&(mask-1u))!=0;}
 inline unsigned group_popcount(uint8_t bits){
     unsigned n=0;while(bits){bits&=uint8_t(bits-1u);++n;}return n;
 }
+#if defined(__ARM_ARCH_6M__) && defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+__attribute__((optimize("no-move-loop-invariants")))
+#endif
 inline uint8_t group_coverage(const GroupOffer* offers,unsigned count,uint8_t eligible,unsigned i){
     if(!(eligible&(1u<<i)))return 0;
     const auto& a=offers[i];

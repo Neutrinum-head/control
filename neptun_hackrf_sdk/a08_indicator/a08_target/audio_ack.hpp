@@ -99,6 +99,9 @@ inline uint16_t overload_count(volatile uint8_t* b,size_t extent,w::Identity id)
 #if defined(__ARM_ARCH_6M__)
 __attribute__((noipa))
 #endif
+#if defined(__ARM_ARCH_6M__) && defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+__attribute__((optimize("no-reorder-blocks")))
+#endif
 inline bool collect_retired(volatile uint8_t* b,size_t extent,w::Identity id,uint32_t rate,rf_diag::Stats& raw,uint16_t& rails,unsigned expected=0){
     raw.rate=0;rails=0;
     if(!b||extent!=512||!w::valid(id))return false;

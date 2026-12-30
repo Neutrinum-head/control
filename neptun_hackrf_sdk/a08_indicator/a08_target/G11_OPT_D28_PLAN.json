@@ -5,10 +5,18 @@
   "sdk_toolchain": "D25 success 52770519712 and 52772950049. PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a INFRA01 GCC 9.2.1. No SDK or global flag changes.",
   "api_evidence": "D25 allows only whole-band source reuse. Admit coincident single-block muted tiles in the same round, equal RF readback, rate, gain, bandwidth, DC and sufficient settle. Repeat finite filtering on different widths or shifts, preserve original timestamps, age and independent per-channel results, AR, alarms and cursor. No tiled translation. Multi-block, early SCAN, sound, ZERO, preview, SOLO, faults and mismatched RF retain direct paths. Keep native retry on refused reuse. No new user restrictions.",
   "memory_lifecycle": "Use existing immutable IQSource and six-bit membership. Keep 64-bit RF endpoints and time, bounded 32-bit widths and signed shifts. No new storage, allocation, queues, threads or interfaces.",
-  "placement_review": "010A 010B 006L 006T. D25 M0 41096 M4 24388 checksum 4 reserve 48. Keep 24 B min reserve, all stock RF CAL and ARM gates, measure and pin M4 before release. No release from measurement.",
+  "placement_review": "010A 010B 006L 006T. D25 M0 41096 M4 24388 checksum 4 reserve 48. Keep 24 B min reserve, all stock RF CAL and ARM gates, measure and pin M4 before release. No release from measurement. D28 local Ubuntu 24.04 pinned SDK and GCC 9.2.1 measured 24412 B NIN1; M0 ceiling 41096. Direct M0 probe size 39523 to 39495 using local GCC options on group_coverage, refresh_membership and collect_retired only. No global flags, ABI or RF CAL changes. Reproduce D25 PPMA and re-export from both D28 ELFs before delivery.",
   "test_plan": "1,080 provisional sweeps for identical groups k=1,2,3,6. Period in us = tiles*(settle + 6/k*physical + (6-6/k)*shared). Widths 15,000,001 to 7GHz, caps 1 to 15 MHz, settle 500/1000/10000, physical 300/600/1000/2000, shared 50/100/200. Full group minimizes period for shared < physical. Example 100MHz,15MHz,500,600,100 gives 28700/18200/14700/11200 us. At k=6, random phase point overlap min(1,duration/period), 89.29% for 10ms in this example. Not a device prediction. Test all nonempty masks and direct vs cached moments, expiry, rejection, width mismatch, 1/2/5/10 ms synthetic windows. HOST UBSan exact ARM P0-P3 ELF and repack. No hardware guarantee.",
   "rollback": "Keep G11 and D25 n-INDICATOR25.ppma bf70130746ee6ac60e45c9dc7996427260ad3e98665262ceb8a4fa593c17d5b4. Export n-INDICATOR28.ppma only. No card access.",
   "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/rx_cycle.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/audio_ack.hpp",
+      "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/audio_ack.hpp"
+    },
     {
       "candidate": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp",
       "reference": "neptun_hackrf_sdk/a08_indicator/a08_target/native_root.cpp"

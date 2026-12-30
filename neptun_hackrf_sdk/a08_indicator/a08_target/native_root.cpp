@@ -598,6 +598,9 @@ private:
     }
     // Live membership changes only on START or after a drained edit.
     // Preview and ZERO use their own selection paths, never a live round.
+#if defined(__ARM_ARCH_6M__) && defined(NEPTUN_D16_LOCAL) && !defined(NEPTUN_RF_CAL_ROLE)
+    __attribute__((optimize("no-guess-branch-probability")))
+#endif
     __attribute__((noipa)) uint8_t refresh_membership(){
         const auto* entries=rx_entries_;
         const unsigned n=rx_count();
