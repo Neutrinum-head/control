@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as td:
     for folder in [root/'audit_f92/hunter/candidate',here/'hunter',here/'shared',here/'dsp']:
         for f in folder.glob('*.hpp'):
             shutil.copyfile(f,inc/f.name)
-    includes=[inc,tests,root]
+    includes=[inc,hp/'hlog_f43_srr/mock_ui',tests,root]
     ui_includes=[inc,hp/'hlog_f43_srr/mock_ui',hp/'hlog_f43_srr/mock',tests,root]
     subprocess.run(['g++','-std=c++17','-Os','-Wall','-Wextra','-Werror','-DHP03_M0_NAMESPACE_TEST','-fsyntax-only',*['-I'+str(i) for i in ui_includes],str(inc/'main.cpp')],check=True)
     print("PASS HLOG UI syntax",flush=True)

@@ -6,7 +6,7 @@
 #include <cstring>
 namespace ui::external_app::neptun_ui_lab {
 namespace hm=hunter_pro::p03;
-// Compact date arithmetic; NHJ v3 stores civil RTC, not UTC, and not STOP RTC.
+// Compact date arithmetic; NHJ v4 stores civil RTC, not UTC, and not STOP RTC.
 struct HlogStamp {uint32_t date=0,time=0;};
 inline bool stamp_valid(HlogStamp s){return hm::ArchivePrefix::clock_valid(s.date,s.time);}
 #if defined(LPC43XX_M0) || defined(HP03_M0_NAMESPACE_TEST)

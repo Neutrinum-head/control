@@ -379,7 +379,7 @@ private:
         const auto thumb=uc::scroll_thumb(view_.first()?view_.first()-1:0,view_.count(),view_.info().observations,240);rect(0,241,240,3,pal::panel);if(thumb.length)rect(int(thumb.offset),241,int(thumb.length),3,pal::accent);
         buttons("BACK","INFO","TIME",hit_view_?"":"FIND");
     }
-    void paint_info(){heading("SCAN INFO / NHJ v3");const auto& i=view_.info();const auto& h=i.header;const auto& c=i.context;
+    void paint_info(){heading("SCAN INFO / NHJ v4");const auto& i=view_.info();const auto& h=i.header;const auto& c=i.context;
         char f[9],stamp[18];hlog_stamp(stamp,{c.word(0),c.word(1)});label(16,"START",stamp,64,pal::time);group(32,"FREQUENCY / MHz");hlog_freq(f,h.word(1));text(0,48,f,pal::accent);text(80,48,"TO",pal::muted);hlog_freq(f,h.word(2));text(112,48,f,pal::accent);
         group(80,"RF SETTINGS / dB");frame_numbers(h,info_number_script,5);
         field_bool(0,112,"AMP",32,bool(h.word(8)&1));field_number(64,112,"ATT",96,h.word(8)>>1&127,3);field_bool(136,112,"BG",168,bool(h.word(8)&256));

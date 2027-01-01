@@ -113,6 +113,44 @@ static void integrated_search(const Source& src){
     assert(search.bad()==1&&search.valid()==1&&search.pages().records()==1);
     puts("PASS FAT integration: 18 file/IGNORE/search/TOP combinations, late CRC, MOVE/RESTORE");
 }
+#define HLOG_SRR_RASTER
+#include "main.cpp"
+static void raster_check(){
+    (void)generate(false);
+    ui::NavigationView nav;Page page(nav);page.begin();
+    ui::Painter prev;
+    unsigned frames=0;
+    auto check=[&](const char* expect){
+        ++frames;ui::Painter current;current.raster=prev.raster;
+        page.paint(current);ui::Painter fresh;
+        page.invalidate();page.paint(fresh);
+        if(fresh.raster!=current.raster){printf("redraw differs on frame %u\n",frames);exit(1);}
+        prev.raster=current.raster;
+        for(auto& part:fresh.drawn)if(part.s==expect)return;
+        printf("missing %s frame %u: ",expect,frames);
+        for(auto& part:fresh.drawn)printf("%s|",part.s.c_str());
+        puts("");exit(2);
+    };
+    auto tap=[&](int x,int y){
+        using T=ui::TouchEvent::Type;for(auto kind:{T::Start,T::End})
+            assert(page.on_touch({{ui::Coord(x),ui::Coord(y)},kind}));
+    };
+    check("ARCHIVE");tap(205,258);check("IGNORE: ALL");
+    tap(205,258);check("IGNORE: EXCLUDE");tap(205,258);check("IGNORE: ONLY");
+    tap(205,258);check("IGNORE: ALL");tap(15,258);check("ARCHIVE");
+    tap(145,258);check("MARK PAGE");
+    tap(205,258);check("ONLY MARKED");
+    tap(44,118);check("ONLY");
+    tap(44,215);check("INVERT MARKS");
+    tap(44,196);check("MARK ALL FILES");
+    tap(44,150);check("MOVE MARKED TO TRASH?");
+    tap(30,258);check("FILE TOOLS");
+    tap(30,258);check("ARCHIVE");
+    tap(30,258);check("SCAN INFO / NHJ v4");tap(84,258);check("REC NAV");
+    for(int i=0;i<4;++i){assert(page.on_encoder(i==3?-1:1));check("REC NAV");}
+    printf("PASS %u HLOG touch and raster frames\n",frames);
+}
+
 int main(){
     for(unsigned n:{0u,1u,64u,65u,128u,129u}){
         files.clear();
@@ -174,5 +212,6 @@ int main(){
     assert(ranks.commit()&&!ranks.finish_pass());
     assert(ranks.row(0,0).khz==101&&ranks.row(3,0).observations==2&&ranks.row(3,0).hits==1);
     integrated_search(src);
+    raster_check();
     puts("PASS NHJ4 early STOP, invalid CRC, historical IGNORE 4/2/1, loss and order");
 }
