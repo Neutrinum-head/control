@@ -16,6 +16,8 @@
 #include <array>
 #include <cstring>
 #include <memory>
+#include <new>
+#include <type_traits>
 #ifndef PRALINE
 #error P02 is a PRALINE source candidate only
 #endif
@@ -30,7 +32,10 @@ alignas(4) static std::array<int8_t,fft_n*2> iq_slot{};
 static std::array<spec_an::dsp::CFloat,fft_n> fft_work{};
 static std::array<float,spec_an::kMaxFft/4+1> sine{};
 static std::array<float,fft_n> power{};
-static Measurement measurement{};
+// Large non-zero aggregates otherwise put every zero sample into .data.
+static_assert(std::is_trivially_destructible<Measurement>::value,"dispatch lifetime");
+alignas(Measurement) static unsigned char measurement_arena[sizeof(Measurement)];
+static Measurement* measurement;
 static Status snapshot{};
 static neptun_hunter_audio::AudioDma notification_audio{};
 class Processor final:public BasebandProcessor {
@@ -87,7 +92,7 @@ public:
             if(reinterpret_cast<uintptr_t>(b)%alignof(Bridge))return;
             barrier();
             if(bridge_&&bridge_!=b)return;
-            if(!measurement.configure(b->mailbox.config))return;
+            if(!measurement->configure(b->mailbox.config))return;
             const bool first_bind=!bridge_;
             bridge_=b;const auto& cfg=b->mailbox.config;
             first_=cfg.frame.first;end_=cfg.frame.end;
@@ -138,11 +143,11 @@ public:
             const float re=0.5f*x.re-0.25f*(lo.re+hi.re),im=0.5f*x.im-0.25f*(lo.im+hi.im);
             power[k]=(re*re+im*im)*scale;
         }
-        if(learn_seen_!=bridge_->mailbox.learn_request){learn_seen_=bridge_->mailbox.learn_request;(void)measurement.start_learning();}
+        if(learn_seen_!=bridge_->mailbox.learn_request){learn_seen_=bridge_->mailbox.learn_request;(void)measurement->start_learning();}
         auto& box=bridge_->mailbox;
         const uint32_t frame=++frame_id_;
         ObservationContext context{&box.events,uint32_t(stamp-session_origin_),epoch_,frame};
-        const Report& r=measurement.process(power,stamp,emit_observation,&context);
+        const Report& r=measurement->process(power,stamp,emit_observation,&context);
         saturating_inc(processed_total_);if(r.state==State::invalid)saturating_inc(invalid_total_);
         box.live.processed=processed_total_;box.live.invalid=invalid_total_;box.live.reference_count=r.reference_count;
         const uint32_t omitted=r.omitted-prior_omitted_;prior_omitted_=r.omitted;
@@ -192,6 +197,7 @@ private:
 };
 }
 int main(){
+    measurement=::new(static_cast<void*>(measurement_arena)) Measurement{};
     {EventDispatcher dispatcher{std::make_unique<Processor>()};dispatcher.run();}
     // Destruction joins the stock DMA thread. M0 must keep RX clocks running
     // until this acknowledgement, then release/restore the radio state.
