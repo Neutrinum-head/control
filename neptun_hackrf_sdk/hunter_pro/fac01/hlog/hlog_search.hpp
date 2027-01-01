@@ -21,7 +21,7 @@ public:
         const bool file_ok=src.close(),dir_ok=src.scan_close();
         if(!file_ok||!dir_ok){state_=State::error;return false;}
         state_=State::idle;query_=q;quality_={};visited_=valid_=bad_=skipped_=0;scanned_=0;index_=frames_=0;file_open_=false;single_done_=false;name_[0]=0;
-        if(!q.valid()||(q.scope==sr::Scope::file&&(!single||!*single||std::strlen(single)>=sizeof name_))){state_=State::error;return false;}
+        if(!src.picks.begin(src)||!q.valid()||(q.scope==sr::Scope::file&&(!single||!*single||std::strlen(single)>=sizeof name_))){state_=State::error;return false;}
         if(q.scope==sr::Scope::file)std::strcpy(name_,single);
         else if(!src.scan_begin()){state_=State::error;return false;}
         state_=State::running;return true;
@@ -35,12 +35,13 @@ public:
                 if(visited_==UINT32_MAX){finish(src,State::error);break;}++visited_;
                 if(!sr::name_matches(name_,query_.name)){++skipped_;continue;}
                 if(!src.open(name_)){++bad_;if(!src.close())finish(src,State::error);continue;}
-                file_open_=true;frames_=src.frames();index_=filtered_ordinal_=0;reset_archive_reader(reader_);origin_key_=0;if(!ranking_)storage_.pages.begin_file();if(ranking_){file_hash_=2166136261u;for(const char* c=name_;*c;++c)file_hash_=(file_hash_^uint8_t(*c))*16777619u;}continue;
+                identity_=fac::seed;file_open_=true;frames_=src.frames();index_=filtered_ordinal_=0;reset_archive_reader(reader_);origin_key_=0;if(!ranking_)storage_.pages.begin_file();if(ranking_){file_hash_=2166136261u;for(const char* c=name_;*c;++c)file_hash_=(file_hash_^uint8_t(*c))*16777619u;}continue;
             }
             hm::ArchiveFrame frame{};hunter_pro::p02::Observation obs{};uint32_t merge=0;bool observation=false;
             if(!src.read_at(index_,frame)||!reader_.consume(frame,obs,merge,observation)||(!index_&&frame.word(0)!=fac::version)){
                 reject(src);continue;
             }
+            if(src.picks.scope()!=fac::Op::all)identity_=fac::fingerprint(identity_,frame.bytes,48);
             ++scanned_;if(ranking_)file_hash_=(file_hash_^hm::ArchiveEntry::get(frame.bytes+44))*16777619u;
             if(observation){
                 if(fac::accepts(query_.ignore,obs.reserved))++filtered_ordinal_;
@@ -57,7 +58,11 @@ public:
                 if(!reader_.complete()){reject(src);continue;}
                 // Commit only after EOF, CRC and sequence validation and successful close.
                 if(!src.close()){finish(src,State::error);break;}
-                file_open_=false;++valid_;quality_.commit(frame,file_unknown_);
+                file_open_=false;
+                const int include=src.picks.accept(src,name_,frames_,identity_);
+                if(include<0){finish(src,State::error);break;}
+                if(!include){discard_pending();++skipped_;continue;}
+                ++valid_;quality_.commit(frame,file_unknown_);
                 if(ranking_){if(!storage_.rank.commit()){finish(src,State::error);break;}pass_xor_^=file_hash_;pass_sum_+=file_hash_;}else if(!storage_.pages.commit(name_,!query_.observation_filter())){finish(src,State::error);break;}
             }
         }
@@ -89,7 +94,7 @@ private:
     void destroy_storage(){if(ranking_)storage_.rank.~Ranker();else storage_.pages.~Pages();}
     void select_storage(bool ranking){if(ranking==ranking_)return;destroy_storage();ranking_=ranking;if(ranking_)::new(static_cast<void*>(&storage_.rank)) rk::Ranker;else ::new(static_cast<void*>(&storage_.pages)) sr::Pages;}
     void discard_pending(){if(ranking_)storage_.rank.discard();else storage_.pages.discard();}
-    fac::Quality quality_{};uint32_t file_unknown_=0,filtered_ordinal_=0;
+    fac::Quality quality_{};uint32_t identity_=0,file_unknown_=0,filtered_ordinal_=0;
     uint32_t origin_key_=0;
     uint32_t file_hash_=0,pass_xor_=0,pass_sum_=0,reference_xor_=0,reference_sum_=0,reference_valid_=0;
 };

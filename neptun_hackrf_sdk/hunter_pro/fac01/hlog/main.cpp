@@ -31,7 +31,7 @@ __attribute__((noinline,noipa)) static View* push_owned(NavigationView& nav,View
 class Page final:public Widget {
 public:
     explicit Page(NavigationView& nav):Widget({0,0,240,280}),nav_(nav){set_focusable(true);}
-    void begin(){reload_catalog();}
+    void begin(){reload_catalog();if(!source_.picks.begin(source_))error_=Error::invalid;}
     void search_tick(){if(mode()==Mode::search_run&&search_.running()){search_.step(source_);if(!search_.running())finish_search_page();else set_dirty();}else if(mode()==Mode::records&&analysis_state_==1)analysis_step();}
     void invalidate(){force_=true;}
     void on_focus() override{set_dirty();}
@@ -66,7 +66,7 @@ public:
         const int x=t.point.x()-screen_rect().left(),y=t.point.y()-screen_rect().top();
         const bool inside=x>=0&&x<240&&y>=0&&y<280;
         const Mode m=mode();
-        const unsigned action=inside&&y>=248?(m==Mode::confirm?unsigned(x>=120):m==Mode::search_run?0u:action_start()+unsigned(x)/(60)):(inside&&m==Mode::record_nav&&y>=208&&y<240?4u:inside&&m==Mode::search?search_touch(x,y):UINT32_MAX);
+        const unsigned action=inside&&m==Mode::tools&&y>=80&&y<224?4u+unsigned(y-80)/24u:inside&&y>=248?(m==Mode::confirm?unsigned(x>=120):m==Mode::search_run?0u:action_start()+unsigned(x)/(60)):(inside&&m==Mode::record_nav&&y>=208&&y<240?4u:inside&&m==Mode::search?search_touch(x,y):UINT32_MAX);
         if(t.type==TouchEvent::Type::End){const bool run=touch_armed_&&m==touch_mode_&&action==touch_field_&&field_==action;touch_armed_=false;if(run)activate();return true;}
         if(t.type==TouchEvent::Type::Move){if(m!=touch_mode_||action!=touch_field_)touch_armed_=false;return true;}
         touch_armed_=false;if(!inside)return false;focus();
@@ -201,8 +201,33 @@ private:
         catalog::CatalogKey key{};if(!archive_.key_for(source_,name,key)){files_after_error(Error::close);return;}
         reload_catalog(catalog::Side::at_or_after,&key);
     }
-    void begin_delete(){const auto* row=selected_file();if(!row)return;std::strcpy(action_name_,row->key.name);delete_key_=row->key;delete_preview_=row->preview;enter(Mode::confirm);}
+    void begin_delete(){batch_=0;const auto* row=selected_file();if(!row)return;std::strcpy(action_name_,row->key.name);delete_key_=row->key;delete_preview_=row->preview;enter(Mode::confirm);}
+    uint32_t batch_count_=0;
+    uint64_t batch_bytes_=0;
+    unsigned batch_=0;
+    void tools_action(){
+        if(!field_){back();return;}
+        if(field_==1){begin_rename();return;}
+        if(field_==2){begin_delete();return;}
+        auto& set=source_.picks;
+        bool ok=false;
+        if(field_==3){
+            if(const auto* row=selected_file())ok=set.toggle(source_,row->key.name);
+        }else if(field_<=6)ok=set.apply(source_,fac::Op(unsigned(fac::Op::all)+field_-4));
+        else if(field_==7)ok=set.clear(source_);
+        else{
+            batch_=field_==8?1:2;
+            ok=set.batch(source_,batch_==2,false,batch_count_,batch_bytes_);
+            if(ok&&batch_count_){enter(Mode::confirm);return;}
+        }
+        if(ok)ok=set.batch(source_,false,false,batch_count_,batch_bytes_);
+        error_=ok?Error::none:Error::invalid;set_dirty();
+    }
     void confirm_delete(){const bool yes=field_==1;back();if(!yes)return;
+        if(batch_){
+            const bool ok=source_.picks.batch(source_,batch_==2,true,batch_count_,batch_bytes_);
+            batch_=0;reload_catalog();if(!ok)error_=Error::remove;return;
+        }
         if(!source_.delete_log(action_name_)){error_=Error::remove;set_dirty();return;}
         reload_catalog(catalog::Side::at_or_after,&delete_key_);
         if(!archive_.page().count()&&archive_.page().total())reload_catalog();
@@ -214,8 +239,11 @@ private:
         if(m==Mode::search_results){if(field_==1)search_editor();else if(search_.ranking()){if(field_==2){rank_mode_=rank_mode_==3?1:rank_mode_+1;result_row_=0;set_dirty();}else if(field_==0||field_==3)find_rank();}else if(field_==0||field_==3)open_result();else if(field_==2){file_results_=!file_results_;result_row_=0;set_dirty();}return;}
         if((m==Mode::files&&field_==4)||(m==Mode::records&&!hit_view_&&field_==6)){begin_search_editor();return;}
         if(m==Mode::confirm){confirm_delete();return;}
-        if(m==Mode::files){if(field_<=1)open_log();else if(field_==2)toggle_sort();else if(field_==3)enter(Mode::tools);return;}
-        if(m==Mode::tools){if(field_==0)back();else if(field_==1)begin_rename();else if(field_==2)begin_delete();return;}
+        if(m==Mode::files){if(field_<=1)open_log();else if(field_==2)toggle_sort();else if(field_==3){
+            if(!source_.picks.begin(source_)||!source_.picks.batch(source_,false,false,batch_count_,batch_bytes_))error_=Error::invalid;
+            enter(Mode::tools);
+        }return;}
+        if(m==Mode::tools){tools_action();return;}
         if(m==Mode::record_nav){if(field_==4)back();else record_nav(field_);return;}
         if(m==Mode::records){if(field_<=1)cycle_analysis(true);else if(field_==2)enter(Mode::record_nav);else if(field_==3)back();else if(field_==4)enter(Mode::info);else if(field_==5)absolute_=!absolute_;}
         else if(m==Mode::info){if(field_==0)back();else if(field_==1)enter(Mode::records);else if(field_==2){enter(Mode::history);load_changes(change_first_);}}
@@ -362,9 +390,28 @@ private:
     }
     void full_name(int y,const char* name){char line[31]{};const size_t n=std::strlen(name);std::memcpy(line,name,n>30?30:n);text(0,y,line,pal::time);if(n>30)text(0,y+16,name+30,pal::time);}
     __attribute__((noinline)) void tool_preview(const char* name,const HlogPreview& preview){full_name(32,name);text(0,64,"PREVIEW - UNVERIFIED",pal::warning);preview_lines(preview,80);}
-    void paint_tools(){heading("FILE TOOLS");const auto* row=selected_file();if(row){tool_preview(row->key.name,row->preview);}else text(0,32,"NO NHJ SELECTED",pal::muted);if(error_!=Error::none)error_line(224);buttons("BACK","REN","DEL","");}
-    void paint_confirm(){heading("DELETE SELECTED NHJ?");tool_preview(action_name_,delete_preview_);text(0,176,"THIS CANNOT BE UNDONE",pal::danger);text(0,208,"CANCEL IS DEFAULT",pal::muted);
-        draw_button(button_spec(0,248,118,field_==0,false,true),"CANCEL");draw_button(button_spec(122,248,118,field_==1,true,true),"DELETE");}
+    void paint_tools(){
+        heading("FILE TOOLS");
+        if(const auto* row=selected_file())full_name(16,row->key.name);
+        field_number(0,48,"MARKED",64,batch_count_,9);
+        const auto scope=source_.picks.scope();
+        text(152,48,!source_.picks.valid()?"ERROR":scope==fac::Op::all?"ALL":scope==fac::Op::only?"ONLY":"EXCLUDE",pal::warning);
+        for(unsigned i=0;i<6;++i){
+            const auto ink=uc::row(field_==i+4);
+            const int y=80+int(i)*24;
+            rect(0,y,240,20,ink.bg);
+            text(8,y,i==0?"ALL FILES":i==1?"EXCLUDE MARKED":i==2?"ONLY MARKED":i==3?"CLEAR MARKS":i==4?"MOVE MARKED TO TRASH":"RESTORE TRASH",ink.fg,ink.bg);
+        }
+        if(error_!=Error::none)error_line(224);
+        buttons("BACK","REN","DEL","MARK");
+    }
+    void paint_confirm(){
+        if(batch_){
+            heading(batch_==1?"MOVE MARKED TO TRASH?":"RESTORE FILES?");
+            progress_field(64,"FILES",batch_count_,pal::time);
+            progress_field(96,"BYTES",batch_bytes_,pal::time);
+        }else{heading("DELETE SELECTED NHJ?");tool_preview(action_name_,delete_preview_);text(0,176,"THIS CANNOT BE UNDONE",pal::danger);}text(0,208,"CANCEL IS DEFAULT",pal::muted);
+        draw_button(button_spec(0,248,118,field_==0,false,true),"CANCEL");draw_button(button_spec(122,248,118,field_==1,true,true),batch_==1?"MOVE":batch_==2?"RESTORE":"DELETE");}
     void paint_nav(){heading("RECORD NAVIGATION");text(0,32,"FIRST: START OF LOG",pal::primary);text(0,64,"-PAGE: 11 RECORDS BACK",pal::primary);text(0,96,"+PAGE: 11 RECORDS NEXT",pal::primary);text(0,128,"LAST: END OF LOG",pal::primary);text(0,176,"BACK KEY: CANCEL",pal::muted);text(0,192,"BACKGROUND / DELTA",pal::muted);draw_button(button_spec(1,208,238,field_==4),"BACK");buttons("FIRST","-PAGE","+PAGE","LAST");}
     // Search is an overlay on the F3 navigation stack. Leaving restores the
     // original file and observation, not a stale open FIL or cursor.

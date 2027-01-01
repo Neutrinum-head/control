@@ -112,6 +112,18 @@
     {
       "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/run.py",
       "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/selection.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/test_selection.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/extra_fs.hpp",
+      "reference": null
     }
   ],
   "reviews": {

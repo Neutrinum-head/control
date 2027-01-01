@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as td:
             shutil.copyfile(f,inc/f.name)
     includes=[inc,tests,root]
     ui_includes=[inc,hp/'hlog_f43_srr/mock_ui',hp/'hlog_f43_srr/mock',tests]
-    subprocess.run(['g++','-std=c++17','-Os','-Wall','-Wextra','-Werror','-DHP03_M0_NAMESPACE_TEST','-fsyntax-only',*['-I'+str(i) for i in ui_includes],str(inc/'main.cpp')],check=True)
+    subprocess.run(['g++','-std=c++17','-Os','-Wall','-Wextra','-Werror','-DHP03_M0_NAMESPACE_TEST','-fsyntax-only','-include',str(here/'tests/extra_fs.hpp'),*['-I'+str(i) for i in ui_includes],str(inc/'main.cpp')],check=True)
     print("PASS HLOG UI syntax",flush=True)
     if os.environ.get('FAC_UI_ONLY'): exit(0)
     for opt in ['-Os','-O2']:

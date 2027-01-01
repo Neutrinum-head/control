@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "ff.h"
+#include "selection.hpp"
 #include "hlog_reader.hpp"
 #include <cstring>
 namespace ui::external_app::neptun_ui_lab {
@@ -61,9 +62,9 @@ public:
         if(result==Find::ok)std::strcpy(out,candidate);
         return result;
     }
-    bool open(const char* name){
+    bool open(const char* name,bool trash=false){
         if(!close())return false;
-        TCHAR path[80];if(!make_path(name,path))return false;
+        TCHAR path[80];if(!make_path(name,path,trash))return false;
         if(f_open(&file_,path,FA_READ)!=FR_OK)return false;
         open_=true;
         const auto size=f_size(&file_);if(size<192||size%48||size/48>UINT32_MAX){(void)close();return false;}frames_=uint32_t(size/48);return true;
@@ -90,13 +91,75 @@ public:
             count_=n;}
         std::memcpy(out.bytes,cache_+48u*(i-first_),48);return true;
     }
+    // Only borrow file_ when no NHJ is open. Keep directory iterator independent.
+    fac::Selection picks{};
+    uint32_t checksum(const fac::Entry& e)const{
+        return hm::ArchiveEntry::crc(reinterpret_cast<const uint8_t*>(&e),60);
+    }
+    static const TCHAR* manifest(){return fat_path(u"/NEPTUN/HUNTER/PICKS.BIN");}
+    bool size(uint32_t& n){
+        if(!close())return false;
+        const auto rc=f_open(&file_,manifest(),FA_READ);
+        if(rc==FR_NO_FILE||rc==FR_NO_PATH){n=0;return true;}
+        if(rc!=FR_OK)return false;
+        open_=true;
+        const auto bytes=f_size(&file_);
+        n=uint32_t(bytes/64);
+        return close()&&bytes<=UINT32_MAX&&bytes%64==0;
+    }
+    bool read(uint32_t i,fac::Entry& e){
+        if(!close()||f_open(&file_,manifest(),FA_READ)!=FR_OK)return false;
+        open_=true;UINT got=0;
+        const auto pos=i*64u;
+        const bool ok=f_lseek(&file_,pos)==FR_OK&&f_tell(&file_)==pos&&
+            f_read(&file_,&e,64,&got)==FR_OK&&got==64;
+        return close()&&ok&&e.name[47]==0&&e.crc==checksum(e)&&
+            e.op>=fac::Op::clear&&e.op<=fac::Op::restored;
+    }
+    bool append(uint32_t i,const fac::Entry& e){
+        if(!close()||f_open(&file_,manifest(),FA_WRITE|FA_OPEN_ALWAYS)!=FR_OK)return false;
+        open_=true;UINT wrote=0;
+        const uint32_t pos=i*64u;
+        const bool ok=f_size(&file_)==pos&&f_lseek(&file_,pos)==FR_OK&&f_tell(&file_)==pos&&
+            f_write(&file_,&e,64,&wrote)==FR_OK&&wrote==64&&f_sync(&file_)==FR_OK;
+        fac::Entry check{};
+        return close()&&ok&&read(i,check)&&!std::memcmp(&e,&check,64);
+    }
+    bool identify(const char* name,bool trash,fac::Entry& out){
+        if(!open(name,trash))return false;
+        std::strcpy(out.name,name);out.frames=frames_;out.hash=fac::seed;
+        for(unsigned i=0;i<frames_;++i){
+            hm::ArchiveFrame f{};
+            if(!read_at(i,f)){(void)close();return false;}
+            out.hash=fac::fingerprint(out.hash,f.bytes,48);
+        }
+        return close();
+    }
+    bool matches(const fac::Entry& e,bool trash){
+        fac::Entry v{};return identify(e.name,trash,v)&&e.frames==v.frames&&e.hash==v.hash;
+    }
+    bool absent(const char* name,bool trash){
+        TCHAR p[80];if(!make_path(name,p,trash))return false;
+        const auto result=f_stat(p,&info_);
+        return result==FR_NO_FILE||(trash&&result==FR_NO_PATH);
+    }
+    bool move(const char* name,bool restore){
+        if(!close()||!scan_close())return false;
+        if(!restore){
+            const auto rc=f_mkdir(fat_path(u"/NEPTUN/HUNTER/TRASH"));
+            if(rc!=FR_OK&&rc!=FR_EXIST)return false;
+        }
+        TCHAR from[80],to[80];
+        return make_path(name,from,restore)&&make_path(name,to,!restore)&&regular(from)&&
+               f_stat(to,&info_)==FR_NO_FILE&&f_rename(from,to)==FR_OK;
+    }
 private:
     bool regular(const TCHAR* path){return f_stat(path,&info_)==FR_OK&&!(info_.fattrib&AM_DIR);}
-    static bool make_path(const char* name,TCHAR (&path)[80]){
+    static bool make_path(const char* name,TCHAR (&path)[80],bool trash=false){
         TCHAR leaf[name_capacity];unsigned n=0;while(n<name_capacity&&name[n]){leaf[n]=TCHAR(static_cast<unsigned char>(name[n]));++n;}
         if(n==name_capacity)return false;
         leaf[n]=0;char checked[name_capacity];if(!valid_name(leaf,checked))return false;
-        const char16_t* dir=u"/NEPTUN/HUNTER/LOG/";unsigned i=0;while(dir[i]){path[i]=TCHAR(dir[i]);++i;}
+        const char16_t* dir=trash?u"/NEPTUN/HUNTER/TRASH/":u"/NEPTUN/HUNTER/LOG/";unsigned i=0;while(dir[i]){path[i]=TCHAR(dir[i]);++i;}
         if(i+n>=80)return false;
         for(unsigned j=0;j<=n;++j)path[i+j]=leaf[j];
         return true;
