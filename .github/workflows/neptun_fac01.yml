@@ -461,6 +461,10 @@ jobs:
           if test -f evidence/import_audit/candidate.o; then
             docker run --rm --network none -v "$PWD/evidence/import_audit":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'arm-none-eabi-objdump -dr /evidence/candidate.o > /evidence/fac01_disassembly.txt'
           fi
+      - name: Isolated diagnostic M0 size trials without replacing the linked object
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e SOURCE_DATE_EPOCH=1797005559 -e TZ=UTC -v "$PWD/mayhem":/havoc:ro -v "$PWD/neptun_hackrf_sdk/hunter_pro/fac01":/fac:ro -v "$PWD/evidence/import_audit":/diag --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /fac/size_trials.py'
       - name: Compare exact private ARM IPC layout before linking
         run: |
           set -euo pipefail
@@ -746,6 +750,10 @@ jobs:
           docker run --rm --network none -v "$PWD/evidence/hlog":/evidence --entrypoint /bin/sh neptun-toolchain:infra01 -ec '/opt/build/armbin/bin/arm-none-eabi-nm -S --size-sort /evidence/candidate.o > /evidence/candidate_symbols.txt && /opt/build/armbin/bin/arm-none-eabi-objdump -dr /evidence/candidate.o > /evidence/candidate_disassembly.txt'
           python3 neptun_hackrf_sdk/hunter_pro/qualify_hlog.py preflight
           python3 neptun_hackrf_sdk/a04_f7_f3/placement.py f1_reference/import_audit/candidate.o f2_reference/import_audit/candidate.o evidence/hlog/candidate.o evidence/hlog/placement.json
+      - name: Isolated diagnostic M0 size trials without replacing the linked object
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -e SOURCE_DATE_EPOCH=1797005559 -e TZ=UTC -v "$PWD/mayhem":/havoc:ro -v "$PWD/neptun_hackrf_sdk/hunter_pro/fac01":/fac:ro -v "$PWD/evidence/hlog":/diag --entrypoint /bin/sh neptun-toolchain:infra01 -ec 'python3 /fac/size_trials.py'
       - name: Full independent HLOG ARM build
         working-directory: mayhem
         run: |
