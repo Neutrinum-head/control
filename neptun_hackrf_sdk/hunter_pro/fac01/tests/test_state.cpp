@@ -4,7 +4,15 @@
 #include <cassert>
 namespace hp=ui::external_app::neptun_ui_lab::hunter_pro;
 using namespace hp::p03;
+struct Probe:StateStorageCore{using StateStorageCore::open_state;};
 int main(){
+    for(unsigned v=1;v<=4;++v)for(unsigned b=0;b<2;++b){
+        FatFile f;
+        std::u16string path=u"/NEPTUN/HUNTER/STATE";
+        if(v>1)path+=char16_t('0'+v);
+        path+=b?u"_B.BIN":u"_A.BIN";
+        assert(Probe::open_state(f,b,v,FA_CREATE_NEW|FA_WRITE)&&f.finish()&&files.count(path));
+    }
     namespace plan=ui::external_app::neptun_ui_lab::neptun_f92;
     for(unsigned mask=0;mask<16;++mask)for(unsigned j=0;j<10;++j){
         const auto& b=plan::preset_bands[j];

@@ -169,7 +169,7 @@ private:
         state_stage_=6;state_result_=99;if(!scratch_.valid())return false;
         const unsigned target=1-seen.slot;
         {FatFile file;
-            state_stage_=2;if(!file.open(path(target,version),FA_WRITE|FA_CREATE_ALWAYS)){state_result_=file.error();return false;}
+            state_stage_=2;if(!open_state(file,target,version,FA_WRITE|FA_CREATE_ALWAYS)){state_result_=file.error();return false;}
             state_stage_=3;if(!file.write(&scratch_,version==4?sizeof(scratch_):sizeof(scratch_.prior))){state_result_=file.error();return false;}
             state_stage_=4;if(!file.finish()){state_result_=file.error();return false;}
         }
@@ -192,11 +192,17 @@ public:
     }
 protected:
     // New files leave all V1/V2 rollback slots untouched.
-    static const TCHAR* path(unsigned slot,unsigned version=3){
-        return fat_path(version==1?(slot?u"/NEPTUN/HUNTER/STATE_B.BIN":u"/NEPTUN/HUNTER/STATE_A.BIN"):
-                        version==2?(slot?u"/NEPTUN/HUNTER/STATE2_B.BIN":u"/NEPTUN/HUNTER/STATE2_A.BIN"):
-                                   version==3?(slot?u"/NEPTUN/HUNTER/STATE3_B.BIN":u"/NEPTUN/HUNTER/STATE3_A.BIN"):
-                                   (slot?u"/NEPTUN/HUNTER/STATE4_B.BIN":u"/NEPTUN/HUNTER/STATE4_A.BIN"));
+    __attribute__((noinline,noipa)) static bool open_state(FatFile& file,unsigned slot,unsigned version,BYTE flags){
+        if(slot>1||!version||version>4)return false;
+        TCHAR path[28];
+        constexpr unsigned prefix=sizeof(u"/NEPTUN/HUNTER/STATE")/2-1;
+        static_assert(prefix+1+sizeof(u"_A.BIN")/2==28,"bounded state path");
+        std::memcpy(path,u"/NEPTUN/HUNTER/STATE",prefix*2);
+        unsigned n=prefix;
+        if(version!=1)path[n++]=TCHAR('0'+version);
+        std::memcpy(path+n,u"_A.BIN",sizeof(u"_A.BIN"));
+        path[n+1]=TCHAR('A'+slot);
+        return file.open(path,flags);
     }
     struct Snapshot {
         uint32_t generation=0,crc=0;
@@ -241,7 +247,7 @@ protected:
     Read read_slot(unsigned slot,SavedStateV4& state,unsigned version){
         FatFile f;
         const UINT length=version==4?sizeof(state):version==3?sizeof(state.prior):sizeof(state.prior.base)-(version==1?sizeof(uint32_t):0u);
-        if(!f.open(path(slot,version),FA_READ|FA_OPEN_EXISTING)){
+        if(!open_state(f,slot,version,FA_READ|FA_OPEN_EXISTING)){
             state_result_=f.error();
             return state_result_==FR_NO_FILE||state_result_==FR_NO_PATH?Read::absent:Read::io;
         }

@@ -17,6 +17,8 @@
 #include <cstring>
 #include <new>
 namespace ui::external_app::neptun_ui_lab {
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char scope_labels[]="ALL FILES\0EXCLUDE MARKED\0ONLY MARKED\0CLEAR MARKS\0MOVE MARKED TO TRASH\0RESTORE TRASH\0MARK PAGE\0MARK ALL FILES\0INVERT MARKS";
 namespace uc=neptun::ui_common;
 namespace pal=uc::dark;
 namespace an=neptun::analysis;
@@ -401,7 +403,7 @@ private:
         const auto scope=source_.picks.scope();
         text(152,48,!source_.picks.valid()?"ERROR":scope==fac::Op::all?"ALL":scope==fac::Op::only?"ONLY":"EXCLUDE",pal::warning);
         text(0,64,"BYTES",pal::muted);wide_number(64,64,batch_bytes_);
-        const char* label="ALL FILES\0EXCLUDE MARKED\0ONLY MARKED\0CLEAR MARKS\0MOVE MARKED TO TRASH\0RESTORE TRASH\0MARK PAGE\0MARK ALL FILES\0INVERT MARKS";
+        const char* label=scope_labels;
         for(unsigned i=0;i<9;++i){
             const auto ink=uc::row(field_==i+4);
             const int y=80+int(i)*16;

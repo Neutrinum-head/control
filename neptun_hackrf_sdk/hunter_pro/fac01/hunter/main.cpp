@@ -21,6 +21,14 @@
 #include <new>
 #include <utility>
 namespace ui::external_app::neptun_ui_lab {
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char dsp_labels[]="SWT ms\0DSP cycles last\0DSP cycles max\0Event latency max ms\0RX guard drops\0Drop busy\0Cancelled captures\0Event losses";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char loss_labels[]="Detector omitted\0FIFO losses\0Store omitted\0Pause last ms\0Tune last ms\0Bind last ms\0DSP frames\0IQ captured";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char heap_labels[]="Heap free bytes\0Core free bytes\0Total free bytes\0Heap fragments\0View bytes\0Arena bytes\0Min reserve bytes\0Largest block";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char setup_labels[]="START MHz\0END MHz\0STEP MHz\0THR +dB\0LNA dB\0VGA dB\0RF AMP 0/1\0EXT ATT dB\0MERGE kHz\0BASELINE";
 namespace hp=hunter_pro::p02;
 namespace hm=hunter_pro::p03;
 namespace fr=hunter_f6;
@@ -237,7 +245,7 @@ public:
             p.draw_string(Point{x,y+128},f,Color::cyan(),bg,"LOG UNCHANGED");
             p.draw_string(Point{x,y+146},f,Color::yellow(),bg,"SOUND: ALERT");
         }else{
-            const char* label="START MHz\0END MHz\0STEP MHz\0THR +dB\0LNA dB\0VGA dB\0RF AMP 0/1\0EXT ATT dB\0MERGE kHz\0BASELINE";
+            const char* label=setup_labels;
             for(unsigned i=0;i<10;++i){
                 row(i,label,hm::field_value(e_.draft,i),i<3);
                 label+=std::strlen(label)+1;
@@ -524,7 +532,7 @@ private:
         const bool heap=diag_detail_==2&&!running_;
         if(heap){
             const auto h=heap_snapshot();
-            labels="Heap free bytes\0Core free bytes\0Total free bytes\0Heap fragments\0View bytes\0Arena bytes\0Min reserve bytes\0Largest block";
+            labels=heap_labels;
             values[0]=h.pool;
             values[1]=h.core;
             values[2]=h.total();
@@ -534,7 +542,7 @@ private:
             values[6]=heap_reserve;
             values[7]=0;
         }else if(diag_detail_){
-            labels="Detector omitted\0FIFO losses\0Store omitted\0Pause last ms\0Tune last ms\0Bind last ms\0DSP frames\0IQ captured";
+            labels=loss_labels;
             values[0]=l.detector_omitted;
             values[1]=client_.event_losses();
             values[2]=store_.omitted;
@@ -544,7 +552,7 @@ private:
             values[6]=l.processed;
             values[7]=l.captured;
         }else{
-            labels="SWT ms\0DSP cycles last\0DSP cycles max\0Event latency max ms\0RX guard drops\0Drop busy\0Cancelled captures\0Event losses";
+            labels=dsp_labels;
             values[0]=swt_;
             values[1]=l.dsp_cycles;
             values[2]=l.dsp_max;
