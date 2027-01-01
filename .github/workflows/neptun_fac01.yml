@@ -31,6 +31,8 @@ jobs:
           mkdir -p evidence
           git diff --exit-code fb5fe2c88076e2a92af145827a671a98fbdd58dc HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/fac01/**' ':!.github/workflows/neptun_fac01.yml'
           p=neptun_hackrf_sdk/hunter_pro/fac01/PRE_CODE_PLAN.json
+          echo "748d57a94fa0993290b9cb92e764fa94720e1e6a4280be7bf25d7e2b8004a2d8  neptun_hackrf_sdk/hunter_pro/fac01/PRE_CODE_PLAN.json" | sha256sum -c -
+          echo "8da55b5e058e277246cd3f1ad79131e964e265210986723118d439f240313ff9  neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py" | sha256sum -c -
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan "$p"
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan "$p" --report evidence/fac01_scan.json
       - name: Check exact inputs and preserve old branch
@@ -276,6 +278,8 @@ jobs:
           mkdir -p evidence
           git diff --exit-code fb5fe2c88076e2a92af145827a671a98fbdd58dc HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/fac01/**' ':!.github/workflows/neptun_fac01.yml'
           p=neptun_hackrf_sdk/hunter_pro/fac01/PRE_CODE_PLAN.json
+          echo "748d57a94fa0993290b9cb92e764fa94720e1e6a4280be7bf25d7e2b8004a2d8  neptun_hackrf_sdk/hunter_pro/fac01/PRE_CODE_PLAN.json" | sha256sum -c -
+          echo "8da55b5e058e277246cd3f1ad79131e964e265210986723118d439f240313ff9  neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py" | sha256sum -c -
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan "$p"
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan "$p" --report evidence/fac01_scan.json
       - name: Check exact inputs and preserve old branch
@@ -580,6 +584,8 @@ jobs:
           mkdir -p evidence
           git diff --exit-code fb5fe2c88076e2a92af145827a671a98fbdd58dc HEAD -- . ':!neptun_hackrf_sdk/hunter_pro/fac01/**' ':!.github/workflows/neptun_fac01.yml'
           p=neptun_hackrf_sdk/hunter_pro/fac01/PRE_CODE_PLAN.json
+          echo "748d57a94fa0993290b9cb92e764fa94720e1e6a4280be7bf25d7e2b8004a2d8  neptun_hackrf_sdk/hunter_pro/fac01/PRE_CODE_PLAN.json" | sha256sum -c -
+          echo "8da55b5e058e277246cd3f1ad79131e964e265210986723118d439f240313ff9  neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py" | sha256sum -c -
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan "$p"
           python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan "$p" --report evidence/fac01_scan.json
       - name: Check exact inputs and preserve old branch
