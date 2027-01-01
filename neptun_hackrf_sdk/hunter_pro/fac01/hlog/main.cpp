@@ -54,7 +54,7 @@ using Mode=catalog::Screen;
 // Explicit app-owned, read-only placement: embedded NULs prevent normal string pooling.
 // CI52 rejected anonymous .rodata; retain the qualified linker/placement checks.
 __attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.number_scripts"))) static const char info_number_script[]="\000\221\033STEP kHz\0" "\360\222\043MRG kHz\0" "\200\030\061LNA\0" "\210\031\071VGA\0" "\220\032\051THR\0";
-__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.number_scripts"))) static const char history_number_script[]="\240\054\025FIFO\0" "\260\256\034STORE\0" "\240\060\045DET\0" "\260\262\054STOP\0";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.number_scripts"))) static const char history_number_script[]="\240\054\025FIFO\0" "\260\256\034STORE\0" "\240\060\045DET\0" "\260\262\054STOP\0\0\0"; // Two trailing pad bytes keep the linked M0 section word-sized.
 static constexpr size_t heap_reserve=2048;
 static size_t free_heap(){size_t pool=0;chHeapStatus(nullptr,&pool);return pool+chCoreStatus();}
 __attribute__((noinline,noipa)) static View* push_owned(NavigationView& nav,View* view){return nav.push_view(std::unique_ptr<View>(view));}
