@@ -20,7 +20,7 @@ public:
         if(n<12||n==name_capacity)return false;
         const char* prefix="HUNTER_";for(unsigned i=0;i<7;++i)if((p[i]|32)!=(prefix[i]|32))return false;
         if(p[n-4]!='.'||(p[n-3]|32)!='n'||(p[n-2]|32)!='h'||(p[n-1]|32)!='j')return false;
-        for(unsigned i=0;i<=n;++i)out[i]=char(p[i]);
+        if(out){for(unsigned i=0;i<=n;++i)out[i]=char(p[i]);}
         return true;
     }
     // Persistent scoped directory iterator. One entry per call, including skips.
@@ -188,15 +188,21 @@ public:
 private:
     bool regular(const TCHAR* path){return f_stat(path,&info_)==FR_OK&&!(info_.fattrib&AM_DIR);}
     static bool make_path(const char* name,TCHAR (&path)[80],bool trash=false){
-        TCHAR leaf[name_capacity];unsigned n=0;while(n<name_capacity&&name[n]){leaf[n]=TCHAR(static_cast<unsigned char>(name[n]));++n;}
-        if(n==name_capacity)return false;
-        leaf[n]=0;char checked[name_capacity];if(!valid_name(leaf,checked))return false;
-        const char16_t* dir=trash?u"/NEPTUN/HUNTER/TRASH/":u"/NEPTUN/HUNTER/LOG/";unsigned i=0;while(dir[i]){path[i]=TCHAR(dir[i]);++i;}
-        if(i+n>=80)return false;
-        for(unsigned j=0;j<=n;++j)path[i+j]=leaf[j];
-        return true;
+        // Build the path in-place, validating the same UTF-16 leaf as the scanner.
+        const char16_t* dir=trash?u"/NEPTUN/HUNTER/TRASH/":u"/NEPTUN/HUNTER/LOG/";
+        unsigned i=0;while(dir[i]){path[i]=TCHAR(dir[i]);++i;}
+        static_assert(21+name_capacity<=80,"path fits");
+        TCHAR* leaf=path+i;
+        for(unsigned n=0;n<name_capacity;++n){
+            leaf[n]=TCHAR(static_cast<unsigned char>(name[n]));
+            if(!leaf[n])return valid_name(leaf,nullptr);
+        }
+        return false;
     }
     static const TCHAR* fat_path(const char16_t* p){return reinterpret_cast<const TCHAR*>(p);}
-    FIL file_{};FILINFO info_{};alignas(hm::ArchiveFrame) uint8_t cache_[32u*48u];uint32_t frames_=0,first_=0,count_=0;bool open_=false;DIR scan_dir_{};bool scan_open_=false;
+    uint32_t frames_=0,first_=0,count_=0;bool open_=false,scan_open_=false;
+    // FatFs initializes these on successful open/stat/opendir. Closed
+    // handles are never inspected. Class-type HOST mocks still construct.
+    FIL file_;FILINFO info_;DIR scan_dir_;alignas(hm::ArchiveFrame) uint8_t cache_[32u*48u];
 };
 }

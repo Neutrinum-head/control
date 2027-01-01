@@ -22,7 +22,7 @@ constexpr unsigned filter_col(unsigned n){return n-3u*filter_row(n);}
 constexpr unsigned filter_bound(unsigned n){return 1u+n-filter_row(n);}
 class Navigation {
 public:
-    Screen current()const{return path_[depth_-1];}
+    Screen current()const{return active_;}
     bool enter(Screen next) {
         if(next>=Screen::count)return false;
         if(next==current())return true;
@@ -34,13 +34,14 @@ public:
             --depth_;break;
         }
         if(depth_==capacity)return false;
-        path_[depth_++]=next;return true;
+        path_[depth_++]=active_=next;return true;
     }
-    bool back(){if(depth_<=1)return false;--depth_;return true;}
-    void reset(){depth_=1;path_[0]=Screen::files;}
+    bool back(){if(depth_<=1)return false;--depth_;active_=path_[depth_-1];return true;}
+    void reset(){depth_=1;path_[0]=active_=Screen::files;}
     unsigned depth()const{return depth_;}
 private:
     static constexpr unsigned capacity=static_cast<unsigned>(Screen::count);
-    Screen path_[capacity]{Screen::files};unsigned depth_=1;
+    unsigned depth_=1;Screen active_=Screen::files;
+    Screen path_[capacity]{Screen::files};
 };
 }

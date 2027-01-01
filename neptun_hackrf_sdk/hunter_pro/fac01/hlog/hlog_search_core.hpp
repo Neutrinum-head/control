@@ -118,11 +118,12 @@ inline bool delta_accepts(const Query& q,int32_t level,int32_t bg){
     if((bg>0&&level<INT32_MIN+bg)||(bg<0&&level>INT32_MAX+bg))return bool(q.inverted&8);
     return accepts(q.delta,level-bg,q.inverted&8);
 }
-inline bool matches(const Query& q,const Sample& s){
-    return fac::accepts(q.ignore,s.ignored)&&accepts(q.freq,s.khz,q.inverted&1)&&accepts(q.level,s.db10,q.inverted&2)&&accepts(q.elapsed,s.ms,q.inverted&16)&&
+inline bool matches_parameters(const Query& q,const Sample& s){
+    return accepts(q.freq,s.khz,q.inverted&1)&&accepts(q.level,s.db10,q.inverted&2)&&accepts(q.elapsed,s.ms,q.inverted&16)&&
         (!q.width.enabled||(s.bw&&accepts(q.width,s.bw,q.inverted&4)))&&delta_accepts(q,s.db10,s.bg10)&&
         (!q.rtc.enabled||(s.rtc&&q.rtc.contains(s.rtc)));
 }
+inline bool matches(const Query& q,const Sample& s){return fac::accepts(q.ignore,s.ignored)&&matches_parameters(q,s);}
 // Full source frame bytes plus physical and observation ordinal permit exact checked reopening.
 struct Hit {char name[48];uint8_t frame[48];uint32_t physical,ordinal,rtc;};
 struct FileHit {Hit first;uint32_t matches;};
@@ -162,7 +163,7 @@ private:
         std::memcpy(dst.name,name,len);std::memset(dst.name+len,0,sizeof dst.name-len);
         std::memcpy(dst.frame,frame,sizeof dst.frame);dst.physical=physical;dst.ordinal=ordinal;dst.rtc=rtc;
     }
-    Hit record_rows_[capacity],first_;FileHit file_rows_[capacity];
     uint64_t record_first_=0,file_first_=0,records_=0,files_=0;uint32_t pending_=0;unsigned record_used_=0,file_used_=0,pending_used_=0;
+    Hit record_rows_[capacity],first_;FileHit file_rows_[capacity];
 };
 }

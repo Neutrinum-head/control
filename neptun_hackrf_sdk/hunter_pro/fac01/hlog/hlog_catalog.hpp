@@ -68,7 +68,8 @@ public:
     const Row& row(unsigned n)const{return rows_[n];}
     bool ok()const{return ok_;}
 private:
-    Row rows_[Capacity]{};CatalogKey anchor_{};Sort sort_=Sort::newest;Side side_=Side::all;
+    CatalogKey anchor_{};Sort sort_=Sort::newest;Side side_=Side::all;
     unsigned count_=0;uint32_t total_=0,rank_=0;bool ok_=false,anchor_seen_=false;
+    Row rows_[Capacity]{};
 };
 }

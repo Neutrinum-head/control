@@ -111,6 +111,7 @@ private:
         auto scan=cursor_;while(scan.row().ordinal>first_)if(!scan.move(s,false))return false;
         for(;;){rows_[count_++]=scan.row();if(count_==capacity||scan.row().ordinal==scan.info().observations)return true;if(!scan.move(s,true)){count_=0;return false;}}
     }
-    hm::HlogCursor<Source> cursor_{};hm::HlogCursorRow rows_[capacity]{};uint32_t first_=1;unsigned count_=0;
+    uint32_t first_=1;unsigned count_=0;
+    hm::HlogCursor<Source> cursor_{};hm::HlogCursorRow rows_[capacity]{};
 };
 }

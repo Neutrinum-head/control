@@ -23,7 +23,7 @@ public:
     }
     bool page(Source& src,uint32_t start,HlogPage& out){out.count=0;if(!valid_||src.frames()!=info_.frames||start>=info_.frames)return false;
         const uint32_t n=info_.frames-start<HlogPage::capacity?info_.frames-start:HlogPage::capacity;
-        for(uint32_t i=0;i<n;++i){auto& f=out.rows[i];if(!src.read_at(start+i,f))return false;const auto tag=ArchiveEntry::get(f.bytes);const unsigned kind=tag&255u;if(kind<1||kind>8||!f.valid(static_cast<ArchiveFrame::Kind>(kind),start+i))return false;
+        for(uint32_t i=0;i<n;++i){auto& f=out.rows[i];if(!src.read_at(start+i,f))return false;const auto tag=f.raw(0);const unsigned kind=tag&255u;if(kind<1||kind>8||!f.valid(static_cast<ArchiveFrame::Kind>(kind),start+i))return false;
             if(kind==ArchiveFrame::observation){p02::Observation e{};uint32_t merge=0;if(!f.read_observation(start+i,e,merge))return false;}}
         out.count=n;return true;
     }

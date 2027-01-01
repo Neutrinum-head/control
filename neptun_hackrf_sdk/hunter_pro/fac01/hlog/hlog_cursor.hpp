@@ -18,9 +18,9 @@ __attribute__((noinline)) inline void collect_analysis(AnalysisCache& cache,cons
     if(obs)cache.add(o.khz,o.frame,o.session_ms,o.db10,o.bg10);
 }
 struct HlogCursorInfo {
-    ArchiveFrame header{},context{},ranges{},origin{},footer{};
     uint32_t observations=0,frames=0,settings_changes=0;
     bool has_origin=false;
+    ArchiveFrame header{},context{},ranges{},origin{},footer{};
 };
 struct HlogCursorRow {
     ArchiveFrame frame{};
@@ -38,8 +38,8 @@ public:
             if(i==0){if(f.word(0)!=fac::version)return reset();info_.header=f;}
             else if(i==1) info_.context=f;
             else if(i==2) info_.ranges=f;
-            else if((ArchiveEntry::get(f.bytes)&255u)==ArchiveFrame::origin){info_.origin=f;info_.has_origin=true;}
-            else if((ArchiveEntry::get(f.bytes)&255u)==ArchiveFrame::live_settings) ++info_.settings_changes;
+            else if((f.raw(0)&255u)==ArchiveFrame::origin){info_.origin=f;info_.has_origin=true;}
+            else if((f.raw(0)&255u)==ArchiveFrame::live_settings) ++info_.settings_changes;
             if(is_obs&&!fac::accepts(filter_,obs.reserved))continue;
             if(is_obs){++info_.observations;last_row_={f,i,info_.observations};if(info_.observations==1)row_=first_row_=last_row_;if(target&&info_.observations==target)row_=last_row_;}
             if(cache)collect_analysis(*cache,f,obs,is_obs);
@@ -58,9 +58,10 @@ public:
         while(forward?i<info_.frames-1:i>0){
             i=forward?i+1:i-1; ArchiveFrame f{};
             if(!src.read_at(i,f))return reset();
-            const uint32_t k=ArchiveEntry::get(f.bytes)&255u;
-            if(k<1||k>8||!f.valid(static_cast<ArchiveFrame::Kind>(k),i))return reset();
-            if(k==ArchiveFrame::observation){
+            const uint32_t k=f.raw(0)&255u;
+            if(k!=ArchiveFrame::observation){
+                if(k<1||k>8||!f.valid(static_cast<ArchiveFrame::Kind>(k),i))return reset();
+            }else{
                 p02::Observation e{};uint32_t merge=0;
                 if(!f.read_observation(i,e,merge))return reset();
                 if(!fac::accepts(filter_,e.reserved))continue;
@@ -88,6 +89,6 @@ public:
 private:
     bool reset(){valid_=false;info_={};row_={};first_row_={};last_row_={};return false;}
     fac::Filter filter_=fac::Filter::all;
-    HlogCursorInfo info_{}; HlogCursorRow row_{},first_row_{},last_row_{}; bool valid_=false;
+    bool valid_=false;HlogCursorRow row_{}; HlogCursorInfo info_{}; HlogCursorRow first_row_{},last_row_{};
 };
 }

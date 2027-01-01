@@ -13,7 +13,7 @@ namespace hunter_pro::p03 {
 // until its owner and target resource/lifecycle tests qualify it.
 // Every frame has explicit type, sequence, 9 payload words and CRC32.
 // Only the final, validated footer proves a closed acquisition session.
-struct ArchiveFrame {
+struct alignas(4) ArchiveFrame {
     static constexpr uint32_t magic=0x39484e00u;
     static constexpr unsigned size=48;
     enum Kind:uint32_t {header=1,observation=2,footer=3,context=4,ranges=5,ignores=6,origin=7,live_settings=8};
@@ -24,10 +24,20 @@ struct ArchiveFrame {
         for(unsigned i=0;i<9;++i)ArchiveEntry::put(bytes+8+i*4,payload[i]);
         ArchiveEntry::put(bytes+44,ArchiveEntry::crc(bytes,44));
     }
-    bool valid(Kind kind,uint32_t seq)const {
-        return ArchiveEntry::get(bytes)==(magic|uint32_t(kind))&&ArchiveEntry::get(bytes+4)==seq&&ArchiveEntry::get(bytes+44)==ArchiveEntry::crc(bytes,44);
+    // The source is an owned frame, never an arbitrary SD buffer.
+    uint32_t raw(unsigned index)const{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+        uint32_t value;
+        __builtin_memcpy(&value,__builtin_assume_aligned(bytes+4*index,4),sizeof value);
+        return value;
+#else
+        return ArchiveEntry::get(bytes+4*index);
+#endif
     }
-    uint32_t word(unsigned i)const{return ArchiveEntry::get(bytes+8+i*4);}
+    bool valid(Kind kind,uint32_t seq)const {
+        return raw(0)==(magic|uint32_t(kind))&&raw(1)==seq&&raw(11)==ArchiveEntry::crc(bytes,44);
+    }
+    uint32_t word(unsigned i)const{return raw(i+2);}
     bool make_observation(uint32_t seq,const p02::Observation& e,uint32_t merge){
         if(e.reserved>2||!valid_observation(e)||!CompactSessionRecord::fits(e)||merge>10000u)return false;
         const uint32_t words[9]={e.khz,e.session_ms,e.width_khz,e.epoch,e.frame,uint32_t(e.db10),uint32_t(e.bg10),uint32_t(e.bin)|(uint32_t(e.reserved)<<16),merge};
@@ -41,7 +51,7 @@ struct ArchiveFrame {
         e=t;merge=m;return true;
     }
 };
-static_assert(sizeof(ArchiveFrame)==48,"wire frame size");
+static_assert(alignof(ArchiveFrame)==4 && sizeof(ArchiveFrame)==48,"wire frame size");
 // V2 prefix is committed before acquisition as one transaction.
 // RTC describes file creation, not the absolute time of the first measurement.
 struct ArchivePrefix {
@@ -156,43 +166,42 @@ public:
     bool consume(const ArchiveFrame& f,p02::Observation& e,uint32_t& merge,bool& observation){
         observation=false;if(closed_||bad_||next_==UINT32_MAX)return fail();
         if(!next_){if(!f.valid(ArchiveFrame::header,0)||(f.word(0)!=fac::version))return fail();
-            version_=f.word(0);
             Settings s;s.start=f.word(1);s.end=f.word(2);s.step=f.word(3);s.merge=f.word(4);s.threshold=f.word(5);s.lna=f.word(6);s.vga=f.word(7);
             const auto flags=f.word(8);s.amp=flags&1;s.att=(flags>>1)&127;s.baseline=(flags>>8)&1;
             if((flags&~511u)||!s.valid())return fail();
-        }else if(version_>=2&&next_==1){
+        }else if(next_==1){
             if(!f.valid(ArchiveFrame::context,next_)||f.word(2)>1||(f.word(3)&~filter_all)||f.word(4)>2||(f.word(5)&~7u)||f.word(6)>IgnoreList::capacity||f.word(7)||f.word(8))return fail();
             date_=f.word(0);time_=f.word(1);
             if(f.word(2)?!ArchivePrefix::clock_valid(date_,time_):(date_||time_))return fail();
             range_mask_=f.word(5);ignore_remaining_=f.word(6);
-        }else if(version_>=2&&next_==2){
+        }else if(next_==2){
             if(!f.valid(ArchiveFrame::ranges,next_)||f.word(6)||f.word(7)||f.word(8))return fail();
             ManualFilters mf{};mf.enabled=range_mask_;
             for(unsigned i=0;i<3;++i)mf.user[i]={f.word(2*i),f.word(2*i+1)};
             if(!mf.valid())return fail();
-        }else if(version_>=2&&ignore_remaining_){
+        }else if(ignore_remaining_){
             const unsigned n=ignore_remaining_>4?4:ignore_remaining_;
             if(!f.valid(ArchiveFrame::ignores,next_)||f.word(0)!=n)return fail();
             for(unsigned i=0;i<4;++i){const auto k=f.word(1+2*i),t=f.word(2+2*i);
                 if(i<n?(k<10000||k>7100000||t>10000):(k||t))return fail();}
             ignore_remaining_-=n;
-        }else if(version_==fac::version&&f.valid(ArchiveFrame::origin,next_)){
+        }else if(f.valid(ArchiveFrame::origin,next_)){
             const ArchiveClock before{f.word(0),f.word(1)},after{f.word(2),f.word(3)};
             if(anchored_||observations_||!before.valid_or_unknown()||!after.valid_or_unknown())return fail();
             for(unsigned i=4;i<9;++i)if(f.word(i))return fail();
             before_=before;after_=after;anchored_=true;
-        }else if(version_==fac::version&&f.valid(ArchiveFrame::live_settings,next_)){
+        }else if(f.valid(ArchiveFrame::live_settings,next_)){
             if(!anchored_||!f.word(0)||!live_values_valid(f.word(2),f.word(3),f.word(4)))return fail();
             for(unsigned i=5;i<9;++i)if(f.word(i))return fail();
         }else if(f.valid(ArchiveFrame::footer,next_)){
-            if(f.word(0)!=observations_||f.word(6)||f.word(7)||f.word(8)||(version_==fac::version&&!anchored_&&(!f.word(5)||observations_)))return fail();
+            if(f.word(0)!=observations_||f.word(6)||f.word(7)||f.word(8)||(!anchored_&&(!f.word(5)||observations_)))return fail();
             closed_=true;
-        }else{if((version_==fac::version&&!anchored_)||!f.read_observation(next_,e,merge)||!order_.add(e.frame,e.session_ms))return fail();++observations_;observation=true;}
+        }else{if((!anchored_)||!f.read_observation(next_,e,merge)||!order_.add(e.frame,e.session_ms))return fail();++observations_;observation=true;}
         ++next_;return true;
     }
     bool complete()const{return closed_&&!bad_;}
     uint32_t observations()const{return observations_;}
-    uint32_t version()const{return version_;}
+    uint32_t version()const{return next_?fac::version:0u;}
     uint32_t rtc_date()const{return date_;}
     uint32_t rtc_time()const{return time_;}
     bool has_origin()const{return anchored_;}
@@ -201,6 +210,6 @@ public:
 private:
     bool fail(){bad_=true;return false;}
     fac::Order order_{};
-    uint32_t next_=0,observations_=0,version_=0,date_=0,time_=0,range_mask_=0,ignore_remaining_=0;ArchiveClock before_{},after_{};bool closed_=false,bad_=false,anchored_=false;
+    uint32_t next_=0,observations_=0,date_=0,time_=0,range_mask_=0,ignore_remaining_=0;ArchiveClock before_{},after_{};bool closed_=false,bad_=false,anchored_=false;
 };
 }

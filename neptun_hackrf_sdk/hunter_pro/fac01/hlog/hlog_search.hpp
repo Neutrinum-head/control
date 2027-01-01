@@ -35,24 +35,25 @@ public:
                 if(visited_==UINT32_MAX){finish(src,State::error);break;}++visited_;
                 if(!sr::name_matches(name_,query_.name)){++skipped_;continue;}
                 if(!src.open(name_)){++bad_;if(!src.close())finish(src,State::error);continue;}
-                identity_=fac::seed;file_open_=true;frames_=src.frames();index_=filtered_ordinal_=0;reset_archive_reader(reader_);origin_key_=0;if(!ranking_)storage_.pages.begin_file();if(ranking_){file_hash_=2166136261u;for(const char* c=name_;*c;++c)file_hash_=(file_hash_^uint8_t(*c))*16777619u;}continue;
+                identity_=fac::seed;file_open_=true;frames_=src.frames();index_=file_unknown_=filtered_ordinal_=0;reset_archive_reader(reader_);origin_key_=0;if(!ranking_)storage_.pages.begin_file();if(ranking_){file_hash_=2166136261u;for(const char* c=name_;*c;++c)file_hash_=(file_hash_^uint8_t(*c))*16777619u;}continue;
             }
             hm::ArchiveFrame frame{};hunter_pro::p02::Observation obs{};uint32_t merge=0;bool observation=false;
-            if(!src.read_at(index_,frame)||!reader_.consume(frame,obs,merge,observation)||(!index_&&frame.word(0)!=fac::version)){
+            if(!src.read_at(index_,frame)||!reader_.consume(frame,obs,merge,observation)){
                 reject(src);continue;
             }
             if(src.picks.scope()!=fac::Op::all)identity_=fac::fingerprint(identity_,frame.bytes,48);
-            ++scanned_;if(ranking_)file_hash_=(file_hash_^hm::ArchiveEntry::get(frame.bytes+44))*16777619u;
+            ++scanned_;if(ranking_)file_hash_=(file_hash_^frame.raw(11))*16777619u;
             if(observation){
-                if(fac::accepts(query_.ignore,obs.reserved))++filtered_ordinal_;
-                const uint32_t rtc=ck::add(origin_key_,obs.session_ms/1000u);
-                const sr::Sample sample{obs.khz,obs.session_ms,obs.width_khz,obs.db10,obs.bg10,rtc,obs.reserved};
-                if(sr::matches(query_,sample)){
-                    if(ranking_)storage_.rank.add(obs.khz,obs.frame,obs.db10);else if(!storage_.pages.add(name_,frame.bytes,index_,filtered_ordinal_,sample.rtc)){finish(src,State::error);break;}
+                if(!obs.reserved)++file_unknown_;
+                if(fac::accepts(query_.ignore,obs.reserved)){
+                    ++filtered_ordinal_;
+                    const uint32_t rtc=ck::add(origin_key_,obs.session_ms/1000u);
+                    const sr::Sample sample{obs.khz,obs.session_ms,obs.width_khz,obs.db10,obs.bg10,rtc,obs.reserved};
+                    if(sr::matches_parameters(query_,sample)){
+                        if(ranking_)storage_.rank.add(obs.khz,obs.frame,obs.db10);else if(!storage_.pages.add(name_,frame.bytes,index_,filtered_ordinal_,sample.rtc)){finish(src,State::error);break;}
+                    }
                 }
-            }else if((!ranking_||query_.rtc.enabled)&&(hm::ArchiveEntry::get(frame.bytes)&255u)==hm::ArchiveFrame::origin)origin_key_=validated_origin_key(frame);
-            if(!index_)file_unknown_=0;
-            if(observation&&!obs.reserved)++file_unknown_;
+            }else if((!ranking_||query_.rtc.enabled)&&(frame.raw(0)&255u)==hm::ArchiveFrame::origin)origin_key_=validated_origin_key(frame);
             ++index_;
             if(index_==frames_){
                 if(!reader_.complete()){reject(src);continue;}
@@ -87,15 +88,16 @@ private:
     }
     void reject(HlogSource& src){++bad_;discard_pending();file_open_=false;if(!src.close())finish(src,State::error);}
     void finish(HlogSource& src,State result){discard_pending();file_open_=false;const bool file_ok=src.close();const bool dir_ok=src.scan_close();state_=file_ok&&dir_ok?result:State::error;}
-    sr::Query query_{};hm::ArchiveReader reader_{};State state_=State::idle;
-    char name_[HlogSource::name_capacity]{};uint32_t visited_=0,valid_=0,bad_=0,skipped_=0,index_=0,frames_=0;uint64_t scanned_=0;
-    bool file_open_=false,single_done_=false,ranking_=false;
-    union Storage {sr::Pages pages;rk::Ranker rank;Storage(){}~Storage(){}} storage_;
     void destroy_storage(){if(ranking_)storage_.rank.~Ranker();else storage_.pages.~Pages();}
     void select_storage(bool ranking){if(ranking==ranking_)return;destroy_storage();ranking_=ranking;if(ranking_)::new(static_cast<void*>(&storage_.rank)) rk::Ranker;else ::new(static_cast<void*>(&storage_.pages)) sr::Pages;}
     void discard_pending(){if(ranking_)storage_.rank.discard();else storage_.pages.discard();}
-    fac::Quality quality_{};uint32_t identity_=0,file_unknown_=0,filtered_ordinal_=0;
-    uint32_t origin_key_=0;
-    uint32_t file_hash_=0,pass_xor_=0,pass_sum_=0,reference_xor_=0,reference_sum_=0,reference_valid_=0;
+    State state_=State::idle;bool file_open_=false,single_done_=false,ranking_=false;
+    uint32_t visited_=0,valid_=0,bad_=0,skipped_=0,index_=0,frames_=0;uint64_t scanned_=0;
+    // Assigned before processing the first frame of each file.
+    uint32_t identity_,file_unknown_,filtered_ordinal_,origin_key_;
+    uint32_t file_hash_,pass_xor_,pass_sum_,reference_xor_,reference_sum_,reference_valid_;
+    char name_[HlogSource::name_capacity]{};
+    fac::Quality quality_{};sr::Query query_{};hm::ArchiveReader reader_{};
+    union Storage {sr::Pages pages;rk::Ranker rank;Storage(){}~Storage(){}} storage_;
 };
 }

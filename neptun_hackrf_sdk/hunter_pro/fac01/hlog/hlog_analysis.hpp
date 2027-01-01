@@ -29,6 +29,7 @@ public:
     unsigned rank(const Stats& s)const{if(overflow_||!order_ok_||!s.count)return 0;unsigned r=1;for(unsigned i=0;i<used_;++i)if(rows_[i].count>s.count)++r;return r;}
     bool counts_valid()const{return order_ok_;}
 private:
-    Stats rows_[capacity];unsigned used_=0;bool overflow_=false,order_ok_=true;
+    unsigned used_=0;bool overflow_=false,order_ok_=true;
+    Stats rows_[capacity];
 };
 }

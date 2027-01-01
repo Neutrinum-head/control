@@ -54,6 +54,7 @@ private:
         return a.khz<b.khz;
     }
     void insert(unsigned m,const Result& r){auto& n=length_[m];auto* b=best_[m];unsigned i=0;while(i<n&&!better(m,r,b[i]))++i;if(i==top)return;if(n<top)++n;for(unsigned j=n-1;j>i;--j)b[j]=b[j-1];b[i]=r;}
-    Slot rows_[capacity];Result best_[4][top];unsigned length_[4];unsigned used_=0,largest_=0,pass_=1;uint32_t watermark_=0,distinct_=0;bool more_=false,started_=false;
+    unsigned length_[4];unsigned used_=0,largest_=0,pass_=1;uint32_t watermark_=0,distinct_=0;bool more_=false,started_=false;
+    Slot rows_[capacity];Result best_[4][top];
 };
 }
