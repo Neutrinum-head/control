@@ -18,7 +18,7 @@ class Selection {
         if(!io.flag(e,flags))return good_=false;
         e.flags=flags;return true;
     }
-    template<class IO> bool snapshot(IO& io,bool clear,Op op){
+    template<class IO> bool snapshot(IO& io,unsigned edit,Op op){
         if(!good_)return false;
         Entry e{};
         const unsigned bank=active()^6u;
@@ -26,11 +26,15 @@ class Selection {
             const int found=io.next_tag(e);
             if(found<0)return good_=false;
             if(!found)break;
-            const unsigned next=clear?e.flags&~draft:
-                (e.flags&~bank)|((e.flags&draft)&&e.flags<moving?bank:0);
+            unsigned next=(e.flags&~bank)|((e.flags&draft)&&e.flags<moving?bank:0);
+            if(edit){
+                if(e.flags>=moving)continue;
+                next=edit==1?e.flags&~draft:edit==2?e.flags|draft:e.flags^draft;
+                if((next&draft)&&!io.matches(e,false))return false;
+            }
             if(!set(io,e,next))return false;
         }
-        if(clear)return true;
+        if(edit)return true;
         const unsigned to=(unsigned(op)<<1)|((mode_^1)&1);
         if(!io.publish(mode_,to))return good_=false;
         mode_=to;return true;
@@ -41,9 +45,10 @@ public:
     template<class IO> bool begin(IO& io){return good_=io.scope(mode_)&&mode_<6;}
     template<class IO> bool apply(IO& io,Op mode){return snapshot(io,false,mode);}
     template<class IO> bool clear(IO& io){return snapshot(io,true,Op::all);}
-    template<class IO> bool toggle(IO& io,const char* name){
+    template<class IO> bool mark_all(IO& io,bool invert){return snapshot(io,invert?3:2,Op::all);}
+    template<class IO> bool toggle(IO& io,const char* name,bool mark=false){
         Entry e{};
-        return good_&&io.tag(name,e)&&e.flags<moving&&io.matches(e,false)&&set(io,e,e.flags^draft);
+        return good_&&io.tag(name,e)&&e.flags<moving&&io.matches(e,false)&&set(io,e,mark?e.flags|draft:e.flags^draft);
     }
     template<class IO> int accept(IO& io,const char* name,uint32_t frames,uint32_t hash){
         if(!good_)return -1;

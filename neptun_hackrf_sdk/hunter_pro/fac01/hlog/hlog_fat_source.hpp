@@ -120,39 +120,46 @@ public:
         return regular(a)&&f_stat(b,&info_)==FR_NO_FILE&&f_rename(a,b)==FR_OK&&
             regular(b)&&f_stat(a,&info_)==FR_NO_FILE;
     }
-    bool tag(const char* name,fac::Entry& e){
-        // One marker per generated leaf. Fail closed on conflicting states.
-        unsigned hits=0;
-        TCHAR path[80];
-        for(unsigned k=0;k<32;++k){
-            fac::marker_path(path,k,name);
-            const auto rc=f_stat(path,&info_);
-            if(rc==FR_OK){e.flags=k;++hits;}
-            else if(rc!=FR_NO_FILE)return false;
-        }
-        if(hits!=1||!close())return false;
-        fac::marker_path(path,e.flags,name);
-        if(f_open(&file_,path,FA_READ)!=FR_OK)return false;
-        open_=true;
-        uint32_t words[3];UINT n=0;
-        const bool ok=f_size(&file_)==12&&f_read(&file_,words,12,&n)==FR_OK&&n==12;
-        if(!close()||!ok||words[2]!=hm::ArchiveEntry::crc(reinterpret_cast<uint8_t*>(words),8))return false;
-        if(name!=e.name)std::strcpy(e.name,name);
-        e.frames=words[0];e.hash=words[1];return true;
+    static unsigned folded(unsigned c){return c>='a'&&c<='z'?c-32:c;}
+    static bool same_leaf(const char* a,const char* b){
+        while(*a&&folded(*a)==folded(*b)){++a;++b;}
+        return !*a&&!*b;
     }
-    int next_tag(fac::Entry& e){
+    bool tag(const char* name,fac::Entry& e){
+        return find_tag(e,name)==1;
+    }
+    int next_tag(fac::Entry& e){return find_tag(e,nullptr);}
+    // One enumeration also detects ambiguous prefixes. Do not rely on FAT
+    // iteration order after a rename or leave a directory open during writes.
+    int find_tag(fac::Entry& e,const char* wanted){
         DIR dir{};
-        if(f_opendir(&dir,fat_path(u"/NEPTUN/HUNTER/PICKS"))!=FR_OK)return -1;
+        if(!close()||f_opendir(&dir,fat_path(u"/NEPTUN/HUNTER/PICKS"))!=FR_OK)return -1;
         char key[name_capacity]{},leaf[name_capacity];
+        unsigned hits=0;
         bool ok=true;
         for(;;){
             if(f_readdir(&dir,&info_)!=FR_OK){ok=false;break;}
             if(!info_.fname[0])break;
             if((info_.fattrib&AM_DIR)||!valid_name(info_.fname+1,leaf))continue;
-            if(std::strcmp(leaf,e.name)>0&&(!key[0]||std::strcmp(leaf,key)<0))std::strcpy(key,leaf);
+            if(wanted?!same_leaf(leaf,wanted):std::strcmp(leaf,e.name)<=0)continue;
+            if(key[0]&&same_leaf(leaf,key)){++hits;continue;}
+            if(key[0]&&std::strcmp(leaf,key)>0)continue;
+            const unsigned c=folded(info_.fname[0]);
+            if(c>='0'&&c<='9')e.flags=c-'0';
+            else if(c>='A'&&c<='V')e.flags=c-'A'+10;
+            else {ok=false;break;}
+            std::strcpy(key,leaf);hits=1;
         }
-        if(f_closedir(&dir)!=FR_OK||!ok)return -1;
-        return !key[0]?0:tag(key,e)?1:-1;
+        if(f_closedir(&dir)!=FR_OK||!ok||hits>1)return -1;
+        if(!hits)return 0;
+        std::strcpy(e.name,key);
+        TCHAR path[80];fac::marker_path(path,e.flags,key);
+        if(f_open(&file_,path,FA_READ)!=FR_OK)return -1;
+        open_=true;
+        uint32_t words[3];UINT n=0;
+        ok=f_size(&file_)==12&&f_read(&file_,words,12,&n)==FR_OK&&n==12;
+        if(!close()||!ok||words[2]!=hm::ArchiveEntry::crc(reinterpret_cast<uint8_t*>(words),8))return -1;
+        e.frames=words[0];e.hash=words[1];return 1;
     }
     bool identify(const char* name,bool trash,fac::Entry& out){
         if(!open(name,trash))return false;

@@ -39,7 +39,9 @@ int main(){
     Volume v;Selection s;
     v.dirs[0]={{"a",123},{"b",456}};v.flags={{"a",0},{"b",0}};
     assert(s.begin(v)&&s.apply(v,Op::only)&&!s.accept(v,"a",8,123));
-    assert(s.toggle(v,"a")&&s.apply(v,Op::exclude));
+    assert(s.mark_all(v,false)&&s.mark_all(v,false)&&!s.accept(v,"b",8,456));
+    assert(s.mark_all(v,true)&&s.toggle(v,"a",true)&&s.toggle(v,"a",true));
+    assert((v.flags["a"]&1)&&!(v.flags["b"]&1)&&s.apply(v,Op::exclude));
     assert(!s.accept(v,"a",8,123)&&s.accept(v,"b",8,456));
     assert(s.toggle(v,"b")&&s.accept(v,"b",8,456)); // draft differs
     assert(s.apply(v,Op::only)&&s.accept(v,"b",8,456));

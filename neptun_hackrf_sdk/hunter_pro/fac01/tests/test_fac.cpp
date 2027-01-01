@@ -18,7 +18,8 @@ struct Source {
 };
 static Source generate(bool early){
     files.clear();
-    hm::SharedArchiveStorage st;hp::Settings s;hm::IgnoreList list;hm::ManualFilters mf;hm::ArchivePrefix prefix;
+    files[u"/NEPTUN/HUNTER/PICKS/GHUNTER_20261211_000000_00.nhj"]="existing trash";
+    hm::SharedArchiveStorage st;hp::p03::Settings s;hm::IgnoreList list;hm::ManualFilters mf;hm::ArchivePrefix prefix;
     assert(st.begin_session(s,prefix,list,0,mf,neptun_notification::Mode::off,4));
     if(!early){
         assert(st.stage_origin({20270101,10000},{20270101,10000}));
@@ -34,6 +35,8 @@ static Source generate(bool early){
         }
     }
     assert(st.finish_quiescent(100,early?0:3,0,0,early?16:0));
+    assert(files.count(u"/NEPTUN/HUNTER/LOG/HUNTER_20261211_000000_01.nhj"));
+    files.erase(u"/NEPTUN/HUNTER/PICKS/GHUNTER_20261211_000000_00.nhj");
     assert(files.size()==3);return {files.begin()->second};
 }
 using FSIZE_t=uint32_t;
@@ -70,7 +73,13 @@ static void integrated_search(const Source& src){
     uint32_t tag[3]={src.frames(),fac::fingerprint(fac::seed,reinterpret_cast<const uint8_t*>(src.raw.data()),src.raw.size()),0};
     tag[2]=hm::ArchiveEntry::crc(reinterpret_cast<const uint8_t*>(tag),8);
     files[u"/NEPTUN/HUNTER/PICKS/0HUNTER_A.nhj"]=files[u"/NEPTUN/HUNTER/PICKS/0HUNTER_B.nhj"]=std::string(reinterpret_cast<const char*>(tag),12);
-    HlogSource card;ArchiveSearch search;sr::Query q;
+    HlogSource card;
+    fac::Entry check{};
+    assert(card.tag("hunter_a.NHJ",check)&&check.flags==0);
+    files[u"/NEPTUN/HUNTER/PICKS/1HUNTER_A.nhj"]=files.at(u"/NEPTUN/HUNTER/PICKS/0HUNTER_A.nhj");
+    assert(!card.tag("HUNTER_A.nhj",check));
+    files.erase(u"/NEPTUN/HUNTER/PICKS/1HUNTER_A.nhj");
+    ArchiveSearch search;sr::Query q;
     assert(card.picks.begin(card)&&card.picks.toggle(card,"HUNTER_A.nhj"));
     for(auto scope:{fac::Op::all,fac::Op::exclude,fac::Op::only}){
         assert(card.picks.apply(card,scope));

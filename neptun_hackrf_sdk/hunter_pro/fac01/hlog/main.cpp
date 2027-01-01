@@ -66,7 +66,7 @@ public:
         const int x=t.point.x()-screen_rect().left(),y=t.point.y()-screen_rect().top();
         const bool inside=x>=0&&x<240&&y>=0&&y<280;
         const Mode m=mode();
-        const unsigned action=inside&&m==Mode::tools&&y>=80&&y<224?4u+unsigned(y-80)/24u:inside&&y>=248?(m==Mode::confirm?unsigned(x>=120):m==Mode::search_run?0u:action_start()+unsigned(x)/(60)):(inside&&m==Mode::record_nav&&y>=208&&y<240?4u:inside&&m==Mode::search?search_touch(x,y):UINT32_MAX);
+        const unsigned action=inside&&m==Mode::tools&&y>=80&&y<224?4u+unsigned(y-80)/16u:inside&&y>=248?(m==Mode::confirm?unsigned(x>=120):m==Mode::search_run?0u:action_start()+unsigned(x)/(60)):(inside&&m==Mode::record_nav&&y>=208&&y<240?4u:inside&&m==Mode::search?search_touch(x,y):UINT32_MAX);
         if(t.type==TouchEvent::Type::End){const bool run=touch_armed_&&m==touch_mode_&&action==touch_field_&&field_==action;touch_armed_=false;if(run)activate();return true;}
         if(t.type==TouchEvent::Type::Move){if(m!=touch_mode_||action!=touch_field_)touch_armed_=false;return true;}
         touch_armed_=false;if(!inside)return false;focus();
@@ -215,6 +215,10 @@ private:
             if(const auto* row=selected_file())ok=set.toggle(source_,row->key.name);
         }else if(field_<=6)ok=set.apply(source_,fac::Op(unsigned(fac::Op::all)+field_-4));
         else if(field_==7)ok=set.clear(source_);
+        else if(field_==10){
+            const auto& page=archive_.page();ok=true;
+            for(unsigned i=0;ok&&i<page.count();++i)ok=set.toggle(source_,page.row(i).key.name,true);
+        }else if(field_>=11)ok=set.mark_all(source_,field_==12);
         else{
             batch_=field_==8?1:2;
             ok=set.batch(source_,batch_==2,false,batch_count_,batch_bytes_);
@@ -396,11 +400,13 @@ private:
         field_number(0,48,"MARKED",64,batch_count_,9);
         const auto scope=source_.picks.scope();
         text(152,48,!source_.picks.valid()?"ERROR":scope==fac::Op::all?"ALL":scope==fac::Op::only?"ONLY":"EXCLUDE",pal::warning);
-        for(unsigned i=0;i<6;++i){
+        text(0,64,"BYTES",pal::muted);wide_number(64,64,batch_bytes_);
+        const char* label="ALL FILES\0EXCLUDE MARKED\0ONLY MARKED\0CLEAR MARKS\0MOVE MARKED TO TRASH\0RESTORE TRASH\0MARK PAGE\0MARK ALL FILES\0INVERT MARKS";
+        for(unsigned i=0;i<9;++i){
             const auto ink=uc::row(field_==i+4);
-            const int y=80+int(i)*24;
-            rect(0,y,240,20,ink.bg);
-            text(8,y,i==0?"ALL FILES":i==1?"EXCLUDE MARKED":i==2?"ONLY MARKED":i==3?"CLEAR MARKS":i==4?"MOVE MARKED TO TRASH":"RESTORE TRASH",ink.fg,ink.bg);
+            const int y=80+int(i)*16;
+            rect(0,y,240,16,ink.bg);
+            text(8,y,label,ink.fg,ink.bg);label+=std::strlen(label)+1;
         }
         if(error_!=Error::none)error_line(224);
         buttons("BACK","REN","DEL","MARK");
