@@ -518,7 +518,7 @@ private:
 class HlogView final:public View {
 public:explicit HlogView(NavigationView& nav):page_(nav){add_children({&page_});page_.begin();}
     static void operator delete(void* p) noexcept{if(p)chHeapFree(p);}
-    std::string title()const override{return "n-HLOG F4.3";}void focus()override{page_.focus();}
+    std::string title()const override{return "n-HLOG FAC-01";}void focus()override{page_.focus();}
     void paint(Painter&) override{page_.invalidate();}
 private:Page page_;
 };

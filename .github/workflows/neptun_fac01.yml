@@ -1,7 +1,8 @@
 name: NEPTUN FAC-01 HUNTER and HLOG paired ARM qualification
 on:
-  push:
-    branches: [work/neptun-hunter-fac01]
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
     paths:
       - 'neptun_hackrf_sdk/hunter_pro/fac01/**'
       - '.github/workflows/neptun_fac01.yml'
@@ -11,13 +12,17 @@ permissions:
 concurrency:
   group: neptun-fac01-pair
   cancel-in-progress: false
+env:
+  FAC_HEAD: ${{ github.event.pull_request.head.sha }}
 jobs:
   host:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/neptun-hunter-fac01'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: FAC-01 source gate before preparation
@@ -256,11 +261,13 @@ jobs:
           path: evidence/
           if-no-files-found: warn
   hunter:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/neptun-hunter-fac01'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: FAC-01 source gate before preparation
@@ -554,11 +561,13 @@ jobs:
           path: evidence/
           if-no-files-found: warn
   hlog:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/neptun-hunter-fac01'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: FAC-01 source gate before preparation
@@ -803,10 +812,12 @@ jobs:
           if-no-files-found: warn
   pair:
     needs: [host, hunter, hlog]
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/neptun-hunter-fac01'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:

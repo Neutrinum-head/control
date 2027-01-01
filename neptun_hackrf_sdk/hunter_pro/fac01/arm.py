@@ -42,10 +42,10 @@ if __name__=='__main__':
         hun=out/'n-HUNTER.ppma'
         log=out/'n-HLOG.ppma'
         meta=json.loads((out/'TARGET.json').read_text())
-        require(meta['hunter_commit']==os.environ['GITHUB_SHA'] and meta['hunter_ppma_sha256']==digest(hun),'HUNTER identity')
+        require(meta['hunter_commit']==os.environ['FAC_HEAD'] and meta['hunter_ppma_sha256']==digest(hun),'HUNTER identity')
         require(hun.stat().st_size<=65348 and int.from_bytes(hun.read_bytes()[80:84],'little')<=32164,'HUNTER reserve')
         require(log.stat().st_size<=28676,'HLOG FAC-01 28 KiB target')
         require(log.read_bytes()[76:84]==bytes(8),'unexpected M4')
-        manifest={'commit':os.environ['GITHUB_SHA'],'nhj':4,'hardware':'NOT TESTED','scope':'engineering, pending FAC-01 acceptance','files':{f.name:digest(f) for f in (log,hun)}}
+        manifest={'commit':os.environ['FAC_HEAD'],'nhj':4,'hardware':'NOT TESTED','scope':'engineering, pending FAC-01 acceptance','files':{f.name:digest(f) for f in (log,hun)}}
         (out/'FAC01.json').write_text(json.dumps(manifest,indent=2))
     else:raise ValueError(step)
