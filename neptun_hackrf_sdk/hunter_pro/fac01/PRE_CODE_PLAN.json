@@ -3,7 +3,7 @@
   "component": "FAC-01 integrated logger, RF detector and historical analytics",
   "baseline": "fb5fe2c88076e2a92af145827a671a98fbdd58dc",
   "sdk_toolchain": "PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, verified docker 00fd7c1e, ARM GCC 9.2.1. CI48 exact control.",
-  "api_evidence": "F9.2 Observation 32 bytes, NHJ 48 bytes, W7 high half reserved, M4 quiescence required before committing changes. Existing FatFs, Page and RX APIs only. No firmware or IPC ABI changes.",
+  "api_evidence": "F9.2 Observation 32 bytes, NHJ 48 bytes, W7 high half reserved, M4 quiescence required before committing changes. Existing FatFs, Page and RX APIs only. No firmware or IPC ABI changes. FatFs f_read/write/stat/rename/close/mkdir and sync as used in existing HUNTER/HLOG. Only explicit marked regular NHJ, no purge. Verify SDK imports and real card recovery independently.",
   "memory_lifecycle": "HARD 32768 per M0 window, USER HLOG 24..28 KiB, minimum 2048 section and heap reserves. HUNTER PPMA 65536 including checksum, CI48 reserve 188. Reuse View storage by lifetime. No hot path allocation. No app state across launches except on SD.",
   "placement_review": "Retain app namespace, no absolute pointers or shared external RAM. Check imports, veneers, callbacks, object paths and assembly. Existing SDK linker unchanged. All gates prior to packaging.",
   "test_plan": "Approved FAC-01 sections 9-11 Q01-Q11. Legacy host regressions and new fault matrix, differential DSP and time tests, UBSan, pinned ARM compile, link, ELF and package, hardware separately. No device writes.",
@@ -138,6 +138,7 @@
     "dd9849a78a3fe98f667684a59c5c1c7c314574b8e16c2c256967cd436af62730": "Inherited one-time M4 Processor creation before dispatcher run, no new per-frame allocation. Recheck full stack and heap.",
     "e728dc2df5ba036ced75f78b433f6d90344fce3150c3a14c2aafee1067c9c373": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
     "adf6fface3829a7576af0bf2cea467d4aba9b8560ef0b49482f42e15a707a213": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
-    "babaf9d08a040ac81808b3dd7e3e8917edfad26fc386c0eeaf8674ea11e85d8c": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement."
+    "babaf9d08a040ac81808b3dd7e3e8917edfad26fc386c0eeaf8674ea11e85d8c": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "434c70a06305056f5de33ffc0d1081d151575336fd1cc20c7f73a6755f18f2fc": "Title string update on the same line as focus override. Existing signatures, vtable and focus path preserved. Validate ARM imports."
   }
 }

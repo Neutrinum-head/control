@@ -9,7 +9,6 @@ ap.add_argument('--ubsan',action='store_true')
 a=ap.parse_args()
 root=a.root.resolve()
 tests=root/'audit_f92/hunter/tests'
-includes=[here/'shared',here/'hunter',here/'hlog',here/'dsp',tests,root/'audit_f92/hunter/candidate',hp/'hlog_f43_srr',root]
 flags=['-std=c++17','-Wall','-Wextra','-Werror','-DFR_NO_PATH=101']
 if a.ubsan: flags+=['-fsanitize=undefined','-fno-sanitize-recover=all']
 with tempfile.TemporaryDirectory() as td:
@@ -21,7 +20,11 @@ with tempfile.TemporaryDirectory() as td:
         for f in folder.glob('*.hpp'):
             shutil.copyfile(f,inc/f.name)
     shutil.copyfile(here/'hlog/main.cpp',inc/'main.cpp')
-    ui_includes=[inc,here/'shared',here/'hunter',hp/'hlog_f43_srr/mock_ui',hp/'hlog_f43_srr/mock',tests,root/'audit_f92/hunter/candidate']
+    for folder in [root/'audit_f92/hunter/candidate',here/'hunter',here/'shared',here/'dsp']:
+        for f in folder.glob('*.hpp'):
+            shutil.copyfile(f,inc/f.name)
+    includes=[inc,tests,root]
+    ui_includes=[inc,hp/'hlog_f43_srr/mock_ui',hp/'hlog_f43_srr/mock',tests]
     subprocess.run(['g++','-std=c++17','-Os','-Wall','-Wextra','-Werror','-DHP03_M0_NAMESPACE_TEST','-fsyntax-only',*['-I'+str(i) for i in ui_includes],str(inc/'main.cpp')],check=True)
     print("PASS HLOG UI syntax",flush=True)
     if os.environ.get('FAC_UI_ONLY'): exit(0)
