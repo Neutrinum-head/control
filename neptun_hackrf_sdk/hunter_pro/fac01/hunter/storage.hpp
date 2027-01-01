@@ -183,11 +183,12 @@ private:
 public:
     unsigned state_stage()const{return state_stage_;}
     unsigned state_result()const{return state_result_;}
-    void begin(){
-        const auto r=rtc_time::now();
-        rtc_valid_=r.year()>=2020&&r.year()<=2099&&r.month()>=1&&r.month()<=12&&r.day()>=1&&r.day()<=31&&r.hour()<24&&r.minute()<60&&r.second()<60;
-        if(rtc_valid_)std::snprintf(stamp_,sizeof(stamp_),"%04u%02u%02u_%02u%02u%02u",unsigned(r.year()),unsigned(r.month()),unsigned(r.day()),unsigned(r.hour()),unsigned(r.minute()),unsigned(r.second()));
-        else std::snprintf(stamp_,sizeof(stamp_),"RTC_INVALID");
+    ArchiveClock begin(){
+        const auto t=archive_clock_now();
+        rtc_valid_=t.date!=0;
+        if(rtc_valid_)std::snprintf(stamp_,sizeof(stamp_),"%08lu_%06lu",(unsigned long)t.date,(unsigned long)t.time);
+        else std::memcpy(stamp_,"RTC_INVALID",12);
+        return t;
     }
 protected:
     // New files leave all V1/V2 rollback slots untouched.
@@ -385,13 +386,8 @@ public:
     }
     bool begin_session(const Settings& s,ArchivePrefix& prefix,const IgnoreList& ig,uint32_t mask,const ManualFilters& mf,neptun_notification::Mode sound,uint32_t version=fac::version){
         if(file_.active())return false;
-        begin();uint32_t date=0,time=0;
-        if(stamp_[8]=='_'){
-            bool valid=true;for(unsigned i=0;i<15;++i){if(i==8)continue;const char c=stamp_[i];if(c<'0'||c>'9'){valid=false;break;}
-                auto& v=i<8?date:time;v=v*10+unsigned(c-'0');}
-            if(!valid)date=time=0;
-        }
-        if(!prefix.build(s,date,time,ig,mask,mf,sound,version))return false;
+        const auto t=begin();
+        if(!prefix.build(s,t.date,t.time,ig,mask,mf,sound,version))return false;
         return open_session(prefix);
     }
 private:
@@ -409,7 +405,21 @@ private:
             for(int j=0;j<=n;++j)dest[j]=temp[j]=TCHAR(name[j]);
             temp[n-3]=u't';temp[n-2]=u'm';temp[n-1]=u'p';
             const auto a=f_stat(dest,nullptr),b=f_stat(temp,nullptr);
-            if(a==FR_NO_FILE&&b==FR_NO_FILE)return file_.begin(temp,dest,header);
+            if(a==FR_NO_FILE&&b==FR_NO_FILE){
+                // An archive may already be in TRASH or waiting for restore.
+                // Reuse the temporary path buffer only before opening the file.
+                bool free=true;
+                for(unsigned k=0;k<32;++k){
+                    fac::marker_path(temp,k,name+sizeof("/NEPTUN/HUNTER/LOG/")-1);
+                    const auto rc=f_stat(temp,nullptr);
+                    if(rc==FR_OK){free=false;break;}
+                    if(rc!=FR_NO_FILE)return false;
+                }
+                if(!free)continue;
+                for(int j=0;j<n-3;++j)temp[j]=dest[j];
+                temp[n-3]=u't';temp[n-2]=u'm';temp[n-1]=u'p';temp[n]=0;
+                return file_.begin(temp,dest,header);
+            }
             if((a!=FR_OK&&a!=FR_NO_FILE)||(b!=FR_OK&&b!=FR_NO_FILE))return false;
         }return false;
     }

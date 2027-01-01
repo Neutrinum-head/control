@@ -24,12 +24,15 @@ with tempfile.TemporaryDirectory() as td:
         for f in folder.glob('*.hpp'):
             shutil.copyfile(f,inc/f.name)
     includes=[inc,tests,root]
-    ui_includes=[inc,hp/'hlog_f43_srr/mock_ui',hp/'hlog_f43_srr/mock',tests]
+    ui_includes=[inc,hp/'hlog_f43_srr/mock_ui',hp/'hlog_f43_srr/mock',tests,root]
     subprocess.run(['g++','-std=c++17','-Os','-Wall','-Wextra','-Werror','-DHP03_M0_NAMESPACE_TEST','-fsyntax-only',*['-I'+str(i) for i in ui_includes],str(inc/'main.cpp')],check=True)
     print("PASS HLOG UI syntax",flush=True)
     if not os.environ.get('GITHUB_ACTIONS') and os.environ.get('FAC_UI_ONLY'): exit(0)
+    # Keep each test source synchronized with the header snapshot throughout both passes.
+    sources=sorted((here/'tests').glob('test_*.cpp'))
+    for f in sources:shutil.copyfile(f,inc/f.name)
     for opt in ['-Os','-O2']:
-        for source in sorted((here/'tests').glob('test_*.cpp')):
+        for source in [inc/f.name for f in sources]:
             if not os.environ.get('GITHUB_ACTIONS') and os.environ.get('FAC_ONE') and source.stem!=os.environ['FAC_ONE']:continue
             print(opt,source.name,flush=True)
             exe=Path(td)/'probe.exe'

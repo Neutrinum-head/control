@@ -31,9 +31,11 @@ if __name__=='__main__':
         gate.write_text(old.replace('b"n-HUNTER F9.2"','b"n-HUNTER FAC-01"'))
     elif step in ('hunter','hlog'):
         copy('shared',app)
-        if step=='hlog':copy('hlog',app)
+        if step=='hlog':
+            copy('hlog',app)
+            shutil.copyfile(target/'rx_plan.hpp',app/'rx_plan.hpp')
         require(digest(app/'main.cpp')==digest(fac/step/'main.cpp'),'target mismatch')
-        for name in ('session.hpp','storage.hpp','archive_stream.hpp','p02_protocol.hpp'):
+        for name in ('session.hpp','storage.hpp','archive_stream.hpp','p02_protocol.hpp','rx_plan.hpp','history.hpp'):
             require(digest(app/name)==digest(target/name),'inconsistent dependencies: '+name)
         report={p.name:digest(p) for p in sorted(app.iterdir()) if p.is_file()}
         (root/'evidence/fac01_sources.json').write_text(json.dumps(report,indent=2))

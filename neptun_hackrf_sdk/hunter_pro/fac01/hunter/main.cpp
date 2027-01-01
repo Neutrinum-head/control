@@ -170,9 +170,7 @@ public:
     bool on_key(KeyEvent k)override{if(k==KeyEvent::Left&&field_){--field_;set_dirty();return true;}if(k==KeyEvent::Right&&field_<2){++field_;set_dirty();return true;}return false;}
     bool on_touch(TouchEvent t)override{if(t.type!=TouchEvent::Type::Start)return false;int x=t.point.x()-screen_rect().left();if(x<0||x>=232)return false;field_=unsigned(x)/78;focus();set_dirty();return true;}
     bool on_encoder(EncoderEvent v)override{
-        auto& s=e_.active;const int d=int(v);unsigned* target=field_==0?&s.lna:field_==1?&s.vga:&s.threshold;
-        const unsigned n=hm::Editor::clamp(int64_t(*target)+int64_t(d)*(field_==0?8:field_==1?2:1),field_==2?1:0,field_==0?40:field_==1?62:80);
-        if(n!=*target){*target=n;request_=true;dirty_=true;redraw_=true;set_dirty();}return true;
+        if(hm::adjust_field(e_.active,field_==2?3:4+field_,int(v))){request_=true;dirty_=true;redraw_=true;set_dirty();}return true;
     }
     void paint(Painter& p)override{
         const auto r=screen_rect();const auto& f=style().font;const auto& s=e_.active;
@@ -239,9 +237,11 @@ public:
             p.draw_string(Point{x,y+128},f,Color::cyan(),bg,"LOG UNCHANGED");
             p.draw_string(Point{x,y+146},f,Color::yellow(),bg,"SOUND: ALERT");
         }else{
-            row(0,"START MHz",e_.draft.start,true);row(1,"END MHz",e_.draft.end,true);row(2,"STEP MHz",e_.draft.step,true);
-            row(3,"THR +dB",e_.draft.threshold,false);row(4,"LNA dB",e_.draft.lna,false);row(5,"VGA dB",e_.draft.vga,false);
-            row(6,"RF AMP 0/1",e_.draft.amp,false);row(7,"EXT ATT dB",e_.draft.att,false);row(8,"MERGE kHz",e_.draft.merge,false);row(9,"BASELINE",e_.draft.baseline,false);
+            const char* label="START MHz\0END MHz\0STEP MHz\0THR +dB\0LNA dB\0VGA dB\0RF AMP 0/1\0EXT ATT dB\0MERGE kHz\0BASELINE";
+            for(unsigned i=0;i<10;++i){
+                row(i,label,hm::field_value(e_.draft,i),i<3);
+                label+=std::strlen(label)+1;
+            }
         }
         const bool valid=e_.valid()&&manual_.valid()&&neptun_notification::valid(sound_);
         p.draw_string(Point{x,y+202},f,valid?Color::green():Color::red(),bg,valid?(manual_page_?"SELECT/TAP = EDIT":filters?"SELECT/TAP = TOGGLE":"SELECT/TAP = KEYPAD"):"INVALID RANGE/SETTING");
@@ -303,17 +303,24 @@ static void memory_report(char (&msg)[96],const char* reason,const HeapSnapshot&
     literal("\nFRAGS ");number(h.fragments);literal(" REQ ");number(request);*p=0;
 }
 static constexpr size_t heap_reserve=2048;
+// C++17 constructs the prvalue in the member's storage. Share SDK string setup.
+__attribute__((noinline,noipa)) static Button make_button(Rect r,const char* name){
+    return Button{r,name};
+}
+__attribute__((noinline,noipa)) static void button_text(Button& b,const char* name){
+    b.set_text(name);
+}
 class HunterView final:public View{
 public:
     explicit HunterView(NavigationView& nav):nav_(nav),store_(arena_.store),setup_panel_(nav,editor_,manual_draft_,sound_draft_){
         storage_.load(arena_.state_scratch(),editor_.active,ignores_,editor_.active_filters,manual_active_,sound_active_);
-        if(!storage_.known())status_.set("SD STATE UNKNOWN",Color::red());
         sound_draft_=sound_active_;editor_.draft=editor_.active;editor_.draft_filters=editor_.active_filters;
         add_children({&status_,&quick_,&board_,&setup_panel_,&run_,&learn_,&diag_,&setup_,&ignore_,&back_,&apply_});
         setup_panel_.hidden(true);back_.hidden(true);apply_.hidden(true);
         for(auto* b:{&run_,&learn_,&diag_,&setup_,&ignore_,&back_,&apply_})
             bind_button(*b,[this](Button& button){button_action(button);});
-        status_.set("STOPPED");diagnostics();
+        if(storage_.known())status_.set("STOPPED");else status_.set("SD STATE UNKNOWN",Color::red());
+        diagnostics();
     }
     ~HunterView()override{stop();if(unsaved_&&!running_&&!client_.owned())save_session();if(state_dirty_&&!running_)save_state();}
     static void operator delete(void* p) noexcept {if(p)chHeapFree(p);}
@@ -327,12 +334,12 @@ private:
             if(&b==&learn_){log_page_=!log_page_;ignore_page_=false;}
             else{ignore_page_=!ignore_page_;log_page_=false;}
             selection_.selected=0;diag_mode_=false;
-            ignore_.set_text(ignore_page_?"LIST":"IGN");diag_.set_text("DIAG");learn_.set_text(log_page_?"LIVE":"LOG");
+            button_text(ignore_,ignore_page_?"LIST":"IGN");button_text(diag_,"DIAG");button_text(learn_,log_page_?"LIVE":"LOG");
             board_.invalidate();board_.focus();
         }
         else if(&b==&diag_){
             if(!diag_mode_){diag_mode_=true;diag_detail_=0;}else if(diag_detail_<1||(!running_&&diag_detail_<2))++diag_detail_;else diag_mode_=false;
-            diag_.set_text(!diag_mode_?"DIAG":(diag_detail_==2||(running_&&diag_detail_==1))?"LIVE":"MORE");diagnostics();board_.invalidate();
+            button_text(diag_,!diag_mode_?"DIAG":(diag_detail_==2||(running_&&diag_detail_==1))?"LIVE":"MORE");diagnostics();board_.invalidate();
         }
         else if(&b==&setup_){if(!running_){editor_.begin();manual_draft_=manual_active_;sound_draft_=sound_active_;setup_panel_.begin_edit();refresh_page();setup_panel_.focus();}}
         else if(&b==&back_){editor_.cancel();manual_draft_=manual_active_;sound_draft_=sound_active_;refresh_page();run_.focus();}
@@ -343,12 +350,14 @@ private:
     }
     void refresh_page(){
         const bool edit=editor_.open;
-        status_.hidden(edit);quick_.hidden(edit);board_.hidden(edit);run_.hidden(edit);learn_.hidden(edit);diag_.hidden(edit);setup_.hidden(edit);ignore_.hidden(edit);
-        setup_panel_.hidden(!edit);back_.hidden(!edit);apply_.hidden(!edit);
-        // Widget::hidden does not erase the old pixels; explicitly repaint the parent and all visible children.
+        Widget* children[]={&status_,&quick_,&board_,&run_,&learn_,&diag_,&setup_,&ignore_,&setup_panel_,&back_,&apply_};
         set_dirty();
-        if(edit){setup_panel_.set_dirty();back_.set_dirty();apply_.set_dirty();}
-        else{status_.set_dirty();quick_.set_dirty();board_.invalidate();run_.set_dirty();learn_.set_dirty();diag_.set_dirty();setup_.set_dirty();ignore_.set_dirty();}
+        for(unsigned i=0;i<11;++i){
+            const bool visible=(i>=8)==edit;
+            children[i]->hidden(!visible);
+            if(visible)children[i]->set_dirty();
+        }
+        if(!edit)board_.invalidate();
     }
     hp::Config config(){
         const auto& s=applied_;
@@ -363,7 +372,7 @@ private:
     void start(){
         if(running_||unsaved_||storage_.active()||editor_.open||client_.owned()||!editor_.active.valid())return;
         if(portapack::get_antenna_bias()||portapack::persistent_memory::config_converter()||portapack::persistent_memory::config_freq_rx_correction()!=0){status_.set("BLOCK: RX SETTINGS",Color::red());return;}
-        if(diag_mode_&&diag_detail_==2){diag_detail_=0;diag_.set_text("MORE");board_.invalidate();}
+        if(diag_mode_&&diag_detail_==2){diag_detail_=0;button_text(diag_,"MORE");board_.invalidate();}
         applied_=editor_.active;const auto& s=applied_;
         neptun_f92::Range user[3]{};for(unsigned i=0;i<3;++i)user[i]={manual_active_.user[i].lo,manual_active_.user[i].hi};
         if(!plan_.build(s.start,s.end,editor_.active_filters,user,manual_active_.enabled)){status_.set("BLOCK: NO RX RANGE",Color::red());return;}
@@ -374,7 +383,7 @@ private:
         // Establish a committed header before enabling acquisition.
         const bool header_ok=storage_.begin_session(s,arena_.prefix_scratch(),ignores_,editor_.active_filters,manual_active_,sound_active_,fac::version);
         arena_.begin_baseline(); // restore the active union member before RX
-        if(!header_ok){unsaved_=storage_.active();stop_reason_=8;run_.set_text(unsaved_?"SAVE":"START");status_.set("BLOCK: SD JOURNAL",Color::red());return;}
+        if(!header_ok){unsaved_=storage_.active();stop_reason_=8;button_text(run_,unsaved_?"SAVE":"START");status_.set("BLOCK: SD JOURNAL",Color::red());return;}
         unsaved_=true;
         if(!client_.load()){stop_reason_=16;save_session();status_.set("BLOCK: M4",Color::red());return;}
         session_start_=chTimeNow();sweep_start_=session_start_;
@@ -389,7 +398,7 @@ private:
         if(!storage_.stage_origin(rtc_before,hm::archive_clock_now())){stop_reason_|=8;stop();status_.set("ORIGIN LOG ERROR",Color::red());return;}
         audio_gate_.clear();audio_owned_=sound_active_!=neptun_notification::Mode::off;
         if(audio_owned_){audio::set_rate(audio::Rate::Hz_24000);audio::output::start();last_audio_=uint32_t(chTimeNow())-MS2ST(500);}
-        selection_.reset();board_revision_=0;pause_ms_=tune_ms_=bind_ms_=0;board_.collecting=running_=true;unsaved_=true;request_=false;last_processed_=0;last_=last_progress_;status_.set("WAIT RX",Color::yellow());run_.set_text("STOP");board_.invalidate();diagnostics();
+        selection_.reset();board_revision_=0;pause_ms_=tune_ms_=bind_ms_=0;board_.collecting=running_=true;unsaved_=true;request_=false;last_processed_=0;last_=last_progress_;status_.set("WAIT RX",Color::yellow());button_text(run_,"STOP");board_.invalidate();diagnostics();
     }
     hm::DrainResult ingest(bool quiescent){
         const bool listen=audio_owned_&&running_&&!learning_&&!audio_gate_.pending&&uint32_t(chTimeNow()-last_audio_)>=MS2ST(500);
@@ -486,7 +495,7 @@ private:
             (void)store_.unknown();board_.set_dirty();
         }
         if(archive_drained_&&storage_.finish_quiescent(duration_,client_.event_losses(),store_.omitted,client_.live().detector_omitted,stop_reason_)){
-            unsaved_=false;run_.set_text("START");
+            unsaved_=false;button_text(run_,"START");
             const bool incomplete=client_.event_losses()||client_.live().detector_omitted||store_.omitted;
             // Settings save may change the status line. Render the session outcome
             // afterwards, preserving an explicit settings failure if it occurred.
@@ -494,7 +503,7 @@ private:
                 if(stop_reason_){char msg[]="LOG SAVED / STOP CODE 00";digits(msg+sizeof(msg)-3,2,stop_reason_);status_.set(msg,Color::red());}
                 else status_.set(incomplete?"LOG SAVED / INCOMPLETE":"LOG SAVED",incomplete?Color::yellow():Color::green());
             }
-        }else{run_.set_text("SAVE");status_.set(storage_.recovery_required()?"SD RECOVERY / RAM KEPT":"SD ERROR / RAM KEPT",Color::red());}
+        }else{button_text(run_,"SAVE");status_.set(storage_.recovery_required()?"SD RECOVERY / RAM KEPT":"SD ERROR / RAM KEPT",Color::red());}
     }
     void stop(){
         if(!running_&&!radio_&&!client_.owned())return;
@@ -505,35 +514,54 @@ private:
         stop_reason_|=fatal_loss_causes();(void)store_.unknown();
         if(radio_){last_dma_=shared_memory.m4_dma_xfr_count-dma_base_;last_missed_=shared_memory.m4_buffer_missed;
             auto& rx=portapack::receiver_model;rx.disable();rx.set_target_frequency(saved_center_);rx.set_modulation(saved_mode_);rx.set_sampling_rate(saved_rate_);rx.set_baseband_bandwidth(saved_bw_);rx.set_rf_amp(saved_amp_);rx.set_lna(saved_lna_);rx.set_vga(saved_vga_);radio_=false;}
-        board_.change={};board_.collecting=false;running_=false;hold_=false;duration_=uint32_t(chTimeNow()-session_start_);status_.set("STOPPED");run_.set_text("START");diagnostics();board_.set_dirty();if(unsaved_)save_session();else save_state();
+        board_.change={};board_.collecting=false;running_=false;hold_=false;duration_=uint32_t(chTimeNow()-session_start_);status_.set("STOPPED");button_text(run_,"START");diagnostics();board_.set_dirty();if(unsaved_)save_session();else save_state();
     }
     void diagnostics(){
         diag_data_.stop_reason=stop_reason_;const auto& l=client_.live();if(radio_){last_dma_=shared_memory.m4_dma_xfr_count-dma_base_;last_missed_=shared_memory.m4_buffer_missed;}
-        auto row=[&](unsigned i,const char* label,uint32_t n){std::strncpy(diag_data_.line[i],label,29);diag_data_.line[i][29]=0;count6(diag_data_.line[i]+21,n);diag_data_.line[i][27]=0;};
-        if(diag_detail_==2&&!running_){
+        if(!diag_mode_)return;
+        const char* labels;
+        uint32_t values[8];
+        const bool heap=diag_detail_==2&&!running_;
+        if(heap){
             const auto h=heap_snapshot();
-            row(0,"Heap free bytes      ",h.pool);row(1,"Core free bytes      ",h.core);
-            row(2,"Total free bytes     ",h.total());row(3,"Heap fragments       ",h.fragments);
-            row(4,"View bytes           ",sizeof(HunterView));row(5,"Arena bytes          ",sizeof(ViewArena));
-            row(6,"Min reserve bytes    ",heap_reserve);row(7,"Largest block        ",0);
-            // API cannot measure largest block: explicitly show unavailable, not zero.
-            std::memcpy(diag_data_.line[7]+21,"N/A   ",6);
-            if(diag_mode_)board_pending_=true;
-            return;
+            labels="Heap free bytes\0Core free bytes\0Total free bytes\0Heap fragments\0View bytes\0Arena bytes\0Min reserve bytes\0Largest block";
+            values[0]=h.pool;
+            values[1]=h.core;
+            values[2]=h.total();
+            values[3]=h.fragments;
+            values[4]=sizeof(HunterView);
+            values[5]=sizeof(ViewArena);
+            values[6]=heap_reserve;
+            values[7]=0;
+        }else if(diag_detail_){
+            labels="Detector omitted\0FIFO losses\0Store omitted\0Pause last ms\0Tune last ms\0Bind last ms\0DSP frames\0IQ captured";
+            values[0]=l.detector_omitted;
+            values[1]=client_.event_losses();
+            values[2]=store_.omitted;
+            values[3]=pause_ms_;
+            values[4]=tune_ms_;
+            values[5]=bind_ms_;
+            values[6]=l.processed;
+            values[7]=l.captured;
+        }else{
+            labels="SWT ms\0DSP cycles last\0DSP cycles max\0Event latency max ms\0RX guard drops\0Drop busy\0Cancelled captures\0Event losses";
+            values[0]=swt_;
+            values[1]=l.dsp_cycles;
+            values[2]=l.dsp_max;
+            values[3]=l.latency_max_ms;
+            values[4]=hp::saturating_add(hp::saturating_add(l.drop_cursor,l.drop_time),l.drop_format);
+            values[5]=l.drop_busy;
+            values[6]=l.cancelled;
+            values[7]=hp::saturating_add(hp::saturating_add(client_.event_losses(),store_.omitted),l.detector_omitted);
         }
-        if(diag_detail_){
-            row(0,"Detector omitted     ",l.detector_omitted);row(1,"FIFO losses          ",client_.event_losses());
-            row(2,"Store omitted        ",store_.omitted);row(3,"Pause last ms        ",pause_ms_);
-            row(4,"Tune last ms         ",tune_ms_);row(5,"Bind last ms         ",bind_ms_);
-            row(6,"DSP frames           ",l.processed);row(7,"IQ captured          ",l.captured);
-            if(diag_mode_)board_pending_=true;
-            return;
+        for(unsigned i=0;i<8;++i){
+            auto* out=diag_data_.line[i];
+            const auto n=std::strlen(labels);
+            std::memset(out,' ',21);std::memcpy(out,labels,n);labels+=n+1;
+            count6(out+21,values[i]);out[27]=0;
         }
-        row(0,"SWT ms               ",swt_);row(1,"DSP cycles last      ",l.dsp_cycles);row(2,"DSP cycles max       ",l.dsp_max);
-        row(3,"Event latency max ms ",l.latency_max_ms);row(4,"RX guard drops       ",hp::saturating_add(hp::saturating_add(l.drop_cursor,l.drop_time),l.drop_format));
-        row(5,"Drop busy            ",l.drop_busy);row(6,"Cancelled captures   ",l.cancelled);
-        row(7,"Event losses         ",hp::saturating_add(hp::saturating_add(client_.event_losses(),store_.omitted),l.detector_omitted));
-        if(diag_mode_)board_pending_=true;
+        if(heap)std::memcpy(diag_data_.line[7]+21,"N/A   ",6);
+        board_pending_=true;
     }
     void tick(){
         if(!running_){if(board_pending_){board_pending_=false;board_.set_dirty();}return;}
@@ -592,8 +620,8 @@ private:
     QuickPanel quick_{editor_,request_,state_dirty_,board_pending_};
     Board board_{store_,selection_,editor_,manual_active_,diag_mode_,diag_detail_,diag_data_,ignores_,ignore_page_,log_page_,state_dirty_,epoch_};
     SetupPanel setup_panel_;
-    Button back_{{4,246,110,32},"BACK"},apply_{{126,246,110,32},"APPLY"};
-    Button run_{{2,260,46,26},"START"},learn_{{50,260,46,26},"LOG"},diag_{{98,260,46,26},"DIAG"},setup_{{146,260,46,26},"SET"},ignore_{{194,260,44,26},"IGN"};
+    Button back_=make_button({4,246,110,32},"BACK"),apply_=make_button({126,246,110,32},"APPLY");
+    Button run_=make_button({2,260,46,26},"START"),learn_=make_button({50,260,46,26},"LOG"),diag_=make_button({98,260,46,26},"DIAG"),setup_=make_button({146,260,46,26},"SET"),ignore_=make_button({194,260,44,26},"IGN");
     MessageHandlerRegistration frame_handler{Message::ID::DisplayFrameSync,[this](const Message* const){tick();}};
     MessageHandlerRegistration capture_handler{Message::ID::SpecAnCaptured,[this](const Message* const m){captured(*static_cast<const SpecAnCapturedMessage*>(m));}};
 };
