@@ -226,7 +226,13 @@ public:
         saturating_inc(report_.processed);
         if(!condition_power(power,config_.frame.first,config_.frame.end))return bad();
         float peak=0;unsigned peak_bin=config_.frame.first;
-        float floor=estimate_floor(power,peak,peak_bin);
+        // Learned scalar mode only needs the peak. Skip the 32-cell local
+        // estimator entirely when the configured floor is authoritative.
+        float floor=config_.baseline_floor;
+        if(config_.baseline_mode==2){
+            for(unsigned k=config_.frame.first;k<config_.frame.end;++k)
+                if(power[k]>peak){peak=power[k];peak_bin=k;}
+        }else floor=estimate_floor(power,peak,peak_bin);
         // A single bin supplies no independent spatial noise reference.
         // Only older visits to this exact LO in this gain epoch may seed it.
         if(config_.frame.end-config_.frame.first<=2 && !config_.baseline_mode && !learning_ && !reference_.ready()){

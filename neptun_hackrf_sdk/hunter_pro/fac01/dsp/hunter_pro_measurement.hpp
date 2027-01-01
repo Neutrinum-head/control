@@ -60,7 +60,10 @@ public:
         if(!s.fs_hz || s.first>=s.end || s.end>N || s.center_hz<0 ||
            s.center_hz>INT64_MAX-int64_t(s.fs_hz)) return false;
         if constexpr(FixedGeometry){if(s.fs_hz!=20000000u||s.center_hz<10000000LL||s.center_hz>7100000000LL)return false;}
-        spec_=s; reference_.fill(0); count_=0; ready_=false; configured_=true;
+        // The array is value-initialized. add_reference is its only writer.
+        // Skip the 8192-byte reset on a scalar-only retune.
+        if(count_)reference_.fill(0);
+        spec_=s; count_=0; ready_=false; configured_=true;
         return true;
     }
     bool add_reference(const FrameSpec& s, const std::array<float,N>& power) {
