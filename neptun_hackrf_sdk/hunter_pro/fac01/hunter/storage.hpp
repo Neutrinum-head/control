@@ -122,6 +122,16 @@ public:
             if(!stream_.flush(file_)||stream_.phase()!=ArchiveStream::Phase::closed||!file_.finish())return false;
             phase_=2;
         }
+        if(phase_==2){
+            const TCHAR* leaf=dest_;
+            for(const TCHAR* k=dest_;*k;++k)if(*k=='/')leaf=k+1;
+            TCHAR p[80];fac::marker_path(p,0,leaf);
+            uint32_t id[3]={stream_.committed_frames(),stream_.fingerprint(),0};
+            id[2]=ArchiveEntry::crc(reinterpret_cast<const uint8_t*>(id),8);
+            FatFile marker;
+            if(!marker.open(p,FA_CREATE_NEW|FA_WRITE)||!marker.write(id,sizeof id)||!marker.finish())return false;
+            phase_=4;
+        }
         if(f_rename(temp_,dest_)!=FR_OK)return false;
         phase_=0;return true;
     }
@@ -386,9 +396,14 @@ public:
     }
 private:
     template<class Header> bool open_session(const Header& header){
-        if(!directories(true))return false;
+        if(!directories(true)||!this->mkdir(u"/NEPTUN/HUNTER/TRASH"))return false;
+        const auto rc=f_mkdir(fat_path(u"/NEPTUN/HUNTER/PICKS"));
+        if(rc==FR_OK){
+            FatFile f;
+            if(!f.open(fat_path(u"/NEPTUN/HUNTER/PICKS/0SCOPE"),FA_WRITE|FA_CREATE_NEW)||!f.finish())return false;
+        }else if(rc!=FR_EXIST)return false;
         char name[80];TCHAR dest[80],temp[80];
-        for(unsigned i=0;i<100;++i){
+        for(unsigned i=0;i<UINT32_MAX;++i){
             const int n=std::snprintf(name,sizeof(name),"/NEPTUN/HUNTER/LOG/HUNTER_%s_%02u.nhj",stamp_,i);
             if(n<3||unsigned(n)>=sizeof(name))return false;
             for(int j=0;j<=n;++j)dest[j]=temp[j]=TCHAR(name[j]);

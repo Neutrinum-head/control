@@ -34,7 +34,75 @@ static Source generate(bool early){
         }
     }
     assert(st.finish_quiescent(100,early?0:3,0,0,early?16:0));
-    assert(files.size()==1);return {files.begin()->second};
+    assert(files.size()==3);return {files.begin()->second};
+}
+using FSIZE_t=uint32_t;
+struct FILINFO {TCHAR fname[256]{};uint8_t fattrib=0;};
+struct DIR {unsigned i=0;std::u16string path;};
+constexpr BYTE FA_OPEN_ALWAYS=16,AM_DIR=16;
+static FRESULT f_opendir(DIR* d,const TCHAR* name){d->path=std::u16string(name)+u"/";d->i=0;return FR_OK;}
+static FRESULT f_readdir(DIR* d,FILINFO* info){
+    unsigned i=0;info->fname[0]=0;
+    const auto& dir=d->path;
+    for(const auto& item:files){
+        if(item.first.find(dir)!=0||i++!=d->i)continue;
+        auto leaf=item.first.substr(dir.size());++d->i;
+        std::copy(leaf.begin(),leaf.end(),info->fname);
+        info->fname[leaf.size()]=0;break;
+    }
+    return FR_OK;
+}
+static FRESULT f_closedir(DIR*){return FR_OK;}
+static inline FRESULT f_unlink(const TCHAR*){assert(false);return FR_DISK_ERR;}
+static FRESULT open_mock(FIL* f,const TCHAR* name,BYTE mode){
+    if(mode&FA_OPEN_ALWAYS)files.try_emplace(name);
+    return f_open(f,name,mode);
+}
+#define f_open open_mock
+#include "hlog_search.hpp"
+#undef f_open
+static void integrated_search(const Source& src){
+    files.clear();
+    const auto a=u"/NEPTUN/HUNTER/LOG/HUNTER_A.nhj";
+    const auto b=u"/NEPTUN/HUNTER/LOG/HUNTER_B.nhj";
+    files[a]=files[b]=src.raw;
+    files[u"/NEPTUN/HUNTER/PICKS/0SCOPE"]="";
+    uint32_t tag[3]={src.frames(),fac::fingerprint(fac::seed,reinterpret_cast<const uint8_t*>(src.raw.data()),src.raw.size()),0};
+    tag[2]=hm::ArchiveEntry::crc(reinterpret_cast<const uint8_t*>(tag),8);
+    files[u"/NEPTUN/HUNTER/PICKS/0HUNTER_A.nhj"]=files[u"/NEPTUN/HUNTER/PICKS/0HUNTER_B.nhj"]=std::string(reinterpret_cast<const char*>(tag),12);
+    HlogSource card;ArchiveSearch search;sr::Query q;
+    assert(card.picks.begin(card)&&card.picks.toggle(card,"HUNTER_A.nhj"));
+    for(auto scope:{fac::Op::all,fac::Op::exclude,fac::Op::only}){
+        assert(card.picks.apply(card,scope));
+        const unsigned n=scope==fac::Op::all?2:1;
+        for(auto filter:{fac::Filter::all,fac::Filter::exclude,fac::Filter::only}){
+            q.ignore=filter;
+            for(bool rank:{false,true}){
+                assert(search.begin(card,q,"",0,0,rank));
+                for(unsigned j=0;search.running()&&j<100;++j)search.step(card,2);
+                const auto hits=n*(filter==fac::Filter::all?4u:filter==fac::Filter::only?1u:2u);
+                assert(search.state()==ArchiveSearch::State::done&&search.valid()==n);
+                assert(search.quality().fifo==3*n&&search.quality().unknown==n);
+                if(rank){
+                    for(unsigned j=0;j<4;++j){
+                        const auto& row=search.ranks().row(j,0);
+                        assert(row.khz==97000&&row.hits==hits&&row.sessions==n);
+                    }
+                }else{
+                    assert(search.pages().records()==hits&&search.pages().files()==n);
+                    if(scope!=fac::Op::all)assert(!std::strcmp(search.pages().record(0).name,
+                         scope==fac::Op::only?"HUNTER_A.nhj":"HUNTER_B.nhj"));
+                }
+            }
+        }
+    }
+    unsigned n=0;uint64_t bytes=0;
+    assert(card.picks.batch(card,false,true,n,bytes)&&n==1&&!files.count(a)&&files.count(b));
+    assert(card.picks.batch(card,true,true,n,bytes)&&n==1&&files[a]==src.raw);
+    assert(card.picks.apply(card,fac::Op::all));files[a].back()^=1;
+    assert(search.begin(card,q,""));while(search.running())search.step(card);
+    assert(search.bad()==1&&search.valid()==1&&search.pages().records()==1);
+    puts("PASS FAT integration: 18 file/IGNORE/search/TOP combinations, late CRC, MOVE/RESTORE");
 }
 int main(){
     auto stop=generate(true);hm::HlogCursor<Source> cursor;HlogPreview preview;
@@ -62,5 +130,14 @@ int main(){
         o.reserved=v;assert(f.make_observation(1,o,0)==(v<3));
     }
     fac::Order order;assert(order.add(51,30)&&!order.add(42,40)&&!order.add(52,21));
+    hm::ArchiveFrame anchor{};
+    const uint32_t reversed[9]={20270101,120000,20270101,115959};
+    anchor.seal(hm::ArchiveFrame::origin,3,reversed);
+    assert(!validated_origin_key(anchor));
+    rk::Ranker ranks;ranks.reset();
+    ranks.add(100,1,-501);ranks.add(100,1,-500);ranks.add(101,1,-300);
+    assert(ranks.commit()&&!ranks.finish_pass());
+    assert(ranks.row(0,0).khz==101&&ranks.row(3,0).observations==2&&ranks.row(3,0).hits==1);
+    integrated_search(src);
     puts("PASS NHJ4 early STOP, invalid CRC, historical IGNORE 4/2/1, loss and order");
 }

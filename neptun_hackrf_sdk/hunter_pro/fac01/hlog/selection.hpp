@@ -1,119 +1,78 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include <cstring>
-#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include "event.hpp"
 namespace ui::external_app::neptun_ui_lab::fac {
-// Fixed disk size, streamed. Never serialize a pointer or a C++ bool.
-enum class Op:uint32_t {clear=1,mark,unmark,all,exclude,only,move,trashed,restore,restored};
-struct Entry {
-    char name[48]{};
-    uint32_t frames=0,hash=0;
-    Op op=Op::clear;
-    uint32_t crc=0;
-};
-static_assert(sizeof(Entry)==64 && offsetof(Entry,crc)==60,"selection layout");
-inline uint32_t fingerprint(uint32_t seed,const uint8_t* p,unsigned n){
-    while(n--)seed=(seed^*p++)*16777619u;
-    return seed;
-}
-constexpr uint32_t seed=2166136261u;
-
+enum class Op:uint8_t {all,exclude,only};
+struct Entry {char name[48]{};uint32_t frames=0,hash=0;unsigned flags=0;};
+// Only HUNTER creates files. A marker has a draft bit, two snapshot bits
+// and a two-bit move state. Scope selects the currently committed snapshot.
 class Selection {
-    uint32_t count_=0,applied_=0;
-    Op scope_=Op::all;
+    static constexpr unsigned draft=1, moving=8, trashed=16, restoring=24;
+    unsigned mode_=0;
     bool good_=false;
-    template<class IO> bool append(IO& io,Entry& e,Op op){
-        if(!good_||count_>=UINT32_MAX/sizeof(Entry))return false;
-        e.op=op;e.crc=io.checksum(e);
-        if(!io.append(count_,e)){good_=false;return false;}
-        ++count_;return true;
+    unsigned active()const{return 2u<<(mode_&1u);}
+    template<class IO> bool set(IO& io,Entry& e,unsigned flags){
+        if(e.flags==flags)return true;
+        if(!io.flag(e,flags))return good_=false;
+        e.flags=flags;return true;
     }
-    template<class IO> bool lookup(IO& io,const char* name,uint32_t end,Entry& latest){
-        latest={};
-        while(end){
-            Entry e{};
-            if(!io.read(--end,e))return good_=false;
-            if(e.op==Op::clear)return true;
-            if(e.op<Op::all||e.op>Op::only){
-                if(std::strcmp(e.name,name)==0){latest=e;return true;}
-            }
+    template<class IO> bool snapshot(IO& io,bool clear,Op op){
+        if(!good_)return false;
+        Entry e{};
+        const unsigned bank=active()^6u;
+        while(true){
+            const int found=io.next_tag(e);
+            if(found<0)return good_=false;
+            if(!found)break;
+            const unsigned next=clear?e.flags&~draft:
+                (e.flags&~bank)|((e.flags&draft)&&e.flags<moving?bank:0);
+            if(!set(io,e,next))return false;
         }
-        return true;
+        if(clear)return true;
+        const unsigned to=(unsigned(op)<<1)|((mode_^1)&1);
+        if(!io.publish(mode_,to))return good_=false;
+        mode_=to;return true;
     }
 public:
-    Op scope()const{return scope_;}
+    Op scope()const{return Op(mode_>>1);}
     bool valid()const{return good_;}
-    template<class IO> bool begin(IO& io){
-        good_=false;applied_=0;scope_=Op::all;
-        if(!io.size(count_))return false;
-        for(uint32_t i=0;i<count_;++i){
-            Entry e{};
-            if(!io.read(i,e))return false;
-            if(e.op>=Op::all&&e.op<=Op::only){scope_=e.op;applied_=i;}
-        }
-        return good_=true;
-    }
-    template<class IO> bool apply(IO& io,Op mode){
-        if(mode<Op::all||mode>Op::only)return false;
-        Entry e{};
-        if(!append(io,e,mode))return false;
-        applied_=count_-1;scope_=mode;return true;
-    }
-    template<class IO> bool clear(IO& io){
-        Entry e{};return append(io,e,Op::clear);
-    }
+    template<class IO> bool begin(IO& io){return good_=io.scope(mode_)&&mode_<6;}
+    template<class IO> bool apply(IO& io,Op mode){return snapshot(io,false,mode);}
+    template<class IO> bool clear(IO& io){return snapshot(io,true,Op::all);}
     template<class IO> bool toggle(IO& io,const char* name){
         Entry e{};
-        if(!good_||!lookup(io,name,count_,e))return false;
-        if(e.op==Op::mark)return append(io,e,Op::unmark);
-        if(e.op==Op::move||e.op==Op::restore)return false;
-        if(!io.identify(name,false,e))return false;
-        return append(io,e,Op::mark);
+        return good_&&io.tag(name,e)&&e.flags<moving&&io.matches(e,false)&&set(io,e,e.flags^draft);
     }
-    // Membership is frozen at APPLY. Validate identity while decoding NHJ.
     template<class IO> int accept(IO& io,const char* name,uint32_t frames,uint32_t hash){
         if(!good_)return -1;
-        if(scope_==Op::all)return 1;
+        if(scope()==Op::all)return 1;
         Entry e{};
-        if(!lookup(io,name,applied_,e))return -1;
-        const bool marked=e.op==Op::mark;
-        if(marked&&(e.hash!=hash||e.frames!=frames))return -1;
-        return marked==(scope_==Op::only);
+        if(!io.tag(name,e)||e.frames!=frames||e.hash!=hash||e.flags>=moving)return -1;
+        return bool(e.flags&active())==(scope()==Op::only);
     }
     template<class IO> bool batch(IO& io,bool restore,bool execute,uint32_t& total,uint64_t& bytes){
         total=0;bytes=0;
         if(!good_)return false;
-        const auto stop=count_;
-        const auto intent=restore?Op::restore:Op::move;
-        const auto eligible=restore?Op::trashed:Op::mark;
-        for(uint32_t i=0;i<stop;++i){
-            Entry e{};
-            if(!io.read(i,e))return good_=false;
-            if(e.op!=eligible&&e.op!=intent)continue;
-            // Process only the last transition per key in the frozen snapshot.
-            bool superseded=false;
-            for(uint32_t j=i+1;j<stop;++j){
-                Entry later{};
-                if(!io.read(j,later))return good_=false;
-                if((!restore&&e.op==Op::mark&&later.op==Op::clear)||
-                   (later.name[0]&&!std::strcmp(e.name,later.name))){superseded=true;break;}
+        Entry e{};
+        while(true){
+            const auto found=io.next_tag(e);
+            if(found<0)return good_=false;
+            if(!found)return true;
+            const unsigned state=e.flags&24u, intent=restore?restoring:moving;
+            if(state!=intent&&(restore?state!=trashed:state||!(e.flags&draft)))continue;
+            if(execute){
+                if(state!=intent){
+                    if(!io.matches(e,restore)||!io.absent(e.name,!restore))return false;
+                    if(!set(io,e,(e.flags&7u)|intent))return false;
+                }
+                if(io.matches(e,restore)&&(!io.absent(e.name,!restore)||!io.move(e.name,restore)))return false;
+                if(!io.absent(e.name,restore)||!io.matches(e,!restore))return false;
+                if(!set(io,e,(e.flags&6u)|(restore?0u:trashed)))return false;
             }
-            if(superseded)continue;
-            if(!execute){++total;bytes+=uint64_t(e.frames)*48;continue;}
-            if(e.op!=intent){
-                if(!io.matches(e,restore)||!io.absent(e.name,!restore))return false;
-                if(!append(io,e,intent))return false;
-            }
-            // A persisted intent may already have been performed before power loss.
-            if(io.matches(e,restore)){
-                if(!io.absent(e.name,!restore)||!io.move(e.name,restore))return false;
-            }
-            if(!io.absent(e.name,restore)||!io.matches(e,!restore))return false;
-            if(!append(io,e,restore?Op::restored:Op::trashed))return false;
             ++total;bytes+=uint64_t(e.frames)*48;
         }
-        return true;
     }
 };
 }

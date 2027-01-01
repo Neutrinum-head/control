@@ -236,7 +236,7 @@ private:
         const Mode m=mode();
         if(m==Mode::search){if(field_==23){query_.ignore=fac::Filter((unsigned(query_.ignore)+1)%3);set_dirty();}else if(field_<20)edit_filter(field_);else if(field_==20)end_search();else if(field_==21)reset_search();else if(field_==22){file_results_=true;start_search_page(0,0,0);}return;}
         if(m==Mode::search_run){stop_search();return;}
-        if(m==Mode::search_results){if(field_==1)search_editor();else if(search_.ranking()){if(field_==2){rank_mode_=rank_mode_==3?1:rank_mode_+1;result_row_=0;set_dirty();}else if(field_==0||field_==3)find_rank();}else if(field_==0||field_==3)open_result();else if(field_==2){file_results_=!file_results_;result_row_=0;set_dirty();}return;}
+        if(m==Mode::search_results){if(field_==1)search_editor();else if(search_.ranking()){if(field_==2){rank_mode_=rank_mode_==4?1:rank_mode_+1;result_row_=0;set_dirty();}else if(field_==0||field_==3)find_rank();}else if(field_==0||field_==3)open_result();else if(field_==2){file_results_=!file_results_;result_row_=0;set_dirty();}return;}
         if((m==Mode::files&&field_==4)||(m==Mode::records&&!hit_view_&&field_==6)){begin_search_editor();return;}
         if(m==Mode::confirm){confirm_delete();return;}
         if(m==Mode::files){if(field_<=1)open_log();else if(field_==2)toggle_sort();else if(field_==3){
@@ -443,7 +443,7 @@ private:
         std::strcpy(bound_text_[f-1],s.c_str());if(f<=10&&!*bound_text_[f-1]&&!*bound_text_[(f-1)^1u])query_.inverted&=~(1u<<((f-1)/2));return nullptr;
     }
     void edit_filter(unsigned f){
-        if(f==19){rank_mode_=(rank_mode_+1)&3u;set_dirty();return;}
+        if(f==19){rank_mode_=rank_mode_==4?0:rank_mode_+1;set_dirty();return;}
         if(f>0&&f<16){const unsigned row=catalog::filter_row(f-1),col=f-1-3u*row;if(col==2){
             if(*bound_text_[2*row]||*bound_text_[2*row+1])query_.inverted^=1u<<row;
             else query_.inverted&=~(1u<<row);
@@ -495,7 +495,7 @@ private:
     }
     void back_from_hit(){hit_view_=false;navigation_=hit_return_nav_;field_=0;touch_armed_=false;if(!source_.close())search_error_=true;set_dirty();}
     const char* scope_label()const{return query_.scope==sr::Scope::all?"ALL FILES":query_.scope==sr::Scope::file?"THIS FILE":"PERIOD";}
-    const char* rank_label()const{return rank_mode_==0?"STANDARD":rank_mode_==1?"TOP 10 STRONGEST":rank_mode_==2?"TOP 10 MOST ACTIVE":"TOP 10 MOST SESSIONS";}
+    const char* rank_label()const{return rank_mode_==0?"STANDARD":rank_mode_==1?"TOP 10 STRONGEST":rank_mode_==2?"TOP 10 FRAMES":rank_mode_==3?"TOP 10 MOST SESSIONS":"TOP 10 OBSERVATIONS";}
     void filter_cell(unsigned f,unsigned ui,int x,int y,unsigned w){
         const char* v=filter_value(f);const uint16_t bg=field_==ui?pal::selection:pal::background;
         rect(x,y,w,16,bg);const unsigned n=w/8;char preview[19];const char* show=*v?v:"OFF";
@@ -530,12 +530,12 @@ private:
         const auto n=search_.frames();if(n){const unsigned w=unsigned(uint64_t(search_.index())*240/n);rect(0,184,240,5,pal::panel);if(w)rect(0,184,int(w),5,pal::accent);}text(0,208,"ONLY COMPLETED FILES COUNT",pal::muted);text(0,224,search_.ranking()?"STOP DISCARDS RANKING":"STOP RETAINS VERIFIED RESULTS",pal::muted);
         draw_button(button_spec(1,248,238,true),"STOP");}
     void paint_rank(){
-        heading(rank_label());text(0,16,"No",pal::accent);text(32,16,"MHz",pal::accent);text(112,16,rank_mode_==1?"dBFS":rank_mode_==2?"Hits":"Files",pal::accent);
+        heading(rank_label());text(0,16,"No",pal::accent);text(32,16,"MHz",pal::accent);text(112,16,rank_mode_==1?"dBFS":rank_mode_==2?"Frames":rank_mode_==3?"Files":"Records",pal::accent);
         const unsigned n=result_used();
         for(unsigned i=0;i<n;++i){const int y=32+i*16;const auto& r=search_.ranks().row(rank_mode_-1,i);if(!(dirty_bands_&(1u<<(i+2))))continue;const auto ink=uc::row(i==result_row_);rect(0,y,240,16,ink.bg);number(0,y,i+1,2,ink.fg,ink.bg);char f[9];hlog_freq(f,r.khz);text(24,y,f,pal::accent,ink.bg);
             if(rank_mode_==1){char db[7];hlog_db(db,r.peak);text(112,y,db,ink.fg,ink.bg);}
-            else{const uint64_t v=rank_mode_==2?r.hits:r.sessions;if(v<=9999999999999999ULL)wide_number(112,y,v,ink.fg,ink.bg);else text(112,y,"SEE BELOW",ink.fg,ink.bg);}}
-        if(n){const auto& r=search_.ranks().row(rank_mode_-1,result_row_);text(0,192,"Hits:",pal::primary);wide_number(80,192,r.hits,pal::success);field_number(0,208,"Files",80,r.sessions,10);}
+            else{const uint64_t v=rank_mode_==2?r.hits:rank_mode_==3?r.sessions:r.observations;if(v<=9999999999999999ULL)wide_number(112,y,v,ink.fg,ink.bg);else text(112,y,"SEE BELOW",ink.fg,ink.bg);}}
+        if(n){const auto& r=search_.ranks().row(rank_mode_-1,result_row_);text(0,192,rank_mode_==4?"Records":"Frames",pal::primary);wide_number(80,192,rank_mode_==4?r.observations:r.hits,pal::success);field_number(0,208,"Files",80,r.sessions,10);}
         text(0,224,search_.state()!=ArchiveSearch::State::done?"RANK INCOMPLETE / STOP":search_.quality().affected?"PARTIAL / RF LOSS":search_.bad()?"DONE / SOME FILES INVALID":search_.quality().stopped?"DONE / STOP":"DONE / CRC OK",search_.state()!=ArchiveSearch::State::done||search_.quality().affected||search_.bad()||search_.quality().stopped?pal::warning:pal::success);
         buttons("BACK","MODE","FIND","");
     }

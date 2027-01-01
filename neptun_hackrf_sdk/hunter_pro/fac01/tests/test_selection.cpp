@@ -7,13 +7,23 @@
 #include <cstdio>
 using namespace ui::external_app::neptun_ui_lab::fac;
 struct Volume {
-    std::vector<Entry> ops;
     std::map<std::string,unsigned> dirs[2];
+    std::map<std::string,unsigned> flags;
+    unsigned applied=0;
     bool after_move=false;
-    bool read(unsigned i,Entry& e){if(i>=ops.size())return false;e=ops[i];return true;}
-    bool append(unsigned i,const Entry& e){if(i!=ops.size())return false;ops.push_back(e);return true;}
-    bool size(unsigned& n){n=ops.size();return true;}
-    unsigned checksum(const Entry& e){return fingerprint(seed,reinterpret_cast<const uint8_t*>(&e),60);}
+    bool scope(unsigned& mode){mode=applied;return true;}
+    bool publish(unsigned old,unsigned value){assert(old==applied);applied=value;return true;}
+    bool flag(const Entry& e,unsigned f){assert(flags.at(e.name)==e.flags);flags[e.name]=f;return true;}
+    bool tag(const char* name,Entry& e){
+        std::strcpy(e.name,name);
+        e.frames=8;e.hash=name[0]=='a'?123:456;
+        e.flags=flags.at(name);return true;
+    }
+    int next_tag(Entry& e){
+        const auto it=flags.upper_bound(e.name);
+        if(it==flags.end())return 0;
+        return tag(it->first.c_str(),e)?1:-1;
+    }
     bool absent(const char* n,bool b){return !dirs[b].count(n);}
     bool identify(const char* n,bool b,Entry& e){
         if(absent(n,b))return false;
@@ -27,7 +37,7 @@ struct Volume {
 };
 int main(){
     Volume v;Selection s;
-    v.dirs[0]={{"a",123},{"b",456}};
+    v.dirs[0]={{"a",123},{"b",456}};v.flags={{"a",0},{"b",0}};
     assert(s.begin(v)&&s.apply(v,Op::only)&&!s.accept(v,"a",8,123));
     assert(s.toggle(v,"a")&&s.apply(v,Op::exclude));
     assert(!s.accept(v,"a",8,123)&&s.accept(v,"b",8,456));

@@ -545,7 +545,6 @@ private:
         if(learning_&&client_.model().available&&hm::learned(client_.model().status,sequence_)){advance();if(!running_)return;}
         else if(updated&&total_slices_==1)coverage();
         if(const auto cause=fatal_loss_causes()){stop_reason_|=cause;stop();return;}
-        if(board_.change.pending())status_.set("IGNORE PENDING",Color::yellow());
         if((board_.change.pending()||request_)&&total_slices_==1){advance(true);if(!running_)return;}
         if(audio_gate_.ready(store_,applied_.merge,applied_.threshold,epoch_,ignores_,editor_.active_filters,manual_active_)){
             if(audio_owned_&&client_.owned()&&shared_memory.baseband_ready&&!shared_memory.baseband_message&&!shared_memory.m4_panic_msg[0]){
@@ -561,6 +560,9 @@ private:
         else if(!uint32_t(shared_memory.m4_dma_xfr_count-dma_base_))status_.set("WAIT DMA",stalled?Color::red():Color::yellow());
         else if(!l.captured)status_.set("NO VALID IQ / DIAG",Color::red());
         else if(!l.processed||stalled){if(store_.unknown())board_pending_=true;status_.set("DSP STALLED",Color::red());}
+        else if(board_.change.pending())status_.set("IGNORE PENDING",Color::yellow());
+        else if(!learning_&&client_.model().available&&client_.model().status.state==hp::State::learning)
+            status_.set("NO REFERENCE / LEARN",Color::yellow());
         else if(l.invalid==l.processed)status_.set("INVALID IQ POWER",Color::red());
         else if(learning_){
             char s[]="LEARN 00/16 GEN OFF";digits(s+6,2,l.reference_count);status_.set(s,Color::yellow());

@@ -103,6 +103,7 @@ public:
         const auto version=prefix.frames[0].word(0);if(version!=fac::version)return false;
         const auto rc=sink.append(reinterpret_cast<const char*>(prefix.frames),prefix.count*sizeof(ArchiveFrame),prefix.count);
         if(rc!=neptun_f89::BatchResult::committed)return false;
+        fingerprint_=fac::fingerprint(fac::seed,reinterpret_cast<const uint8_t*>(prefix.frames),prefix.count*48);
         phase_=Phase::open;used_=0;committed_=prefix.count;observed_=0;blocked_=false;version_=uint8_t(version);anchored_=false;return true;
     }
     bool full()const{return used_==capacity;}
@@ -132,6 +133,7 @@ public:
         if(!used_)return !blocked_;
         const auto rc=sink.append(reinterpret_cast<const char*>(pending_),used_*sizeof(ArchiveFrame),used_);
         if(rc!=neptun_f89::BatchResult::committed){blocked_=true;return false;}
+        fingerprint_=fac::fingerprint(fingerprint_,reinterpret_cast<const uint8_t*>(pending_),used_*48);
         committed_+=used_;used_=0;blocked_=false;
         if(phase_==Phase::header_pending)phase_=Phase::open;
         else if(phase_==Phase::footer_pending)phase_=Phase::closed;
@@ -140,10 +142,11 @@ public:
     Phase phase()const{return phase_;}
     bool blocked()const{return blocked_;}
     uint32_t observations()const{return observed_;}
+    uint32_t fingerprint()const{return fingerprint_;}
     uint32_t committed_frames()const{return committed_;}
 private:
     ArchiveFrame pending_[capacity]{};
-    uint32_t committed_=0,observed_=0;
+    uint32_t fingerprint_=fac::seed,committed_=0,observed_=0;
     uint8_t used_=0,version_=0;Phase phase_=Phase::idle;bool blocked_=false,anchored_=false;
 };
 // Reader-side framing contract. The caller verifies exact EOF after closed.

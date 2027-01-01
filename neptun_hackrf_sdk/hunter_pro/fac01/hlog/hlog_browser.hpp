@@ -15,7 +15,12 @@ namespace ck=neptun::civil_clock;
 namespace ck=::neptun::civil_clock;
 #endif
 inline uint32_t rtc_key(HlogStamp s){return stamp_valid(s)?ck::encode_valid(s.date,s.time):0;}
-inline uint32_t validated_origin_key(const hm::ArchiveFrame& f){return f.word(0)?ck::encode_valid(f.word(0),f.word(1)):0;}
+inline uint32_t validated_origin_key(const hm::ArchiveFrame& f){
+    if(!f.word(0)||!f.word(2))return 0;
+    const auto before=ck::encode_valid(f.word(0),f.word(1));
+    const auto after=ck::encode_valid(f.word(2),f.word(3));
+    return after>=before&&after-before<=1?before:0;
+}
 inline HlogStamp key_stamp(uint32_t k){const auto s=ck::decode(k);return {s.date,s.time};}
 inline HlogStamp stamp_add(HlogStamp s,uint32_t seconds){return key_stamp(ck::add(rtc_key(s),seconds));}
 struct HlogPreview {

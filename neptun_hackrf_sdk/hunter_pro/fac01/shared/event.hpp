@@ -7,6 +7,19 @@ namespace ui::external_app::neptun_ui_lab::fac {
 namespace fac {
 #endif
 constexpr unsigned version=4;
+constexpr uint32_t seed=2166136261u;
+inline uint32_t fingerprint(uint32_t v,const uint8_t* p,unsigned n){
+    while(n--)v=(v^*p++)*16777619u;
+    return v;
+}
+template<class Char,class Name> void marker_path(Char (&out)[80],unsigned state,const Name* leaf){
+    const auto base=u"/NEPTUN/HUNTER/PICKS/";
+    unsigned i=0;
+    while(base[i]){out[i]=Char(base[i]);++i;}
+    out[i++]=Char(state<10?'0'+state:'A'+state-10);
+    while(*leaf&&i<79)out[i++]=Char(*leaf++);
+    out[i]=0;
+}
 enum class Ignore:uint8_t {unknown=0,no=1,yes=2};
 enum class Filter:uint8_t {all=0,exclude=1,only=2};
 constexpr bool accepts(Filter f,unsigned v){

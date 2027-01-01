@@ -77,10 +77,18 @@ public:
         TCHAR a[80],b[80];if(!make_path(old_name,a)||!make_path(new_name,b)||!regular(a))return false;
         if(!std::strcmp(old_name,new_name))return true;
         if(f_stat(b,&info_)!=FR_NO_FILE)return false;
-        return f_rename(a,b)==FR_OK;
+        fac::Entry e{};
+        if(!tag(old_name,e)||e.flags>=8||!matches(e,false))return false;
+        TCHAR old_tag[80],new_tag[80];
+        fac::marker_path(old_tag,e.flags,old_name);fac::marker_path(new_tag,e.flags,new_name);
+        if(f_stat(new_tag,&info_)!=FR_NO_FILE||f_rename(old_tag,new_tag)!=FR_OK)return false;
+        if(f_rename(a,b)==FR_OK)return true;
+        (void)f_rename(new_tag,old_tag);return false;
     }
     bool delete_log(const char* name){if(!close())return false;
-        TCHAR a[80];return make_path(name,a)&&regular(a)&&f_unlink(a)==FR_OK;}
+        fac::Entry e{};TCHAR a[80];
+        if(!tag(name,e)||e.flags>=8||!matches(e,false)||!make_path(name,a)||!regular(a)||f_unlink(a)!=FR_OK)return false;
+        fac::marker_path(a,e.flags,name);return f_unlink(a)==FR_OK;}
     uint32_t frames()const{return frames_;}
     bool read_at(uint32_t i,hm::ArchiveFrame& out){
         if(!open_||i>=frames_)return false;
@@ -93,37 +101,58 @@ public:
     }
     // Only borrow file_ when no NHJ is open. Keep directory iterator independent.
     fac::Selection picks{};
-    uint32_t checksum(const fac::Entry& e)const{
-        return hm::ArchiveEntry::crc(reinterpret_cast<const uint8_t*>(&e),60);
+    bool scope(unsigned& mode){
+        unsigned hits=0;
+        for(unsigned i=0;i<6;++i){
+            TCHAR path[80];fac::marker_path(path,i,"SCOPE");
+            const auto rc=f_stat(path,&info_);
+            if(rc==FR_OK){mode=i;++hits;}
+            else if(rc!=FR_NO_FILE)return false;
+        }
+        return hits==1;
     }
-    static const TCHAR* manifest(){return fat_path(u"/NEPTUN/HUNTER/PICKS.BIN");}
-    bool size(uint32_t& n){
-        if(!close())return false;
-        const auto rc=f_open(&file_,manifest(),FA_READ);
-        if(rc==FR_NO_FILE||rc==FR_NO_PATH){n=0;return true;}
-        if(rc!=FR_OK)return false;
+    bool publish(unsigned from,unsigned to){
+        fac::Entry e{};e.flags=from;std::strcpy(e.name,"SCOPE");
+        return flag(e,to);
+    }
+    bool flag(const fac::Entry& e,unsigned to){
+        TCHAR a[80],b[80];fac::marker_path(a,e.flags,e.name);fac::marker_path(b,to,e.name);
+        return regular(a)&&f_stat(b,&info_)==FR_NO_FILE&&f_rename(a,b)==FR_OK&&
+            regular(b)&&f_stat(a,&info_)==FR_NO_FILE;
+    }
+    bool tag(const char* name,fac::Entry& e){
+        // One marker per generated leaf. Fail closed on conflicting states.
+        unsigned hits=0;
+        TCHAR path[80];
+        for(unsigned k=0;k<32;++k){
+            fac::marker_path(path,k,name);
+            const auto rc=f_stat(path,&info_);
+            if(rc==FR_OK){e.flags=k;++hits;}
+            else if(rc!=FR_NO_FILE)return false;
+        }
+        if(hits!=1||!close())return false;
+        fac::marker_path(path,e.flags,name);
+        if(f_open(&file_,path,FA_READ)!=FR_OK)return false;
         open_=true;
-        const auto bytes=f_size(&file_);
-        n=uint32_t(bytes/64);
-        return close()&&bytes<=UINT32_MAX&&bytes%64==0;
+        uint32_t words[3];UINT n=0;
+        const bool ok=f_size(&file_)==12&&f_read(&file_,words,12,&n)==FR_OK&&n==12;
+        if(!close()||!ok||words[2]!=hm::ArchiveEntry::crc(reinterpret_cast<uint8_t*>(words),8))return false;
+        if(name!=e.name)std::strcpy(e.name,name);
+        e.frames=words[0];e.hash=words[1];return true;
     }
-    bool read(uint32_t i,fac::Entry& e){
-        if(!close()||f_open(&file_,manifest(),FA_READ)!=FR_OK)return false;
-        open_=true;UINT got=0;
-        const auto pos=i*64u;
-        const bool ok=f_lseek(&file_,pos)==FR_OK&&f_tell(&file_)==pos&&
-            f_read(&file_,&e,64,&got)==FR_OK&&got==64;
-        return close()&&ok&&e.name[47]==0&&e.crc==checksum(e)&&
-            e.op>=fac::Op::clear&&e.op<=fac::Op::restored;
-    }
-    bool append(uint32_t i,const fac::Entry& e){
-        if(!close()||f_open(&file_,manifest(),FA_WRITE|FA_OPEN_ALWAYS)!=FR_OK)return false;
-        open_=true;UINT wrote=0;
-        const uint32_t pos=i*64u;
-        const bool ok=f_size(&file_)==pos&&f_lseek(&file_,pos)==FR_OK&&f_tell(&file_)==pos&&
-            f_write(&file_,&e,64,&wrote)==FR_OK&&wrote==64&&f_sync(&file_)==FR_OK;
-        fac::Entry check{};
-        return close()&&ok&&read(i,check)&&!std::memcmp(&e,&check,64);
+    int next_tag(fac::Entry& e){
+        DIR dir{};
+        if(f_opendir(&dir,fat_path(u"/NEPTUN/HUNTER/PICKS"))!=FR_OK)return -1;
+        char key[name_capacity]{},leaf[name_capacity];
+        bool ok=true;
+        for(;;){
+            if(f_readdir(&dir,&info_)!=FR_OK){ok=false;break;}
+            if(!info_.fname[0])break;
+            if((info_.fattrib&AM_DIR)||!valid_name(info_.fname+1,leaf))continue;
+            if(std::strcmp(leaf,e.name)>0&&(!key[0]||std::strcmp(leaf,key)<0))std::strcpy(key,leaf);
+        }
+        if(f_closedir(&dir)!=FR_OK||!ok)return -1;
+        return !key[0]?0:tag(key,e)?1:-1;
     }
     bool identify(const char* name,bool trash,fac::Entry& out){
         if(!open(name,trash))return false;
@@ -141,14 +170,10 @@ public:
     bool absent(const char* name,bool trash){
         TCHAR p[80];if(!make_path(name,p,trash))return false;
         const auto result=f_stat(p,&info_);
-        return result==FR_NO_FILE||(trash&&result==FR_NO_PATH);
+        return result==FR_NO_FILE;
     }
     bool move(const char* name,bool restore){
         if(!close()||!scan_close())return false;
-        if(!restore){
-            const auto rc=f_mkdir(fat_path(u"/NEPTUN/HUNTER/TRASH"));
-            if(rc!=FR_OK&&rc!=FR_EXIST)return false;
-        }
         TCHAR from[80],to[80];
         return make_path(name,from,restore)&&make_path(name,to,!restore)&&regular(from)&&
                f_stat(to,&info_)==FR_NO_FILE&&f_rename(from,to)==FR_OK;
