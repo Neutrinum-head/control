@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "component": "FAC-01 integrated logger, RF detector and historical analytics",
+  "baseline": "fb5fe2c88076e2a92af145827a671a98fbdd58dc",
+  "sdk_toolchain": "PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, verified docker 00fd7c1e, ARM GCC 9.2.1. CI48 exact control.",
+  "api_evidence": "F9.2 Observation 32 bytes, NHJ 48 bytes, W7 high half reserved, M4 quiescence required before committing changes. Existing FatFs, Page and RX APIs only. No firmware or IPC ABI changes.",
+  "memory_lifecycle": "HARD 32768 per M0 window, USER HLOG 24..28 KiB, minimum 2048 section and heap reserves. HUNTER PPMA 65536 including checksum, CI48 reserve 188. Reuse View storage by lifetime. No hot path allocation. No app state across launches except on SD.",
+  "placement_review": "Retain app namespace, no absolute pointers or shared external RAM. Check imports, veneers, callbacks, object paths and assembly. Existing SDK linker unchanged. All gates prior to packaging.",
+  "test_plan": "Approved FAC-01 sections 9-11 Q01-Q11. Legacy host regressions and new fault matrix, differential DSP and time tests, UBSan, pinned ARM compile, link, ELF and package, hardware separately. No device writes.",
+  "rollback": "Immutable CI48 pair from artifact 17028436823, zip f60bbe405b849293c6114281a713c214336e2dfc31e72b1a8f146e31f7570790",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/storage.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/session.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/archive_stream.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/main.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/archive_owner.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/log_batch.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/dsp/hunter_pro_measurement.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/dsp/proc_hunter_pro.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/main.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_analysis.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_analysis.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_search.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_search.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_search_core.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_search_core.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_fat_source.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_fat_source.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_rank.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_rank.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_catalog.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_catalog.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_browser.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_browser.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/shared/event.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/shared/timeline.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/dsp/p02_protocol.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_navigation.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_navigation.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/test_fac.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/test_state.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_reader.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/test_dsp.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/run.py",
+      "reference": null
+    }
+  ],
+  "reviews": {
+    "c985ca76d1fc1dc563f5c2f39d3f420f4515c19e82b0820a72664f64d2913f2d": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "dc0854932a79204bf3a459b3deac05408fa38a5a096ff669d5c5e8be3e88cd79": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "8425a14c221d03f59fe669e9078ffe06af0401e15db00fcb885f2f7150949290": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "b7a1c4aab9b0a2f5567195b36aa90e0426fb20b139299ad43f32be15e6d04347": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "76aacffebb15f51d90ca583ad5b6fc7167a8bafd56096ee1b83fa39ea3d55d23": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "25fa5871cbc51650845623601d6a64a610258b2103a1751c1162b01df27c045b": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "2733d65166a1b5ccba2dd7ed463c454e7be8cbb9533401eda8424623cefbe60f": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "880ab4e846315a77f6d27aa898983fdaa560e69bb642228c805bb996319eccaf": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "c4560238eef4f93110e8a56bfcba4c59680a1d78a29ec7e7567d73096d37a712": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "efbb45e701baa20b804b3b97af5f48b999659d9213137be24ca9082414c9b6a7": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "c59dfcc42c331629f6397e0aed4a2c5bd9753ce1bc1d5b259bd7184184bc5051": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "434a35db7f3becaa3c02ea0d72941c7cfad667b9da2c9188e58c0cfad73f3503": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "10908149a3c2b0ae47ad2f5cca98dd1ada96eab0e096aae3b002df9416b6cc75": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "bcfe50c3fd364d994ec2e586000c3fd0431ca3f9e3fd641aead92441d5db3049": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "1e5a3976b0dc0aa14f10ede94188ed38014745ccb7a33a417c716b6b2db52a98": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "7867bef18d815f901fe687ab3b45331cc0d26d3baa77e5e723cc8d981b8a5d75": "Inherited explicit View heap owner and paired free. Check budget before and after allocation, verify actual HWM separately.",
+    "3a408b0a44135dd9b7a2800ec784583531ee3329fb09bc9012de681a6d019d8b": "Inherited explicit View heap owner and paired free. Check budget before and after allocation, verify actual HWM separately.",
+    "c732e8e588151b4ac69d4e73d7cfaa9c3b26b870ea02f64bbb49e2dec860cd15": "Inherited explicit View heap owner and paired free. Check budget before and after allocation, verify actual HWM separately.",
+    "65d223dac1ca229e7d4a458581a85d65d32fc526e291bdef603d71cf487710e9": "Existing external app metadata entry. Check app section and relocated Thumb pointer during ELF qualification.",
+    "e911675d57d2d254ce889c523c2ad7638858805ad43aeef15ae7e429ece74d77": "Inherited frequency keyboard capture by value and owner, callback lifetime bounded by the view navigation, verify target imports.",
+    "dd9849a78a3fe98f667684a59c5c1c7c314574b8e16c2c256967cd436af62730": "Inherited one-time M4 Processor creation before dispatcher run, no new per-frame allocation. Recheck full stack and heap.",
+    "e728dc2df5ba036ced75f78b433f6d90344fce3150c3a14c2aafee1067c9c373": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "adf6fface3829a7576af0bf2cea467d4aba9b8560ef0b49482f42e15a707a213": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "babaf9d08a040ac81808b3dd7e3e8917edfad26fc386c0eeaf8674ea11e85d8c": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement."
+  }
+}
