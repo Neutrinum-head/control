@@ -27,8 +27,8 @@ if __name__=='__main__':
         # Bind it to this new candidate, keeping the original validator intact.
         gate=root/'migration_sdk/hunter_pro/validate_f8.py'
         old=gate.read_text()
-        require(old.count("b'n-HUNTER F9.2'")==1,'unexpected metadata check')
-        gate.write_text(old.replace("b'n-HUNTER F9.2'","b'n-HUNTER FAC-01'"))
+        require(old.count('b"n-HUNTER F9.2"')==1,'unexpected metadata check')
+        gate.write_text(old.replace('b"n-HUNTER F9.2"','b"n-HUNTER FAC-01"'))
     elif step in ('hunter','hlog'):
         copy('shared',app)
         if step=='hlog':copy('hlog',app)
