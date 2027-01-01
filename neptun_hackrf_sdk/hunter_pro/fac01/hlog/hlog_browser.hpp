@@ -25,21 +25,24 @@ inline HlogStamp key_stamp(uint32_t k){const auto s=ck::decode(k);return {s.date
 inline HlogStamp stamp_add(HlogStamp s,uint32_t seconds){return key_stamp(ck::add(rtc_key(s),seconds));}
 struct HlogPreview {
     HlogStamp start{},end{};uint32_t observations=0,duration=0;
-    bool valid=false; // endpoint records only: full CRC/sequence checked by open().
+    bool valid=false; // Long listings remain unverified until open.
     template<class Source> bool read(Source& s){
-        *this={};hm::ArchiveFrame h{},c{},f{};const uint32_t n=s.frames();
-        if(n<4||!s.read_at(0,h)||!h.valid(hm::ArchiveFrame::header,0)||h.word(0)!=fac::version||
-           !s.read_at(1,c)||!c.valid(hm::ArchiveFrame::context,1)||
-           !s.read_at(n-1,f)||!f.valid(hm::ArchiveFrame::footer,n-1)||(n==4?(f.word(0)||!f.word(5)):f.word(0)>n-5)||f.word(6)||f.word(7)||f.word(8)||c.word(2)>1)return false;
-        if(n==4){
-            hm::ArchiveReader check;
-            hm::ArchiveFrame ranges{};
-            hunter_pro::p02::Observation obs{};uint32_t merge=0;bool is_obs=false;
-            if(!s.read_at(2,ranges)||!check.consume(h,obs,merge,is_obs)||
-               !check.consume(c,obs,merge,is_obs)||!check.consume(ranges,obs,merge,is_obs)||
-               !check.consume(f,obs,merge,is_obs)||!check.complete())return false;
+        *this={};const uint32_t n=s.frames();
+        if(n<4)return false;
+        hm::ArchiveFrame f{};
+        hm::ArchiveReader check;
+        hunter_pro::p02::Observation obs{};uint32_t merge=0;bool is_obs=false;
+        // Validate short logs in physical order, including every IGNORE frame.
+        // For longer archives read only the header, context and summary.
+        const bool full=n<=hm::ArchivePrefix::max_frames+2;
+        for(unsigned i=0;i<(full?n:2u);++i){
+            if(!s.read_at(i,f)||!check.consume(f,obs,merge,is_obs))return false;
         }
-        start={c.word(0),c.word(1)};if(c.word(2)?!stamp_valid(start):(start.date||start.time))return false;
+        if(full){
+            if(!check.complete())return false;
+        }else if(!s.read_at(n-1,f)||!f.valid(hm::ArchiveFrame::footer,n-1)||
+                 f.word(0)>n-5||f.word(6)||f.word(7)||f.word(8))return false;
+        start={check.rtc_date(),check.rtc_time()};
         observations=f.word(0);duration=f.word(1);end=key_stamp(ck::add(start.date?ck::encode_valid(start.date,start.time):0,duration/1000));valid=true;return true;
     }
 };

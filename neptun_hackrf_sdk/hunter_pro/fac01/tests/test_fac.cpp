@@ -114,6 +114,32 @@ static void integrated_search(const Source& src){
     puts("PASS FAT integration: 18 file/IGNORE/search/TOP combinations, late CRC, MOVE/RESTORE");
 }
 int main(){
+    for(unsigned n:{0u,1u,64u,65u,128u,129u}){
+        files.clear();
+        hm::SharedArchiveStorage st;hm::Settings s;hm::ManualFilters mf;hm::ArchivePrefix prefix;
+        hm::IgnoreList ig;
+        for(unsigned i=0;i<n&&i<128;++i)assert(ig.toggle(98000+8*i,3));
+        if(n>128){assert(!ig.toggle(100000,1));ig.count=129;assert(!st.begin_session(s,prefix,ig,0,mf,neptun_notification::Mode::off,4));continue;}
+        for(unsigned i=0;i<n;++i){
+            const auto k=98000+8*i;
+            assert(fac::classify(ig,k+3,true)==2&&fac::classify(ig,k-3,true)==2);
+            assert(fac::classify(ig,k+4,true)==1&&fac::classify(ig,k,false)==0);
+        }
+        assert(st.begin_session(s,prefix,ig,0,mf,neptun_notification::Mode::off,4));
+        assert(st.finish_quiescent(0,0,0,0,16));
+        Source src{files.begin()->second};
+        hm::HlogCursor<Source> cursor;HlogPreview preview;
+        assert(src.frames()==4+(n+3)/4&&preview.read(src)&&cursor.open(src));
+        for(auto& c:src.raw){
+            c^=1;assert(!cursor.open(src)&&!preview.read(src));c^=1;
+        }
+        for(unsigned i=0;i<src.frames();++i){
+            Source cut{src.raw.substr(0,48*i)};
+            assert(!cursor.open(cut)&&!preview.read(cut));
+        }
+        src.raw+=src.raw.substr(0,48);assert(!cursor.open(src)&&!preview.read(src));
+    }
+    puts("PASS Q02 early STOP 0/1/64/65/128, reject 129, 4128 corruptions and frame truncations");
     auto stop=generate(true);hm::HlogCursor<Source> cursor;HlogPreview preview;
     assert(stop.frames()==4&&preview.read(stop)&&cursor.open(stop)&&!cursor.info().observations);
     stop.raw[110]^=1;assert(!preview.read(stop)&&!cursor.open(stop));
