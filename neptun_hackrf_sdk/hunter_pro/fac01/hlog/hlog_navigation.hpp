@@ -14,7 +14,7 @@ constexpr unsigned control_start(Screen s){
     return s==Screen::search?20u:(0x080002c1u>>(3u*unsigned(s)))&7u;
 }
 constexpr unsigned control_max(Screen s,bool hit){
-    return s==Screen::tools?12u:s==Screen::search?23u:s==Screen::records&&hit?5u:(0x2010a794u>>(3u*unsigned(s)))&7u;
+    return s==Screen::tools?9u:s==Screen::search?23u:s==Screen::records&&hit?5u:(0x2010a794u>>(3u*unsigned(s)))&7u;
 }
 // UI filter field minus one is bounded to 0..14 by the caller.
 constexpr unsigned filter_row(unsigned n){return (n*11u)>>5;}

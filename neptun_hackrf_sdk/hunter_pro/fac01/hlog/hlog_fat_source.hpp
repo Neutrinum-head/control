@@ -24,19 +24,23 @@ public:
         return true;
     }
     // Persistent scoped directory iterator. One entry per call, including skips.
-    bool scan_begin(){if(!scan_close()||!close())return false;if(f_opendir(&scan_dir_,fat_path(u"/NEPTUN/HUNTER/LOG"))!=FR_OK)return false;scan_open_=true;return true;}
-    Scan scan_next(char (&out)[name_capacity]){
+    bool scan_begin(unsigned list=0){if(!scan_close()||!close())return false;if(f_opendir(&scan_dir_,fat_path(list==2?u"/NEPTUN/HUNTER/TRASH":list?u"/NEPTUN/HUNTER/PICKS":u"/NEPTUN/HUNTER/LOG"))!=FR_OK)return false;scan_open_=true;return true;}
+    Scan scan_next(char (&out)[name_capacity],bool marked=false){
         if(!scan_open_||open_||f_readdir(&scan_dir_,&info_)!=FR_OK)return Scan::error;
         if(!info_.fname[0])return Scan::end;
-        if((info_.fattrib&AM_DIR)||!valid_name(info_.fname,out))return Scan::skip;
+        // LOG draft entries have an odd marker prefix 1/3/5/7. Enumerate
+        // them once, without a full PICKS traversal for each archive member.
+        const unsigned c=info_.fname[0];
+        if(marked&&(!(c&1)||c<'1'||c>'7'))return Scan::skip;
+        if((info_.fattrib&AM_DIR)||!valid_name(info_.fname+marked,out))return Scan::skip;
         return Scan::item;
     }
     bool scan_close(){if(!scan_open_)return true;if(f_closedir(&scan_dir_)!=FR_OK)return false;scan_open_=false;return true;}
     // Enumerate only scoped regular NHJ leaves; caller may read each file.
-    template<class Consumer> bool enumerate(Consumer consume){
-        if(!scan_begin())return false;
+    template<class Consumer> bool enumerate(Consumer consume,unsigned list=0){
+        if(!scan_begin(list))return false;
         bool ok=true;char candidate[name_capacity];
-        for(;;){const auto result=scan_next(candidate);if(result==Scan::skip)continue;if(result==Scan::end)break;
+        for(;;){const auto result=scan_next(candidate,list==1);if(result==Scan::skip)continue;if(result==Scan::end)break;
             if(result==Scan::error||!consume(candidate)){ok=false;break;}}
         if(!scan_close())ok=false;
         return ok;
@@ -70,13 +74,14 @@ public:
         const auto size=f_size(&file_);if(size<192||size%48||size/48>UINT32_MAX){(void)close();return false;}frames_=uint32_t(size/48);return true;
     }
     bool close(){frames_=count_=0;if(!open_)return true;if(f_close(&file_)!=FR_OK)return false;open_=false;return true;}
-    // Both operations restricted to a single existing regular NHJ in LOG.
+    // REN is restricted to one existing regular NHJ in LOG.
     // f_rename refuses an existing destination; never emulate overwrite.
     bool rename_log(const char* old_name,const char* new_name){
         if(!close())return false;
         TCHAR a[80],b[80];if(!make_path(old_name,a)||!make_path(new_name,b)||!regular(a))return false;
         if(!std::strcmp(old_name,new_name))return true;
-        if(f_stat(b,&info_)!=FR_NO_FILE)return false;
+        fac::Entry other{};
+        if(f_stat(b,&info_)!=FR_NO_FILE||!absent(new_name,true)||find_tag(other,new_name)!=0)return false;
         fac::Entry e{};
         if(!tag(old_name,e)||e.flags>=8||!matches(e,false))return false;
         TCHAR old_tag[80],new_tag[80];
@@ -85,10 +90,13 @@ public:
         if(f_rename(a,b)==FR_OK)return true;
         (void)f_rename(new_tag,old_tag);return false;
     }
-    bool delete_log(const char* name){if(!close())return false;
-        fac::Entry e{};TCHAR a[80];
-        if(!tag(name,e)||e.flags>=8||!matches(e,false)||!make_path(name,a)||!regular(a)||f_unlink(a)!=FR_OK)return false;
-        fac::marker_path(a,e.flags,name);return f_unlink(a)==FR_OK;}
+    // The only irreversible operation. Check the selected TRASH identity again.
+    bool purge(const fac::Entry& e){
+        TCHAR p[80];
+        if((e.flags&25u)!=17u||!matches(e,true)||!absent(e.name,false)||
+           !make_path(e.name,p,true)||!regular(p)||f_unlink(p)!=FR_OK)return false;
+        fac::marker_path(p,e.flags,e.name);return f_unlink(p)==FR_OK;
+    }
     uint32_t frames()const{return frames_;}
     bool read_at(uint32_t i,hm::ArchiveFrame& out){
         if(!open_||i>=frames_)return false;

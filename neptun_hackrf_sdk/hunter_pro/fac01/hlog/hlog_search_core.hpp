@@ -13,7 +13,7 @@ namespace neptun::search {
 namespace ck=neptun::civil_clock;
 // All ranges inclusive; empty input disables a range. Units are stored integers.
 template<class T> struct Range {T lo=0,hi=0;bool enabled=false;bool contains(T v)const{return !enabled||(lo<=v&&v<=hi);}};
-enum class Scope:uint8_t {all,file,period};
+enum class Scope:uint8_t {all,file,period,only,except,saved};
 struct Query {
     Scope scope=Scope::all;fac::Filter ignore=fac::Filter::all;
     Range<uint32_t> freq{},width{},elapsed{};

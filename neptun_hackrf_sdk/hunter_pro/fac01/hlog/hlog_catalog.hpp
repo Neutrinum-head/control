@@ -65,6 +65,7 @@ public:
         if(side_==Side::at_or_after)return rank_;
         return 0;
     }
+    Row& mutable_row(unsigned n){return rows_[n];}
     const Row& row(unsigned n)const{return rows_[n];}
     bool ok()const{return ok_;}
 private:

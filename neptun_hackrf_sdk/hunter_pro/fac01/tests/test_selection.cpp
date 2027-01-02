@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#define HP03_M0_NAMESPACE_TEST
 #include "selection.hpp"
 #include <vector>
 #include <string>
@@ -30,6 +31,10 @@ struct Volume {
         e.frames=8;e.hash=dirs[b].at(n);std::strcpy(e.name,n);return true;
     }
     bool matches(const Entry& e,bool b){return !absent(e.name,b)&&e.hash==dirs[b].at(e.name);}
+    bool purge(const Entry& e){
+        assert((e.flags&25)==17&&matches(e,true)&&absent(e.name,false));
+        return dirs[1].erase(e.name)&&flags.erase(e.name);
+    }
     bool move(const char* n,bool b){
         assert(absent(n,!b)&&!absent(n,b));dirs[!b][n]=dirs[b].at(n);dirs[b].erase(n);
         return !after_move;
@@ -47,15 +52,17 @@ int main(){
     assert(s.apply(v,Op::only)&&s.accept(v,"b",8,456));
     assert(s.accept(v,"b",8,999)<0);
     uint32_t n=0;uint64_t bytes=0;
-    assert(s.batch(v,false,false,n,bytes)&&n==2&&bytes==768);
+    assert(s.batch(v,1,false,n,bytes)&&n==2&&bytes==768);
     v.dirs[1]["a"]=1;
-    assert(!s.batch(v,false,true,n,bytes)&&v.dirs[1]["a"]==1);
+    assert(!s.batch(v,1,true,n,bytes)&&v.dirs[1]["a"]==1);
     v.dirs[1].clear();v.after_move=true;
-    assert(!s.batch(v,false,true,n,bytes));
+    assert(!s.batch(v,1,true,n,bytes));
     Selection reboot;v.after_move=false;
-    assert(reboot.begin(v)&&reboot.batch(v,false,true,n,bytes)&&n==2);
+    assert(reboot.begin(v)&&reboot.batch(v,1,true,n,bytes)&&n==2);
     assert(v.dirs[0].empty()&&v.dirs[1].size()==2);
-    assert(reboot.batch(v,true,true,n,bytes)&&n==2&&v.dirs[1].empty());
+    assert(reboot.batch(v,2,true,n,bytes)&&!n);
+    assert(reboot.mark_all(v,false,true));
+    assert(reboot.batch(v,2,true,n,bytes)&&n==2&&v.dirs[1].empty());
     assert(v.dirs[0]["a"]==123&&v.dirs[0]["b"]==456);
     assert(reboot.clear(v)&&reboot.apply(v,Op::only)&&!reboot.accept(v,"a",8,123));
     puts("PASS immutable file selections, conflict, interrupted move, resume and restore");

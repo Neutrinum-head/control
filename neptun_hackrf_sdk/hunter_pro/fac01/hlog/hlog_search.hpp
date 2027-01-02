@@ -22,6 +22,8 @@ public:
         if(!file_ok||!dir_ok){state_=State::error;return false;}
         state_=State::idle;query_=q;quality_={};index_=frames_=0;file_open_=false;single_done_=false;name_[0]=0;
         if(!src.picks.begin(src)||!q.valid()||(q.scope==sr::Scope::file&&(!single||!*single||std::strlen(single)>=sizeof name_))){state_=State::error;return false;}
+        if(q.scope!=sr::Scope::saved)
+            src.picks.query(q.scope==sr::Scope::only?fac::Op::only:q.scope==sr::Scope::except?fac::Op::exclude:fac::Op::all);
         if(q.scope==sr::Scope::file)std::strcpy(name_,single);
         else if(!src.scan_begin()){state_=State::error;return false;}
         state_=State::running;return true;
@@ -41,7 +43,7 @@ public:
             if(!src.read_at(index_,frame)||!reader_.consume(frame,obs,merge,observation)){
                 reject(src);continue;
             }
-            if(src.picks.scope()!=fac::Op::all)identity_=fac::fingerprint(identity_,frame.bytes,48);
+            if(src.picks.filter()!=fac::Op::all)identity_=fac::fingerprint(identity_,frame.bytes,48);
             ++quality_.scanned;if(ranking_)file_hash_=(file_hash_^frame.raw(11))*16777619u;
             if(observation){
                 const uint32_t rtc=origin_key_?ck::add(origin_key_,obs.session_ms/1000u):0;

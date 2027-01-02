@@ -56,7 +56,11 @@ static FRESULT f_readdir(DIR* d,FILINFO* info){
     return FR_OK;
 }
 static FRESULT f_closedir(DIR*){return FR_OK;}
-static inline FRESULT f_unlink(const TCHAR*){assert(false);return FR_DISK_ERR;}
+static inline FRESULT f_unlink(const TCHAR* path){
+    const std::u16string p(path);
+    assert(!p.find(u"/NEPTUN/HUNTER/TRASH/")||!p.find(u"/NEPTUN/HUNTER/PICKS/"));
+    return files.erase(p)==1?FR_OK:FR_DISK_ERR;
+}
 static FRESULT open_mock(FIL* f,const TCHAR* name,BYTE mode){
     if(mode&FA_OPEN_ALWAYS)files.try_emplace(name);
     return f_open(f,name,mode);
@@ -81,7 +85,8 @@ static void integrated_search(const Source& src){
     files.erase(u"/NEPTUN/HUNTER/PICKS/1HUNTER_A.nhj");
     ArchiveSearch search;sr::Query q;
     assert(card.picks.begin(card)&&card.picks.toggle(card,"HUNTER_A.nhj"));
-    for(auto scope:{fac::Op::all,fac::Op::exclude,fac::Op::only}){
+    for(bool live:{true,false})for(auto scope:{fac::Op::all,fac::Op::exclude,fac::Op::only}){
+        q.scope=!live?sr::Scope::saved:scope==fac::Op::all?sr::Scope::all:scope==fac::Op::only?sr::Scope::only:sr::Scope::except;
         assert(card.picks.apply(card,scope));
         const unsigned n=scope==fac::Op::all?2:1;
         for(auto filter:{fac::Filter::all,fac::Filter::exclude,fac::Filter::only}){
@@ -133,15 +138,131 @@ static void integrated_search(const Source& src){
     assert(search.pages().records()==0&&search.quality().unknown==2);
     q.elapsed={};
     unsigned n=0;uint64_t bytes=0;
-    assert(card.picks.batch(card,false,true,n,bytes)&&n==1&&!files.count(a)&&files.count(b));
-    assert(card.picks.batch(card,true,true,n,bytes)&&n==1&&files[a]==src.raw);
+    assert(card.picks.batch(card,1,true,n,bytes)&&n==1&&!files.count(a)&&files.count(b));
+    assert(card.picks.batch(card,2,true,n,bytes)&&n==0);
+    assert(card.picks.toggle(card,"HUNTER_A.nhj",false,true));
+    assert(card.picks.batch(card,2,true,n,bytes)&&n==1&&files[a]==src.raw);
     assert(card.picks.apply(card,fac::Op::all));files[a].back()^=1;
     assert(search.begin(card,q,""));while(search.running())search.step(card);
     assert(search.bad()==1&&search.valid()==1&&search.pages().records()==1);
-    puts("PASS FAT integration: 18 file/IGNORE/search/TOP combinations, late CRC, MOVE/RESTORE");
+    puts("PASS FAT integration: 36 file/IGNORE/search/TOP combinations, late CRC, MOVE/RESTORE");
 }
 #define HLOG_SRR_RASTER
 #include "main.cpp"
+static void archive_actions(const Source& src){
+    files.clear();
+    files[u"/NEPTUN/HUNTER/PICKS/0SCOPE"]="";
+    const auto hash=fac::fingerprint(fac::seed,reinterpret_cast<const uint8_t*>(src.raw.data()),src.raw.size());
+    uint32_t tag[3]={src.frames(),hash,0};
+    tag[2]=hm::ArchiveEntry::crc(reinterpret_cast<const uint8_t*>(tag),8);
+    for(char16_t c='A';c<='L';++c){
+        const auto name=std::u16string(u"HUNTER_")+c+u".nhj";
+        files[u"/NEPTUN/HUNTER/LOG/"+name]=src.raw;
+        files[u"/NEPTUN/HUNTER/PICKS/0"+name]=std::string(reinterpret_cast<const char*>(tag),12);
+    }
+    HlogSource card;
+    auto& set=card.picks;assert(set.begin(card));
+    ArchiveCatalog cat;cat.list=1;
+    auto load=[&](unsigned size){
+        assert(cat.load(card,catalog::Sort::newest)&&cat.page().total()==size);
+    };
+    load(0);
+    ArchiveSearch srch;sr::Query q;q.scope=sr::Scope::only;
+    auto hits=[&](unsigned files){
+        for(bool top:{false,true}){
+            assert(srch.begin(card,q,"",0,0,top));
+            for(unsigned i=0;i<1000&&srch.running();++i)srch.step(card,1);
+            assert(srch.state()==ArchiveSearch::State::done&&srch.valid()==files);
+            if(!top)assert(srch.pages().files()==files);
+            else for(unsigned m=0;m<4;++m){
+                assert(srch.ranks().size(m)==unsigned(files!=0));
+                if(files)assert(srch.ranks().row(m,0).sessions==files);
+            }
+        }
+    };
+    hits(0);assert(set.apply(card,fac::Op::only));
+    assert(set.mark_all(card,false));hits(12);
+    q.scope=sr::Scope::saved;hits(0);
+    q.scope=sr::Scope::except;hits(0);
+    assert(set.toggle(card,"HUNTER_C.nhj"));hits(1);
+    q.scope=sr::Scope::all;hits(12);
+    load(11);assert(cat.page().count()==9);
+    auto key=cat.page().row(8).key;
+    assert(cat.load(card,catalog::Sort::newest,catalog::Side::after,&key));
+    assert(cat.page().count()==2&&cat.page().first()==9);
+    assert(!card.rename_log("HUNTER_A.nhj","HUNTER_B.nhj"));
+    assert(card.rename_log("HUNTER_A.nhj","HUNTER_Z.nhj"));
+    load(11);
+    unsigned n=0;uint64_t bytes=0;
+    auto run=[&](unsigned op,unsigned count){
+        assert(set.batch(card,op,false,n,bytes)&&n==count&&bytes==count*src.raw.size());
+        assert(set.confirm(card,op,n,bytes)&&n==count);
+    };
+    run(1,11);load(0);cat.list=2;load(11);
+    assert(set.toggle(card,"HUNTER_Z.nhj",false,true));run(2,1);load(10);
+    assert(files.at(u"/NEPTUN/HUNTER/LOG/HUNTER_Z.nhj")==src.raw);
+    assert(set.toggle(card,"HUNTER_B.nhj",false,true));
+    assert(set.batch(card,3,false,n,bytes)&&n==1);
+    assert(set.toggle(card,"HUNTER_D.nhj",false,true));
+    assert(!set.confirm(card,3,n,bytes));load(10);
+    assert(set.toggle(card,"HUNTER_D.nhj",false,true));
+    auto& raw=files.at(u"/NEPTUN/HUNTER/TRASH/HUNTER_B.nhj");
+    raw.back()^=1;
+    assert(set.batch(card,3,false,n,bytes)&&!set.confirm(card,3,n,bytes));
+    raw.back()^=1;run(3,1);load(9);
+    assert(!files.count(u"/NEPTUN/HUNTER/TRASH/HUNTER_B.nhj"));
+    assert(set.mark_all(card,false,true));run(2,9);load(0);
+    cat.list=0;load(11);
+    assert(files.at(u"/NEPTUN/HUNTER/LOG/HUNTER_C.nhj")==src.raw);
+    puts("PASS scopes, saved/live separation, paging, rename, cancel on drift, stale identity, selective purge and restore");
+}
+static void cursor_passports(){
+    const auto a=generate(true);
+    (void)generate(false);
+    files[u"/NEPTUN/HUNTER/LOG/HUNTER_Z.nhj"]=a.raw;
+    const auto hash=fac::fingerprint(fac::seed,reinterpret_cast<const uint8_t*>(a.raw.data()),a.raw.size());
+    uint32_t tag[3]={a.frames(),hash,0};
+    tag[2]=hm::ArchiveEntry::crc(reinterpret_cast<const uint8_t*>(tag),8);
+    files[u"/NEPTUN/HUNTER/PICKS/0HUNTER_Z.nhj"]=std::string(reinterpret_cast<const char*>(tag),12);
+    ui::NavigationView nav;Page page(nav);page.begin();
+    ui::Painter prev;
+    auto check=[&](const char* screen,unsigned marks){
+        ui::Painter partial,full;partial.raster=prev.raster;page.paint(partial);
+        page.invalidate();page.paint(full);assert(full.raster==partial.raster);prev.raster=full.raster;
+        bool heading=false;
+        unsigned count=0;
+        std::string result;
+        for(const auto& part:full.drawn){
+            if(part.s==screen)heading=true;
+            if(part.s=="+")++count;
+            if(part.p.y()==208&&part.p.x()==72)result=part.s;
+        }
+        assert(heading&&count==marks);
+        return result;
+    };
+    auto tap=[&](int x,int y){
+        using T=ui::TouchEvent::Type;
+        for(auto kind:{T::Start,T::End})assert(page.on_touch({{ui::Coord(x),ui::Coord(y)},kind}));
+    };
+    auto select=[&](){assert(page.on_key(ui::KeyEvent::Select));};
+    auto verify=[&](const char* screen,unsigned n){
+        const auto first=check(screen,n);
+        page.on_encoder(1);const auto second=check(screen,n);
+        assert((first=="         4"&&second=="         0")||(first=="         0"&&second=="         4"));
+        page.on_encoder(-1);assert(check(screen,n)==first);
+    };
+    select();verify("ARCHIVE",1);
+    page.on_encoder(1);select();tap(145,258);verify("TOOLS",2);
+    select();check("TOOLS",1);
+    tap(205,258);tap(25,182);verify("TOOLS",2);
+    tap(205,258);tap(25,148);tap(180,258);tap(145,258);
+    verify("TRASH",0);select();verify("TRASH",1);
+    tap(84,258);verify("TRASH",2);
+    tap(205,258);select();verify("TRASH",2);
+    tap(205,258);tap(180,258);check("TRASH",0);
+    assert(files.size()==1);
+    puts("PASS two independent cursor passports in ARCHIVE / TOOLS / TRASH, MARK PAGE, ALL, default CANCEL and confirmed DEL");
+}
 static void raster_check(){
     (void)generate(false);
     ui::NavigationView nav;Page page(nav);page.begin();
@@ -167,19 +288,35 @@ static void raster_check(){
     for(unsigned j=0;j<4;++j)page.search_tick();
     check("PARTIAL / RF LOSS");
     tap(205,258);check("RESULT QUALITY");check("UNKNOWN SKIPPED");check("FIFO");
-    tap(205,258);check("FOUND FILES");
+    tap(205,258);check("FILES");
+    tap(84,258);check("RECORDS");check("Background:");
+    tap(84,258);check("FILES");
     tap(20,258);check("IGNORE: EXCLUDE");
     tap(82,258);check("IGNORE: ALL");
     tap(205,258);check("IGNORE: EXCLUDE");tap(205,258);check("IGNORE: ONLY");
     tap(205,258);check("IGNORE: ALL");tap(15,258);check("ARCHIVE");
-    tap(145,258);check("MARK PAGE");
-    tap(205,258);check("ONLY MARKED");
-    tap(44,118);check("ONLY");
-    tap(44,215);check("INVERT MARKS");
-    tap(44,196);check("MARK ALL FILES");
-    tap(44,150);check("MOVE MARKED TO TRASH?");
-    tap(30,258);check("FILE TOOLS");
-    tap(30,258);check("ARCHIVE");
+    auto select=[&](){assert(page.on_key(ui::KeyEvent::Select));};
+    select();check("+");select();check("ARCHIVE");select();
+    tap(83,258);check("+");
+    tap(205,258);check("ALL FILES");
+    tap(15,22);check("THIS FILE");tap(15,22);check("PERIOD");
+    tap(15,22);check("MARKED ONLY");tap(15,22);check("EXCEPT MARKED");
+    tap(15,22);check("ALL FILES");tap(30,258);check("+");
+    tap(145,258);check("TOOLS");check("+");
+    tap(205,258);check("MARK ARCHIVE PAGE");tap(44,118);check("TOOLS");
+    tap(205,258);check("ONLY");tap(44,215);check("NO NHJ FILES");
+    tap(205,258);tap(44,196);check("+");
+    tap(205,258);tap(44,150);check("MOVE MARKED TO TRASH?");
+    tap(30,258);check("MORE");tap(44,150);tap(182,258);check("NO NHJ FILES");
+    tap(145,258);check("TRASH");select();check("+");
+    tap(205,258);check("IRREVERSIBLE");select();check("TRASH");
+    tap(145,258);check("RESTORE FILES?");tap(190,258);check("NO NHJ FILES");
+    tap(30,258);check("TOOLS");tap(30,258);check("ARCHIVE");
+    tap(205,258);check("SAVED ONLY");
+    tap(14,22);check("ALL FILES");tap(34,212);check("TOP 10 PEAK");tap(145,258);
+    for(unsigned j=0;j<4;++j)page.search_tick();
+    check("TOP 10 PEAK");check("Files");tap(84,258);check("TOP 10 FRAMES");
+    tap(20,258);tap(20,258);check("ARCHIVE");
     tap(30,258);check("SCAN INFO / NHJ v4");tap(84,258);check("REC NAV");
     for(int i=0;i<4;++i){assert(page.on_encoder(i==3?-1:1));check("REC NAV");}
     printf("PASS %u HLOG touch and raster frames\n",frames);
@@ -288,6 +425,8 @@ int main(){
     assert(ranks.commit()&&!ranks.finish_pass());
     assert(ranks.row(0,0).khz==101&&ranks.row(3,0).observations==2&&ranks.row(3,0).hits==1);
     integrated_search(src);
+    archive_actions(src);
+    cursor_passports();
     raster_check();
     puts("PASS NHJ4 early STOP, invalid CRC, historical IGNORE 4/2/1, loss and order");
 }

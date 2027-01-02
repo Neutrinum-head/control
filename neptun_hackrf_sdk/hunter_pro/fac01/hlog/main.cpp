@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// HLOG F4.1: bounded analytics, region redraw and visible FIND.
+// FAC-02.1: shared file lists and cursor-bound detail bands.
 #include "ui.hpp"
 #include "ui_widget.hpp"
 #include "ui_painter.hpp"
@@ -8,6 +8,12 @@
 #include "ui_alphanum.hpp"
 #include "external_app.hpp"
 #include "ch.h"
+// Thumb-1 only. Keep the qualified IPA policy. Lower register pressure
+// in the HLOG overlay and avoid expanding repeated address expressions.
+#if defined(__arm__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("no-move-loop-invariants","no-tree-forwprop","no-if-conversion","no-tree-dominator-opts")
+#endif
 #include "hlog_catalog_adapter.hpp"
 #include "hlog_navigation.hpp"
 #include "neptun_ui_common.hpp"
@@ -18,9 +24,9 @@
 #include <new>
 namespace ui::external_app::neptun_ui_lab {
 __attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
-static const char scope_labels[]="ALL FILES\0EXCLUDE MARKED\0ONLY MARKED\0CLEAR MARKS\0MOVE MARKED TO TRASH\0RESTORE TRASH\0MARK PAGE\0MARK ALL FILES\0INVERT MARKS";
+static const char scope_labels[]="USE ALL FILES\0SAVE EXCEPT MARKED\0SAVE ONLY MARKED\0CLEAR MARKS\0MOVE MARKED TO TRASH\0ANALYZE MARKED\0MARK ARCHIVE PAGE\0MARK ALL FILES\0INVERT MARKS";
 __attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
-static constexpr char action_words[]="\0OPEN\0SORT\0TOOLS\0FIND\0BACK\0INFO\0TIME\0VIEW\0CHG\0REN\0DEL\0MARK\0FIRST\0-PAGE\0+PAGE\0LAST\0RESET\0START\0IGNORE\0MODE\0RECS\0FILES\0";
+static constexpr char action_words[]="\0OPEN\0SORT\0TOOLS\0FIND\0BACK\0INFO\0TIME\0VIEW\0CHG\0REN\0DEL\0FIRST\0-PAGE\0+PAGE\0LAST\0RESET\0START\0IGNORE\0MODE\0RECS\0FILES\0TRASH\0MORE\0ALL\0RESTORE\0";
 __attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
 static const char info_cells[]=
     "\001\000SCAN INFO / NHJ v4\0"
@@ -28,6 +34,16 @@ static const char info_cells[]=
     "\024\012TO\0"
     "\006\000RF SETTINGS / dB\0"
     "\011\000CONFIG / U1-U3 MHz\0";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char history_cells[]="\022\000EPOCH\0\022\013LNA VGA THR\0\022\027SEQ\0";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char frame_cells[]="\117\000Frames:\0\117\023Rank:\0";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char peak_cells[]="\117\000Max level\0\117\017Max delta\0";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char time_cells[]="\117\000~First:\0\117\017~Last:\0";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char analysis_cells[]="\116\000Background:\0\116\022Delta:\0";
 __attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
 static const char nav_cells[]=
     "\001\000RECORD NAV\0"
@@ -42,13 +58,27 @@ static const char search_cells[]=
     "\001\000ARCHIVE SEARCH\0"
     "\011\000DATE / TIME\0"
     "\074\000File name:\0"
-    "\015\000RESULT MODE\0";
+    "\015\000RESULT MODE\0"
+    "\003\012MIN\0\103\025MAX\0\103\033NOT\0"
+    "\064\000MHz\0\065\000dBFS\0\066\000BW kHz\0\067\000Delta\0\070\000Time(s)\0";
 __attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
 static const char flag_cells[]="\000\004AMP\0\021\025BG\0\000\003FM\0\007\013GSM\0\017\023W24\0\027\033W58";
 __attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
-static const char errors[]="\0DIRECTORY ERROR\0BAD / INCOMPLETE NHJ\0READ / CRC ERROR\0CLOSE ERROR\0RENAME FAIL / EXISTS\0DELETE FAILED\0KEYBOARD RAM LOW";
+static const char errors[]="\0DIRECTORY ERROR\0BAD / INCOMPLETE NHJ\0READ / CRC ERROR\0CLOSE ERROR\0RENAME FAIL / EXISTS\0KEYBOARD RAM LOW\0NO MARKS";
 __attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
 static const char metric_names[]="VISITED\0VALID\0BAD FILES\0SKIPPED\0READ\0FIFO\0STORE\0DET\0UNKNOWN\0LOSS LOGS\0STOP LOGS";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char ranks[]="STANDARD\0TOP 10 PEAK\0TOP 10 FRAMES\0TOP 10 FILES\0TOP 10 RECORDS";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char scopes[]="ALL FILES\0THIS FILE\0PERIOD\0MARKED ONLY\0EXCEPT MARKED\0SAVED ONLY\0SAVED EXCLUDE";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char ignore_words[]="IGNORE: ALL\0IGNORE: EXCLUDE\0IGNORE: ONLY";
+__attribute__((used,section(".rodata.ui.external_app.neptun_ui_lab.fac_labels")))
+static const char status_words[]="DONE / TURN PAGE\0CRC OK\0DONE / STOP\0DONE / BAD FILES\0PARTIAL / RF LOSS\0PARTIAL / IO\0PARTIAL / STOP\0STALE / READ ERROR\0TOP INCOMPLETE";
+__attribute__((noinline,noipa)) static const char* word(const char* p,unsigned index){
+    while(index--)p+=std::strlen(p)+1;
+    return p;
+}
 namespace uc=neptun::ui_common;
 namespace pal=uc::dark;
 namespace an=neptun::analysis;
@@ -97,7 +127,7 @@ public:
         const int x=t.point.x()-screen_rect().left(),y=t.point.y()-screen_rect().top();
         const bool inside=x>=0&&x<240&&y>=0&&y<280;
         const Mode m=mode();
-        const unsigned action=inside&&m==Mode::tools&&y>=80&&y<224?4u+unsigned(y-80)/16u:inside&&y>=248?(m==Mode::confirm?unsigned(x>=120):m==Mode::search_run?0u:action_start()+unsigned(x)/(60)):(inside&&m==Mode::record_nav&&y>=208&&y<240?4u:inside&&m==Mode::search?search_touch(x,y):UINT32_MAX);
+        const unsigned action=inside&&m==Mode::tools&&y>=80&&y<224?unsigned(y-80)/16u:inside&&y>=248?(m==Mode::confirm?unsigned(x>=120):m==Mode::search_run?0u:m==Mode::tools?9u:action_start()+unsigned(x)/(60)):(inside&&m==Mode::record_nav&&y>=208&&y<240?4u:inside&&m==Mode::search?search_touch(x,y):UINT32_MAX);
         if(t.type==TouchEvent::Type::End){const bool run=touch_armed_&&m==touch_mode_&&action==touch_field_&&field_==action;touch_armed_=false;if(run)activate();return true;}
         if(t.type==TouchEvent::Type::Move){if(m!=touch_mode_||action!=touch_field_)touch_armed_=false;return true;}
         touch_armed_=false;if(!inside)return false;focus();
@@ -105,6 +135,7 @@ public:
         if(m==Mode::confirm)return true;
         if(m==Mode::search_results&&!quality_page_&&y>=32&&y<(search_.ranking()?192:176)){const unsigned n=unsigned(y-32)/16;if(n<result_used()){field_=0;result_row_=n;}}
         else if(m==Mode::files&&y>=16&&y<160){const unsigned n=unsigned(y-16)/16;if(n<archive_.page().count()){field_=0;file_row_=n;}}
+        else if(m==Mode::history&&y>=32&&unsigned(y-32)<16*change_count_){field_=0;move_change((y-32)/16);}
         else if(m==Mode::records&&y>=0&&y<16&&x>=24&&x<64){enter(Mode::record_nav);}
         else if(m==Mode::records&&y>=32&&y<208){const unsigned n=unsigned(y-32)/16;if(n<view_.count()){field_=0;const int d=int(n)-int(view_.selected().ordinal-view_.first());move_record(d);}}
         else if(m==Mode::records&&y>=224&&y<240){field_=0;cycle_analysis(true);}
@@ -132,7 +163,7 @@ public:
         paint_target_=nullptr;
     }
 private:
-    enum class Error:uint8_t{none,directory,invalid,read,close,rename,remove,ram};
+    enum class Error:uint8_t{none,directory,invalid,read,close,rename,ram,empty};
     Mode mode()const{return navigation_.current();}
     static unsigned search_touch(int x,int y){
         if(y>=16&&y<32)return 0;
@@ -157,7 +188,7 @@ private:
         const uint32_t row=1u<<((files?1u:2u)+(sel<11?sel:0));
         uint32_t mask=0;
         if(changed||first!=paint_first_)mask=all_bands;
-        else if(row!=paint_row_)mask=row|paint_row_|(records?0x6001u:0x7801u);
+        else if(row!=paint_row_)mask=row|paint_row_|(records?0x6001u:0x7c01u);
         if(focus)mask|=buttons_bands|1u|(files?row:records?0x6000u:0u);
         const unsigned status=analysis_mode_|(analysis_state_<<4)|(unsigned(error_)<<8)|(unsigned(search_error_)<<16);
         if(status!=paint_status_)mask|=1u<<14;
@@ -165,7 +196,7 @@ private:
         return mask;
     }
     void enter(Mode m){invalidate();(void)navigation_.enter(m);field_=0;touch_armed_=false;if(m==Mode::records)analysis_sync();set_dirty();}
-    void back(){if(mode()==Mode::search_run){stop_search();return;}if(mode()==Mode::search_results){if(quality_page_){quality_page_=false;invalidate();set_dirty();}else search_editor();return;}if(mode()==Mode::search){end_search();return;}if(hit_view_&&navigation_.depth()<=2){back_from_hit();return;}if(!navigation_.back()){nav_.pop();return;}field_=0;touch_armed_=false;if(mode()==Mode::files&&!source_.close())error_=Error::close;if(mode()==Mode::records)analysis_sync();set_dirty();}
+    void back(){if(mode()==Mode::files&&archive_.list){switch_list(archive_.list-1);return;}if(mode()==Mode::search_run){stop_search();return;}if(mode()==Mode::search_results){if(quality_page_){quality_page_=false;invalidate();set_dirty();}else search_editor();return;}if(mode()==Mode::search){end_search();return;}if(hit_view_&&navigation_.depth()<=2){back_from_hit();return;}if(!navigation_.back()){nav_.pop();return;}field_=0;touch_armed_=false;if(mode()==Mode::files&&!source_.close())error_=Error::close;if(mode()==Mode::records)analysis_sync();set_dirty();}
     void files_after_error(Error e){if(hit_view_){back_from_hit();search_error_=true;return;}error_=e;navigation_.reset();field_=0;if(!source_.close())error_=Error::close;set_dirty();}
     const ArchiveRow* selected_file()const{return file_row_<archive_.page().count()?&archive_.page().row(file_row_):nullptr;}
     void reload_catalog(catalog::Side side=catalog::Side::all,const catalog::CatalogKey* anchor=nullptr,bool last=false){
@@ -224,40 +255,80 @@ private:
         if(!n||n>sizeof(name)-12){error_=Error::rename;set_dirty();return;}
         std::memcpy(name,"HUNTER_",7);std::memcpy(name+7,stem.data(),n);std::memcpy(name+7+n,".nhj",5);
         if(std::strlen(name)!=n+11||!source_.rename_log(action_name_,name)){error_=Error::rename;set_dirty();return;}
-        catalog::CatalogKey key{};if(!archive_.key_for(source_,name,key)){files_after_error(Error::close);return;}
+        auto key=selected_file()->key;
+        for(unsigned i=0;i<page_count_;++i)
+            if(!std::strcmp(page_names_[i],key.name))std::strcpy(page_names_[i],name);
+        std::strcpy(key.name,name);
         reload_catalog(catalog::Side::at_or_after,&key);
     }
-    void begin_delete(){batch_=0;const auto* row=selected_file();if(!row)return;std::strcpy(action_name_,row->key.name);delete_key_=row->key;delete_preview_=row->preview;enter(Mode::confirm);}
-    void tools_action(){
-        if(!field_){back();return;}
-        if(field_==1){begin_rename();return;}
-        if(field_==2){begin_delete();return;}
-        auto& set=source_.picks;
-        bool ok=false;
-        if(field_==3){
-            if(const auto* row=selected_file())ok=set.toggle(source_,row->key.name);
-        }else if(field_<=6)ok=set.apply(source_,fac::Op(unsigned(fac::Op::all)+field_-4));
-        else if(field_==7)ok=set.clear(source_);
-        else if(field_==10){
-            const auto& page=archive_.page();ok=true;
-            for(unsigned i=0;ok&&i<page.count();++i)ok=set.toggle(source_,page.row(i).key.name,true);
-        }else if(field_>=11)ok=set.mark_all(source_,field_==12);
-        else{
-            batch_=field_==8?1:2;
-            ok=set.batch(source_,batch_==2,false,batch_count_,batch_bytes_);
-            if(ok&&batch_count_){enter(Mode::confirm);return;}
+    void switch_list(unsigned list){
+        if(!archive_.list){
+            const auto& page=archive_.page();
+            page_count_=page.count();
+            for(unsigned i=0;i<page_count_;++i)std::strcpy(page_names_[i],page.row(i).key.name);
         }
-        if(ok)ok=set.batch(source_,false,false,batch_count_,batch_bytes_);
-        error_=ok?Error::none:Error::invalid;set_dirty();
+        archive_.list=list;
+        reload_catalog();
+        if(!source_.picks.begin(source_))error_=Error::invalid;
     }
-    void confirm_delete(){const bool yes=field_==1;back();if(!yes)return;
-        if(batch_){
-            const bool ok=source_.picks.batch(source_,batch_==2,true,batch_count_,batch_bytes_);
-            batch_=0;reload_catalog();if(!ok)error_=Error::remove;return;
+    void refresh(bool ok){
+        reload_catalog();
+        if(!ok){(void)source_.picks.begin(source_);error_=Error::invalid;}
+    }
+    // Operation 1 moves into TRASH, 2 restores and 3 permanently removes.
+    void confirm_batch(unsigned op){
+        batch_=op;
+        if(!source_.picks.batch(source_,op,false,batch_count_,batch_bytes_)){
+            error_=Error::invalid;set_dirty();return;
         }
-        if(!source_.delete_log(action_name_)){error_=Error::remove;set_dirty();return;}
-        reload_catalog(catalog::Side::at_or_after,&delete_key_);
-        if(!archive_.page().count()&&archive_.page().total())reload_catalog();
+        if(batch_count_)enter(Mode::confirm);
+        else {error_=Error::empty;set_dirty();}
+    }
+    void file_action(){
+        const auto list=archive_.list;
+        auto& set=source_.picks;
+        if(!field_){
+            const auto* row=selected_file();if(!row)return;
+            if(!set.toggle(source_,row->key.name,false,list==2))error_=Error::invalid;
+            else if(list==1){
+                const auto key=row->key;
+                reload_catalog(catalog::Side::at_or_after,&key);
+                if(!archive_.page().count()&&archive_.page().total())reload_catalog();
+            }
+            else {archive_.flip(file_row_);error_=Error::none;}
+            invalidate();set_dirty();return;
+        }
+        if(!list){
+            if(field_==1)open_log();
+            else if(field_==2)toggle_sort();
+            else switch_list(1);
+        }else if(field_==1)back();
+        else if(list==2){
+            if(field_==2)refresh(set.mark_all(source_,false,true));
+            else confirm_batch(field_-1);
+        }else if(field_==2)begin_rename();
+        else if(field_==3)switch_list(2);
+        else {
+            if(!set.batch(source_,1,false,batch_count_,batch_bytes_))error_=Error::invalid;
+            enter(Mode::tools);
+        }
+    }
+    void tools_action(){
+        if(field_>=9){back();return;}
+        auto& set=source_.picks;
+        bool ok=true;
+        if(field_<=2)ok=set.apply(source_,fac::Op(field_));
+        else if(field_==3)ok=set.clear(source_);
+        else if(field_==4){confirm_batch(1);return;}
+        else if(field_==5){back();begin_search_editor();query_.scope=sr::Scope::only;return;}
+        else if(field_==6){
+            for(unsigned i=0;ok&&i<page_count_;++i)ok=set.toggle(source_,page_names_[i],true);
+        }else ok=set.mark_all(source_,field_==8);
+        refresh(ok);
+    }
+    void confirm_delete(){
+        if(!field_){back();return;}
+        refresh(source_.picks.confirm(source_,batch_,batch_count_,batch_bytes_));
     }
     void activate(){
         const Mode m=mode();
@@ -274,12 +345,9 @@ private:
             else open_result();
             return;
         }
-        if((m==Mode::files&&field_==4)||(m==Mode::records&&!hit_view_&&field_==6)){begin_search_editor();return;}
+        if((m==Mode::files&&!archive_.list&&field_==4)||(m==Mode::records&&!hit_view_&&field_==6)){begin_search_editor();return;}
         if(m==Mode::confirm){confirm_delete();return;}
-        if(m==Mode::files){if(field_<=1)open_log();else if(field_==2)toggle_sort();else if(field_==3){
-            if(!source_.picks.begin(source_)||!source_.picks.batch(source_,false,false,batch_count_,batch_bytes_))error_=Error::invalid;
-            enter(Mode::tools);
-        }return;}
+        if(m==Mode::files){file_action();return;}
         if(m==Mode::tools){tools_action();return;}
         if(m==Mode::record_nav){if(field_==4)back();else record_nav(field_);return;}
         if(m==Mode::records){if(field_<=1)cycle_analysis(true);else if(field_==2)enter(Mode::record_nav);else if(field_==3)back();else if(field_==4)enter(Mode::info);else if(field_==5){absolute_=!absolute_;invalidate();}}
@@ -355,7 +423,8 @@ private:
             const unsigned cmd=uint8_t(items[0])-1,x=uint8_t(items[1])*8;
             const unsigned y=(cmd&15u)*16u,style=cmd>>4;
             items+=2;
-            if(!style)group(y,items);
+            if(!style)rect(0,y,240,16,pal::panel);
+            if(!style||style==4)text(x,y,items,pal::accent,pal::panel);
             else text(x,y,items,style==1?pal::muted:style==2?pal::accent:pal::primary);
             items+=std::strlen(items)+1;
         }
@@ -367,26 +436,26 @@ private:
     __attribute__((always_inline)) void label(int y,const char* key,const char* val,int x=64,uint16_t c=pal::primary){draw_label(unsigned(x/8)|(unsigned(y/16)<<5)|(uint32_t(c)<<10),key,val);}
     void duration_line(int y,const char* key,uint32_t ms){char s[15];uc::duration(s,ms);label(y,key,s,104,pal::time);}
     void error_line(int y){
-        const char* p=errors;
-        for(unsigned i=0;i<unsigned(error_);++i)p+=std::strlen(p)+1;
-        text(0,y,p,pal::danger);
+        text(0,y,word(errors,unsigned(error_)),pal::danger);
     }
     void preview_lines(const HlogPreview& v,int y){if(!v.valid){text(0,y,"NO VALID SUMMARY",pal::warning);return;}char t[18];hlog_stamp(t,v.start);label(y,"START",t,64,pal::time);hlog_stamp(t,v.end);label(y+16,"~END",t,64,pal::time);field_number(0,y+32,"RECORDS",72,v.observations,10);duration_line(y+48,"DURATION",v.duration);}
     void file_leaf(int y,const ArchiveRow& row,bool sel){const auto ink=uc::row(sel);
         const char* stem=row.key.name+7;const size_t n=std::strlen(stem)-4;char line[31];std::memset(line,' ',30);line[30]=0;char* leaf=line+1;
-        bool canonical_name=false;
-        if(n==18&&stem[8]=='_'&&stem[15]=='_'&&row.key.rtc){char canonical[16];uc::fixed_digits(canonical,8,row.key.date);canonical[8]='_';uc::fixed_digits(canonical+9,6,row.key.time);canonical[15]=0;
-            if(!std::memcmp(stem,canonical,15)&&stem[16]>='0'&&stem[16]<='9'&&stem[17]>='0'&&stem[17]<='9'){
-                char date[18];hlog_stamp(date,row.preview.start);std::memcpy(leaf,date,17);leaf[17]=' ';leaf[18]='#';leaf[19]=stem[16];leaf[20]=stem[17];canonical_name=true;}}
-        if(!canonical_name){const unsigned keep=n>27?26:unsigned(n);std::memcpy(leaf,stem,keep);if(n>27)leaf[26]='~';}
-        text(0,y,line,ink.fg,ink.bg);if(sel&&field_==0)rect(0,y,2,16,pal::accent);
+        // Keep the actual stem in every list. The RTC and duration belong to
+        // the independent passport, never inferred by parsing a filename.
+        std::memcpy(leaf,stem,n>27?26:n);if(n>27)leaf[26]='~';
+        text(0,y,line,ink.fg,ink.bg);if(row.marked)text(224,y,"+",pal::success,ink.bg);if(sel&&field_==0)rect(0,y,2,16,pal::accent);
     }
-    void paint_files(){const auto& page=archive_.page();heading("ARCHIVE");count(page.count()?page.first()+file_row_+1:0,page.total());
+    void paint_files(){const auto& page=archive_.page();const auto list=archive_.list;heading(!list?"ARCHIVE":list==1?"TOOLS":"TRASH");count(page.count()?page.first()+file_row_+1:0,page.total());
         for(unsigned i=0;i<page.count();++i)if(dirty_bands_&(1u<<(i+1)))file_leaf(16+int(i)*16,page.row(i),i==file_row_);
         if(page.total()>page.count()){const auto thumb=uc::scroll_thumb(page.first(),page.count(),page.total(),144);rect(236,16,4,144,pal::panel);rect(236,16+int(thumb.offset),4,int(thumb.length),pal::muted);}
-        rect(0,160,240,1,pal::divider);text(0,160,"PREVIEW: UNVERIFIED",pal::warning);text(216,160,sort_==catalog::Sort::newest?"NEW":"OLD",pal::muted);
-        const auto* row=selected_file();if(row)preview_lines(row->preview,176);else text(0,176,"NO NHJ FILES",pal::muted);
-        if(error_!=Error::none){rect(0,224,240,16,pal::background);error_line(224);}buttons(strip("OPEN","SORT","TOOLS","FIND"));
+        rect(0,160,240,1,pal::divider);text(0,160,"UNVERIFIED",pal::warning);text(216,160,sort_==catalog::Sort::newest?"NEW":"OLD",pal::muted);
+        const auto* row=selected_file();
+        if(row){
+            if(std::strlen(row->key.name)>38)text(88,160,row->key.name+33,pal::time);
+            preview_lines(row->preview,176);
+        }else text(0,176,"NO NHJ FILES",pal::muted);
+        if(error_!=Error::none){rect(0,224,240,16,pal::background);error_line(224);}buttons(!list?strip("OPEN","SORT","TOOLS","FIND"):list==1?strip("BACK","REN","TRASH","MORE"):strip("BACK","ALL","RESTORE","DEL"));
     }
     void refresh_origin(){const auto& i=view_.info();origin_key_=i.has_origin?hm::validated_origin_key(i.origin):0;}
     uint32_t observation_stamp(uint32_t ms)const{return ck::add(origin_key_,ms/1000u);}
@@ -410,27 +479,34 @@ private:
     }
     void analytic_time(int x,uint32_t ms){char t[10];record_clock(t,observation_stamp(ms));text(x,224,t+1,pal::time,pal::panel);}
     __attribute__((noinline)) void panel_db(uint32_t pos,int32_t v,uint16_t c){char db[7];hlog_db(db,v);draw_text(pos,db,colors(c,pal::panel));}
+    void signal_detail(const hm::ArchiveFrame& f){
+        const int32_t level=hm::ArchiveEntry::signed32(f.word(5)),bg=hm::ArchiveEntry::signed32(f.word(6));
+        rect(0,208,240,16,pal::panel);captions(analysis_cells);panel_db(xy(88,208),bg,pal::primary);panel_db(xy(192,208),an::saturated_delta(level,bg),pal::success);
+    }
     void paint_analysis(){
-        const auto& f=view_.selected().frame;const int32_t level=hm::ArchiveEntry::signed32(f.word(5)),bg=hm::ArchiveEntry::signed32(f.word(6));const int32_t d=an::saturated_delta(level,bg);
-        rect(0,208,240,32,pal::panel);text(0,208,"Background:",pal::muted,pal::panel);panel_db(xy(88,208),bg,pal::primary);text(144,208,"Delta:",pal::muted,pal::panel);panel_db(xy(192,208),d,pal::success);
+        const auto& f=view_.selected().frame;
+        signal_detail(f);rect(0,224,240,16,pal::panel);
         if(analysis_state_!=2){text(0,224,analysis_state_==3?"Not available":"Analyzing...",pal::muted,pal::panel);return;}
         const auto* a=analysis_.find(f.word(0));if(!a||!a->count){text(0,224,"Not available",pal::muted,pal::panel);return;}
-        if(analysis_mode_==0){
-            // At most 10 count digits and two rank digits (96 cached keys).
-            char v[31];std::memcpy(v,"Frames:",7);
-            char* end=v+7;
-            if(analysis_.counts_valid())end+=uc::write_uint(end,a->count);
-            else{std::memcpy(end,"N/A",3);end+=3;}
-            std::memcpy(end," Rank:",6);end+=6;
-            const auto rank=analysis_.rank(*a);
-            if(rank)end+=uc::write_uint(end,rank);
-            else{std::memcpy(end,"N/A",3);end+=3;}
-            *end=0;text(0,224,v,pal::time,pal::panel);
+        const auto mode=analysis_mode_;
+        if(mode==0){
+            const auto rank=analysis_.rank(*a);captions(frame_cells);
+            if(analysis_.counts_valid())number(56,224,a->count,10,pal::time,pal::panel);
+            else text(56,224,"N/A",pal::time,pal::panel);
+            if(rank)number(192,224,rank,2,pal::time,pal::panel);
+            else text(192,224,"N/A",pal::time,pal::panel);
+        }else if(mode==1){
+            captions(peak_cells);panel_db(xy(72,224),a->peak,pal::primary);panel_db(xy(192,224),a->delta,pal::success);
+        }else if(mode==2){
+            captions(time_cells);analytic_time(56,a->first);analytic_time(168,a->last);
+        }else if(mode==3){
+            char t[15];if(a->count==1)std::strcpy(t,"UNKNOWN");else uc::duration(t,a->last-a->first,false);
+            text(0,224,"Time span:",pal::muted,pal::panel);text(80,224,t,pal::time,pal::panel);
+        }else{
+            const unsigned ignored=f.word(7)>>16;
+            text(0,224,"Ignored at event:",pal::muted,pal::panel);
+            text(144,224,ignored==2?"YES":ignored==1?"NO":"UNKNOWN",ignored==2?pal::warning:pal::muted,pal::panel);
         }
-        else if(analysis_mode_==1){text(0,224,"Max level",pal::muted,pal::panel);panel_db(xy(72,224),a->peak,pal::primary);text(120,224,"Max delta",pal::muted,pal::panel);panel_db(xy(192,224),a->delta,pal::success);}
-        else if(analysis_mode_==2){text(0,224,"~First:",pal::muted,pal::panel);analytic_time(56,a->first);text(120,224,"~Last:",pal::muted,pal::panel);analytic_time(168,a->last);}
-        else if(analysis_mode_==3){char t[15];if(a->count==1)std::strcpy(t,"UNKNOWN");else uc::duration(t,a->last-a->first,false);text(0,224,"Time span:",pal::muted,pal::panel);text(80,224,t,pal::time,pal::panel);}
-        else{const unsigned ignored=f.word(7)>>16;text(0,224,ignored==2?"Ignored at event: YES":ignored==1?"Ignored at event: NO":"Ignored at event: UNKNOWN",ignored==2?pal::warning:pal::muted,pal::panel);}
     }
     __attribute__((noinline)) void render_record(unsigned layout,const hm::ArchiveFrame& f,const char* t){
         const int y=layout&511u;const bool sel=layout&512u;const auto ink=uc::row(sel);char clock[11],freq[9],db[8];const auto n=std::strlen(t);std::memcpy(clock,t,n);std::memset(clock+n,' ',10-n);clock[10]=0;hlog_freq(freq,f.word(0));char d[7];hlog_db(d,hm::ArchiveEntry::signed32(f.word(5)));std::memcpy(db,d,6);db[6]=' ';db[7]=0;
@@ -466,37 +542,40 @@ private:
         for(unsigned j=0;j<3;++j){const int y=176+j*16;char name[]="U1";name[1]=char('1'+j);const bool on=c.word(5)&(1u<<j);text(0,y,name,pal::muted);text(24,y,on?"ON":"OFF",on?pal::primary:pal::muted);hlog_freq(f,i.ranges.word(j*2));text(56,y,f,on?pal::accent:pal::muted);hlog_freq(f,i.ranges.word(j*2+1));text(144,y,f,on?pal::accent:pal::muted);}
         field_number(0,224,"CHANGES",72,i.settings_changes,8);field_number(144,224,"STOP",184,i.footer.word(5),7);buttons(strip("BACK","VIEW","CHG",""));
     }
-    void paint_history(){heading("SETTINGS HISTORY");const auto& f=view_.info().footer;
+    void paint_history(){heading("CHANGES");const auto& f=view_.info().footer;
         if(!change_count_){text(0,32,error_==Error::none?"NO CHANGES":"HISTORY ERROR",error_==Error::none?pal::muted:pal::danger);group(64,"SESSION SUMMARY");duration_line(80,"DURATION",f.word(1));field_number(0,96,"RECORDS",72,view_.info().observations,10);}
-        else{text(0,16,"EPOCH",pal::muted);text(88,16,"LNA VGA THR",pal::muted);text(184,16,"SEQ",pal::muted);
-            for(unsigned i=0;i<change_count_;++i){if(!(dirty_bands_&(1u<<(i+2))))continue;const auto& a=changes_[i];char row[31];std::memset(row,' ',30);row[30]=0;hlog_unsigned(row,10,a.word(1));for(unsigned j=0;j<3;++j)hlog_unsigned(row+11+j*4,3,a.word(j+2));hlog_unsigned(row+23,7,a.word(0));text(0,32+i*16,row);}}
-        text(0,160,"CHG",pal::muted);char c[22];uc::counter(c,change_count_?change_first_+1:0,view_.info().settings_changes);text(40,160,c);frame_numbers(f,history_number_script,4);if(change_count_)duration_line(208,"DURATION",f.word(1));if(error_!=Error::none)error_line(224);else text(0,224,"EPOCH ONLY / NO RTC",pal::muted);buttons(strip("BACK","INFO","VIEW",""));
+        else{captions(history_cells);
+            for(unsigned i=0;i<change_count_;++i){if(!(dirty_bands_&(1u<<(i+2))))continue;const auto& a=changes_[i];char row[31];std::memset(row,' ',30);row[30]=0;hlog_unsigned(row,10,a.word(1));for(unsigned j=0;j<3;++j)hlog_unsigned(row+11+j*4,3,a.word(j+2));hlog_unsigned(row+23,7,a.word(0));const auto ink=uc::row(i==0);text(0,32+i*16,row,ink.fg,ink.bg);}}
+        count(change_count_?change_first_+1:0,view_.info().settings_changes);
+        if(change_count_)field_number(0,160,"EPOCH",56,changes_[0].word(1),10);
+        frame_numbers(f,history_number_script,4);if(change_count_)duration_line(208,"DURATION",f.word(1));if(error_!=Error::none)error_line(224);else text(0,224,"EPOCH ONLY / NO RTC",pal::muted);buttons(strip("BACK","INFO","VIEW",""));
     }
     void full_name(int y,const char* name){char line[31]{};const size_t n=std::strlen(name);std::memcpy(line,name,n>30?30:n);text(0,y,line,pal::time);if(n>30)text(0,y+16,name+30,pal::time);}
-    __attribute__((noinline)) void tool_preview(const char* name,const HlogPreview& preview){full_name(32,name);text(0,64,"PREVIEW: UNVERIFIED",pal::warning);preview_lines(preview,80);}
+    __attribute__((noinline)) void batch_totals(int y){
+        field_number(0,y,"MARKED",64,batch_count_,10);
+        text(0,y+16,"BYTES",pal::muted);wide_number(80,y+16,batch_bytes_);
+    }
     void paint_tools(){
-        heading("FILE TOOLS");
+        heading("MORE");
         if(const auto* row=selected_file())full_name(16,row->key.name);
-        field_number(0,48,"MARKED",64,batch_count_,9);
+        batch_totals(48);
         const auto scope=source_.picks.scope();
         text(152,48,!source_.picks.valid()?"ERROR":scope==fac::Op::all?"ALL":scope==fac::Op::only?"ONLY":"EXCLUDE",pal::warning);
-        text(0,64,"BYTES",pal::muted);wide_number(64,64,batch_bytes_);
         const char* label=scope_labels;
         for(unsigned i=0;i<9;++i){
-            const auto ink=uc::row(field_==i+4);
+            const auto ink=uc::row(field_==i);
             const int y=80+int(i)*16;
             rect(0,y,240,16,ink.bg);
             text(8,y,label,ink.fg,ink.bg);label+=std::strlen(label)+1;
         }
         if(error_!=Error::none)error_line(224);
-        buttons(strip("BACK","REN","DEL","MARK"));
+        draw_button(button_spec(1,248,238,field_>=9),"BACK");
     }
     void paint_confirm(){
-        if(batch_){
-            heading(batch_==1?"MOVE MARKED TO TRASH?":"RESTORE FILES?");
-            progress_field(64,"FILES",batch_count_,pal::time);
-            progress_field(96,"BYTES",batch_bytes_,pal::time);
-        }else{heading("DELETE THIS NHJ?");tool_preview(action_name_,delete_preview_);text(0,176,"IRREVERSIBLE",pal::danger);}text(0,208,"CANCEL DEFAULT",pal::muted);
+        heading(batch_==1?"MOVE MARKED TO TRASH?":batch_==2?"RESTORE FILES?":"DELETE FROM TRASH?");
+        batch_totals(64);
+        if(batch_==3)text(0,176,"IRREVERSIBLE",pal::danger);
+        text(0,208,"CANCEL DEFAULT",pal::muted);
         draw_button(button_spec(0,248,118,field_==0,false,true),"CANCEL");draw_button(button_spec(122,248,118,field_==1,true,true),batch_==1?"MOVE":batch_==2?"RESTORE":"DELETE");}
     void paint_nav(){captions(nav_cells);draw_button(button_spec(1,208,238,field_==4),"BACK");buttons(strip("FIRST","-PAGE","+PAGE","LAST"));}
     // Search is an overlay on the F3 navigation stack. Leaving restores the
@@ -506,7 +585,7 @@ private:
         saved_nav_=navigation_;saved_ordinal_=mode()==Mode::records?view_.selected().ordinal:0;saved_record_=mode()==Mode::records;
         saved_filter_=query_.ignore;saved_absolute_=absolute_;search_single_[0]=0;
         if(saved_record_)std::strcpy(search_single_,active_name_);else if(const auto* row=selected_file())std::strcpy(search_single_,row->key.name);
-        query_.scope=saved_record_?sr::Scope::file:sr::Scope::all;search_error_=false;input_error_=nullptr;enter(Mode::search);
+        query_.scope=saved_record_?sr::Scope::file:source_.picks.scope()==fac::Op::all?sr::Scope::all:sr::Scope::saved;search_error_=false;input_error_=nullptr;enter(Mode::search);
     }
     void search_editor(){navigation_=saved_nav_;enter(Mode::search);search_error_=false;input_error_=nullptr;}
     void end_search(){
@@ -538,7 +617,10 @@ private:
         edit_search(f);
     }
     void edit_search(unsigned f){
-        if(!f){if(query_.scope==sr::Scope::all)query_.scope=search_single_[0]?sr::Scope::file:sr::Scope::period;else if(query_.scope==sr::Scope::file)query_.scope=sr::Scope::period;else query_.scope=sr::Scope::all;input_error_=nullptr;search_error_=false;set_dirty();return;}
+        if(!f){unsigned next=unsigned(query_.scope)+1;
+            if(next==1&&!search_single_[0])++next;
+            query_.scope=next>5||(next==5&&source_.picks.scope()==fac::Op::all)?sr::Scope::all:sr::Scope(next);
+            input_error_=nullptr;search_error_=false;set_dirty();return;}
         if(free_heap()<heap_reserve+sizeof(AlphanumView)+1024){input_error_="RAM LOW";search_error_=true;set_dirty();return;}
         edit_text_.assign(filter_value(f));edit_row_=f;
         open_keyboard(f==13?35u:15u,f==13?ENTER_KEYBOARD_MODE_ALPHA:ENTER_KEYBOARD_MODE_DIGITS);
@@ -579,8 +661,10 @@ private:
         hit_return_nav_=navigation_;hit_view_=true;absolute_=true;change_first_=0;change_count_=0;error_=Error::none;navigation_.reset();enter(hit.ordinal?Mode::records:Mode::info);
     }
     void back_from_hit(){hit_view_=false;navigation_=hit_return_nav_;field_=0;touch_armed_=false;if(!source_.close())search_error_=true;set_dirty();}
-    const char* scope_label()const{return query_.scope==sr::Scope::all?"ALL FILES":query_.scope==sr::Scope::file?"THIS FILE":"PERIOD";}
-    const char* rank_label()const{return rank_mode_==0?"STANDARD":rank_mode_==1?"TOP 10 PEAK":rank_mode_==2?"TOP 10 FRAMES":rank_mode_==3?"TOP 10 FILES":"TOP 10 RECORDS";}
+    const char* scope_label()const{
+        return word(scopes,unsigned(query_.scope)+unsigned(query_.scope==sr::Scope::saved&&source_.picks.scope()!=fac::Op::only));
+    }
+    const char* rank_label()const{return word(ranks,rank_mode_);}
     void filter_cell(unsigned f,unsigned ui,int x,int y,unsigned w){
         const char* v=filter_value(f);const uint16_t bg=field_==ui?pal::selection:pal::background;
         rect(x,y,w,16,bg);const unsigned n=w/8;char preview[19];const char* show=*v?v:"OFF";
@@ -596,8 +680,7 @@ private:
     }
     void paint_search(){
         captions(search_cells);const auto ink=uc::row(field_==0);rect(0,16,240,16,ink.bg);text(0,16,"Scope:",pal::primary,ink.bg);text(96,16,scope_label(),pal::time,ink.bg);
-        rect(0,32,240,16,pal::panel);text(80,32,"MIN",pal::accent,pal::panel);text(168,32,"MAX",pal::accent,pal::panel);text(216,32,"NOT",pal::accent,pal::panel);
-        for(unsigned i=0;i<5;++i){const int y=48+int(i)*16;const char* key=i==0?"MHz":i==1?"dBFS":i==2?"BW kHz":i==3?"Delta":"Time(s)";text(0,y,key,pal::primary);const unsigned f=1+3*i;filter_cell(1+2*i,f,64,y,80);filter_cell(2+2*i,f+1,144,y,72);
+        for(unsigned i=0;i<5;++i){const int y=48+int(i)*16;const unsigned f=1+3*i;filter_cell(1+2*i,f,64,y,80);filter_cell(2+2*i,f+1,144,y,72);
             const bool inv=query_.inverted&(1u<<i);const uint16_t bg=field_==f+2?pal::selection:pal::background;text(216,y,inv?"[X]":"[ ]",inv?pal::warning:pal::muted,bg);}
         date_cell(false);date_cell(true);
         filter_cell(13,18,96,176,144);
@@ -610,7 +693,7 @@ private:
         buttons(strip("BACK","RESET","START","IGNORE"));
     }
     void wide_number(int x,int y,uint64_t v,uint16_t color=pal::primary,uint16_t bg=pal::background){char b[21];unsigned i=20;b[i]=0;do{b[--i]=char('0'+v%10u);v/=10u;}while(v);text(x,y,b+i,color,bg);}
-    __attribute__((noinline)) void progress_field(int y,const char* key,uint64_t v,uint16_t c=pal::primary){text(0,y,key,pal::muted);wide_number(120,y,v,c);}
+    __attribute__((noinline)) void progress_field(int y,const char* key,uint64_t v,uint16_t c=pal::primary){text(0,y,key,pal::muted);wide_number(80,y,v,c);}
     __attribute__((noinline)) void paint_metrics(bool summary){
         const auto& q=search_.quality();
         const char* label=metric_names;
@@ -626,21 +709,21 @@ private:
         }
         if(!summary){
             const bool rank=search_.ranking();
-            progress_field(144,rank?"RANK PASS":"MATCHED FILES",rank?search_.ranks().pass():search_.pages().files());
-            progress_field(160,rank?"FREQ COUNTED":"MATCHED REC",rank?search_.ranks().distinct():search_.pages().records());
+            progress_field(144,rank?"RANK PASS":"HIT FILES",rank?search_.ranks().pass():search_.pages().files());
+            progress_field(160,rank?"FREQ COUNT":"HIT RECS",rank?search_.ranks().distinct():search_.pages().records());
         }else if(query_.ignore!=fac::Filter::all)text(0,208,"UNKNOWN SKIPPED",pal::warning);
     }
-    const char* ignore_label()const{return query_.ignore==fac::Filter::all?"IGNORE: ALL":query_.ignore==fac::Filter::only?"IGNORE: ONLY":"IGNORE: EXCLUDE";}
+    const char* ignore_label()const{return word(ignore_words,unsigned(query_.ignore));}
     void paint_search_run(){heading("SEARCH / RO");full_name(24,search_.current_name());paint_metrics(false);
         const auto n=search_.frames();if(n){const unsigned w=unsigned(uint64_t(search_.index())*240/n);rect(0,184,240,5,pal::panel);if(w)rect(0,184,int(w),5,pal::accent);}text(0,208,"CLOSED LOGS ONLY",pal::muted);text(0,224,search_.ranking()?"STOP CANCELS TOP":"STOP KEEPS VALID HITS",pal::muted);
         draw_button(button_spec(1,248,238,true),"STOP");}
     __attribute__((noinline)) void paint_rank(){
-        heading(rank_label());text(0,16,"No",pal::accent);text(32,16,"MHz",pal::accent);text(112,16,rank_mode_==1?"dBFS":rank_mode_==2?"Frames":rank_mode_==3?"Files":"Records",pal::accent);
+        heading(rank_label());text(0,16,"No",pal::accent);text(24,16,"MHz",pal::accent);text(96,16,rank_mode_==1?"dBFS":rank_mode_==2?"Frames":rank_mode_==3?"Files":"Records",pal::accent);
         const unsigned n=result_used();
-        for(unsigned i=0;i<n;++i){const int y=32+i*16;const auto& r=search_.ranks().row(rank_mode_-1,i);if(!(dirty_bands_&(1u<<(i+2))))continue;const auto ink=uc::row(i==result_row_);rect(0,y,240,16,ink.bg);number(0,y,i+1,2,ink.fg,ink.bg);char f[9];hlog_freq(f,r.khz);text(24,y,f,pal::accent,ink.bg);
+        for(unsigned i=0;i<n;++i){const int y=32+i*16;const auto& r=search_.ranks().row(rank_mode_-1,i);if(!(dirty_bands_&(1u<<(i+2))))continue;const auto ink=uc::row(i==result_row_);rect(0,y,240,16,ink.bg);number(0,y,i+1,2,ink.fg,ink.bg);char f[9];hlog_freq(f,r.khz);text(16,y,f,pal::accent,ink.bg);
             if(rank_mode_==1){char db[7];hlog_db(db,r.peak);text(112,y,db,ink.fg,ink.bg);}
-            else{const uint64_t v=rank_mode_==2?r.hits:rank_mode_==3?r.sessions:r.observations;if(v<=9999999999999999ULL)wide_number(112,y,v,ink.fg,ink.bg);else text(112,y,"SEE BELOW",ink.fg,ink.bg);}}
-        if(n){const auto& r=search_.ranks().row(rank_mode_-1,result_row_);text(0,192,rank_mode_==4?"Records":"Frames",pal::primary);wide_number(80,192,rank_mode_==4?r.observations:r.hits,pal::success);field_number(0,208,"Files",80,r.sessions,10);}
+            else{const uint64_t v=rank_mode_==2?r.hits:rank_mode_==3?r.sessions:r.observations;wide_number(80,y,v,ink.fg,ink.bg);}}
+        if(n){const auto& r=search_.ranks().row(rank_mode_-1,result_row_);text(0,192,rank_mode_==4?"Records":"Frames",pal::primary);wide_number(80,192,rank_mode_==4?r.observations:r.hits,pal::success);field_number(0,208,"Files",80,r.sessions,10);char db[7];hlog_db(db,r.peak);text(160,208,db,pal::success);text(208,208,"dBFS",pal::muted);}
     }
     void paint_results(){
         const bool rank=search_.ranking();
@@ -648,31 +731,31 @@ private:
         else if(rank)paint_rank();
         else paint_hits();
         const auto state=search_.state();
-        const char* status;
-        uint16_t color=rank?pal::warning:pal::muted;
-        if(rank&&state!=ArchiveSearch::State::done)status="TOP INCOMPLETE";
-        else if(search_error_&&!rank){status="STALE / READ ERROR";color=pal::danger;}
-        else if(state==ArchiveSearch::State::stopped)status="PARTIAL / STOP";
-        else if(state==ArchiveSearch::State::error)status="PARTIAL / IO";
-        else if(search_.quality().affected){status="PARTIAL / RF LOSS";color=pal::warning;}
-        else if(search_.bad())status="DONE / BAD FILES";
-        else if(search_.quality().stopped)status="DONE / STOP";
-        else if(rank){status="CRC OK";color=pal::success;}
-        else status="DONE / TURN PAGE";
-        text(0,224,status,color);
+        const unsigned status=rank&&state!=ArchiveSearch::State::done?8:search_error_&&!rank?7:
+            state==ArchiveSearch::State::stopped?6:state==ArchiveSearch::State::error?5:
+            search_.quality().affected?4:search_.bad()?3:search_.quality().stopped?2:unsigned(rank);
+        text(0,224,word(status_words,status),status==7?pal::danger:status>=3?pal::warning:status==1?pal::success:pal::muted);
         if(quality_page_){draw_button(button_spec(1,248,238,true),"BACK");return;}
         buttons(rank?strip("BACK","MODE","FIND","INFO"):file_results_?strip("BACK","RECS","OPEN","INFO"):strip("BACK","FILES","OPEN","INFO"));
     }
     __attribute__((noinline)) void paint_hits(){
-        heading(file_results_?"FOUND FILES":"FOUND RECORDS");
+        heading(file_results_?"FILES":"RECORDS");
         const unsigned used=result_used();const uint64_t total=result_total();
         if(total<=999999u)count(used?uint32_t(result_first())+result_row_+1:0,uint32_t(total));
         if(file_results_){text(0,16,"NAME",pal::muted);text(176,16,"MATCHES",pal::muted);}else record_head("~TIME",true);
         for(unsigned i=0;i<used;++i){if(!(dirty_bands_&(1u<<(i+2))))continue;const int y=32+int(i)*16;const auto ink=uc::row(i==result_row_);
             if(file_results_){const auto& f=search_.pages().file(i);char leaf[21];std::memset(leaf,' ',20);leaf[20]=0;const char* stem=f.first.name+7;const size_t n=std::strlen(stem)-4;std::memcpy(leaf,stem,n>19?19:n);if(n>19)leaf[19]='~';text(0,y,leaf,ink.fg,ink.bg);number(160,y,f.matches,10,ink.fg,ink.bg);}
-            else{const auto& h=search_.pages().record(i);hm::ArchiveFrame f{};std::memcpy(f.bytes,h.frame,48);char t[10];if(h.rtc)record_clock(t,h.rtc);else std::strcpy(t,"--:--:--");render_record(unsigned(y)|(unsigned(i==result_row_)<<9),f,t);}}
-        if(const auto* h=selected_hit())full_name(176,h->name);else text(0,176,"NO PAGE MATCHES",pal::warning);
-        text(0,208,"MATCHES",pal::muted);wide_number(64,208,total);
+            else hit_detail(y,search_.pages().record(i),i==result_row_);}
+        if(const auto* h=selected_hit()){
+            full_name(176,h->name);
+            if(h->ordinal)hit_detail(208,*h,true);
+        }else text(0,176,"NO PAGE MATCHES",pal::warning);
+        if(total>999999u)wide_number(80,0,total,pal::primary,pal::panel);
+    }
+    void hit_detail(int y,const sr::Hit& h,bool sel){
+        hm::ArchiveFrame f{};std::memcpy(f.bytes,h.frame,48);
+        if(y==208&&!file_results_){signal_detail(f);return;}
+        char t[10];record_clock(t,h.rtc);render_record(unsigned(y)|(unsigned(sel)<<9),f,t);
     }
     Mode touch_mode_=Mode::files;Error error_=Error::none;bool absolute_=1,touch_armed_=0;
     bool quality_page_=false;
@@ -708,9 +791,9 @@ private:
     sr::Query storage_query_;
     catalog::Navigation saved_nav_,hit_return_nav_;
     std::string edit_text_;
-    // Set by begin_delete, open_log and begin_search_editor before first use.
+    // Set by begin_rename, open_log and begin_search_editor before first use.
     char action_name_[HlogSource::name_capacity],active_name_[48],search_single_[48],bound_text_[12][16]{};
-    catalog::CatalogKey delete_key_{};HlogPreview delete_preview_{};hm::ArchiveFrame changes_[8];
+    unsigned page_count_=0;char page_names_[HlogSource::list_capacity][HlogSource::name_capacity];hm::ArchiveFrame changes_[8];
     HlogSource storage_source_;HlogViewport<HlogSource> storage_view_;ArchiveCatalog storage_archive_;
     ArchiveSearch storage_search_;an::Cache storage_analysis_;hm::ArchiveReader analysis_reader_;
     // The frame callback is destroyed before all state it references.
@@ -719,7 +802,7 @@ private:
 class HlogView final:public View {
 public:explicit HlogView(NavigationView& nav):page_(nav){add_children({&page_});page_.begin();}
     static void operator delete(void* p) noexcept{if(p)chHeapFree(p);}
-    std::string title()const override{return "n-HLOG FAC-02";}void focus()override{page_.focus();}
+    std::string title()const override{return "n-HLOG FAC-02.1";}void focus()override{page_.focus();}
     void paint(Painter&) override{page_.invalidate();}
 private:Page page_;
 };
@@ -732,6 +815,9 @@ void initialize_app(NavigationView& nav){
     auto* view=::new(raw) HlogView(nav);if(free_heap()<heap_reserve){delete view;return;}(void)push_owned(nav,view);
 }
 }
+#if defined(__arm__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 extern "C" {
 __attribute__((section(".external_app.app_neptun_ui_lab.application_information"),used))
 application_information_t _application_information_neptun_ui_lab={
