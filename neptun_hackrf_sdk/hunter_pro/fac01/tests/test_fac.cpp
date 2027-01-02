@@ -105,6 +105,33 @@ static void integrated_search(const Source& src){
             }
         }
     }
+    // Detail navigation must retain all qualifiers, even after cache refill.
+    q={};q.elapsed={10,20,true};
+    assert(card.picks.apply(card,fac::Op::all));
+    for(auto mode:{fac::Filter::all,fac::Filter::exclude,fac::Filter::only}){
+        q.ignore=mode;
+        assert(search.begin(card,q,""));
+        while(search.running())search.step(card,1);
+        assert(search.quality().unknown==0);
+        const unsigned count=mode==fac::Filter::all?2:1;
+        assert(search.pages().records()==count*2);
+        const auto& hit=search.pages().record(count-1);
+        assert(card.open(hit.name));
+        hm::HlogCursor<HlogSource> detail;
+        hm::AnalysisCache stats;
+        assert(detail.open(card,hit.ordinal,&stats,mode,&q));
+        assert(detail.info().observations==count&&detail.row().physical==hit.physical);
+        assert(stats.find(97000)->count==count);
+        assert(detail.move(card,false)==(count==2));
+        assert(!detail.move(card,false)&&detail.valid());
+        assert(detail.jump_edge(card,true)&&detail.row().physical==hit.physical);
+        assert(card.close());
+    }
+    q.elapsed={30,30,true};
+    assert(search.begin(card,q,""));
+    while(search.running())search.step(card);
+    assert(search.pages().records()==0&&search.quality().unknown==2);
+    q.elapsed={};
     unsigned n=0;uint64_t bytes=0;
     assert(card.picks.batch(card,false,true,n,bytes)&&n==1&&!files.count(a)&&files.count(b));
     assert(card.picks.batch(card,true,true,n,bytes)&&n==1&&files[a]==src.raw);

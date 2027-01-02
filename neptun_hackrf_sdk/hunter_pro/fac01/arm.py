@@ -1,4 +1,4 @@
-"""FAC-01 staging in disposable CI workspaces only, after pinned preparation."""
+"""FAC-02 staging in disposable CI workspaces only, after pinned preparation."""
 from pathlib import Path
 import hashlib, json, os, shutil, sys
 root=Path.cwd()
@@ -28,7 +28,7 @@ if __name__=='__main__':
         gate=root/'migration_sdk/hunter_pro/validate_f8.py'
         old=gate.read_text()
         require(old.count('b"n-HUNTER F9.2"')==1,'unexpected metadata check')
-        gate.write_text(old.replace('b"n-HUNTER F9.2"','b"n-HUNTER FAC-01"'))
+        gate.write_text(old.replace('b"n-HUNTER F9.2"','b"n-HUNTER FAC-02"'))
     elif step in ('hunter','hlog'):
         copy('shared',app)
         if step=='hlog':
@@ -48,6 +48,6 @@ if __name__=='__main__':
         require(hun.stat().st_size<=65348 and int.from_bytes(hun.read_bytes()[80:84],'little')<=32164,'HUNTER reserve')
         require(4 < log.stat().st_size <= 32768 + 4,'HLOG M0 window plus checksum')
         require(log.read_bytes()[76:84]==bytes(8),'unexpected M4')
-        manifest={'commit':os.environ['FAC_HEAD'],'nhj':4,'hardware':'NOT TESTED','scope':'engineering, pending FAC-01 acceptance','files':{f.name:digest(f) for f in (log,hun)}}
+        manifest={'commit':os.environ['FAC_HEAD'],'nhj':4,'hardware':'NOT TESTED','scope':'engineering, pending FAC-02 acceptance','files':{f.name:digest(f) for f in (log,hun)}}
         (out/'FAC01.json').write_text(json.dumps(manifest,indent=2))
     else:raise ValueError(step)

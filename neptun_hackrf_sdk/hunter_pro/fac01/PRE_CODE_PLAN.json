@@ -163,7 +163,7 @@
     "e728dc2df5ba036ced75f78b433f6d90344fce3150c3a14c2aafee1067c9c373": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
     "adf6fface3829a7576af0bf2cea467d4aba9b8560ef0b49482f42e15a707a213": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
     "babaf9d08a040ac81808b3dd7e3e8917edfad26fc386c0eeaf8674ea11e85d8c": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
-    "434c70a06305056f5de33ffc0d1081d151575336fd1cc20c7f73a6755f18f2fc": "Title string update on the same line as focus override. Existing signatures, vtable and focus path preserved. Validate ARM imports.",
-    "7236a673a29a79d3a8929481adb6beb6ec71f23e0ea1cd9ce914981ed50bbede": "Host-only independent switch oracle for the ten settings at encoder limits, excluded from ARM TU. No target switch table."
+    "7236a673a29a79d3a8929481adb6beb6ec71f23e0ea1cd9ce914981ed50bbede": "Host-only independent switch oracle for the ten settings at encoder limits, excluded from ARM TU. No target switch table.",
+    "05248389a8e6a828127cce46349ef8469ad0a8fdfde22c193422da083688f945": "Only the release literal changes. The existing title() and focus() overrides retain the same signatures, base and ownership. ARM vtable and stock comparison still required."
   }
 }

@@ -32,7 +32,7 @@ static const char setup_labels[]="START MHz\0END MHz\0STEP MHz\0THR +dB\0LNA dB\
 namespace hp=hunter_pro::p02;
 namespace hm=hunter_pro::p03;
 namespace fr=hunter_f6;
-#define HUNTER_APP_NAME "n-HUNTER FAC-01"
+#define HUNTER_APP_NAME "n-HUNTER FAC-02"
 // Construct each initially empty callback directly; do not instantiate the
 // libstdc++ assignment/swap path in the external app translation unit.
 template<class F> static void bind_button(Button& button,F&& fn){

@@ -44,16 +44,16 @@ public:
             if(src.picks.scope()!=fac::Op::all)identity_=fac::fingerprint(identity_,frame.bytes,48);
             ++scanned_;if(ranking_)file_hash_=(file_hash_^frame.raw(11))*16777619u;
             if(observation){
-                if(!obs.reserved)++file_unknown_;
-                if(fac::accepts(query_.ignore,obs.reserved)){
-                    ++filtered_ordinal_;
-                    const uint32_t rtc=ck::add(origin_key_,obs.session_ms/1000u);
-                    const sr::Sample sample{obs.khz,obs.session_ms,obs.width_khz,obs.db10,obs.bg10,rtc,obs.reserved};
-                    if(sr::matches_parameters(query_,sample)){
-                        if(ranking_)storage_.rank.add(obs.khz,obs.frame,obs.db10);else if(!storage_.pages.add(name_,frame.bytes,index_,filtered_ordinal_,sample.rtc)){finish(src,State::error);break;}
+                const uint32_t rtc=origin_key_?ck::add(origin_key_,obs.session_ms/1000u):0;
+                if(hm::in_window(query_,obs,rtc)){
+                    if(!obs.reserved)++file_unknown_;
+                    if(fac::accepts(query_.ignore,obs.reserved)){
+                        ++filtered_ordinal_;
+                        if(ranking_)storage_.rank.add(obs.khz,obs.frame,obs.db10);
+                        else if(!storage_.pages.add(name_,frame.bytes,index_,filtered_ordinal_,rtc)){finish(src,State::error);break;}
                     }
                 }
-            }else if((!ranking_||query_.rtc.enabled)&&(frame.raw(0)&255u)==hm::ArchiveFrame::origin)origin_key_=validated_origin_key(frame);
+            }else if((!ranking_||query_.rtc.enabled)&&(frame.raw(0)&255u)==hm::ArchiveFrame::origin)origin_key_=hm::validated_origin_key(frame);
             ++index_;
             if(index_==frames_){
                 if(!reader_.complete()){reject(src);continue;}

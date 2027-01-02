@@ -6,6 +6,7 @@
 #include <cstring>
 namespace ui::external_app::neptun_ui_lab {
 namespace hm=hunter_pro::p03;
+using hm::validated_origin_key;
 // Compact date arithmetic; NHJ v4 stores civil RTC, not UTC, and not STOP RTC.
 struct HlogStamp {uint32_t date=0,time=0;};
 inline bool stamp_valid(HlogStamp s){return hm::ArchivePrefix::clock_valid(s.date,s.time);}
@@ -15,12 +16,6 @@ namespace ck=neptun::civil_clock;
 namespace ck=::neptun::civil_clock;
 #endif
 inline uint32_t rtc_key(HlogStamp s){return stamp_valid(s)?ck::encode_valid(s.date,s.time):0;}
-inline uint32_t validated_origin_key(const hm::ArchiveFrame& f){
-    if(!f.word(0)||!f.word(2))return 0;
-    const auto before=ck::encode_valid(f.word(0),f.word(1));
-    const auto after=ck::encode_valid(f.word(2),f.word(3));
-    return after>=before&&after-before<=1?before:0;
-}
 inline HlogStamp key_stamp(uint32_t k){const auto s=ck::decode(k);return {s.date,s.time};}
 inline HlogStamp stamp_add(HlogStamp s,uint32_t seconds){return key_stamp(ck::add(rtc_key(s),seconds));}
 struct HlogPreview {
@@ -74,7 +69,8 @@ inline void hlog_stamp(char (&p)[18],HlogStamp s){
 template<class Source> class HlogViewport {
 public:
     static constexpr unsigned capacity=11;
-    bool open(Source& s,uint32_t target=0,hm::AnalysisCache* cache=nullptr,fac::Filter filter=fac::Filter::all){count_=0;first_=1;if(!cursor_.open(s,target,cache,filter))return false;
+    bool accepts(const hunter_pro::p02::Observation& o)const{return cursor_.accepts(o);}
+    bool open(Source& s,uint32_t target=0,hm::AnalysisCache* cache=nullptr,fac::Filter filter=fac::Filter::all,const neptun::search::Query* query=nullptr){count_=0;first_=1;if(!cursor_.open(s,target,cache,filter,query))return false;
         if(target){const uint32_t total=cursor_.info().observations,max_first=total>capacity?total-capacity+1:1;first_=target>max_first?max_first:target;}return fill(s);}
     bool move(Source& s,int32_t delta){
         if(!cursor_.valid())return false;
