@@ -163,6 +163,13 @@ static void raster_check(){
             assert(page.on_touch({{ui::Coord(x),ui::Coord(y)},kind}));
     };
     check("ARCHIVE");tap(205,258);check("IGNORE: ALL");
+    tap(205,258);tap(145,258);
+    for(unsigned j=0;j<4;++j)page.search_tick();
+    check("PARTIAL / RF LOSS");
+    tap(205,258);check("RESULT QUALITY");check("UNKNOWN SKIPPED");check("FIFO");
+    tap(205,258);check("FOUND FILES");
+    tap(20,258);check("IGNORE: EXCLUDE");
+    tap(82,258);check("IGNORE: ALL");
     tap(205,258);check("IGNORE: EXCLUDE");tap(205,258);check("IGNORE: ONLY");
     tap(205,258);check("IGNORE: ALL");tap(15,258);check("ARCHIVE");
     tap(145,258);check("MARK PAGE");
@@ -178,7 +185,49 @@ static void raster_check(){
     printf("PASS %u HLOG touch and raster frames\n",frames);
 }
 
+// Independent ordinal and closed-form oracle, including tied ranks.
+static void large_rank_matrix(){
+    for(unsigned n:{0u,1u,48u,49u,96u,97u,4800u}){
+        rk::Ranker rank;
+        rank.reset();
+        do{
+            for(unsigned file=0;file<2;++file){
+                for(unsigned i=n;i;--i){
+                    if(file&&i%2)continue;
+                    rank.add(97000+i,1,-700+int(i%5));
+                    if(!file&&!(i%3))rank.add(97000+i,1,-900);
+                    if(!file&&!(i%7))rank.add(97000+i,2,-850);
+                }
+                assert(rank.commit());
+            }
+        }while(rank.finish_pass());
+        assert(rank.distinct()==n&&rank.pass()==(n?(n+47)/48:1));
+        for(unsigned mode=0;mode<4;++mode){
+            auto score=[mode](unsigned i){
+                const unsigned files=1+!(i%2);
+                return mode==0?i%5:mode==1?files+!(i%7):mode==2?files:files+!(i%7)+!(i%3);
+            };
+            assert(rank.size(mode)==(n<10?n:10));
+            for(unsigned pos=0;pos<rank.size(mode);++pos){
+                const auto& r=rank.row(mode,pos);
+                const unsigned k=r.khz-97000;
+                assert(k>=1&&k<=n&&r.sessions==1u+!(k%2)&&r.hits==r.sessions+!(k%7));
+                assert(r.observations==r.hits+!(k%3)&&r.peak==int(k%5)-700);
+                unsigned before=0;
+                for(unsigned i=1;i<=n;++i)
+                    before+=score(i)>score(k)||(score(i)==score(k)&&i<k);
+                assert(before==pos);
+            }
+        }
+    }
+    puts("PASS four TOP-10 rankings, 0/1/48/49/96/97/4800 keys");
+}
 int main(){
+    large_rank_matrix();
+    fac::Quality quality{1,2,3,4,5,6,7,8,9,10,11};
+    for(unsigned i=0;i<11;++i)assert(quality.metric(i)==i+1);
+    quality.fifo=UINT64_MAX;assert(quality.metric(5)==UINT64_MAX);
+
     for(unsigned n:{0u,1u,64u,65u,128u,129u}){
         files.clear();
         hm::SharedArchiveStorage st;hm::Settings s;hm::ManualFilters mf;hm::ArchivePrefix prefix;

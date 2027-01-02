@@ -17,7 +17,8 @@ struct alignas(4) ArchiveFrame {
     static constexpr uint32_t magic=0x39484e00u;
     static constexpr unsigned size=48;
     enum Kind:uint32_t {header=1,observation=2,footer=3,context=4,ranges=5,ignores=6,origin=7,live_settings=8};
-    uint8_t bytes[size]{};
+    // seal() and read_at() fill all bytes. Explicit {} still zero-initializes a frame.
+    uint8_t bytes[size];
     void seal(Kind kind,uint32_t sequence,const uint32_t (&payload)[9]) {
         ArchiveEntry::put(bytes,magic|uint32_t(kind));
         ArchiveEntry::put(bytes+4,sequence);

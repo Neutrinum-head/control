@@ -29,16 +29,17 @@ __attribute__((noinline)) inline void collect_analysis(AnalysisCache& cache,cons
     if(obs)cache.add(o.khz,o.frame,o.session_ms,o.db10,o.bg10);
 }
 struct HlogCursorInfo {
-    uint32_t observations=0,frames=0,settings_changes=0;
-    bool has_origin=false;
-    ArchiveFrame header{},context{},ranges{},origin{},footer{};
+    uint32_t observations,frames,settings_changes;
+    bool has_origin;
+    ArchiveFrame header,context,ranges,origin,footer;
 };
 struct HlogCursorRow {
-    ArchiveFrame frame{};
-    uint32_t physical=0,ordinal=0; // ordinal is 1-based, physical frame is 0-based
+    ArchiveFrame frame;
+    uint32_t physical,ordinal; // ordinal is 1-based, physical frame is 0-based
 };
 template<class Source> class HlogCursor {
 public:
+    HlogCursor(){reset();}
     bool open(Source& src,uint32_t target=0,AnalysisCache* cache=nullptr,fac::Filter filter=fac::Filter::all,const neptun::search::Query* query=nullptr) {
         reset();query_=query;origin_=0;filter_=query?query->ignore:filter;if(cache)cache->reset();
         ArchiveReader reader; ArchiveFrame f{}; p02::Observation obs{};
@@ -102,10 +103,12 @@ public:
     const HlogCursorInfo& info()const{return info_;}
     const HlogCursorRow& row()const{return row_;}
 private:
-    bool reset(){valid_=false;info_={};row_={};first_row_={};last_row_={};return false;}
+    __attribute__((noinline)) bool reset(){valid_=false;info_={};row_={};return false;}
     const neptun::search::Query* query_=nullptr;
     uint32_t origin_=0;
     fac::Filter filter_=fac::Filter::all;
-    bool valid_=false;HlogCursorRow row_{}; HlogCursorInfo info_{}; HlogCursorRow first_row_{},last_row_{};
+    // Empty cursors expose only row_/info_. Endpoints are assigned together
+    // on the first valid row, before any jump or viewport copy is possible.
+    bool valid_=false;HlogCursorRow row_; HlogCursorInfo info_; HlogCursorRow first_row_,last_row_;
 };
 }
