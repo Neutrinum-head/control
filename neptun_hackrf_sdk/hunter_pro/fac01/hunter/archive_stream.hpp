@@ -118,7 +118,8 @@ public:
     }
     bool full()const{return used_==capacity;}
     bool pending()const{return used_!=0;}
-    bool can_stage()const{return phase_==Phase::open&&!blocked_&&!full()&&committed_<=UINT32_MAX/ArchiveFrame::size-used_-2u;}
+    bool exhausted()const{return committed_+used_>=UINT32_MAX/ArchiveFrame::size-1u;}
+    bool can_stage()const{return phase_==Phase::open&&!blocked_&&!full()&&!exhausted();}
     bool stage_origin(ArchiveClock before,ArchiveClock after){
         if(version_!=fac::version||anchored_||observed_||!can_stage()||!before.valid_or_unknown()||!after.valid_or_unknown())return false;
         const uint32_t words[9]={before.date,before.time,after.date,after.time,0,0,0,0,0};

@@ -35,6 +35,14 @@ public:
         result_=f_close(&file_);open_=false;return result_==FR_OK;
     }
     unsigned error()const{return result_==FR_OK?99u:unsigned(result_);} // 99 = local validation/short transfer
+    // A failed marker belongs to this writer only after exclusive creation.
+    // Resume at the first unwritten byte. Never truncate a different prefix.
+    bool complete_marker(const uint32_t (&id)[3]){
+        const auto n=f_size(&file_);
+        uint8_t prior[sizeof id];
+        if(n>sizeof id||(n&&(!read(prior,UINT(n))||std::memcmp(prior,id,n))))return false;
+        return (n==sizeof id||write(reinterpret_cast<const uint8_t*>(id)+n,UINT(sizeof id-n)))&&finish();
+    }
     bool size_is(UINT n)const{return open_&&f_size(&file_)==n;}
     // Single open FIL: do not seek past end or accept a stale offset.
     bool seek_verified(uint32_t off){
@@ -110,6 +118,7 @@ public:
     bool full()const{return stream_.full();}
     bool can_stage()const{return phase_==1&&stream_.can_stage();}
     bool pending()const{return stream_.pending();}
+    bool exhausted()const{return phase_==1&&stream_.exhausted();}
     bool flush_quiescent(){return phase_==1&&stream_.flush(file_);}
     bool active()const{return phase_!=0;}
     bool recovery_required()const{return phase_==3||file_.recovery_required();}
@@ -122,14 +131,16 @@ public:
             if(!stream_.flush(file_)||stream_.phase()!=ArchiveStream::Phase::closed||!file_.finish())return false;
             phase_=2;
         }
-        if(phase_==2){
+        if(phase_==2||phase_==5){
             const TCHAR* leaf=dest_;
             for(const TCHAR* k=dest_;*k;++k)if(*k=='/')leaf=k+1;
             TCHAR p[80];fac::marker_path(p,0,leaf);
             uint32_t id[3]={stream_.committed_frames(),stream_.fingerprint(),0};
             id[2]=ArchiveEntry::crc(reinterpret_cast<const uint8_t*>(id),8);
             FatFile marker;
-            if(!marker.open(p,FA_CREATE_NEW|FA_WRITE)||!marker.write(id,sizeof id)||!marker.finish())return false;
+            if(!marker.open(p,FA_READ|FA_WRITE|(phase_==2?FA_CREATE_NEW:FA_OPEN_EXISTING)))return false;
+            phase_=5;
+            if(!marker.complete_marker(id))return false;
             phase_=4;
         }
         if(f_rename(temp_,dest_)!=FR_OK)return false;
@@ -433,6 +444,7 @@ public:
     bool active()const{return file_.active();}
     bool can_stage()const{return file_.can_stage();}
     bool pending()const{return file_.pending();}
+    bool exhausted()const{return file_.exhausted();}
     bool full()const{return file_.full();}
     bool stage_origin(ArchiveClock before,ArchiveClock after){return file_.stage_origin(before,after);}
     bool stage_live_settings(uint32_t sequence,uint32_t epoch,const Settings& s){return file_.stage_live_settings(sequence,epoch,s);}

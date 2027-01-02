@@ -17,7 +17,15 @@ DrainResult drain_archive(Source& src,Sink& sink,Store& cache,uint32_t merge,boo
     for(;;){
         if(!sink.can_stage()){
             if(!quiescent)return DrainResult::needs_quiet;
-            if(!sink.pending()||!sink.flush_quiescent()||!sink.can_stage())return DrainResult::io_fault;
+            if(sink.pending()&&!sink.flush_quiescent())return DrainResult::io_fault;
+            if(sink.exhausted()){
+                // Only the reserved footer fits. The producer is stopped.
+                // A full terminal file cannot absorb any leftover observations.
+                p02::Observation lost{};
+                while(src.observation(lost))p02::saturating_inc(cache.omitted);
+                return DrainResult::drained;
+            }
+            if(!sink.can_stage())return DrainResult::io_fault;
         }
         p02::Observation e{};if(!src.observation(e))return DrainResult::drained;
         e.reserved=list?fac::classify(*list,e.khz,trusted):0;
