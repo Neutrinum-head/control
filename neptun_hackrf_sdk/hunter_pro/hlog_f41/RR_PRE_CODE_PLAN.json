@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "component": "HLOG-F41-RR-01 compact private graphics ABI, shared record/info formatters, checked 32-bit delta, redundant value-initialization removal",
+  "baseline": "a8ba6dd558dd84207df43608a53d7a96105b5e7b",
+  "sdk_toolchain": "Unchanged CI45 SDK n_261211 PRALINE GCC 9.2.1 compile command and qualified cached compiler, object sha256 5781c964248a0a7a5ea52ea1eb4778a44625db6f5c4f4c5f4b1e93de3d10b0a7; MAP section size 32772.",
+  "api_evidence": "Pinned original public Widget and View signatures retained. Painter pointer is valid exclusively within synchronous paint; screen origin sampled once. AAPCS32 packed private call ABI, no SDK/loader changes. Reuse original ArchiveReader, source, navigation, UI common.",
+  "memory_lifecycle": "No framebuffer. Existing redraw masks, row count, exact-frequency cache 96 and ignore capacity 64 unchanged. Private temporary Painter pointer cleared after paint; explicit initializer contract checked for every removed outer aggregate value-init. 14336 byte View maximum and 2048 byte heap guard unchanged. No change to archive validation, no file I/O in paint.",
+  "placement_review": "CI45 real MAP and object disassembly identified repeated stack argument spills, duplicate rendering and redundant aggregate memset. All new drawing helpers in original M0 namespace; keep existing placement controls, compiler and linker. Exact final section reserve >=2048 added as extra fail-closed artifact gate. Actual size, stack, SD performance pending target qualification.",
+  "test_plan": "Local UBSan -Os/-O2 exact primitive trace comparison (30000 cases each); local UBSan delta in normal and target namespace at -Os/-O2 (1000081 comparisons each). Keep F2/F3/F4/F4.1 tests unchanged. Add HOST/UBSan delta and complete ordered rendering trace baseline CI45 vs optimized main, across existing UI regression plus history/tools/cancel/nav. Preserve ARM preflight, full ELF/stock/HUNTER checks. No artifact if budget fails.",
+  "rollback": "CI45 commit a8ba6dd558dd84207df43608a53d7a96105b5e7b immutable; F4 CI44 and F3 CI41 retained, no source outside F41 or workflow changed.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f41/hlog_analysis.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f41/hlog_analysis.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f41/main.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f41/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f41/mock_ui/ui_mock.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f41/mock_ui/ui_mock.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f41/test_delta_rr.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f41/test_ui_rr.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "component": "HLOG F4.2 independent MIN/MAX search editor and system header focus escape; retain CI46",
+  "baseline": "814c71a6b43f376b024b797dd5e16908cda16cec",
+  "sdk_toolchain": "Existing pinned Mayhem n_261211 PRALINE GCC 9.2.1, SDK 5a2d755e436bfb364c1058334e7387ba322cc96a; unchanged timestamp and build inputs.",
+  "api_evidence": "Pinned ui_textentry.cpp confirms text_prompt passes reference into AlphanumView, calls on_changed before pop. ui_textentry.hpp defines DIGITS=1. EventDispatcher::event_bubble_key returns false to FocusManager::update when widget and ancestors do not consume UP; geometric focus moves to header. HlogSource destructor closes FIL and DIR; frame callback destroyed first. No new imports.",
+  "memory_lifecycle": "Replace 252-byte combined filter text with 192-byte bound text and one error pointer. Query name reused. Independent endpoints use typed inclusive domain, no dynamic new buffers beyond existing keyboard string. Retain 96-frequency analytics cache, View <=14336, heap guard 2048, code reserve >=2048. No writes in paint/search.",
+  "placement_review": "All new helpers remain inside established target namespace, no linker, compiler or gate change; review only existing title override version literal. ARM preflight and positive/negative controls retained. Additional code size and actual system focus/keyboard lifecycle must be confirmed by CI and HW.",
+  "test_plan": "Preserve all old CI46 tests and exact rendering trace (CI45 vs CI46). New candidate independent endpoint HOST/UBSan tests, valid/invalid input transaction, decimal comma, numeric keyboard mode, date-only and full RTC, empty endpoints, exact equality, order, overflow, system UP unhandled at top, cancel no commit, existing search regression and analytics checks. Full ARM ELF/PPMA and stock/HUNTER byte equality; no artifact if reserve <2048.",
+  "rollback": "CI46 commit 814c71a6b43f376b024b797dd5e16908cda16cec run 49825864985 artifact 17015345928, verified HLOG SHA256 9e6b3b922790b0a6199acc4479a0c2d27472bd586121aef8458936bb5eb42980; F3 and F4 retained.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f42/main.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f41/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f42/hlog_search_core.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f41/hlog_search_core.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f42/mock_ui/ui_mock.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f41/mock_ui/ui_mock.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f42/test_ui_f42.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f41/test_ui_f41.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f42/test_bounds.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/qualify_hlog.py",
+      "reference": "neptun_hackrf_sdk/hunter_pro/qualify_hlog.py"
+    }
+  ],
+  "reviews": {
+    "26788fec85554d66cabd06bad6e133b3d8c6de8e5c0025d5326186af03eb5f74": "Existing title and focus virtual signatures retained, only displayed version literal changes. Full unchanged ARM import and placement qualification required."
+  }
+}

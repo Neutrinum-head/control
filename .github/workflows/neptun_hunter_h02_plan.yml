@@ -1,0 +1,21 @@
+name: NEPTUN HUNTER H02 pre-code plan
+on:
+  push:
+    branches: [work/neptun-hunter]
+    paths: ['neptun_hackrf_sdk/hunter/**', '.github/workflows/neptun_hunter_h02_plan.yml']
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check scope and pre-code plan
+        run: |
+          set -euo pipefail
+          git diff --exit-code 41405e59e15ef400913a23e3d58174db3ef8a6a5 -- . ':!neptun_hackrf_sdk/hunter/**' ':!.github/workflows/neptun_hunter_h02_plan.yml' ':!.github/workflows/neptun_hunter_h02_host.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter/PRE_CODE_PLAN.json
+          echo PLAN_ONLY_NO_SOURCE_OR_PPMA

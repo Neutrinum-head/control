@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "component": "HLOG F3 professional UI/UX, M0-only offline NHJ reader; single integrated candidate, no intermediate PPMA",
+  "baseline": "35c3cc90bdf01258ad2e281c2c211f1bd03a9d59",
+  "sdk_toolchain": "SDK 5a2d755e436bfb364c1058334e7387ba322cc96a, n_261211 PRALINE, GCC 9.2.1 and qualified cache c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34, unchanged SOURCE_DATE_EPOCH 1797005559. CI39 archive and binaries verified locally.",
+  "api_evidence": "Use existing F2 Painter, Widget, touch/key/encoder, text_prompt, ChibiOS heap and FatFs read-only APIs plus scoped rename/unlink. Color(uint16_t) declaration inspected in pinned firmware/common/ui.hpp. No RF/M4 APIs, no new persistent formats, no new dependencies.",
+  "memory_lifecycle": "Single root View; bounded nine-row archive page, stable deterministic sort; full directory walk with endpoint summary reads on page changes, no SD I/O in paint. Cache verified summaries per page. No whole-directory RAM cap; no new dynamic allocations beyond existing keyboard. Keep 14 KiB View upper bound and 2048-byte runtime reserve. Record navigation uses already CRC-validated endpoints, not an unvalidated direct offset. All resource budgets measured at ARM/ELF stage.",
+  "placement_review": "R01 absolute Point/Rect; R02 bounded NUL-terminated formatting; R03 avoid new generic switch/pointer tables; R04 existing root only; R05 no new heap imports or SDK virtual APIs; R06 exact file pins and candidate mapping; R07 target-local only. Exact source matching reviewed via Git Data; official plan and scan run in actual CI checkout before target preparation. Any additional finding stops qualification. CI40 object 7f709ff6f1dc8a42989efa3c3d259ce1eb77665e5f995834ee9ac54a4b045fdf rejected five out-of-target helper sections (compare, row, write_uint, fixed_digits, counter). Apply established HP03 fix_m0_placement.py conditional M0 namespace pattern to all three pure headers and relative aliases. Re-run both default and M0 namespace host tests, unchanged archived positive/negative controls and all final gates. No changes to linker, compiler or section validator.",
+  "test_plan": "Local pure C++17 normal and UBSan tests, RGB565 contrast, sort boundaries, renamed/invalid/empty journals, navigation history and time formatting. Integrated exact F2 host regression plus F3 host UI test, PRE-CODE scan with exact review IDs, early pinned ARM import/placement, full ELF/MAP and firmware byte equality, HUNTER binary equality, HW acceptance on copies. No release until required gates pass.",
+  "rollback": "Immutable CI39 / artifact 16778280001 / HLOG SHA256 c7fdf0cc86a1e00acbe5bc9ec2483f9268727052ee92c86c5101b04507d8b969; unchanged HUNTER SHA256 85dea24da2494901f011dbfc0ad6c1623d803e37d953e9e0e3ca8ac22a7000c8. No firmware flashing or NHJ format migration.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f3/hlog_browser.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f2/hlog_browser.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f3/hlog_catalog.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f3/hlog_catalog_adapter.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f3/hlog_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f2/hlog_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f3/hlog_fat_source.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f2/hlog_fat_source.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f3/hlog_navigation.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f3/main.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f2/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f3/neptun_ui_common.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f3/test_common.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/hlog_f3/test_ui_f3.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/qualify_hlog.py",
+      "reference": "neptun_hackrf_sdk/hunter_pro/qualify_hlog.py"
+    }
+  ],
+  "reviews": {
+    "54f208c823ccb00157e6e66daf2c1c024f7233b637bc4e210fd969d53493ac4c": "Existing F2 title() and focus() override signatures and focus body retained exactly; only the displayed version literal changes from F2 to F3. Actual ABI/import/placement still subject to unchanged early ARM and ELF gates."
+  }
+}

@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "component": "FAC-02.1 HLOG archive UX and FAC-02 HUNTER on the approved FAC-01 overlay",
+  "baseline": "fb5fe2c88076e2a92af145827a671a98fbdd58dc",
+  "sdk_toolchain": "PRALINE n_261211 5a2d755e436bfb364c1058334e7387ba322cc96a, verified docker 00fd7c1e, ARM GCC 9.2.1. CI48 exact control.",
+  "api_evidence": "F9.2 Observation 32 bytes, NHJ 48 bytes, W7 high half reserved, M4 quiescence required before committing changes. Existing FatFs, Page and RX APIs only. No firmware or IPC ABI changes. CI 53148990593 HLOG prohibits write, sync and mkdir. Retain unmodified gate. Only HUNTER provisions PICK markers and TRASH. HLOG uses scoped marker renames and identity verified archive moves. Inactive bank written by rename before atomic scope publication. Ignore unknown or ambiguous storage by refusing group actions. No deletion for recovery.",
+  "memory_lifecycle": "HARD 32768 per M0 window, USER HLOG full 32768-byte section allowed, 24..28 KiB advisory only. Maintain 2048-byte heap reserve. HUNTER PPMA 65536 including checksum, CI48 reserve 188. Reuse View storage by lifetime. No hot path allocation. No app state across launches except on SD. Candidate M4 object e2edd6c has measurement 9624 bytes and snapshot 200 in data. Construct Measurement once in aligned zero-init storage before dispatch, no thread allocation. Verify map, data and bss, unchanged lifetime and ABI. FAC-02: no second active writer or duplicate archive cache. Measure both objects against d3625ad. Maintain allocation guards.",
+  "placement_review": "Retain app namespace, no absolute pointers or shared external RAM. Check imports, veneers, callbacks, object paths and assembly. Existing SDK linker unchanged. All gates prior to packaging. Compare diagnostic objects only with inline limits, register and constant handling. No change to CMake, stock commands, IPA gates, primary target objects or ABI. Trial objects never enter link. C++17 direct prvalue initialization at final address for the seven existing SDK buttons, one shared label adapter. No Button moves, extra fields or callback lifetime changes. Compare constructor and label call sites to e2edd6c and preserve factory and text imports. Reuse field descriptors for setup, live gain controls and painting. Exact 32-bit unsigned settings accessed only by constant-size memcpy at offsetof in standard-layout Settings. Preserve 64-bit signed adjustment and range checks. Verify editor at boundaries including INT_MIN and INT_MAX. Consolidate hide/show using the existing widget order, no heap or added data members. Single RTC sample for prefix and name. Reuse exact qualified F9.2 rx_plan.hpp half-open preset ranges on M0, compare all endpoints and masks. Prevent marker name reuse before logging. Compact DIAG labels with sequential formatting. Use one HLOG directory traversal per tag lookup instead of 32 separate FatFs stats, retain collision checks and exact content verification. Confirm candidate plan SHA before all three jobs. Extend tools with page, all live and inverse live drafts. Keep snapshot isolated, check identity before marking, preserve 280px body and four actions, show marked bytes, no SD access in paint. Test mock drafts across apply.",
+  "test_plan": "Approved FAC-01 sections 9-11 Q01-Q11. Legacy host regressions and new fault matrix, differential DSP and time tests, UBSan, pinned ARM compile, link, ELF and package, hardware separately. No device writes. Q02: preview cursor mismatch on 3360 of 4128 one-bit changes to short files. Reuse ArchiveReader to validate every frame through maximal early STOP (128 IG) plus optional origin. No new storage or imports. Repeat exact mutation set and truncation tests. 8d3258c ARM placement FAIL: move all five NUL-packed scripts (431+122 B) to named app-owned .rodata, retain unchanged placement checks. Replace eight 444-byte UTF16 slot literals with scoped 28-unit path generation and test exact legacy names A/B. Preserve versions 1-4 and FA flags. Correct stale v3 label on validated v4 sessions. Exercise actual FAC-01 Page and pixel-band equality on file actions, IGNORE, safe cancellation and record navigation using existing host mock only. HLOG consolidation. Local diagnostic GCC 9.2.1 20191025 matches c9ce14c qualified object in all allocated sections. Move frequent controls and cursor indices to short Thumb offsets, defer scratch resets to first use with initialized sentinels and valid counts. No heap increase or stale reads. Reuse validated viewport and search stages. Measure isolated text and owned constants. Fixed-width display lists for repeated render operations. Validate raster parity and no callbacks during destruction, no compiler or link gate changes. NHJ private owned frame alignas(4) and constant-size copy for aligned little-endian reads. Never cast raw SD buffers. 48-byte framing and IPC unchanged. Recheck storage, ABI, address alignment, frame ordinal and CRC. Preserve big-endian byte fallback and unchanged reference wire format. Compare address-layout specific register pressure, Thumb literal expansion and redundant resets locally only using unlinked copies. Keep IPA, linker, target flags and checks fixed. Compact paint and result handling, shared status and checked 32-bit session counts, 64-bit observations and totals. Compare assembly changes and host results. FAC-02: reproduce S4 and interrupted marker SAVE. Exercise restart, NHJ session identity, segmentation, coverage, time rollover, selected scope, ranking, loss reporting, storage and UI under HOST and ARM. Require a local resource check before CI. No hardware claim. FAC-02.1 USER: ARCHIVE/TOOLS/TRASH one list and contextual footer under cursor, live marked scopes and saved snapshots, independent IGNORE, FIND/TOP/REC/CHG detail. SAFETY: stable identity, no LOG unlink, default cancel, trash-only selected delete, collision and interrupted operations. Check FAT and raster tests. HARD: M0 <=32768 word aligned, View <=14336, heap guard 2048, pinned ARM local estimate before paired CI. Physical latency and readability unverified.",
+  "rollback": "Immutable CI48 pair from artifact 17028436823, zip f60bbe405b849293c6114281a713c214336e2dfc31e72b1a8f146e31f7570790 Preserve both original CI48 and paired FAC-01 d3625ad (run 53204264366). No merge, loader, ABI, FPGA, card or firmware changes.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/storage.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/session.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/archive_stream.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/main.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/archive_owner.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/log_batch.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/dsp/hunter_pro_measurement.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/dsp/proc_hunter_pro.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/main.cpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/main.cpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_analysis.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_analysis.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_search.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_search.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_search_core.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_search_core.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_cursor.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_cursor.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_fat_source.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_fat_source.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_rank.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_rank.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_catalog.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_catalog.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_browser.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_browser.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/shared/event.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/shared/timeline.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/dsp/p02_protocol.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_navigation.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_navigation.hpp"
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/test_fac.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/test_state.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_reader.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/test_dsp.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/run.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/selection.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/test_selection.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/arm.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/size_trials.py",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hunter/history.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/tests/test_recovery.cpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter_pro/fac01/hlog/hlog_catalog_adapter.hpp",
+      "reference": "neptun_hackrf_sdk/hunter_pro/hlog_f43_srr/hlog_catalog_adapter.hpp"
+    }
+  ],
+  "reviews": {
+    "c985ca76d1fc1dc563f5c2f39d3f420f4515c19e82b0820a72664f64d2913f2d": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "dc0854932a79204bf3a459b3deac05408fa38a5a096ff669d5c5e8be3e88cd79": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "8425a14c221d03f59fe669e9078ffe06af0401e15db00fcb885f2f7150949290": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "b7a1c4aab9b0a2f5567195b36aa90e0426fb20b139299ad43f32be15e6d04347": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "76aacffebb15f51d90ca583ad5b6fc7167a8bafd56096ee1b83fa39ea3d55d23": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "25fa5871cbc51650845623601d6a64a610258b2103a1751c1162b01df27c045b": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "2733d65166a1b5ccba2dd7ed463c454e7be8cbb9533401eda8424623cefbe60f": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "880ab4e846315a77f6d27aa898983fdaa560e69bb642228c805bb996319eccaf": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "c4560238eef4f93110e8a56bfcba4c59680a1d78a29ec7e7567d73096d37a712": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "efbb45e701baa20b804b3b97af5f48b999659d9213137be24ca9082414c9b6a7": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "c59dfcc42c331629f6397e0aed4a2c5bd9753ce1bc1d5b259bd7184184bc5051": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "434a35db7f3becaa3c02ea0d72941c7cfad667b9da2c9188e58c0cfad73f3503": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "10908149a3c2b0ae47ad2f5cca98dd1ada96eab0e096aae3b002df9416b6cc75": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "bcfe50c3fd364d994ec2e586000c3fd0431ca3f9e3fd641aead92441d5db3049": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "1e5a3976b0dc0aa14f10ede94188ed38014745ccb7a33a417c716b6b2db52a98": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "7867bef18d815f901fe687ab3b45331cc0d26d3baa77e5e723cc8d981b8a5d75": "Inherited explicit View heap owner and paired free. Check budget before and after allocation, verify actual HWM separately.",
+    "3a408b0a44135dd9b7a2800ec784583531ee3329fb09bc9012de681a6d019d8b": "Inherited explicit View heap owner and paired free. Check budget before and after allocation, verify actual HWM separately.",
+    "c732e8e588151b4ac69d4e73d7cfaa9c3b26b870ea02f64bbb49e2dec860cd15": "Inherited explicit View heap owner and paired free. Check budget before and after allocation, verify actual HWM separately.",
+    "65d223dac1ca229e7d4a458581a85d65d32fc526e291bdef603d71cf487710e9": "Existing external app metadata entry. Check app section and relocated Thumb pointer during ELF qualification.",
+    "e911675d57d2d254ce889c523c2ad7638858805ad43aeef15ae7e429ece74d77": "Inherited frequency keyboard capture by value and owner, callback lifetime bounded by the view navigation, verify target imports.",
+    "dd9849a78a3fe98f667684a59c5c1c7c314574b8e16c2c256967cd436af62730": "Inherited one-time M4 Processor creation before dispatcher run, no new per-frame allocation. Recheck full stack and heap.",
+    "e728dc2df5ba036ced75f78b433f6d90344fce3150c3a14c2aafee1067c9c373": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "adf6fface3829a7576af0bf2cea467d4aba9b8560ef0b49482f42e15a707a213": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "babaf9d08a040ac81808b3dd7e3e8917edfad26fc386c0eeaf8674ea11e85d8c": "Inherited target override. Same widget or M4 dispatcher contract as CI37, no new base or new virtual surface. Check target vtables, ABI and placement.",
+    "7236a673a29a79d3a8929481adb6beb6ec71f23e0ea1cd9ce914981ed50bbede": "Host-only independent switch oracle for the ten settings at encoder limits, excluded from ARM TU. No target switch table.",
+    "38681f90e0b0ee8af3a749b7dd2ef860228e02dffb7316f016aacb8ebeb018c7": "Only the displayed HLOG release string changed. The inherited title and focus signatures, focus delegation, Widget ownership and vtable contract are unchanged. Require the same target placement and heap checks."
+  }
+}

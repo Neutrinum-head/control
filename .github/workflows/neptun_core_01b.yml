@@ -1,0 +1,82 @@
+name: NEPTUN CORE-01B isolated raster diagnostic
+on:
+  push:
+    branches: [work/neptun-core]
+    paths: ['neptun_hackrf_sdk/core_01b/**', '.github/workflows/neptun_core_01b.yml']
+  pull_request:
+    branches: [experiment/neptun-hackrf-sdk-infra01]
+    types: [opened, synchronize, reopened]
+    paths: ['neptun_hackrf_sdk/core_01b/**', '.github/workflows/neptun_core_01b.yml']
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'work/neptun-core')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE plan and immutable production source guard
+        run: |
+          set -euo pipefail
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/core_01b/PRE_CODE_PLAN.json
+          git diff --exit-code b3f0f391049c976be5e5af45e5ddaba62930427a -- neptun_hackrf_sdk/neptun_core neptun_hackrf_sdk/spectrum_module neptun_hackrf_sdk/a04_f7_f3 neptun_hackrf_sdk/a05_spectrum neptun_hackrf_sdk/pre_code_audit
+      - name: Detect diagnostic source
+        id: probe
+        run: |
+          if test -f neptun_hackrf_sdk/core_01b/raster_probe.cpp; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'present=false' >> "$GITHUB_OUTPUT"
+            echo PLAN_ONLY_NOT_IMPLEMENTED
+          fi
+      - name: Source audit and host differential tests
+        if: steps.probe.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/core_01b/PRE_CODE_PLAN.json --report evidence/source_review.json
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -DHOST_TEST neptun_hackrf_sdk/core_01b/raster_probe.cpp -o /tmp/core01b
+            /tmp/core01b | tee -a evidence/host.log
+          done
+      - name: Restore exact qualified image (no fallback)
+        if: steps.probe.outputs.present == 'true' && github.event_name == 'pull_request'
+        id: image_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .neptun-toolchain
+          key: neptun-infra01-linux-amd64-c5b91bd5c61d2e1357a0cd360fd5e1c0eb36f96eab197b24d123b580b6179b34
+      - name: Verify image and compile isolated Cortex-M0 objects
+        if: steps.probe.outputs.present == 'true' && github.event_name == 'pull_request'
+        env:
+          CACHE_HIT: ${{ steps.image_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$CACHE_HIT" = true || { echo INFRA_BLOCKED_CACHE_MISS; exit 1; }
+          echo "20eba643ffbbd74781614c3660737121a2642241a5675113be1f139dec0b725b  .neptun-toolchain/image.tar.gz" | sha256sum -c
+          gzip -dc .neptun-toolchain/image.tar.gz | docker load
+          image=neptun-toolchain:infra01
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "sha256:00fd7c1ebc3ee443ac2392a95eba86224ea22449e0f41679d21a048baca679e5"
+          docker run --rm --network none -v "$PWD":/work -w /work --entrypoint /bin/sh "$image" -ec '
+            test "$(arm-none-eabi-gcc -dumpversion)" = 9.2.1
+            arm-none-eabi-gcc --version > evidence/compiler.txt
+            for mode in REFERENCE CANDIDATE; do
+              arm-none-eabi-g++ -mcpu=cortex-m0 -mthumb -Os -ffunction-sections -fdata-sections -fno-common -std=c++17 -fno-rtti -fno-exceptions -fno-ipa-cp -fno-ipa-sra -fno-partial-inlining -D$mode -c neptun_hackrf_sdk/core_01b/raster_probe.cpp -o evidence/$mode.o
+              arm-none-eabi-size -A evidence/$mode.o > evidence/$mode.size
+              arm-none-eabi-nm -u evidence/$mode.o > evidence/$mode.imports
+              arm-none-eabi-readelf -SWr evidence/$mode.o > evidence/$mode.sections
+              arm-none-eabi-objdump -dr evidence/$mode.o > evidence/$mode.disassembly
+            done
+          '
+          cat evidence/*.size evidence/*.imports
+          echo ISOLATED_ARM_DIAGNOSTIC_NOT_INTEGRATED_QUALIFICATION
+      - name: Preserve diagnostic evidence
+        if: always() && steps.probe.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CORE-01B-raster-differential
+          path: evidence/

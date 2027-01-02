@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "component": "HUNTER H02/H03 — initial host-only event metadata and coverage validity contract, no hardware control",
+  "baseline": "41405e59e15ef400913a23e3d58174db3ef8a6a5",
+  "sdk_toolchain": "Pinned Mayhem n_261104 PRALINE 834076356ef40c1cd5160a920ce6d912e83db427, GCC 9.2.1 and existing infra01 cache, as verified in CORE-02B workflow; host C++17 first; no dependency download or installation",
+  "api_evidence": "No new device APIs in initial host scope. AGENTS, START_HERE, handbook 010B/011H/012A/B/C and CORE-02B integration release inspected. Shared frequency_range.hpp, trace_tools.hpp and spectrum_module.hpp to be reused after exact source and pin review. F7-F3 d51286a8056d064b92606024ef27b9e99b9fff3b is HW baseline; CORE 41405e59 is host branch base, not production ABI. ipc_wire.hpp currently Kind Request/Indicator/Spectrum/Completion only; no HUNTER kind or allocation without CORE agreement. No native application backend, private addresses or forbidden imports.",
+  "memory_lifecycle": "Initial target-local pure C++17 value types for authorized lab observations: integer Hz, explicit unit/calibration, session/generation/validity, age and coverage metadata; caller owns storage, no heap in core validation, no wire format, no device access. For later integrated target one M4, one physical RX; M0 single root, bounded buffers and journals, map/ELF and stack/heap measurement before any capacity commitment. Historical 32768B M0 link ceiling; proposed target reserve 1160B or more is provisional, not measured or a release waiver.",
+  "placement_review": "R01–R08; no new imports for initial host work. Use single-root UI later, no nested View allocations or anonymous lookup tables without placement evidence; exact ARM import/section checks and unchanged global flags, immutable accepted versions. No new ABI, M4, firmware, FPGA or critical storage changes in initial scope.",
+  "test_plan": "Run pre_code_audit.py plan before source; then scan, review exact findings, host C++17 O2 and UBSan, boundary/invalid/stale and profile change tests. Later exact ARM compile/import/placement, link/stock/ABI/immutable, resource map, actual coverage, controlled laboratory signals and operator comprehensive HW protocol. No claim of GHz/s, sensitivity or 40MS/s until target evidence. H01 documentation review partial; deeper pinned RX API and resource evidence required before RF code.",
+  "rollback": "Discard HUNTER-only candidate; unchanged accepted F7-F3 and SDK, no changes to other branches or hardware. Do not merge or force push.",
+  "files": [
+    {
+      "candidate": "neptun_hackrf_sdk/hunter/event_metadata.hpp",
+      "reference": null
+    },
+    {
+      "candidate": "neptun_hackrf_sdk/hunter/test_event_metadata.cpp",
+      "reference": null
+    }
+  ],
+  "reviews": {}
+}

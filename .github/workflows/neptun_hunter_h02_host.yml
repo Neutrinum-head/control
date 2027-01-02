@@ -1,0 +1,29 @@
+name: NEPTUN HUNTER H02 event metadata host qualification
+on:
+  push:
+    branches: [work/neptun-hunter]
+    paths: ['neptun_hackrf_sdk/hunter/**', '.github/workflows/neptun_hunter_h02_host.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PRE-CODE, source scan and immutable guard
+        run: |
+          set -euo pipefail
+          git diff --exit-code 41405e59e15ef400913a23e3d58174db3ef8a6a5 -- . ':!neptun_hackrf_sdk/hunter/**' ':!.github/workflows/neptun_hunter_h02_plan.yml' ':!.github/workflows/neptun_hunter_h02_host.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter/PRE_CODE_PLAN.json
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan neptun_hackrf_sdk/hunter/PRE_CODE_PLAN.json
+      - name: Host C++17 and UBSan
+        run: |
+          set -euo pipefail
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/hunter/test_event_metadata.cpp -o /tmp/hunter_event_metadata
+            /tmp/hunter_event_metadata
+          done
+          echo HOST_ONLY_NO_RF_NO_PPMA

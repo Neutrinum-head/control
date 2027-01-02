@@ -1,0 +1,38 @@
+name: NEPTUN HUNTER H03-H08 offline logic
+on:
+  push:
+    branches: [work/neptun-hunter]
+    paths: ['neptun_hackrf_sdk/hunter_engine/**', '.github/workflows/neptun_hunter_engine.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan and immutable scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code 9822fa402d1b397a71873fcbe960e6f2b583121b -- . ':!neptun_hackrf_sdk/hunter_engine/**' ':!.github/workflows/neptun_hunter_engine.yml'
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py plan neptun_hackrf_sdk/hunter_engine/PRE_CODE_PLAN.json
+      - name: Source review and host tests
+        run: |
+          set -euo pipefail
+          d=neptun_hackrf_sdk/hunter_engine
+          if [ ! -e "$d/model.hpp" ] && [ ! -e "$d/test_model.cpp" ]; then
+            echo PLAN_ONLY_NO_SOURCE
+            exit 0
+          fi
+          python3 neptun_hackrf_sdk/pre_code_audit/pre_code_audit.py scan "$d/PRE_CODE_PLAN.json"
+          for flags in "-O2" "-O1 -g -fsanitize=undefined -fno-sanitize-recover=all"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags "$d/test_model.cpp" -o /tmp/hunter_engine
+            /tmp/hunter_engine
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/hunter/test_event_metadata.cpp -o /tmp/hunter_metadata
+            /tmp/hunter_metadata
+            g++ -std=c++17 -Wall -Wextra -Werror $flags neptun_hackrf_sdk/spectrum_module/test_spectrum_module.cpp -o /tmp/hunter_grid
+            /tmp/hunter_grid
+          done
+          echo HOST_ONLY_NO_PPMA
